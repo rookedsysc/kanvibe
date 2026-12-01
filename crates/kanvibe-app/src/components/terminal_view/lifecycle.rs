@@ -143,6 +143,7 @@ impl TerminalPane {
         }
         self.is_hidden = is_hidden;
         if is_hidden {
+            self.clear_composition();
             // 가려진 터미널은 그려지지 않아 그리기에서 깜박임을 끄지 못한다
             self.stop_cursor_blink();
         }
