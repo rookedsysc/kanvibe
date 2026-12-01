@@ -260,6 +260,12 @@ pub fn install_shortcut_dispatch(cx: &mut App) -> Subscription {
 }
 
 fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
+    // 설치된 macOS 메뉴의 고정 키는 사용자 배정과 포커스된 터미널보다 우선한다.
+    if let Some(action) = crate::app_menu::fixed_shortcut_action(&event.keystroke, cx) {
+        window.dispatch_action(action.boxed_clone(), cx);
+        cx.stop_propagation();
+        return;
+    }
     let Some(state) = cx.try_global::<ShortcutState>() else {
         return;
     };

@@ -1,5 +1,5 @@
 //! `/:locale/settings/shortcuts` 단축키 설정 화면(TS `ShortcutSettingsRoute`). 27개 명령을 그룹별로 보여 주고,
-//! "녹화"를 누른 뒤 누른 조합을 정규 표기(`Mod+…`)로 저장한다. 녹화 중에는 이 창의 앱 단축키 처리를 멈춰,
+//! "녹화"를 누른 뒤 누른 조합을 정규 표기(`Mod+…`)로 저장한다. 녹화 중에는 이 창의 사용자 단축키 처리를 멈춰,
 //! 새 조합을 누르는 순간 그 조합의 원래 명령이 함께 실행되지 않게 한다. 저장한 뒤에는 열린 창 모두의 단축키 표를 다시 읽는다.
 
 pub mod model;
@@ -144,7 +144,7 @@ impl ShortcutSettingsView {
         cx.notify();
     }
 
-    /// 이 창의 키 입력을 녹화로만 받는다. 앱 단축키 가로채기는 녹화 중인 창을 건너뛴다
+    /// 이 창에서 재배정할 수 있는 키만 녹화한다. 고정 메뉴 키는 앱에 남긴다
     fn start_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let window_id = window.window_handle().window_id();
         begin_shortcut_capture(window_id, cx);
@@ -152,7 +152,9 @@ impl ShortcutSettingsView {
         let view = cx.entity().downgrade();
         self._recording_keys = Some(cx.intercept_keystrokes(
             move |event: &KeystrokeEvent, window, cx| {
-                if window.window_handle().window_id() != window_id {
+                if window.window_handle().window_id() != window_id
+                    || crate::app_menu::fixed_shortcut_action(&event.keystroke, cx).is_some()
+                {
                     return;
                 }
                 cx.stop_propagation();
