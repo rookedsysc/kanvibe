@@ -10,7 +10,7 @@ use std::time::Duration;
 use gpui_kit::gpui;
 use gpui_kit::{
     Bounds, ClipboardItem, Entity, EntityInputHandler, Focusable, Image, ImageFormat, Modifiers,
-    MouseButton, Pixels, TestAppContext, VisualTestContext, WeakEntity,
+    MouseButton, ParentElement, Pixels, TestAppContext, VisualTestContext, WeakEntity,
 };
 use kanvibe_app::components::terminal_view::window::ViewTerminalWindow;
 use kanvibe_app::components::terminal_view::{
@@ -615,6 +615,148 @@ fn ime_commits_only_the_finished_hangul_syllable(cx: &mut TestAppContext) {
     pane.draw();
     pane.keys("enter");
     assert_eq!(transport.writes(), ["한", "\r", "\x7f", "\x1b[D", "\r"]);
+}
+
+#[gpui::test]
+fn ime_composition_allows_terminal_interrupt(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    init_app(cx, dir.path().to_path_buf());
+    let transport = Arc::new(RecordingTransport::default());
+    let mut pane = open_pane(cx, target("interrupt", None, false), &transport);
+    pane.cx.update(|window, _| window.activate_window());
+    pane.focus();
+    let terminal = pane.entity();
+
+    terminal.update_in(&mut pane.cx, |view, window, cx| {
+        view.replace_and_mark_text_in_range(None, "한", None, window, cx);
+    });
+    pane.cx.simulate_keystrokes("ctrl-c enter backspace left");
+
+    assert_eq!(transport.writes(), ["\x03"]);
+    terminal.update_in(&mut pane.cx, |view, window, cx| {
+        assert_eq!(view.marked_text_range(window, cx), Some(0..1));
+    });
+}
+
+#[gpui::test]
+fn ime_composition_is_cleared_when_terminal_leaves_render_tree(cx: &mut TestAppContext) {
+    struct TabContents(Option<Entity<TerminalPane>>);
+
+    impl gpui::Render for TabContents {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            gpui::div().children(self.0.clone())
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    init_app(cx, dir.path().to_path_buf());
+    let transport = Arc::new(RecordingTransport::default());
+    let mut pane = open_pane(cx, target("hidden-tab", None, false), &transport);
+    pane.cx.update(|window, _| window.activate_window());
+    pane.focus();
+    let terminal = pane.entity();
+    let focus = terminal.update_in(&mut pane.cx, |view, window, cx| {
+        view.replace_and_mark_text_in_range(None, "한", None, window, cx);
+        let focus = view.focus_handle(cx);
+        assert!(focus.is_rendered(window));
+        focus
+    });
+
+    let tab = pane.cx.update(|window, cx| {
+        terminal.update(cx, |view, cx| view.set_hidden(true, cx));
+        window.replace_root(cx, |_, _| TabContents(None))
+    });
+    pane.draw();
+    pane.cx.update(|window, _| {
+        assert!(focus.is_focused(window));
+        assert!(!focus.is_rendered(window));
+    });
+    pane.cx.update(|_, cx| {
+        terminal.update(cx, |view, cx| view.set_hidden(false, cx));
+        tab.update(cx, |tab, cx| {
+            tab.0 = Some(terminal.clone());
+            cx.notify();
+        });
+    });
+    pane.draw();
+    pane.cx.simulate_keystrokes("enter backspace");
+
+    assert_eq!(transport.writes(), ["\r", "\x7f"]);
+    terminal.update_in(&mut pane.cx, |view, window, cx| {
+        assert_eq!(view.marked_text_range(window, cx), None);
+    });
+}
+
+#[gpui::test]
+fn ime_composition_is_cleared_when_inactive_terminal_leaves_render_tree(cx: &mut TestAppContext) {
+    struct TabContents(Option<Entity<TerminalPane>>);
+
+    impl gpui::Render for TabContents {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            gpui::div().children(self.0.clone())
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    init_app(cx, dir.path().to_path_buf());
+    let transport = Arc::new(RecordingTransport::default());
+    let mut pane = open_pane(cx, target("hidden-tab", None, false), &transport);
+    pane.cx.update(|window, _| window.activate_window());
+    pane.focus();
+    let terminal = pane.entity();
+    let focus = terminal.update_in(&mut pane.cx, |view, window, cx| {
+        view.replace_and_mark_text_in_range(None, "한", None, window, cx);
+        let focus = view.focus_handle(cx);
+        assert!(focus.is_rendered(window));
+        focus
+    });
+
+    pane.cx.deactivate_window();
+    pane.draw();
+    pane.cx
+        .update(|window, _| assert!(!window.is_window_active()));
+    terminal.update_in(&mut pane.cx, |view, window, cx| {
+        assert_eq!(view.marked_text_range(window, cx), Some(0..1));
+    });
+
+    let tab = pane.cx.update(|window, cx| {
+        terminal.update(cx, |view, cx| view.set_hidden(true, cx));
+        window.replace_root(cx, |_, _| TabContents(None))
+    });
+    pane.draw();
+    pane.cx.update(|window, _| {
+        assert!(focus.is_focused(window));
+        assert!(!focus.is_rendered(window));
+    });
+    pane.cx.update(|_, cx| {
+        terminal.update(cx, |view, cx| view.set_hidden(false, cx));
+        tab.update(cx, |tab, cx| {
+            tab.0 = Some(terminal.clone());
+            cx.notify();
+        });
+    });
+    pane.draw();
+    pane.cx.update(|window, _| window.activate_window());
+    pane.draw();
+    pane.cx
+        .update(|window, _| assert!(window.is_window_active()));
+    pane.focus();
+    pane.cx.simulate_keystrokes("enter backspace");
+    let marked_range = terminal.update_in(&mut pane.cx, |view, window, cx| {
+        view.marked_text_range(window, cx)
+    });
+    assert_eq!(
+        (marked_range, transport.writes()),
+        (None, vec!["\r".to_owned(), "\x7f".to_owned()])
+    );
 }
 
 #[gpui::test]

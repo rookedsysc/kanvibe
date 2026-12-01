@@ -275,6 +275,10 @@ impl TerminalPane {
         self.is_cursor_blink_on = true;
     }
 
+    pub(super) fn clear_composition(&mut self) -> bool {
+        self.composition.take().is_some()
+    }
+
     fn input_modes(&self) -> ScreenInputModes {
         self.read_screen(TerminalScreen::input_modes)
             .unwrap_or_default()
@@ -345,8 +349,25 @@ impl TerminalPane {
         let Some(sequence) = encode_keystroke(keystroke, modes) else {
             return;
         };
-        // IME가 넘겨준 키라도 조합이 남아 있으면 PTY로 제어 문자를 보내지 않는다.
-        if self.composition.is_some() {
+        // 조합을 편집하거나 후보를 고르는 키는 PTY로 보내지 않는다.
+        if self.composition.is_some()
+            && matches!(
+                keystroke.key.as_str(),
+                "enter"
+                    | "escape"
+                    | "tab"
+                    | "backspace"
+                    | "delete"
+                    | "up"
+                    | "down"
+                    | "left"
+                    | "right"
+                    | "home"
+                    | "end"
+                    | "pageup"
+                    | "pagedown"
+            )
+        {
             cx.stop_propagation();
             return;
         }
@@ -820,7 +841,11 @@ impl Render for TerminalPane {
         if self._composition_blur.is_none() {
             self._composition_blur =
                 Some(cx.on_blur(&self.focus_handle, window, |pane, window, cx| {
-                    if !pane.focus_handle.is_focused(window) && pane.composition.take().is_some() {
+                    // 숨겨진 탭은 렌더 트리에서 빠져도 창에 포커스 ID가 남을 수 있다.
+                    if (!pane.focus_handle.is_focused(window)
+                        || !pane.focus_handle.is_rendered(window))
+                        && pane.clear_composition()
+                    {
                         cx.notify();
                     }
                 }));
