@@ -75,6 +75,16 @@ fn invokes_managed_script(hook: &Value, script_path: &str) -> bool {
         return false;
     };
     let command = command.trim();
+    if let Some(legacy_path) = command
+        .strip_prefix(r#"/usr/bin/env bash "$(git rev-parse --show-toplevel)/"#)
+        .and_then(|path| path.strip_suffix('"'))
+    {
+        return legacy_path == script_path
+            && matches!(
+                legacy_path,
+                ".codex/hooks/kanvibe-prompt-hook.sh" | ".codex/hooks/kanvibe-stop-hook.sh"
+            );
+    }
     let script = command
         .strip_prefix("bash ")
         .unwrap_or(command)
