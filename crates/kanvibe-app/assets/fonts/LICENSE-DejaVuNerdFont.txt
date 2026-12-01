@@ -3,9 +3,10 @@ Source: https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/DejaVuS
 Archive SHA-256: 9d3f2d60faa790b101903c2984b89c11397fc63b9ce43f2dcd25ffed4fb44e5f
 
 The bundled copies add the KanVibe prefix to the family, full,
-unique and PostScript font names and retain the existing KanVibe DejaVu
-Sans Mono OS/2 vertical metrics and USE_TYPO_METRICS bit. The upstream
-font license follows.
+unique and PostScript font names and retain the hhea and OS/2 vertical
+metric values from the existing KanVibe DejaVu Sans Mono fonts. Both
+Regular and Bold set USE_TYPO_METRICS (bit 8 of OS/2.fsSelection).
+The upstream font license follows.
 
 Fonts are (c) Bitstream (see below). DejaVu changes are in public domain.
 Glyphs imported from Arev fonts are (c) Tavmjong Bah (see below)
