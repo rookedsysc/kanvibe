@@ -63,7 +63,7 @@ use crate::theme::{ThemeTokens, radius, spacing};
 use crate::views::ScreenContext;
 use chrome::{TaskContextProject, render_task_context};
 use data::{TaskDetailSnapshot, load_task_detail};
-use dock::{DockAction, DockModel, render_dock};
+use dock::{DockAction, DockLayout, DockModel, render_dock};
 use layout_state::{DetailPanel, DockBusyState, DockCommand, LayoutState, MainView, dock_entry_at};
 
 /// TS `INITIAL_DESKTOP_LOAD_TIMEOUT_MS`. 첫 조회가 이보다 길면 지연 안내를 띄운다
@@ -766,7 +766,7 @@ impl TaskDetailView {
             .overflow_hidden()
             .bg(theme.background.page)
             .p(spacing(3.0))
-            .child(self.render_dock(theme, &snapshot, cx))
+            .child(self.render_dock(theme, &snapshot, window, cx))
             .child(
                 div()
                     .ml(px(MAIN_LEFT_MARGIN))
@@ -787,6 +787,7 @@ impl TaskDetailView {
         &self,
         theme: &ThemeTokens,
         snapshot: &TaskDetailSnapshot,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let shortcut_state = cx.global::<ShortcutState>();
@@ -799,7 +800,13 @@ impl TaskDetailView {
             bindings: &shortcut_state.bindings,
             platform: shortcut_state.platform,
             translator: &self.translator,
-            needs_mac_header_offset: cfg!(target_os = "macos"),
+            layout: if !cfg!(target_os = "macos") {
+                DockLayout::Standard
+            } else if window.is_fullscreen() {
+                DockLayout::MacFullscreen
+            } else {
+                DockLayout::MacWindowed
+            },
             is_spinner_animated: is_spinner_animated(cx),
         };
         let entity = cx.entity().downgrade();
