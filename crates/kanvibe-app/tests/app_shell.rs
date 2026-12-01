@@ -12,6 +12,7 @@ use kanvibe_app::qa::options::{DEFAULT_WINDOW_SIZE, LaunchOptions};
 use kanvibe_app::shortcuts::{
     OpenTaskDetailDockItem, ShortcutState, TASK_DETAIL_KEY_CONTEXT, TERMINAL_KEY_CONTEXT,
 };
+use kanvibe_app::views::board::BoardView;
 use kanvibe_app::windows::{TaskNavigationOutcome, TaskNavigationRequest, navigate_to_task_detail};
 use kanvibe_domain::i18n::Locale;
 use kanvibe_domain::platform::ShortcutPlatform;
@@ -204,6 +205,50 @@ fn mac_close_window_shortcut_works_with_english_and_korean_keys(cx: &mut TestApp
             );
         }
     }
+}
+
+fn assert_saved_notification_shortcut_keeps_window_open(
+    cx: &mut TestAppContext,
+    binding: &str,
+    keys: &str,
+) {
+    let data_dir = tempfile::tempdir().unwrap();
+    let database = kanvibe_app::services::AppServices::open_database(data_dir.path()).unwrap();
+    let bindings = serde_json::json!({ "boardNotification": binding });
+    kanvibe_db::repositories::app_settings::save_app_setting(
+        &database.connection(),
+        "shortcut_bindings",
+        &bindings.to_string(),
+    )
+    .unwrap();
+    drop(database);
+    init_app(cx, Some(data_dir.path().to_path_buf()));
+    cx.update(|cx| cx.global_mut::<ShortcutState>().platform = ShortcutPlatform::Mac);
+    let window = open_app_window(cx, "/ko");
+
+    VisualTestContext::from_window(window.into(), cx).simulate_keystrokes(keys);
+    cx.run_until_parked();
+
+    let is_notification_center_open = window
+        .read_with(cx, |app_window, cx| {
+            let board = app_window.screen().clone().downcast::<BoardView>().unwrap();
+            board.read(cx).notification_center().read(cx).is_open()
+        })
+        .expect("the saved notification shortcut must leave the board window open");
+    assert!(
+        is_notification_center_open,
+        "{binding} must open the notification center"
+    );
+}
+
+#[gpui::test]
+fn mac_saved_notification_shortcut_with_shifted_jamo_keeps_window_open(cx: &mut TestAppContext) {
+    assert_saved_notification_shortcut_keeps_window_open(cx, "Mod+Shift+ㅈ", "cmd-shift-ㅈ");
+}
+
+#[gpui::test]
+fn mac_saved_notification_shortcut_with_double_jamo_keeps_window_open(cx: &mut TestAppContext) {
+    assert_saved_notification_shortcut_keeps_window_open(cx, "Mod+ㅉ", "cmd-ㅉ");
 }
 
 #[gpui::test]
