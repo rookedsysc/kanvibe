@@ -148,6 +148,83 @@ fn registers_the_current_codex_lifecycle_hooks() {
 }
 
 #[test]
+fn reinstall_preserves_user_hooks_in_codex_groups() {
+    use serde_json::{Value, json};
+
+    let settings: Value = serde_json::from_str(&upsert_codex_hooks_json("").unwrap()).unwrap();
+    let mut grouped = settings.clone();
+    let user_group = json!({
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "echo user", "timeout": 5 }],
+    });
+    grouped["hooks"]["PreToolUse"][0]["hooks"]
+        .as_array_mut()
+        .unwrap()
+        .push(user_group["hooks"][0].clone());
+
+    let updated: Value =
+        serde_json::from_str(&upsert_codex_hooks_json(&grouped.to_string()).unwrap()).unwrap();
+    assert_eq!(
+        updated["hooks"]["PreToolUse"],
+        json!([user_group, settings["hooks"]["PreToolUse"][0]])
+    );
+}
+
+#[test]
+fn reinstall_replaces_legacy_codex_commands_and_preserves_user_hooks() {
+    use serde_json::{Value, json};
+
+    let repo = CodexRepo::new(true);
+    let url = "http://localhost:3000";
+    repo.setup("task-1", url);
+    let mut expected: Value = serde_json::from_str(&repo.read(".codex/hooks.json")).unwrap();
+    expected["userSetting"] = json!({ "enabled": true });
+    let mut settings = expected.clone();
+
+    for (event, script_name) in [
+        ("UserPromptSubmit", "kanvibe-prompt-hook.sh"),
+        ("Stop", "kanvibe-stop-hook.sh"),
+    ] {
+        let legacy_command = format!(
+            r#"/usr/bin/env bash "$(git rev-parse --show-toplevel)/.codex/hooks/{script_name}""#
+        );
+        let first_user_hook = json!({ "type": "command", "command": "notify-send done" });
+        let second_user_hook = json!({
+            "type": "command",
+            "command": format!("{legacy_command} --user-arg"),
+        });
+        settings["hooks"][event] = json!([{
+            "matcher": "user",
+            "hooks": [
+                first_user_hook,
+                { "type": "command", "command": legacy_command, "timeout": 10 },
+                second_user_hook,
+            ],
+        }]);
+        let current_group = expected["hooks"][event][0].clone();
+        expected["hooks"][event] = json!([
+            { "matcher": "user", "hooks": [first_user_hook, second_user_hook] },
+            current_group,
+        ]);
+    }
+    std::fs::write(
+        repo.directory.path().join(".codex/hooks.json"),
+        settings.to_string(),
+    )
+    .unwrap();
+
+    repo.setup("task-1", url);
+    let reinstalled = repo.read(".codex/hooks.json");
+    assert_eq!(
+        serde_json::from_str::<Value>(&reinstalled).unwrap(),
+        expected
+    );
+
+    repo.setup("task-1", url);
+    assert_eq!(repo.read(".codex/hooks.json"), reinstalled);
+}
+
+#[test]
 fn creates_all_codex_hook_script_files() {
     let repo = CodexRepo::new(true);
 
