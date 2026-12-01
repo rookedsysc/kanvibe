@@ -23,6 +23,13 @@ use crate::theme::{ThemeTokens, radius, spacing};
 pub const DOCK_WIDTH: f32 = 48.0;
 const ICON_SIZE: f32 = 17.0;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DockLayout {
+    Standard,
+    MacWindowed,
+    MacFullscreen,
+}
+
 /// dock이 그리는 데 필요한 값
 pub struct DockModel<'a> {
     pub entries: &'a [DockEntry],
@@ -30,8 +37,7 @@ pub struct DockModel<'a> {
     pub bindings: &'a ShortcutBindings,
     pub platform: ShortcutPlatform,
     pub translator: &'a Translator,
-    /// macOS 신호등 버튼 자리(`pt-10`)
-    pub needs_mac_header_offset: bool,
+    pub layout: DockLayout,
     /// 기다리는 자리의 고리를 돌릴지(QA 재생은 멈춘다)
     pub is_spinner_animated: bool,
 }
@@ -96,35 +102,49 @@ pub fn render_dock(
         .bg(fade(theme.background.surface, 0.95))
         .shadow(box_shadows(&theme.shadow.sm))
         .p(spacing(1.5));
-    if model.needs_mac_header_offset {
+    if model.layout == DockLayout::MacFullscreen {
         aside = aside.pt(spacing(10.0));
     }
     let back_label = model.translator.translate("backToBoard");
-    aside
-        .child(
-            dock_button(
-                theme,
-                "dock-back",
-                DockButtonLook::Plain,
-                &back_label,
-                back_label.clone(),
-            )
-            .mb(spacing(2.0))
-            .on_click(click(on_action.clone(), DockAction::BackToBoard))
-            .child(detail_icon(
-                DetailIcon::BackChevron,
-                theme.text.muted,
-                px(ICON_SIZE),
-            )),
-        )
-        .children(
-            model
-                .entries
-                .iter()
-                .map(|entry| render_dock_entry(theme, entry, model, on_action.clone())),
-        )
-        .child(div().mt_auto())
-        .child(render_usage_button(theme, model, usage_title, on_action))
+    let back = dock_button(
+        theme,
+        "dock-back",
+        DockButtonLook::Plain,
+        &back_label,
+        back_label.clone(),
+    )
+    .on_click(click(on_action.clone(), DockAction::BackToBoard))
+    .child(detail_icon(
+        DetailIcon::BackChevron,
+        theme.text.muted,
+        px(ICON_SIZE),
+    ));
+    let entries = model
+        .entries
+        .iter()
+        .map(|entry| render_dock_entry(theme, entry, model, on_action.clone()));
+    let usage = render_usage_button(theme, model, usage_title, on_action.clone());
+
+    if model.layout == DockLayout::MacWindowed {
+        // 창 루트가 신호등 자리를 확보한다. 높이가 부족하면 버튼 사이 여백부터 줄인다.
+        let gap = |steps| div().h(spacing(steps)).min_h_0();
+        aside
+            .child(back.flex_shrink_0())
+            .child(gap(2.0))
+            .children(entries.flat_map(|entry| {
+                [
+                    entry.flex_shrink_0().into_any_element(),
+                    gap(1.0).into_any_element(),
+                ]
+            }))
+            .child(usage.flex_shrink_0().mt_auto())
+    } else {
+        aside
+            .child(back.mb(spacing(2.0)))
+            .children(entries.map(|entry| entry.mb(spacing(1.0))))
+            .child(div().mt_auto())
+            .child(usage)
+    }
 }
 
 fn click(
@@ -187,7 +207,7 @@ fn render_dock_entry(
     entry: &DockEntry,
     model: &DockModel<'_>,
     on_action: impl Fn(DockAction, &mut Window, &mut App) + 'static,
-) -> AnyElement {
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     let label = resolve_task_detail_dock_label(|key| model.translator.translate(key), entry.id);
     let look = match (entry.href.is_some(), entry.is_active) {
         (true, _) => DockButtonLook::PullRequestLink,
@@ -208,13 +228,11 @@ fn render_dock_entry(
     };
     let title = dock_entry_title(entry, model);
     dock_button(theme, dock_element_id(entry.id), look, &label, title)
-        .mb(spacing(1.0))
         .on_click(click(
             on_action,
             DockAction::Activate(entry.shortcut_position),
         ))
         .child(content)
-        .into_any_element()
 }
 
 fn dock_element_id(id: TaskDetailDockItemId) -> &'static str {
@@ -233,7 +251,7 @@ fn render_usage_button(
     model: &DockModel<'_>,
     title: String,
     on_action: impl Fn(DockAction, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     let label = model.translator.translate("aiUsage.title");
     let (look, color) = match model.is_usage_active {
         true => (DockButtonLook::Active, theme.text.brand),
@@ -254,4 +272,153 @@ pub fn status_panel_label(translator: &Translator) -> String {
         |key| translator.translate(key),
         TaskDetailDockItemId::Status,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use gpui_kit::base::TextSelectionLayer;
+    use gpui_kit::{
+        AppContext, Bounds, Context, Modifiers, Render, TestAppContext, VisualTestContext,
+        WindowBounds, WindowOptions, gpui, point, size,
+    };
+    use kanvibe_domain::i18n::Locale;
+
+    use super::*;
+    use crate::qa::targets::{DescribedTarget, QaTargetRegistry, TargetQuery};
+    use crate::theme::ThemeMode;
+    use crate::views::task_detail::layout_state::{DockBusyState, LayoutState};
+
+    struct WindowedMacDock {
+        pr_url: Option<&'static str>,
+        usage_clicks: Rc<Cell<usize>>,
+    }
+
+    impl Render for WindowedMacDock {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            cx.global_mut::<QaTargetRegistry>()
+                .begin_frame(window.window_handle().window_id());
+            let entries =
+                LayoutState::default().dock_entries(true, self.pr_url, DockBusyState::default());
+            let usage_clicks = self.usage_clicks.clone();
+            let dock = render_dock(
+                &ThemeTokens::for_mode(ThemeMode::Dark),
+                &DockModel {
+                    entries: &entries,
+                    is_usage_active: false,
+                    bindings: &ShortcutBindings::defaults(),
+                    platform: ShortcutPlatform::Mac,
+                    translator: &Translator::new(Locale::En, "taskDetail"),
+                    layout: DockLayout::MacWindowed,
+                    is_spinner_animated: false,
+                },
+                move |action, _, _| {
+                    if action == DockAction::ToggleUsage {
+                        usage_clicks.set(usage_clicks.get() + 1);
+                    }
+                },
+            )
+            .debug_selector(|| "task-detail-dock".into());
+            div()
+                .size_full()
+                .pt(px(32.0))
+                .child(TextSelectionLayer)
+                .child(
+                    div().size_full().child(
+                        div()
+                            .relative()
+                            .size_full()
+                            .overflow_hidden()
+                            .p(spacing(3.0))
+                            .child(dock)
+                            .child(
+                                div()
+                                    .ml(px(super::super::MAIN_LEFT_MARGIN))
+                                    .h_full()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col(),
+                            ),
+                    ),
+                )
+        }
+    }
+
+    fn assert_usage_hitbox(cx: &mut TestAppContext, pr_url: Option<&'static str>) {
+        let viewport = Bounds::new(point(px(0.0), px(0.0)), size(px(900.0), px(350.0)));
+        let usage_clicks = Rc::new(Cell::new(0));
+        let (window, _) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_global(QaTargetRegistry::default());
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(viewport)),
+                    ..Default::default()
+                },
+                cx,
+                |_, cx| {
+                    cx.new(|_| WindowedMacDock {
+                        pr_url,
+                        usage_clicks: usage_clicks.clone(),
+                    })
+                },
+            )
+            .unwrap()
+        });
+        let mut cx = VisualTestContext::from_window(window, cx);
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        let query = TargetQuery::Described(DescribedTarget {
+            role: Some("button".into()),
+            name: Some(Translator::new(Locale::En, "taskDetail").translate("aiUsage.title")),
+            exact: Some(true),
+            ..Default::default()
+        });
+        let target = cx.update(|window, cx| {
+            assert_eq!(window.viewport_size(), viewport.size);
+            cx.global::<QaTargetRegistry>()
+                .find_hit(window.window_handle().window_id(), &query)
+                .expect("Usage button")
+        });
+
+        eprintln!(
+            "PR link={}: Usage bounds {:?}, clip {:?}, dock {:?}",
+            pr_url.is_some(),
+            target.bounds,
+            target.clip_bounds,
+            cx.debug_bounds("task-detail-dock")
+        );
+        assert_eq!(target.bounds.size, size(px(33.0), px(33.0)));
+        assert_eq!(
+            target
+                .bounds
+                .intersect(&target.clip_bounds)
+                .intersect(&viewport),
+            target.bounds,
+            "Usage button must fit entirely in the viewport and its content mask"
+        );
+        for click_position in [
+            target.bounds.center(),
+            target.bounds.origin + point(px(1.0), px(1.0)),
+            target.bounds.bottom_right() - point(px(1.0), px(1.0)),
+        ] {
+            cx.simulate_click(click_position, Modifiers::none());
+        }
+        assert_eq!(usage_clicks.get(), 3);
+    }
+
+    #[gpui::test]
+    fn windowed_mac_usage_hitbox_at_350_without_pr(cx: &mut TestAppContext) {
+        assert_usage_hitbox(cx, None);
+    }
+
+    #[gpui::test]
+    fn windowed_mac_usage_hitbox_at_350_with_pr(cx: &mut TestAppContext) {
+        assert_usage_hitbox(cx, Some("https://example.com/pull/1"));
+    }
 }
