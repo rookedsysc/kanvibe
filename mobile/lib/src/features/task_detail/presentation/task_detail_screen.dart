@@ -1,3 +1,5 @@
+import '../../settings/application/app_shortcuts.dart';
+
 import 'dart:async';
 
 import '../../ai_sessions/presentation/live_ai_sessions_screen.dart';
@@ -31,7 +33,6 @@ import '../../pane_chat/presentation/pane_chat_view.dart';
 import '../../task_create/domain/session_type.dart';
 import '../../task_create/presentation/create_task_screen.dart';
 import '../domain/mirror_pane.dart';
-import 'pane_chat_shortcut.dart';
 import 'surface_unavailable_message.dart';
 import 'widgets/task_info_sheet.dart';
 import 'widgets/task_session_type_sheet.dart';
@@ -741,7 +742,11 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     );
     return CallbackShortcuts(
       bindings: {
-        paneChatShortcut(Theme.of(context).platform): _toggleSelectedPaneChat,
+        readAppActivator(
+          ref.watch(appShortcutsProvider).value,
+          AppShortcut.paneChat,
+          Theme.of(context).platform,
+        ): _toggleSelectedPaneChat,
       },
       child: Focus(autofocus: true, child: content),
     );

@@ -1,3 +1,4 @@
+import '../../settings/application/app_shortcuts.dart';
 import '../../settings/presentation/pc_settings_screen.dart';
 import '../../ai_sessions/presentation/widgets/running_ai_badge.dart';
 import '../../ai_sessions/presentation/live_ai_sessions_screen.dart';
@@ -227,7 +228,10 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         }
       },
     );
-    return Scaffold(
+    final searchChord = ref
+        .watch(appShortcutsProvider)
+        .value?[AppShortcut.search];
+    final body = Scaffold(
       appBar: AppBar(
         title: TextButton(
           onPressed: () => Navigator.of(context).push(
@@ -361,7 +365,9 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                   Semantics(
                     identifier: 'board-global-search',
                     child: IconButton(
-                      tooltip: context.tr('전체 태스크 검색'),
+                      tooltip: searchChord == null
+                          ? context.tr('전체 태스크 검색')
+                          : '${context.tr('전체 태스크 검색')} · ${formatAppChord(searchChord, Theme.of(context).platform)}',
                       onPressed: connection == null ? null : _searchTasks,
                       icon: const Icon(Icons.search),
                     ),
@@ -511,6 +517,16 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
           ],
         ),
       ),
+    );
+    return CallbackShortcuts(
+      bindings: {
+        readAppActivator(
+          ref.watch(appShortcutsProvider).value,
+          AppShortcut.search,
+          Theme.of(context).platform,
+        ): _searchTasks,
+      },
+      child: Focus(autofocus: true, child: body),
     );
   }
 }

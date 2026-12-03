@@ -52,7 +52,30 @@ pub enum ShortcutCommandId {
     TerminalTab5,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShortcutScope {
+    Global,
+    Board,
+    TaskDetail,
+}
+
+impl ShortcutScope {
+    pub fn applies_to(self, active: Self) -> bool {
+        self == Self::Global || self == active
+    }
+}
+
 impl ShortcutCommandId {
+    pub fn scope(self) -> ShortcutScope {
+        use ShortcutCommandId::*;
+        match self {
+            BoardProjectFilter | BoardDesktopFilter | BoardPageFind => ShortcutScope::Board,
+            TaskSearch | BoardNotification | CommandPalette | CreateTask | NewWindow | PageBack
+            | PageForward | TerminalWindowClose | TerminalTabClose => ShortcutScope::Global,
+            _ => ShortcutScope::TaskDetail,
+        }
+    }
+
     pub fn task_detail_dock(index: u8) -> Option<Self> {
         const DOCK_COMMANDS: [ShortcutCommandId; 6] = [
             ShortcutCommandId::TaskDetailDock1,
@@ -323,6 +346,21 @@ impl ShortcutBindings {
         self.find_command(|shortcut| match_shortcut_event(event, shortcut, platform))
     }
 
+    pub fn find_command_in_scope(
+        &self,
+        event: &ShortcutKeyEvent,
+        platform: ShortcutPlatform,
+        scope: ShortcutScope,
+    ) -> Option<ShortcutCommandId> {
+        shortcut_command_definitions()
+            .iter()
+            .map(|def| def.id)
+            .find(|&id| {
+                id.scope().applies_to(scope)
+                    && match_shortcut_event(event, self.shortcut(id), platform)
+            })
+    }
+
     /// 터미널보다 먼저 가로챈 입력이 어떤 명령인지 판정한다
     pub fn find_command_for_transition(
         &self,
@@ -343,7 +381,11 @@ impl ShortcutBindings {
         shortcut_command_definitions()
             .iter()
             .map(|definition| definition.id)
-            .filter(|&other_id| other_id != command_id)
+            .filter(|&other_id| {
+                other_id != command_id
+                    && (command_id.scope().applies_to(other_id.scope())
+                        || other_id.scope().applies_to(command_id.scope()))
+            })
             .find(|&other_id| {
                 canonicalize_shortcut_for_platform(self.shortcut(other_id), platform)
                     == canonical_shortcut
@@ -771,6 +813,27 @@ mod tests {
         assert_eq!(
             bindings.find_conflict(TaskDetailDock1, "Mod+Shift+K", LINUX),
             None
+        );
+    }
+
+    #[test]
+    fn disjoint_board_and_task_bindings_can_share_a_chord() {
+        use ShortcutCommandId::{BoardPageFind, TaskDetailDock1};
+        let mut bindings = ShortcutBindings::defaults();
+        bindings.set_shortcut(BoardPageFind, "Mod+Shift+K");
+        assert_eq!(
+            bindings.find_conflict(TaskDetailDock1, "Mod+Shift+K", LINUX),
+            None
+        );
+        bindings.set_shortcut(TaskDetailDock1, "Mod+Shift+K");
+        let event = key_event("k", "ctrl+shift");
+        assert_eq!(
+            bindings.find_command_in_scope(&event, LINUX, ShortcutScope::Board),
+            Some(BoardPageFind)
+        );
+        assert_eq!(
+            bindings.find_command_in_scope(&event, LINUX, ShortcutScope::TaskDetail),
+            Some(TaskDetailDock1)
         );
     }
 

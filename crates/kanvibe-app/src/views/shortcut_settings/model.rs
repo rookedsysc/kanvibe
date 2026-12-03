@@ -24,6 +24,7 @@ pub enum ShortcutNotice {
     Conflict(ShortcutCommandId),
     /// 수정 키가 없거나 담을 수 없는 조합
     Unsupported,
+    Reserved,
     SaveFailed,
     LoadFailed,
 }
@@ -32,7 +33,7 @@ pub enum ShortcutNotice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecordingKeyOutcome {
     /// 녹화를 끝내고 이 표를 저장한다
-    Save(ShortcutBindings),
+    Captured,
     /// 녹화를 취소했다(Esc)
     Cancelled,
     /// 녹화를 이어 간다(수정 키만 눌렀거나 안내를 띄웠다)
@@ -44,6 +45,7 @@ pub struct ShortcutSettingsModel {
     pub platform: ShortcutPlatform,
     pub recording: Option<ShortcutCommandId>,
     pub notice: Option<ShortcutNotice>,
+    pub draft: Option<String>,
     /// 저장된 표를 읽었는지. 못 읽었으면 녹화·되돌리기·저장을 막는다
     pub is_loaded: bool,
 }
@@ -55,6 +57,7 @@ impl ShortcutSettingsModel {
             platform,
             recording: None,
             notice: None,
+            draft: None,
             is_loaded: false,
         }
     }
@@ -89,6 +92,7 @@ impl ShortcutSettingsModel {
     /// "녹화" 버튼. 같은 명령을 다시 누르면 녹화를 멈춘다
     pub fn toggle_recording(&mut self, command_id: ShortcutCommandId) {
         self.notice = None;
+        self.draft = None;
         self.recording = if self.recording == Some(command_id) {
             None
         } else {
@@ -104,10 +108,16 @@ impl ShortcutSettingsModel {
         if event.key == "Escape" {
             self.notice = None;
             self.recording = None;
+            self.draft = None;
             return RecordingKeyOutcome::Cancelled;
         }
         // 조합을 누르는 모든 사용자가 수정 키를 먼저 누른다. 이걸 오류로 보면 녹화마다 거짓 경고가 뜬다
         if is_shortcut_modifier_key(&event.key) {
+            return RecordingKeyOutcome::Continue;
+        }
+        self.draft = None;
+        if kanvibe_domain::shortcuts::key_event::is_reserved_recording_event(event, self.platform) {
+            self.notice = Some(ShortcutNotice::Reserved);
             return RecordingKeyOutcome::Continue;
         }
         let Some(shortcut) = capture_shortcut_from_event(event, self.platform) else {
@@ -122,11 +132,21 @@ impl ShortcutSettingsModel {
             return RecordingKeyOutcome::Continue;
         }
         self.notice = None;
-        self.recording = None;
-        match self.prepare_save(command_id, &shortcut) {
-            Some(bindings) => RecordingKeyOutcome::Save(bindings),
-            None => RecordingKeyOutcome::Cancelled,
+        self.draft = Some(shortcut);
+        RecordingKeyOutcome::Captured
+    }
+
+    pub fn apply_recording(&mut self) -> Option<ShortcutBindings> {
+        let id = self.recording?;
+        let chord = self.draft.clone()?;
+        if let Some(other) = self.bindings.find_conflict(id, &chord, self.platform) {
+            self.notice = Some(ShortcutNotice::Conflict(other));
+            return None;
         }
+        let bindings = self.prepare_save(id, &chord)?;
+        self.recording = None;
+        self.draft = None;
+        Some(bindings)
     }
 
     /// 한 명령을 기본값으로 되돌린다. 기본값이 다른 명령과 겹치면 저장하지 않고 알린다

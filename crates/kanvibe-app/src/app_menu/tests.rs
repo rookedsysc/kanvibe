@@ -197,7 +197,12 @@ fn recording_does_not_save_a_fixed_macos_shortcut(cx: &mut TestAppContext) {
         Some(ShortcutCommandId::NewWindow),
         "reserved keys must leave the recorder waiting for an assignable combination",
     );
+    assert_eq!(
+        settings.read_with(cx, |view, _| view.model.notice),
+        Some(crate::views::shortcut_settings::model::ShortcutNotice::Reserved)
+    );
     cx.simulate_keystrokes("cmd-shift-k");
+    cx.simulate_keystrokes("enter");
     assert_eq!(
         settings.read_with(cx, |view, _| view
             .model

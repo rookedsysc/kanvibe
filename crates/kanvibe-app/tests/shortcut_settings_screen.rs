@@ -98,6 +98,8 @@ fn recorded_combination_becomes_the_commands_new_shortcut(cx: &mut TestAppContex
         view.toggle_recording(ShortcutCommandId::TaskDetailDock4, window, cx)
     });
     cx.simulate_keystrokes("ctrl-shift-k");
+    assert!(stored_bindings(cx).is_none());
+    cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     let stored = stored_bindings(cx).expect("saved bindings");
     assert_eq!(
@@ -135,6 +137,7 @@ fn a_save_from_another_window_updates_this_screen_and_survives_its_next_save(
         view.toggle_recording(ShortcutCommandId::TerminalToggleChat, window, cx)
     });
     cx.simulate_keystrokes("ctrl-alt-j");
+    cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
     let stored = stored_bindings(cx).expect("saved bindings");
@@ -152,6 +155,7 @@ fn recorded_pane_toggle_is_normalized_and_every_window_reloads_it(cx: &mut TestA
         view.toggle_recording(ShortcutCommandId::TerminalToggleChat, window, cx)
     });
     cx.simulate_keystrokes("ctrl-alt-j");
+    cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     let reloaded = cx.update(|_, cx| {
         cx.global::<ShortcutState>()
