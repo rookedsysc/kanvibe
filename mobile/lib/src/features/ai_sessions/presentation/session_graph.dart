@@ -66,6 +66,7 @@ class _GraphNode {
     this.pane,
     this.projectIcon,
     this.child,
+    this.childProvider,
     this.parent,
   });
   final _NodeId id;
@@ -74,6 +75,7 @@ class _GraphNode {
   final String? projectIcon;
   final SessionPaneBinding? pane;
   final AgentCallNode? child;
+  final String? childProvider;
   final _GraphNode? parent;
   final List<_GraphNode> children = [];
   Rect box = Rect.zero;
@@ -188,6 +190,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
             child.task ?? child.agentType ?? child.id,
             Icons.subdirectory_arrow_right,
             child: child,
+            childProvider: pane.provider,
             parent: parent,
           );
           node.sortProject = project.title;
@@ -335,9 +338,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                         final height = node.pane != null
                             ? (width <= 244 ? 420.0 : 366.0)
                             : (node.child != null
-                                  ? (node.child!.preview.isEmpty
-                                        ? 108.0
-                                        : 184.0)
+                                  ? (width <= 218 ? 134.0 : 184.0)
                                   : 68.0);
                         node.box = Rect.fromLTWH(x, y, width, height);
                         nodes.add(node);
@@ -474,6 +475,12 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                           dataUrl:
                                                               node.projectIcon,
                                                         )
+                                                      else if (node
+                                                              .childProvider
+                                                          case final provider?)
+                                                        _ProviderIcon(
+                                                          provider: provider,
+                                                        )
                                                       else
                                                         Icon(
                                                           node.icon,
@@ -523,23 +530,6 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                 ),
                                               ),
                                             if (node.child case final child?)
-                                              Padding(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 8,
-                                                    ),
-                                                child: Text(
-                                                  [
-                                                    child.agentType,
-                                                    child.skill,
-                                                    child.endedAt == null
-                                                        ? context.tr('실행 중')
-                                                        : context.tr('완료'),
-                                                  ].nonNulls.join(' · '),
-                                                  maxLines: 2,
-                                                ),
-                                              ),
-                                            if (node.child case final child?)
                                               Expanded(
                                                 child: ListView(
                                                   padding:
@@ -560,6 +550,36 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                         in child.preview)
                                                       GraphMessagePreview(row),
                                                   ],
+                                                ),
+                                              ),
+                                            if (node.child case final child?)
+                                              Padding(
+                                                padding:
+                                                    const EdgeInsets.fromLTRB(
+                                                      8,
+                                                      0,
+                                                      8,
+                                                      6,
+                                                    ),
+                                                child: Text(
+                                                  [
+                                                    child.agentType,
+                                                    child.skill,
+                                                    child.endedAt == null
+                                                        ? context.tr('실행 중')
+                                                        : context.tr('완료'),
+                                                  ].nonNulls.join(' · '),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .labelSmall
+                                                      ?.copyWith(
+                                                        color: Theme.of(context)
+                                                            .colorScheme
+                                                            .onSurfaceVariant,
+                                                      ),
                                                 ),
                                               ),
                                           ],
