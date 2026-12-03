@@ -278,6 +278,35 @@ fn close_window_menu_closes_the_active_window_across_focus_paths(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn close_shortcut_targets_the_about_window_without_a_terminal_context(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        init_with_macos_menu(None, cx);
+        cx.global_mut::<ShortcutState>().platform = ShortcutPlatform::Mac;
+    });
+    let board = cx.add_window(|window, cx| AppWindow::new("/ko", window, cx));
+    for key in ["cmd-shift-w", "cmd-shift-ㅈ", "cmd-ㅉ"] {
+        cx.update(open_about_window);
+        cx.run_until_parked();
+        let about = cx.update(|cx| {
+            cx.windows()
+                .into_iter()
+                .find(|window| window.downcast::<AboutWindow>().is_some())
+                .unwrap()
+        });
+        about
+            .update(cx, |_, window, _| window.activate_window())
+            .unwrap();
+        VisualTestContext::from_window(about, cx).simulate_keystrokes(key);
+        cx.run_until_parked();
+        assert!(
+            about.update(cx, |_, _, _| ()).is_err(),
+            "{key} must close About"
+        );
+        assert!(board.read_with(cx, |_, _| ()).is_ok());
+    }
+}
+
+#[gpui::test]
 fn about_opens_without_a_document_window_and_can_be_reopened(cx: &mut TestAppContext) {
     // Given
     cx.update(|cx| {

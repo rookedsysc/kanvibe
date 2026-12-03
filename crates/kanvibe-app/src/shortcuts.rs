@@ -43,6 +43,8 @@ actions!(
         OpenCreateTask,
         /// 지금 경로로 새 창 열기
         OpenNewWindow,
+        /// 현재 앱 창 닫기
+        CloseWindow,
         /// 뒤로
         NavigateBack,
         /// 앞으로
@@ -197,6 +199,7 @@ pub fn route_shortcut_command(
         Id::CreateTask => Some(Box::new(OpenCreateTask)),
         Id::CommandPalette => Some(Box::new(OpenCommandPalette)),
         Id::NewWindow => Some(Box::new(OpenNewWindow)),
+        Id::TerminalWindowClose => Some(Box::new(CloseWindow)),
         _ => None,
     };
     if let Some(action) = always {

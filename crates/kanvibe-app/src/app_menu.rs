@@ -10,7 +10,7 @@ use kanvibe_domain::shortcuts::bindings::{ShortcutBindings, ShortcutCommandId};
 use kanvibe_domain::shortcuts::key_event::is_blocked_shortcut_event;
 use kanvibe_domain::shortcuts::notation::{ShortcutModifier, ShortcutParts};
 
-use crate::shortcuts::{ShortcutState, shortcut_event_from_keystroke};
+use crate::shortcuts::{CloseWindow, ShortcutState, shortcut_event_from_keystroke};
 
 use crate::theme::{ThemeTokens, spacing, text_scale};
 
@@ -26,8 +26,7 @@ actions!(
         HideOtherApps,
         ShowAllApps,
         MinimizeWindow,
-        ZoomWindow,
-        CloseWindow
+        ZoomWindow
     ]
 );
 
