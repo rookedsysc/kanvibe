@@ -58,6 +58,8 @@ void main() {
       return aiResponse(pcSettings());
     });
     await mountAi(tester, const PcSettingsScreen(), client);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     pending.complete(
       aiResponse({'success': false, 'error': 'settings offline'}, status: 503),
@@ -92,6 +94,7 @@ void main() {
       return aiResponse(pcSettings());
     });
     await mountAi(tester, const PcSettingsScreen(), client);
+    await tester.pumpAndSettle();
     final dropdown = find
         .byWidgetPredicate((widget) => widget is DropdownButtonFormField)
         .first;
@@ -100,6 +103,8 @@ void main() {
     await tester.tap(find.text('tmux').last);
     await tester.pumpAndSettle();
     expect(writes.single, {'defaultSessionType': 'tmux'});
+    await tester.tap(find.byKey(const ValueKey('settings-category-sync')));
+    await tester.pumpAndSettle();
     final interval = find.byType(TextFormField);
     await tester.enterText(interval, '0');
     await tester.pump();
@@ -144,6 +149,7 @@ void main() {
       return aiResponse(pcSettings());
     });
     await mountAi(tester, const PcSettingsScreen(), client);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('기존 세션 종료'));
     await tester.tap(find.text('변경 내용 확인'));
     await tester.pumpAndSettle();
@@ -204,6 +210,8 @@ void main() {
       return aiResponse(pcSettings());
     });
     await mountAi(tester, const PcSettingsScreen(), client);
+    await tester.tap(find.byKey(const ValueKey('settings-category-sync')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('지금 동기화'));
     await tester.pumpAndSettle();
     expect(find.text('sync failed'), findsOneWidget);

@@ -41,6 +41,9 @@ pub struct AppWindow {
     focus_handle: FocusHandle,
     /// 현재 경로의 화면 뷰(`views::build_screen_view`). 경로가 바뀔 때마다 새로 만든다
     screen: AnyView,
+    settings_origin: Option<(String, AnyView, Option<FocusHandle>)>,
+    settings_index: Option<AnyView>,
+    screen_focus: Option<FocusHandle>,
     /// 경로가 바뀌어도 남는 전역 덮개(TS `LocaleShell`). locale이 바뀌면 새로 만든다
     locale_shell: Entity<LocaleShell>,
     /// QA 재생이 첫 프레임(`index.html` 정적 스켈레톤)을 붙잡았는지
@@ -121,6 +124,9 @@ impl AppWindow {
             history,
             focus_handle,
             screen,
+            settings_origin: None,
+            settings_index: None,
+            screen_focus: None,
             locale_shell,
             is_first_frame_held: loading_holds.is_first_frame_held,
             _system_appearance: system_appearance,
@@ -175,7 +181,39 @@ impl AppWindow {
 
     /// 앱 안 경로로 이동한다(`router.push`)
     pub fn navigate(&mut self, href: &str, cx: &mut Context<Self>) {
+        let previous = self.history.current_route().route;
+        let path = self.history.current_path().to_owned();
         self.history.push(href);
+        let destination = &self.history.current_route().route;
+        if *destination == AppRoute::Settings && !is_preference_route(&previous) {
+            self.settings_origin = Some((path, self.screen.clone(), self.screen_focus.clone()));
+        }
+        if previous == AppRoute::Settings
+            && (is_preference_route(destination)
+                || self.history.current_route().search == "manageProjects=1")
+        {
+            self.settings_index = Some(self.screen.clone());
+        }
+        self.after_history_change(cx);
+    }
+
+    pub fn open_settings(&mut self, focus: Option<FocusHandle>, cx: &mut Context<Self>) {
+        self.screen_focus = focus;
+        self.navigate("/settings", cx);
+    }
+
+    pub fn leave_settings(&mut self, cx: &mut Context<Self>) {
+        if let Some((path, ..)) = &self.settings_origin {
+            let path = path.clone();
+            while self.history.can_go_back() && self.history.current_path() != path {
+                self.history.back();
+            }
+            if self.history.current_path() != path {
+                self.history.replace(&path);
+            }
+        } else {
+            self.history.replace("/");
+        }
         self.after_history_change(cx);
     }
 
@@ -199,19 +237,45 @@ impl AppWindow {
     fn after_history_change(&mut self, cx: &mut Context<Self>) {
         // TS는 문서를 다시 불러오면(`did-navigate`) 그 창의 녹화 표시를 지웠다. 녹화하던 화면 뷰가 여기서 버려진다
         end_shortcut_capture(self.window_handle.window_id(), cx);
-        self.screen = Self::build_screen(&self.history, cx);
+        let destination = self.history.current_route().route;
+        let mut focus = None;
+        self.screen = if self
+            .settings_origin
+            .as_ref()
+            .is_some_and(|(path, ..)| path == self.history.current_path())
+        {
+            let (_, screen, handle) = self
+                .settings_origin
+                .take()
+                .expect("checked settings origin");
+            self.settings_index = None;
+            focus = handle;
+            screen
+        } else if destination == AppRoute::Settings {
+            self.settings_index
+                .take()
+                .unwrap_or_else(|| Self::build_screen(&self.history, cx))
+        } else {
+            if !is_preference_route(&destination)
+                && self.history.current_route().search != "manageProjects=1"
+            {
+                self.settings_origin = None;
+                self.settings_index = None;
+            }
+            Self::build_screen(&self.history, cx)
+        };
         self.rebuild_locale_shell_if_needed(cx);
         self.attach_screen_to_shell(cx);
         self.record_current_path(cx);
-        self.reclaim_focus_after_navigation(cx);
+        self.reclaim_focus_after_navigation(focus, cx);
         cx.notify();
     }
 
     /// 화면이 바뀌면 버려진 화면(터미널 등)이 쥐던 포커스가 남아 창 단축키가 막힌다. 루트가 포커스를 다시 잡고,
     /// 새 화면이 자기 요소에 포커스를 주려면 첫 프레임에서 다시 가져간다. 이동은 창을 갱신하는 도중에 불리므로
     /// 그 갱신이 끝난 뒤(`defer`)에 잡는다
-    fn reclaim_focus_after_navigation(&self, cx: &mut Context<Self>) {
-        let focus_handle = self.focus_handle.clone();
+    fn reclaim_focus_after_navigation(&self, focus: Option<FocusHandle>, cx: &mut Context<Self>) {
+        let focus_handle = focus.unwrap_or_else(|| self.focus_handle.clone());
         let window_handle = self.window_handle;
         cx.defer(move |cx| {
             let _ = window_handle.update(cx, |_, window, cx| focus_handle.focus(window, cx));
@@ -373,8 +437,19 @@ fn linux_window_controls() -> Option<impl IntoElement> {
         .then(|| deferred(window_controls_overlay()).with_priority(MODAL_LAYER_PRIORITY + 1))
 }
 
+fn is_preference_route(route: &AppRoute) -> bool {
+    matches!(
+        route,
+        AppRoute::Settings
+            | AppRoute::ShortcutSettings
+            | AppRoute::PaneLayout
+            | AppRoute::AiAccounts
+    )
+}
+
 impl Render for AppWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.screen_focus = window.focused(cx);
         let window_id = window.window_handle().window_id();
         if cx.has_global::<QaTargetRegistry>() {
             cx.global_mut::<QaTargetRegistry>().begin_frame(window_id);

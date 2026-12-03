@@ -256,6 +256,10 @@
       "badIcon": "이미지 파일을 확인해 주세요.",
       "saveError": "저장하지 못했습니다. 다시 시도해 주세요."
     },
+    "registryCategory": "프로젝트 및 데스크톱",
+    "returnLabel": "돌아가기",
+    "generalCategory": "일반",
+    "commandCategory": "명령",
     "title": "설정",
     "pageDescription": "프로젝트, 테마, 알림, 작업 생성 흐름을 관리합니다.",
     "appearanceSection": "외관",

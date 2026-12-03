@@ -379,7 +379,7 @@ fn returning_to_the_board_draws_the_last_cards_while_the_data_reloads(cx: &mut T
     assert!(board.has_text("보드 카드"));
     board.add_fault("kanban.getTasksByStatus", FaultMode::Hang, None, None);
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     assert!(board.has_text("보드 카드"));
     assert!(board.has_text("+ 새 작업"));
@@ -528,7 +528,7 @@ fn the_board_reuses_the_view_mode_it_read_instead_of_reading_it_again(cx: &mut T
     let mut board = open_board(cx, "/ko");
     save_app_setting(&database.connection(), "board_view_mode", "kanban").unwrap();
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     let view = board.view.clone();
     assert_eq!(
@@ -1478,7 +1478,7 @@ fn picking_a_filter_before_the_saved_filter_arrives_keeps_the_pick(cx: &mut Test
             argument_match: None,
         });
     });
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
     board.cx.update(|window, cx| {
         window.dispatch_action(
             Box::new(kanvibe_app::shortcuts::ToggleNotificationCenter),
@@ -1616,7 +1616,7 @@ fn the_project_filter_survives_leaving_and_returning_to_the_board(cx: &mut TestA
     board.keys("escape");
     assert!(board.current_path().contains("projects="));
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     assert!(board.has_text("로컬 작업") && !board.has_text("원격 작업"));
     assert!(board.current_path().contains("projects="));
@@ -1630,7 +1630,7 @@ fn clearing_the_project_filter_is_not_restored_on_return(cx: &mut TestAppContext
     board.click(role_name("option", "local-app"));
     board.keys("escape");
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     assert!(board.has_text("로컬 작업") && board.has_text("원격 작업"));
     assert!(!board.current_path().contains("projects="));
@@ -5453,13 +5453,13 @@ fn returning_from_the_detail_starts_focus_on_that_task_once(cx: &mut TestAppCont
             cx,
         )
     });
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
     // 포커스된 카드에서 Enter는 그 작업 상세로 간다
     board.keys("enter");
     assert_eq!(board.current_path(), format!("/ko/task/{}", target.id));
     // 한 번 꺼낸 기록은 남지 않는다
     let mut next = open_board(cx, "/ko");
-    next.return_to_board_via("/ko/settings");
+    next.return_to_board_via("/ko/pane-layout");
     next.keys("enter");
     assert_eq!(next.current_path(), "/ko");
 }

@@ -1,4 +1,9 @@
 const appTranslations = <String, (String, String)>{
+  "일반": ("General", "常规"),
+  "커맨드 팔레트": ("Command palette", "命令面板"),
+  "동기화": ("Sync", "同步"),
+  "데스크톱 연결": ("Desktop connections", "桌面连接"),
+  "단축키": ("Shortcuts", "快捷键"),
   "기기 설정": ("Device settings", "设备设置"),
   "화면 테마": ("Appearance", "外观"),
   "시스템 설정 따르기": ("Use system setting", "跟随系统"),

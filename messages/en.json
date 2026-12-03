@@ -256,6 +256,10 @@
       "badIcon": "Check the image file.",
       "saveError": "Could not save. Try again."
     },
+    "registryCategory": "Projects and desktops",
+    "returnLabel": "Back",
+    "generalCategory": "General",
+    "commandCategory": "Commands",
     "title": "Settings",
     "pageDescription": "Manage projects, appearance, notifications, and task creation defaults.",
     "appearanceSection": "Appearance",

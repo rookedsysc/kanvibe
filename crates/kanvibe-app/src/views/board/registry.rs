@@ -66,6 +66,11 @@ impl BoardView {
 
     pub(super) fn close_project_registry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.is_registry_open = false;
+        if self.registry_returns_to_settings {
+            self.registry_returns_to_settings = false;
+            self.screen.navigator.go_back(cx);
+            return;
+        }
         self.board_focus.focus(window, cx);
         cx.notify();
     }

@@ -422,9 +422,9 @@ impl BoardView {
         .border_1()
         .border_color(gpui_kit::transparent_black())
         .hover(move |style| style.border_color(hover_border).bg(hover_background))
-        .on_click(cx.listener(|this, _, _, cx| {
+        .on_click(cx.listener(|this, _, window, cx| {
             let navigator = this.screen.navigator.clone();
-            navigator.navigate("/settings", cx);
+            navigator.open_settings(window.focused(cx), cx);
         }))
     }
 
