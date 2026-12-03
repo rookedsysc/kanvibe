@@ -462,9 +462,14 @@ void main() {
     expect(find.text('codex'), findsOneWidget);
     expect(find.text('tmux'), findsOneWidget);
     expect(find.text('Base'), findsOneWidget);
+    tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(DropdownButton<BoardTaskKind>));
     await tester.tap(find.byType(DropdownButton<BoardTaskKind>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('프로젝트 본체').last);
+    await tester.pumpAndSettle();
+    tester.state<ScaffoldState>(find.byType(Scaffold).first).closeDrawer();
     await tester.pumpAndSettle();
     expect(find.text('root'), findsOneWidget);
     expect(find.text('child'), findsNothing);
