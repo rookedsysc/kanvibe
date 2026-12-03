@@ -398,12 +398,17 @@ impl Render for AppWindow {
             .on_action(cx.listener(Self::handle_open_task_search))
             .relative()
             .size_full()
-            // 신호등과 AppKit의 드래그 영역 아래에서 각 화면을 시작한다
-            .pt(if cfg!(target_os = "macos") && !window.is_fullscreen() {
-                MACOS_TITLEBAR_HEIGHT
-            } else {
-                px(0.0)
-            })
+            // 보드 셸은 첫 줄에 신호등 공간을 마련한다. 다른 화면은 제목 표시줄 아래에서 시작한다.
+            .pt(
+                if cfg!(target_os = "macos")
+                    && !window.is_fullscreen()
+                    && self.history.current_route().route != AppRoute::Board
+                {
+                    MACOS_TITLEBAR_HEIGHT
+                } else {
+                    px(0.0)
+                },
+            )
             .bg(CANVAS_BACKGROUND)
             .font(sans_font(400))
             .text_size(text_scale::BODY.font_size)

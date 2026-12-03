@@ -333,6 +333,7 @@ impl LocaleShell {
             theme,
             self.overlay_viewport(window, cx),
             "command-palette-backdrop",
+            false,
             close,
             panel,
         ))
@@ -345,10 +346,7 @@ fn switch_board_view(
     navigator: &crate::views::WindowNavigator,
     cx: &mut Context<LocaleShell>,
 ) {
-    let value = match mode {
-        BoardViewMode::Kanban => "kanban",
-        BoardViewMode::Workspace => "workspace",
-    };
+    let value = mode.setting_value();
     if let Some(runtime) = cx.global::<AppServices>().runtime()
         && let Err(error) = runtime
             .app_settings()
@@ -458,6 +456,7 @@ pub(crate) fn global_dialog_layer(
     _theme: &ThemeTokens,
     viewport: gpui_kit::Size<gpui_kit::Pixels>,
     id: &'static str,
+    centered: bool,
     on_close: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     panel: impl IntoElement,
 ) -> AnyElement {
@@ -470,24 +469,29 @@ pub(crate) fn global_dialog_layer(
         .on_click(on_close);
     deferred(
         anchored().position(point(px(0.0), px(0.0))).child(
-            div()
-                .occlude()
-                .relative()
-                .w(viewport.width)
-                .h(viewport.height)
-                .flex()
-                .items_start()
-                .justify_center()
-                .bg(Rgba {
-                    r: 0.0,
-                    g: 0.0,
-                    b: 0.0,
-                    a: 0.45,
-                })
-                .px(spacing(4.0))
-                .pt(px(DIALOG_TOP_OFFSET))
-                .child(backdrop)
-                .child(panel),
+            {
+                let layer = div()
+                    .occlude()
+                    .relative()
+                    .w(viewport.width)
+                    .h(viewport.height)
+                    .flex()
+                    .justify_center()
+                    .px(spacing(4.0))
+                    .bg(Rgba {
+                        r: 0.0,
+                        g: 0.0,
+                        b: 0.0,
+                        a: 0.56,
+                    });
+                if centered {
+                    layer.items_center()
+                } else {
+                    layer.items_start().pt(px(DIALOG_TOP_OFFSET))
+                }
+            }
+            .child(backdrop)
+            .child(panel),
         ),
     )
     .with_priority(GLOBAL_DIALOG_LAYER_PRIORITY)

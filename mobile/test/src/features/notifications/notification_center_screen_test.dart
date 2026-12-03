@@ -106,6 +106,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('알림 n1'), findsOneWidget);
     expect(find.text('알림 read'), findsNothing);
+    await tester.ensureVisible(find.byTooltip('읽음 처리'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('읽음 처리'));
     await tester.pumpAndSettle();
     expect(find.text('읽지 않은 알림이 없습니다.'), findsOneWidget);
@@ -181,6 +183,8 @@ void main() {
     await _openInbox(tester, client);
     expect(find.textContaining('알림을 불러오지 못했습니다'), findsOneWidget);
     client.onFetch = null;
+    await tester.ensureVisible(find.text('다시 시도'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('다시 시도'));
     await tester.pumpAndSettle();
     expect(find.text('알림 n1'), findsOneWidget);
@@ -191,6 +195,8 @@ void main() {
     client.notificationsByConnection[_connectionId] = [inboxNotice()];
     client.onRead = () async => throw const DesktopRequestException(500);
     await _openInbox(tester, client);
+    await tester.ensureVisible(find.byTooltip('읽음 처리'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('읽음 처리'));
     await tester.pumpAndSettle();
     expect(find.text('읽음 처리하지 못했습니다. 다시 시도해 주세요.'), findsOneWidget);
