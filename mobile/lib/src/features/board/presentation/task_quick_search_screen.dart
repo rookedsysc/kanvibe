@@ -84,7 +84,11 @@ class _TaskQuickSearchScreenState extends ConsumerState<TaskQuickSearchScreen> {
       },
     );
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('전체 태스크 검색'))),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: Text(context.tr('전체 태스크 검색')),
+        actions: const [CloseButton()],
+      ),
       body: SafeArea(
         child: Column(
           children: [
