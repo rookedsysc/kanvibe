@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import select
 import subprocess
 import sys
 import tempfile
@@ -127,4 +128,69 @@ finally:
     if native('source')!=initial_source:
         subprocess.run([helper,'select-source',initial_source],check=False,timeout=5)
     write()
-if not all(t['status']=='closed' for t in result['tests']):sys.exit(1)
+
+def check_rebinding():
+    case = result['returnBinding'] = {'status': 'starting'}
+    custom = build_fixture(work/'rebound', 'full', {
+        'ui_language': 'ko',
+        'shortcut_bindings': json.dumps({'terminalWindowClose': 'Mod+Alt+Enter'}),
+    })
+    socket = work/'rekey.sock'
+    args = [str(bundle/'MacOS/kanvibe'), '--qa-harness', '--platform', 'mac',
+            '--data-dir', custom['appdata'], '--fixture-root', custom['root'],
+            '--control-socket', str(socket), '--window-size', '1050x700', '--route', '/ko/settings/shortcuts']
+    with (work/'rebind.log').open('w') as log, subprocess.Popen(args, env=env, stdout=log, stderr=log) as app:
+        probe = None
+        try:
+            wait_for(socket.exists, 'shortcut settings did not start')
+            control = ControlClient(socket)
+            record = {'role':'button', 'name':'녹화', 'exact':True, 'nth':0}
+            control.send({'cmd':'wait_for','target':record,'timeout_ms':20000})
+            control.send({'cmd':'wait_idle'})
+            native('activate',app.pid)
+            def windows():return native('list',app.pid).split()
+            one = wait_for(windows,'missing settings window')
+            assert len(one) == 1,one
+            probe = subprocess.Popen([helper, 'watch-menu', str(app.pid)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            def read_item():
+                probe.stdin.write('read\n');probe.stdin.flush()
+                if not select.select([probe.stdout],[],[],5)[0]: raise RuntimeError('menu watcher timed out')
+                return json.loads(probe.stdout.readline())
+            def checkpoint(name, predicate):
+                def measured():
+                    value=read_item()
+                    case[name]=value
+                    write()
+                    return value if predicate(value) else None
+                return wait_for(measured, name+' incorrect menu state: '+str(case.get(name)))
+            def is_return(value):
+                return value['sameItem'] and value['modifiers']==2 and (value['codes']==[13] or value['glyph'] in (36,37))
+            checkpoint('initial',is_return)
+            control.send({'cmd':'click','target':record})
+            control.send({'cmd':'wait_idle'})
+            checkpoint('recording',lambda value: value['sameItem'] and not value['codes'] and value['glyph'] in (-1,0))
+            case['recordingCapture']=snap('rebound-recording',one[0])
+            native('key',53,'none')
+            checkpoint('restored',is_return)
+            native('key',45)
+            two=wait_for(lambda:windows() if len(windows())==2 else None,'second window did not open')
+            case['beforeWindowIDs']=two
+            case['beforeCapture']=snap('rebound-before',next(win for win in two if win not in one))
+            native('key',36,'command-option')
+            wait_for(lambda:windows()==one,'Cmd+Option+Return did not preserve the original window')
+            case['afterWindowIDs']=windows()
+            case['afterCapture']=snap('rebound-after',one[0])
+            case['status']='passed'
+        finally:
+            if probe is not None:
+                probe.stdin.close()
+                try:probe.wait(timeout=5)
+                except subprocess.TimeoutExpired:probe.kill();probe.wait()
+            app.terminate()
+            write()
+
+try:check_rebinding()
+except Exception as e:
+    result['returnBinding']['status']=str(e)
+    write()
+if not all(t['status']=='closed' for t in result['tests']) or result['returnBinding']['status']!='passed':sys.exit(1)

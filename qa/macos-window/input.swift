@@ -15,7 +15,43 @@ func inputID(_ source: TISInputSource) -> String {
     return Unmanaged<CFString>.fromOpaque(id).takeUnretainedValue() as String
 }
 
+func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
+    return value
+}
+
+func closeItem(_ pid: Int32) -> AXUIElement? {
+    let app = AXUIElementCreateApplication(pid)
+    guard let value = attribute(app, "AXMenuBar") else { return nil }
+    let bar = value as! AXUIElement
+    let children = attribute(bar, "AXChildren") as? [AXUIElement] ?? []
+    for child in children where attribute(child, "AXTitle") as? String == "Window" {
+        let menus = attribute(child, "AXChildren") as? [AXUIElement] ?? []
+        for menu in menus {
+            let items = attribute(menu, "AXChildren") as? [AXUIElement] ?? []
+            if let item = items.first(where: { attribute($0, "AXTitle") as? String == "Close Window" }) { return item }
+        }
+    }
+    return nil
+}
+
 switch args.first {
+case "watch-menu":
+    guard args.count == 2, let pid = Int32(args[1]), let original = closeItem(pid) else { fail("Window > Close Window not found") }
+    while readLine() != nil {
+        guard let current = closeItem(pid) else { fail("Close Window item disappeared") }
+        let key = attribute(current, "AXMenuItemCmdChar") as? String ?? ""
+        let state: [String:Any] = [
+            "codes": key.unicodeScalars.map { Int($0.value) },
+            "modifiers": (attribute(current, "AXMenuItemCmdModifiers") as? NSNumber)?.intValue ?? -1,
+            "glyph": (attribute(current, "AXMenuItemCmdGlyph") as? NSNumber)?.intValue ?? -1,
+            "sameItem": CFEqual(original, current)
+        ]
+        let json = try! JSONSerialization.data(withJSONObject: state)
+        FileHandle.standardOutput.write(json)
+        FileHandle.standardOutput.write(Data([10]))
+    }
 case "list":
     guard args.count == 2, let pid = Int(args[1]),
           let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String:Any]] else { fail("window list unavailable") }
@@ -57,10 +93,17 @@ case "select-source":
     let current = inputID(TISCopyCurrentKeyboardInputSource().takeRetainedValue())
     fail("TIS selection failed: enable \(enable), select \(select), current \(current)")
 case "key":
-    guard args.count == 2, let key = UInt16(args[1]), CGPreflightPostEventAccess() else { fail("native key-post permission unavailable") }
+    guard (2...3).contains(args.count), let key = UInt16(args[1]), CGPreflightPostEventAccess() else { fail("native key-post permission unavailable") }
+    let flags: CGEventFlags
+    switch args.count == 3 ? args[2] : "command-shift" {
+    case "command-option": flags = [.maskCommand, .maskAlternate]
+    case "none": flags = []
+    case "command-shift": flags = [.maskCommand, .maskShift]
+    default: fail("unknown native shortcut modifiers")
+    }
     for down in [true,false] {
         guard let event = CGEvent(keyboardEventSource:nil, virtualKey:key, keyDown:down) else { fail("key event unavailable") }
-        event.flags = [.maskCommand,.maskShift]
+        event.flags = flags
         event.post(tap:.cghidEventTap)
         usleep(35000)
     }
