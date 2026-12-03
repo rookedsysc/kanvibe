@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:kanvibe_mobile/src/features/ai_sessions/presentation/live_ai_sessions_screen.dart';
 
 import '../ai_accounts/ai_test_support.dart';
@@ -24,6 +25,31 @@ Map<String, dynamic> live() => {
   },
 };
 void main() {
+  testWidgets('세션 정렬은 최근 활동과 세션 상태 방향을 적용한다', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final client = AiStreamClient((_) async => aiResponse(live()));
+    await mountAi(tester, const LiveAiSessionsScreen(taskId: 'task-1'), client);
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('세션 정렬'));
+    await tap(find.byTooltip('정렬 기준 추가'));
+    expect(find.text('우선순위'), findsNothing);
+    await tap(find.text('최근 활동'));
+    expect(find.text('최신순'), findsOneWidget);
+    await tap(find.byTooltip('정렬 기준 추가'));
+    await tap(find.text('세션 상태'));
+    await tap(find.byTooltip('세션 상태 정렬 방향'));
+    await tap(find.text('대기 우선'));
+    await tap(find.text('적용'));
+    await tap(find.byTooltip('세션 정렬'));
+    expect(find.text('대기 우선'), findsOneWidget);
+    expect(find.text('최신순'), findsOneWidget);
+    await tap(find.byTooltip('닫기'));
+  });
+
   testWidgets('실행 목록·하위 작업과 window 선택을 표시한다', (tester) async {
     String? window;
     final client = AiStreamClient((_) async => aiResponse(live()));

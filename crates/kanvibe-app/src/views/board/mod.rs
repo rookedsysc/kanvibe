@@ -182,6 +182,7 @@ pub struct BoardView {
     is_done_dont_ask_checked: bool,
     open_popover: Option<HeaderPopover>,
     sort_draft: Option<BoardSortPreference>,
+    sort_menu: Option<header_popovers::SortMenu>,
     popover_highlight: usize,
     /// 프로젝트 필터 목록 스크롤(키보드로 고른 항목을 보이게 굴린다)
     project_options_scroll: ScrollHandle,
@@ -294,6 +295,7 @@ impl BoardView {
             is_done_dont_ask_checked: false,
             open_popover: None,
             sort_draft: None,
+            sort_menu: None,
             popover_highlight: 0,
             project_options_scroll: ScrollHandle::new(),
             is_popover_keyboard_navigated: false,
