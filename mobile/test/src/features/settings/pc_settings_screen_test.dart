@@ -46,6 +46,9 @@ class _PcSettingsClient extends AiStreamClient {
 
 void main() {
   testWidgets('설정에서 세션별 터미널 콤보를 편집한다', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     FlutterSecureStorage.setMockInitialValues({});
     final client = _PcSettingsClient(
       (_) async => aiResponse({'success': true, 'settings': pcSettings()}),
@@ -60,6 +63,13 @@ void main() {
     await tester.tap(find.text('콤보 추가'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('nav-settings')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('settings-combos-back')));
+    await tester.pumpAndSettle();
+    expect(find.text('입력 바 미리보기'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('settings-index-back')));
+    await tester.pumpAndSettle();
+    expect(category, findsOneWidget);
   });
 
   testWidgets(

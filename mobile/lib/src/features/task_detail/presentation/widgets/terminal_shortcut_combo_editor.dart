@@ -13,10 +13,16 @@ import '../../domain/terminal_shortcut.dart';
 /// 위에서 특수 키(보조 키 포함)를 여러 개 고르고, 아래 입력란에 일반 키를 여러 글자 친다.
 /// 고른 키는 모두 한 번에 누르는 조합이 되며, 저장하면 완성된 콤보를 돌려준다.
 class TerminalShortcutComboEditor extends StatefulWidget {
-  const TerminalShortcutComboEditor({this.combo, this.onDelete, super.key});
+  const TerminalShortcutComboEditor({
+    this.combo,
+    this.onDelete,
+    this.appBar,
+    super.key,
+  });
 
   final TerminalShortcut? combo;
   final VoidCallback? onDelete;
+  final PreferredSizeWidget? appBar;
 
   @override
   State<TerminalShortcutComboEditor> createState() =>
@@ -94,10 +100,12 @@ class _TerminalShortcutComboEditorState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      toolbarHeight: 44,
-      leading: BackButton(onPressed: () => Navigator.pop(context)),
-    ),
+    appBar:
+        widget.appBar ??
+        AppBar(
+          toolbarHeight: 44,
+          leading: BackButton(onPressed: () => Navigator.pop(context)),
+        ),
     body: Column(
       children: [
         Padding(

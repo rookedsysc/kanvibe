@@ -236,22 +236,59 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
     navigator.push(
       MaterialPageRoute<void>(
         builder: (routeContext) => Scaffold(
-          appBar: AppBar(
-            automaticallyImplyLeading: false,
-            toolbarHeight: 44,
-            titleSpacing: 6,
-            title: TextButton.icon(
-              key: const ValueKey('settings-index-back'),
-              icon: const Icon(Icons.arrow_back_ios_new, size: 16),
-              label: Text(routeContext.tr('설정')),
-              onPressed: () => Navigator.of(routeContext).pop(),
-            ),
+          drawer: category == _Category.shortcuts
+              ? const MobileProjectDrawer()
+              : null,
+          appBar: _categoryHeader(
+            routeContext,
+            '설정',
+            key: const ValueKey('settings-index-back'),
+            showShellActions: category == _Category.shortcuts,
           ),
-          body: _categoryNavigator(category),
+          body: category == _Category.shortcuts
+              ? TerminalShortcutSettingsPage(
+                  sessionType: SessionType.tmux,
+                  fromSettings: true,
+                  editorAppBar: (context) => _categoryHeader(
+                    context,
+                    '터미널 콤보',
+                    key: const ValueKey('settings-combos-back'),
+                    showShellActions: true,
+                  ),
+                )
+              : _categoryNavigator(category),
         ),
       ),
     );
   }
+
+  AppBar _categoryHeader(
+    BuildContext context,
+    String label, {
+    required Key key,
+    required bool showShellActions,
+  }) => AppBar(
+    automaticallyImplyLeading: showShellActions,
+    toolbarHeight: 44,
+    titleSpacing: 6,
+    title: TextButton.icon(
+      key: key,
+      icon: const Icon(Icons.arrow_back_ios_new, size: 16),
+      label: Text(context.tr(label), overflow: TextOverflow.ellipsis),
+      onPressed: () => Navigator.of(context).pop(),
+    ),
+    actions: showShellActions
+        ? [
+            IconButton(
+              tooltip: context.tr('커맨드 팔레트'),
+              icon: const Icon(Icons.search, size: 18),
+              onPressed: _commands,
+            ),
+            const NotificationCenterButton(),
+            const HeaderUsageIndicators(),
+          ]
+        : null,
+  );
 
   Widget _categoryNavigator(_Category category) {
     final navigator = navigators[category]!;

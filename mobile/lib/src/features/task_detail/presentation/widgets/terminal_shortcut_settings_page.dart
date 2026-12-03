@@ -21,11 +21,13 @@ class TerminalShortcutSettingsPage extends ConsumerStatefulWidget {
   const TerminalShortcutSettingsPage({
     required this.sessionType,
     this.fromSettings = false,
+    this.editorAppBar,
     super.key,
   });
 
   final SessionType sessionType;
   final bool fromSettings;
+  final PreferredSizeWidget Function(BuildContext)? editorAppBar;
 
   @override
   ConsumerState<TerminalShortcutSettingsPage> createState() =>
@@ -78,7 +80,8 @@ class _TerminalShortcutSettingsPageState
   Future<void> _editCombo([TerminalShortcut? existing]) async {
     final combo = await Navigator.of(context).push<TerminalShortcut>(
       MaterialPageRoute(
-        builder: (_) => TerminalShortcutComboEditor(
+        builder: (context) => TerminalShortcutComboEditor(
+          appBar: widget.editorAppBar?.call(context),
           combo: existing,
           onDelete: existing == null ? null : () => _deleteShortcut(existing),
         ),
