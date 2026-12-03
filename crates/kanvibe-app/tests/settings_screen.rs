@@ -11,7 +11,7 @@ use kanvibe_app::qa::options::{DEFAULT_WINDOW_SIZE, LaunchOptions, QaOptions};
 use kanvibe_app::qa::targets::{QaTargetRegistry, TargetQuery};
 use kanvibe_app::routes::{RouteResolution, resolve_route_path};
 use kanvibe_app::services::AppServices;
-use kanvibe_app::theme::{ThemeMode, ThemePreference, ThemeTokens, spacing};
+use kanvibe_app::theme::{ThemeMode, ThemePreference, ThemeTokens};
 use kanvibe_app::views::settings::form::{
     BackgroundSyncPreferences, NotificationPreferences, SettingChange, SettingKey, SettingsForm,
     SettingsValues, toggle_notification_status,
@@ -170,7 +170,7 @@ fn failed_settings_load_shows_reason_and_retry_reloads(cx: &mut TestAppContext) 
     cx.run_until_parked();
     draw(cx);
     assert!(view.read_with(cx, |view, _| view.form().is_some()));
-    assert!(is_shown(cx, json!({"text": "사이드바 기본 접기"})));
+    assert!(!is_shown(cx, json!({"text": "사이드바 기본 접기"})));
 }
 
 #[gpui::test]
@@ -190,7 +190,7 @@ fn failed_refresh_keeps_loaded_settings_and_shows_the_banner(cx: &mut TestAppCon
         cx,
         json!({"text": "최신 데이터를 불러오지 못해 이전 데이터를 표시합니다: Error invoking remote method 'kanvibe:invoke': Error: database is locked"})
     ));
-    assert!(is_shown(cx, json!({"text": "사이드바 기본 접기"})));
+    assert!(!is_shown(cx, json!({"text": "사이드바 기본 접기"})));
 }
 
 #[gpui::test]
@@ -273,18 +273,16 @@ fn vim_mode_toggle_updates_the_screen_and_storage(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn mac_desktop_moves_the_board_link_below_the_titlebar_buttons() {
-    assert_eq!(aside_top_padding(true, true), spacing(16.0));
-    assert_eq!(aside_top_padding(true, false), spacing(16.0));
-    assert_eq!(aside_top_padding(false, true), spacing(6.0));
-    assert_eq!(aside_top_padding(false, false), spacing(4.0));
+fn settings_navigation_starts_below_the_shared_titlebar() {
+    assert_eq!(aside_top_padding(true), gpui_kit::px(10.));
+    assert_eq!(aside_top_padding(false), gpui_kit::px(1.));
 }
 
 #[gpui::test]
 fn settings_page_does_not_render_project_scan_or_project_list(cx: &mut TestAppContext) {
     let _data_dir = init_app_with_database(cx);
     let (_view, cx) = open_settings(cx);
-    assert!(is_shown(cx, json!({"text": "사이드바 기본 접기"})));
+    assert!(!is_shown(cx, json!({"text": "사이드바 기본 접기"})));
     assert!(!is_shown(cx, json!({"text": "프로젝트 스캔"})));
     assert!(!is_shown(cx, json!({"text": "등록된 프로젝트"})));
 }
@@ -396,6 +394,16 @@ fn interval_saves_run_one_after_another_and_end_with_the_latest() {
 fn failed_vim_mode_save_restores_the_value_and_offers_retry(cx: &mut TestAppContext) {
     let _data_dir = init_app_with_database(cx);
     let (view, cx) = open_settings(cx);
+    let target = TargetQuery::ExactText("키보드".into());
+    let category = cx
+        .update(|window, cx| {
+            cx.global::<QaTargetRegistry>()
+                .find(window.window_handle().window_id(), &target)
+        })
+        .unwrap();
+    cx.simulate_click(category.center(), gpui_kit::Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
     add_fault(
         cx,
         json!({"target": "appSettings.setVimModeEnabled", "mode": "fail", "message": "database is locked"}),

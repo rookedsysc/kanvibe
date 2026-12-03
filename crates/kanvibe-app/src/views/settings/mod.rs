@@ -1,5 +1,5 @@
 //! `/:locale/settings` 설정 화면(TS `SettingsRoute` + `ProjectSettings variant="page"`).
-//! 왼쪽 섹션 nav(240px)와 오른쪽 설정 본문으로 나뉘고, 창 폭이 1024px(`lg`)보다 좁으면 nav가 위쪽 가로 줄로 바뀐다.
+//! 데스크톱에서는 187px 범주 탐색과 설정 본문을 나란히 표시한다. 760px 이하에서는 범주를 가로로 탐색한다.
 //! 모든 값은 AppSettings에 TS와 같은 키·형식으로 저장한다. 저장은 화면 값을 먼저 바꾸고, 실패하면 그 항목만 되돌린 뒤
 //! 그 아래에 사유와 재시도를 남긴다.
 //!
@@ -66,7 +66,8 @@ pub struct SettingsView {
     pending_interval_text: bool,
     pane_chat: PaneChatPreference,
     scroll_handle: ScrollHandle,
-    section_positions: page::SectionPositions,
+    category: &'static str,
+    _sync_watch: Subscription,
     _load_task: Option<Task<()>>,
     _requests: Vec<Task<()>>,
     _refresh_subscription: Option<Subscription>,
@@ -74,6 +75,7 @@ pub struct SettingsView {
 
 impl SettingsView {
     pub fn new(screen: ScreenContext, cx: &mut Context<Self>) -> Self {
+        let sync = crate::views::locale_shell::background_sync::background_sync_store(cx);
         let mut view = Self {
             screen,
             is_title_set: false,
@@ -83,7 +85,8 @@ impl SettingsView {
             pending_interval_text: false,
             pane_chat: PaneChatPreference::default(),
             scroll_handle: ScrollHandle::new(),
-            section_positions: page::SectionPositions::default(),
+            category: "general",
+            _sync_watch: cx.observe(&sync, |_, _, cx| cx.notify()),
             _load_task: None,
             _requests: Vec::new(),
             _refresh_subscription: subscribe_to_refresh(
@@ -94,6 +97,13 @@ impl SettingsView {
         };
         view.reload(cx);
         view
+    }
+
+    pub(crate) fn select_category(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        self.category = id;
+        self.scroll_handle
+            .set_offset(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.)));
+        cx.notify();
     }
 
     /// 화면이 그리는 설정 값과 저장 상태. 첫 조회 전에는 `None`

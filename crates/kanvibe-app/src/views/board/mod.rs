@@ -157,7 +157,7 @@ pub(crate) enum HeaderPopover {
 
 pub struct BoardView {
     screen: ScreenContext,
-    task_content: Option<Entity<crate::views::task_detail::TaskDetailView>>,
+    route_content: Option<gpui_kit::AnyView>,
     services: Option<Arc<BoardServices>>,
     view_mode: BoardViewMode,
     sidebar_folded: bool,
@@ -211,6 +211,7 @@ pub struct BoardView {
     workspace_terminal_focus: FocusHandle,
     workspace_terminal: workspace::WorkspaceTerminal,
     is_registry_open: bool,
+    registry_returns_to_settings: bool,
     registry_search: Entity<BoardTextField>,
     registry_path: Entity<BoardTextField>,
     registry: registry_actions::RegistryState,
@@ -234,13 +235,13 @@ pub struct BoardView {
 }
 
 impl BoardView {
-    pub(crate) fn for_task(
+    pub(crate) fn for_route(
         screen: ScreenContext,
-        detail: Entity<crate::views::task_detail::TaskDetailView>,
+        content: gpui_kit::AnyView,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut shell = Self::new(screen, cx);
-        shell.task_content = Some(detail);
+        shell.route_content = Some(content);
         shell
     }
 
@@ -268,7 +269,7 @@ impl BoardView {
         };
         let mut view = Self {
             screen,
-            task_content: None,
+            route_content: None,
             services,
             view_mode,
             sidebar_folded: false,
@@ -314,6 +315,7 @@ impl BoardView {
             workspace_terminal_focus: cx.focus_handle(),
             workspace_terminal: workspace::WorkspaceTerminal::default(),
             is_registry_open: false,
+            registry_returns_to_settings: false,
             registry_search,
             registry_path,
             registry: Default::default(),
@@ -796,9 +798,36 @@ pub(crate) fn inline_load_error(
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.subscribe_text_fields(window, cx);
-        if let Some(detail) = self.task_content.clone() {
+        if let Some(detail) = self.route_content.clone() {
             let theme = *cx.global::<ThemeTokens>();
-            let shell = self.render_shell(detail.into_any_element(), window, cx);
+            use crate::routes::AppRoute;
+            use crate::views::settings::page::{WIDE_LAYOUT_MIN_WIDTH, render_category_nav};
+            let category = match self.screen.route.route {
+                AppRoute::ShortcutSettings => Some("keyboard"),
+                AppRoute::AiAccounts => Some("accounts"),
+                AppRoute::PaneLayout => Some("layout"),
+                _ => None,
+            };
+            let content = if let Some(category) = category {
+                let wide = f32::from(window.viewport_size().width) >= WIDE_LAYOUT_MIN_WIDTH;
+                let settings = kanvibe_domain::i18n::Translator::new(self.locale(), "settings");
+                let nav = render_category_nav(
+                    &settings,
+                    category,
+                    &theme,
+                    wide,
+                    |this: &mut Self, id, cx| this.screen.navigator.open_settings_category(id, cx),
+                    cx,
+                );
+                let page = div().size_full().flex();
+                let page = if wide { page } else { page.flex_col() };
+                page.child(nav)
+                    .child(div().flex_1().min_h_0().min_w_0().child(detail))
+                    .into_any_element()
+            } else {
+                detail.into_any_element()
+            };
+            let shell = self.render_shell(content, window, cx);
             return div()
                 .id("task-window-shell")
                 .relative()
@@ -808,6 +837,20 @@ impl Render for BoardView {
                 .into_any_element();
         }
         self.claim_initial_focus(window, cx);
+        if query_value(&self.screen.route.search, "manageProjects") == Some("1") {
+            let remaining = self
+                .screen
+                .route
+                .search
+                .trim_start_matches('?')
+                .split('&')
+                .filter(|pair| pair.split('=').next() != Some("manageProjects"))
+                .collect::<Vec<_>>()
+                .join("&");
+            self.replace_board_search(remaining, cx);
+            self.registry_returns_to_settings = true;
+            self.open_project_registry(window, cx);
+        }
         self.restore_task_kind_session(window, cx);
         self.ensure_board_polls(window, cx);
         let theme = *cx.global::<ThemeTokens>();
