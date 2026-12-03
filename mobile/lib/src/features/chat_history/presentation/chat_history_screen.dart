@@ -492,7 +492,9 @@ class ChatMessagesScreen extends StatelessWidget {
     );
     return embedded
         ? Material(
-            color: Theme.of(context).scaffoldBackgroundColor,
+            color: Theme.of(context).brightness == Brightness.dark
+                ? AppColors.taskDockBackground
+                : context.colors.bgPage,
             child: body,
           )
         : Scaffold(

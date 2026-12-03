@@ -349,7 +349,9 @@ class _PaneChatComposerState extends ConsumerState<PaneChatComposer> {
       margin: const EdgeInsets.fromLTRB(8, 4, 8, 9),
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
       decoration: BoxDecoration(
-        color: Theme.of(context).scaffoldBackgroundColor,
+        color: Theme.of(context).brightness == Brightness.dark
+            ? AppColors.taskDockBackground
+            : context.colors.bgPage,
         border: Border.all(color: context.colors.borderStrong),
         borderRadius: BorderRadius.circular(14),
       ),
