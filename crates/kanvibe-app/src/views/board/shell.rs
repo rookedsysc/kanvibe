@@ -437,6 +437,11 @@ impl BoardView {
                             && window.viewport_size().width
                                 >= px(super::workspace::LIST_SPLIT_WIDTH))
                         .then(|| {
+                            let action = shell.translate(if self.workspace.rail_folded {
+                                "showList"
+                            } else {
+                                "hideList"
+                            });
                             div()
                                 .id("workspace-rail-toggle")
                                 .relative()
@@ -447,11 +452,16 @@ impl BoardView {
                                 .justify_center()
                                 .child(
                                     svg()
-                                        .path("icons/panel-left.svg")
+                                        .path(if self.workspace.rail_folded {
+                                            "icons/panel-left-open.svg"
+                                        } else {
+                                            "icons/panel-left-close.svg"
+                                        })
                                         .size(px(14.))
                                         .text_color(theme.text.secondary),
                                 )
-                                .child(qa_button_layer(&shell.translate("listRail"), ""))
+                                .child(qa_button_layer(&shell.translate("listRail"), &action))
+                                .tooltip(crate::components::tooltip::text_tooltip(action))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.workspace.rail_folded = !this.workspace.rail_folded;
                                     cx.notify();

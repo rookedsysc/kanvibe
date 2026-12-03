@@ -135,6 +135,8 @@
     "statusFilterLabel": "Task status",
     "allTasksLabel": "All tasks",
     "shell": {
+      "showList": "Show task list",
+      "hideList": "Hide task list",
       "listRail": "Toggle task list",
       "kanban": "Kanban",
       "workspace": "List",

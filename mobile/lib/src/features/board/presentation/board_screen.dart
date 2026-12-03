@@ -347,12 +347,15 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                   titleSpace.maxWidth >= 120 &&
                   MediaQuery.sizeOf(context).width >=
                       AppSizes.tabletBreakpoint) ...[
-                IconButton(
-                  key: const ValueKey('list-rail-toggle'),
-                  tooltip: context.tr('작업 목록 접기 또는 펼치기'),
-                  isSelected: !_railFolded,
-                  onPressed: () => setState(() => _railFolded = !_railFolded),
-                  icon: const Icon(Icons.view_sidebar_outlined, size: 17),
+                Semantics(
+                  expanded: !_railFolded,
+                  child: IconButton(
+                    key: const ValueKey('list-rail-toggle'),
+                    tooltip: context.tr('작업 목록 접기 또는 펼치기'),
+                    isSelected: !_railFolded,
+                    onPressed: () => setState(() => _railFolded = !_railFolded),
+                    icon: const Icon(Icons.view_sidebar_outlined, size: 17),
+                  ),
                 ),
                 if (filteredBoard.value case final snapshot?)
                   if (_listSelection(snapshot) case final selected?)
