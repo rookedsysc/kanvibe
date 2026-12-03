@@ -75,6 +75,8 @@ class TaskCreationService {
     required String description,
     String? priority,
     String? sessionType,
+    String? status,
+    String? title,
     String? existingTaskId,
     void Function()? onConfirming,
   }) async {
@@ -116,6 +118,8 @@ class TaskCreationService {
               description: description,
               priority: priority,
               sessionType: sessionType,
+              status: status,
+              title: title,
             );
       }
     } on TimeoutException {

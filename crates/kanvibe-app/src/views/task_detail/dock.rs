@@ -22,6 +22,7 @@ const ICON_SIZE: f32 = 14.0;
 
 /// dock이 그리는 데 필요한 값
 pub struct DockModel<'a> {
+    pub show_back: bool,
     pub entries: &'a [DockEntry],
     pub bindings: &'a ShortcutBindings,
     pub platform: ShortcutPlatform,
@@ -97,7 +98,8 @@ pub fn render_dock(
         .entries
         .iter()
         .map(|entry| render_dock_entry(theme, entry, model, on_action.clone()));
-    bar.child(back.flex_none()).children(entries)
+    bar.children(model.show_back.then(|| back.flex_none()))
+        .children(entries)
 }
 
 fn click(
@@ -230,6 +232,7 @@ mod tests {
             let dock = render_dock(
                 &ThemeTokens::for_mode(ThemeMode::Dark),
                 &DockModel {
+                    show_back: true,
                     entries: &entries,
                     bindings: &ShortcutBindings::defaults(),
                     platform: ShortcutPlatform::Mac,

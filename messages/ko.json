@@ -135,6 +135,7 @@
     "statusFilterLabel": "작업 상태",
     "allTasksLabel": "전체 작업",
     "shell": {
+      "listRail": "작업 목록 접기 또는 펼치기",
       "kanban": "칸반",
       "workspace": "리스트",
       "sessions": "에이전트 세션",
@@ -218,6 +219,16 @@
     "loadingMore": "불러오는 중..."
   },
   "task": {
+    "updated": "수정",
+    "cardStatus": {
+      "todo": "할 일",
+      "progress": "진행 중",
+      "pending": "대기 중",
+      "review": "검토 중",
+      "done": "완료"
+    },
+    "name": "작업 이름",
+    "statusLabel": "상태",
     "descriptionLabel": "설명",
     "descriptionPlaceholder": "작업 설명 (선택)",
     "project": "프로젝트",

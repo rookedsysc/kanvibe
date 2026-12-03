@@ -134,6 +134,7 @@
     "statusFilterLabel": "任务状态",
     "allTasksLabel": "全部任务",
     "shell": {
+      "listRail": "折叠或展开任务列表",
       "kanban": "看板",
       "workspace": "列表",
       "sessions": "智能体会话",
@@ -217,6 +218,16 @@
     "loadingMore": "加载中..."
   },
   "task": {
+    "updated": "更新",
+    "cardStatus": {
+      "todo": "待办",
+      "progress": "进行中",
+      "pending": "等待中",
+      "review": "审核中",
+      "done": "完成"
+    },
+    "name": "任务名称",
+    "statusLabel": "状态",
     "descriptionLabel": "描述",
     "descriptionPlaceholder": "任务描述（可选）",
     "project": "项目",

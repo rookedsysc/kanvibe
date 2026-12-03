@@ -37,7 +37,7 @@ fn new_task_from_input(input: &CreateTaskInput) -> NewKanbanTask {
     NewKanbanTask {
         title: title.to_string(),
         description: to_owned(input.description.as_ref()),
-        status: TaskStatus::Todo,
+        status: input.status.unwrap_or(TaskStatus::Todo),
         branch_name: to_owned(input.branch_name.as_ref()),
         worktree_path: None,
         session_type: input.session_type,
