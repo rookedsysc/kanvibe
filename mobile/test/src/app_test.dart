@@ -186,7 +186,7 @@ void main() {
     for (final tab in ['kanban', 'list', 'sessions', 'settings']) {
       expect(find.byKey(ValueKey('nav-$tab')).hitTestable(), findsOneWidget);
     }
-    await tester.pageBack();
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(DesktopConnectionsScreen), findsOneWidget);
     await tester.tap(find.text('PC 추가'));
