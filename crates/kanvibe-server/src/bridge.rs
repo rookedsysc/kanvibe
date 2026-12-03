@@ -157,6 +157,13 @@ pub enum FeatureCall {
         project_id: String,
         branch: Option<String>,
     },
+    RegisterProject {
+        body: Value,
+    },
+    EditProject {
+        project_id: String,
+        body: Value,
+    },
     DeleteProject {
         project_id: String,
     },

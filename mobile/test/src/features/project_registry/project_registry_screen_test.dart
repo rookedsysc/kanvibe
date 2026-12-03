@@ -72,10 +72,16 @@ void main() {
     await tester.tap(find.text('상위 폴더'));
     await tester.pumpAndSettle();
     expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('project-path')))
+          .controller!
+          .text,
       '~',
     );
-    await tester.enterText(find.byType(TextField), '/workspace/');
+    await tester.enterText(
+      find.byKey(const ValueKey('project-path')),
+      '/workspace/',
+    );
     await tester.tap(find.text('경로 열기'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('project-scan')));
@@ -89,14 +95,19 @@ void main() {
     await openRegistry(tester, client);
     expect(find.textContaining('폴더를 열 수 없습니다'), findsOneWidget);
     expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      tester
+          .widget<TextButton>(find.byKey(const ValueKey('project-scan')))
+          .onPressed,
       isNull,
     );
     client.directoryError = null;
     await tester.tap(find.text('다시 시도'));
     await tester.pumpAndSettle();
     expect(find.text('Documents'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'relative');
+    await tester.enterText(
+      find.byKey(const ValueKey('project-path')),
+      'relative',
+    );
     await tester.tap(find.text('경로 열기'));
     await tester.pumpAndSettle();
     expect(find.textContaining('절대 경로 또는 ~/'), findsOneWidget);
@@ -113,20 +124,27 @@ void main() {
   testWidgets('같은 폴더의 끝 슬래시를 정규화해도 등록 버튼이 다시 활성화된다', (tester) async {
     final client = FakeDesktopClient();
     await openRegistry(tester, client);
-    await tester.enterText(find.byType(TextField), '~/');
+    await tester.enterText(find.byKey(const ValueKey('project-path')), '~/');
     await tester.pump();
     expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      tester
+          .widget<TextButton>(find.byKey(const ValueKey('project-scan')))
+          .onPressed,
       isNull,
     );
     await tester.tap(find.text('경로 열기'));
     await tester.pumpAndSettle();
     expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('project-path')))
+          .controller!
+          .text,
       '~',
     );
     expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      tester
+          .widget<TextButton>(find.byKey(const ValueKey('project-scan')))
+          .onPressed,
       isNotNull,
     );
     await tester.tap(find.byKey(const ValueKey('project-scan')));
@@ -154,14 +172,20 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(find.byType(TextField));
-    await tester.enterText(find.byType(TextField), '/workspace');
+    await tester.ensureVisible(find.byKey(const ValueKey('project-path')));
+    await tester.enterText(
+      find.byKey(const ValueKey('project-path')),
+      '/workspace',
+    );
     await tester.ensureVisible(find.text('경로 열기'));
     await tester.tap(find.text('경로 열기'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('project-path')))
+          .controller!
+          .text,
       '/workspace',
     );
   });
@@ -172,7 +196,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('project-scan')));
     await tester.pump();
     expect(find.text('프로젝트 등록 중…'), findsOneWidget);
-    expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('project-path')))
+          .enabled,
+      isFalse,
+    );
     await tester.tap(find.byKey(const ValueKey('project-scan')));
     await tester.pump();
     expect(client.scannedPaths, ['~']);

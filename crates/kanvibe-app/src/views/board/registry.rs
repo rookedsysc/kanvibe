@@ -46,12 +46,15 @@ pub(super) fn registry_count_label(matched: usize, total: usize, query: &str) ->
 impl BoardView {
     pub(super) fn open_project_registry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.is_registry_open = true;
+        self.registry_editor = None;
         // TS는 닫힌 대화상자를 내리므로 다시 열면 상태가 새로 시작한다
         self.registry = RegistryState {
             generation: self.registry.generation + 1,
             ..RegistryState::default()
         };
         let input = self.registry.folder.input.clone();
+        self.registry_name
+            .update(cx, |field, cx| field.set_text("", cx));
         self.registry_path
             .update(cx, |field, cx| field.set_text(input, cx));
         self.registry_search
@@ -256,6 +259,30 @@ impl BoardView {
             (!ssh_hosts.is_empty()).then(|| self.render_host_select(theme, common, ssh_hosts, cx));
         let is_pending = self.registry.scan.is_pending;
         let scan_label = labels.translate(if is_pending { "scanning" } else { "scanButton" });
+        let name = self.registry_name.read(cx).text().trim();
+        let enabled = !is_pending
+            && !name.is_empty()
+            && name.chars().count() <= 48
+            && !self.registry.folder.submitted_path().is_empty();
+        let register_label = labels.translate("registryEditor.register");
+        let mut register = div()
+            .id("registry-register")
+            .relative()
+            .rounded(radius::MD)
+            .bg(theme.brand.primary)
+            .text_color(theme.text.inverse)
+            .flex()
+            .justify_center()
+            .p(spacing(2.0))
+            .child(register_label.clone())
+            .child(qa_button_layer(&register_label, &register_label));
+        if enabled {
+            register = register
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| this.register_selected_project(cx)));
+        } else {
+            register = register.opacity(0.5);
+        }
         let hover_background = theme.brand.hover;
         let mut scan_button = div()
             .id("registry-scan")
@@ -289,6 +316,14 @@ impl BoardView {
             .p(spacing(3.0))
             .children(host_select)
             .child(self.render_folder_input(theme, labels, cx))
+            .child(
+                div()
+                    .h(px(32.))
+                    .border_1()
+                    .border_color(theme.border.default)
+                    .child(self.registry_name.clone()),
+            )
+            .child(register)
             .child(scan_button)
     }
 
@@ -693,8 +728,16 @@ impl BoardView {
                     .justify_between()
                     .gap(spacing(3.0))
                     .child(project_summary(theme, labels, project, icon))
-                    .child(delete_button),
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(6.0))
+                            .items_center()
+                            .child(self.edit_project_button(theme, labels, project, cx))
+                            .child(delete_button),
+                    ),
             )
+            .children(self.project_edit_form(theme, labels, &project.id, cx))
             .children(failure_banner)
             .into_any_element()
     }

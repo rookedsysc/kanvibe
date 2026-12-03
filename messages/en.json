@@ -244,6 +244,18 @@
     "delete": "Delete"
   },
   "settings": {
+    "registryEditor": {
+      "name": "Project name",
+      "register": "Register project",
+      "edit": "Edit",
+      "pick": "Choose icon",
+      "clear": "Remove icon",
+      "picked": "Icon selected",
+      "save": "Save",
+      "cancel": "Cancel",
+      "badIcon": "Check the image file.",
+      "saveError": "Could not save. Try again."
+    },
     "title": "Settings",
     "pageDescription": "Manage projects, appearance, notifications, and task creation defaults.",
     "appearanceSection": "Appearance",

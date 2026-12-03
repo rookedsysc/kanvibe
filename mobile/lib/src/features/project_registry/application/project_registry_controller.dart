@@ -121,7 +121,11 @@ class ProjectRegistryController extends Notifier<ProjectRegistryState> {
     await browse(index == 0 ? '/' : state.path.substring(0, index));
   }
 
-  Future<void> scan() async {
+  Future<void> scan() => _register(null);
+
+  Future<void> register(String name) => _register(name.trim());
+
+  Future<void> _register(String? name) async {
     final previous = state;
     if (previous.isBusy || !previous.hasDirectory) return;
     final generation = ++_requestGeneration;
@@ -134,12 +138,19 @@ class ProjectRegistryController extends Notifier<ProjectRegistryState> {
     );
     try {
       _requireCurrentConnection();
-      final result = await ref
-          .read(projectRegistryRepositoryProvider)
-          .scan(connection, previous.path, previous.sshHost);
+      final repository = ref.read(projectRegistryRepositoryProvider);
+      final result = name == null
+          ? await repository.scan(connection, previous.path, previous.sshHost)
+          : await repository.register(
+              connection,
+              previous.path,
+              previous.sshHost,
+              name,
+            );
       if (!_accepts(generation)) return;
       _requireCurrentConnection();
       ref.invalidate(boardProvider);
+      ref.invalidate(registeredProjectsProvider(connection));
       state = ProjectRegistryState(
         path: previous.path,
         sshHost: previous.sshHost,
@@ -165,6 +176,8 @@ class ProjectRegistryController extends Notifier<ProjectRegistryState> {
       if (error.statusCode == 404) return '프로젝트 등록을 사용하려면 데스크톱 앱을 업데이트해 주세요.';
       if (error.isUnauthorized) return 'PC 연결 인증이 만료되었습니다. PC를 다시 연결해 주세요.';
       if (error.statusCode == 400) {
+        if (error.message case final String reason when reason.isNotEmpty)
+          return reason;
         return '폴더를 열 수 없습니다. 경로와 PC의 접근 권한을 확인해 주세요.';
       }
     }

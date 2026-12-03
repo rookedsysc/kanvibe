@@ -20,6 +20,7 @@ mod polls;
 mod project_filter_session;
 mod registry;
 mod registry_actions;
+mod registry_editor;
 mod revision_tracked;
 pub(crate) mod services;
 mod snapshot_session;
@@ -208,6 +209,8 @@ pub struct BoardView {
     is_registry_open: bool,
     registry_search: Entity<BoardTextField>,
     registry_path: Entity<BoardTextField>,
+    registry_name: Entity<BoardTextField>,
+    registry_editor: Option<registry_editor::ProjectEditor>,
     registry: registry_actions::RegistryState,
     create_task: Option<Entity<crate::components::create_task::CreateTaskModal>>,
     /// 만드는 중에 닫은 모달. 결과를 받을 때까지 붙잡아 둔다
@@ -244,7 +247,7 @@ impl BoardView {
         };
         let (project_search, find_field, workspace_search) =
             Self::create_text_fields(screen.route.locale, cx);
-        let (registry_search, registry_path) =
+        let (registry_search, registry_path, registry_name) =
             Self::create_registry_fields(screen.route.locale, cx);
         let notification_center = {
             let locale = screen.route.locale;
@@ -298,6 +301,8 @@ impl BoardView {
             is_registry_open: false,
             registry_search,
             registry_path,
+            registry_name,
+            registry_editor: None,
             registry: Default::default(),
             create_task: None,
             background_create_tasks: Vec::new(),
@@ -416,7 +421,11 @@ impl BoardView {
     fn create_registry_fields(
         locale: Locale,
         cx: &mut Context<Self>,
-    ) -> (Entity<BoardTextField>, Entity<BoardTextField>) {
+    ) -> (
+        Entity<BoardTextField>,
+        Entity<BoardTextField>,
+        Entity<BoardTextField>,
+    ) {
         let theme = *cx.global::<ThemeTokens>();
         let colors = [theme.text.primary, theme.text.muted, theme.text.primary];
         let placeholder = Translator::new(locale, "settings").translate("projectSearchPlaceholder");
@@ -426,7 +435,14 @@ impl BoardView {
             field.set_text("~/", cx);
             field
         });
-        (search, path)
+        let name = cx.new(|cx| {
+            BoardTextField::new(
+                Translator::new(locale, "settings").translate("registryEditor.name"),
+                colors,
+                cx,
+            )
+        });
+        (search, path, name)
     }
 
     /// 입력칸 이벤트는 창이 있어야 포커스를 옮길 수 있어 첫 렌더에서 구독한다
@@ -438,6 +454,7 @@ impl BoardView {
         let find_field = self.find_field.clone();
         let registry_path = self.registry_path.clone();
         let registry_search = self.registry_search.clone();
+        let registry_name = self.registry_name.clone();
         let workspace_search = self.workspace_search.clone();
         let subscriptions = vec![
             cx.subscribe_in(
@@ -475,6 +492,7 @@ impl BoardView {
                     this.handle_registry_path_event(event, window, cx)
                 },
             ),
+            cx.subscribe(&registry_name, |_, _, _: &TextFieldEvent, cx| cx.notify()),
             cx.subscribe(&registry_search, |_, _, _: &TextFieldEvent, cx| cx.notify()),
             cx.subscribe_in(
                 &find_field,

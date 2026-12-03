@@ -224,3 +224,39 @@ fn icon_is_not_saved_again_when_the_project_was_deleted_meanwhile() {
     // 등록 직후 1회만 갱신되고, 반영되지 못한 아이콘으로 보드를 다시 갱신하지 않는다
     assert_eq!(harness.events.board_update_count(), 1);
 }
+
+#[test]
+fn editing_one_host_preserves_repository_ownership_and_rejects_duplicate_names_on_that_host() {
+    let h = Harness::new();
+    let a = h.project("repo", "/work/repo", Some("a"));
+    let b = h.project("repo", "/work/repo", Some("b"));
+    let task = h.root_task(&b, None);
+    h.project("taken", "/work/taken", Some("b"));
+    assert!(h.service.edit_project(&b.id, "taken", None).is_err());
+    let icon = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j3k0AAAAASUVORK5CYII=";
+    assert!(
+        h.service
+            .edit_project(&b.id, "registered", Some(icon))
+            .unwrap()
+    );
+    let saved = h.service.get_project_by_id(&b.id).unwrap().unwrap();
+    assert_eq!(saved.name, "registered");
+    assert_eq!(saved.icon_data_url.as_deref(), Some(icon));
+    assert_eq!(saved.ssh_host, b.ssh_host);
+    assert_eq!(saved.repo_path, b.repo_path);
+    assert_eq!(h.service.get_project_by_id(&a.id).unwrap().unwrap(), a);
+    assert_eq!(task.project_id.as_deref(), Some(b.id.as_str()));
+    assert!(
+        h.service
+            .edit_project(&b.id, "registered", Some(""))
+            .unwrap()
+    );
+    assert!(
+        h.service
+            .get_project_by_id(&b.id)
+            .unwrap()
+            .unwrap()
+            .icon_data_url
+            .is_none()
+    );
+}

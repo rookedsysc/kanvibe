@@ -890,6 +890,61 @@ impl BoardServices {
         )
     }
 
+    pub fn register_project(
+        self: &Arc<Self>,
+        name: String,
+        path: String,
+        host: Option<String>,
+        cx: &App,
+    ) -> Task<BoardServiceResult<ScanResult>> {
+        let arguments = json_arguments(&[&name, &path, host.as_deref().unwrap_or_default()]);
+        spawn_service_call(
+            self,
+            "project.registerProject",
+            &arguments,
+            cx,
+            move |services| {
+                let result = services
+                    .runtime
+                    .project()
+                    .register_project(&name, &path, host.as_deref())
+                    .map_err(service_failure)?;
+                let project = result.project.ok_or_else(|| {
+                    result
+                        .error
+                        .unwrap_or_else(|| "프로젝트를 등록하지 못했습니다".into())
+                })?;
+                Ok(ScanResult {
+                    registered: vec![project.name],
+                    ..Default::default()
+                })
+            },
+        )
+    }
+
+    pub fn edit_project(
+        self: &Arc<Self>,
+        id: String,
+        name: String,
+        icon: Option<String>,
+        cx: &App,
+    ) -> Task<BoardServiceResult<bool>> {
+        let arguments = json_arguments(&[&id, &name]);
+        spawn_service_call(
+            self,
+            "project.editProject",
+            &arguments,
+            cx,
+            move |services| {
+                services
+                    .runtime
+                    .project()
+                    .edit_project(&id, &name, icon.as_deref())
+                    .map_err(service_failure)
+            },
+        )
+    }
+
     /// 등록 프로젝트를 지운다(TS `project.deleteProject`)
     pub fn delete_project(
         self: &Arc<Self>,

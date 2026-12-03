@@ -1093,6 +1093,13 @@ const appTranslations = <String, (String, String)>{
     "Check the diagram source and dimensions.",
     "请检查图表源代码和尺寸。",
   ),
+  "프로젝트 편집": ("Edit project", "编辑项目"),
+  "프로젝트 이름": ("Project name", "项目名称"),
+  "아이콘 선택됨": ("Icon selected", "已选择图标"),
+  "아이콘 선택": ("Choose icon", "选择图标"),
+  "아이콘 제거": ("Remove icon", "移除图标"),
+  "작은 이미지 파일을 선택해 주세요.": ("Choose a smaller image.", "请选择较小的图片。"),
+  "데스크톱": ("Desktop", "桌面端"),
 };
 
 final englishTranslations = appTranslations.map(

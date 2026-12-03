@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/constants/app_sizes.dart';
 import '../../../common/network/desktop_connection.dart';
+import '../../../common/providers.dart';
 import '../application/project_registry_controller.dart';
 import '../application/registered_projects_controller.dart';
 import '../../../common/l10n/app_localizations.dart';
@@ -20,6 +21,85 @@ class ProjectRegistryScreen extends ConsumerStatefulWidget {
 }
 
 class _ProjectRegistryScreenState extends ConsumerState<ProjectRegistryScreen> {
+  late DesktopConnection _selected = widget.connection;
+  bool _switching = false;
+  bool _scanning = false;
+
+  Future<void> _select(DesktopConnection next) async {
+    if (_switching || _scanning || next.id == _selected.id) return;
+    setState(() => _switching = true);
+    FocusScope.of(context).unfocus();
+    try {
+      await ref.read(connectionControllerProvider.notifier).select(next.id);
+      if (!mounted) return;
+      final active = ref
+          .read(connectionControllerProvider)
+          .value
+          ?.activeConnection;
+      if (active?.id == next.id) setState(() => _selected = active!);
+    } finally {
+      if (mounted) setState(() => _switching = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final saved = ref.watch(connectionControllerProvider).value;
+    final desktops = saved?.connections ?? <DesktopConnection>[];
+    return _RegistryBrowser(
+      key: ValueKey((_selected.id, _selected.token)),
+      connection: _selected,
+      desktopPicker: desktops.length < 2
+          ? null
+          : DropdownButtonFormField<String>(
+              key: ValueKey(_selected.id),
+              initialValue: desktops.any((pc) => pc.id == _selected.id)
+                  ? _selected.id
+                  : null,
+              isExpanded: true,
+              decoration: InputDecoration(labelText: context.tr('데스크톱')),
+              items: [
+                for (final pc in desktops)
+                  DropdownMenuItem(
+                    value: pc.id,
+                    child: Text(
+                      pc.displayName,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: _switching || _scanning
+                  ? null
+                  : (id) {
+                      final next = saved?.find(id ?? '');
+                      if (next != null) _select(next);
+                    },
+            ),
+      switching: _switching,
+      onScanning: (scanning) => setState(() => _scanning = scanning),
+    );
+  }
+}
+
+class _RegistryBrowser extends ConsumerStatefulWidget {
+  const _RegistryBrowser({
+    required this.connection,
+    required this.desktopPicker,
+    required this.switching,
+    required this.onScanning,
+    super.key,
+  });
+  final DesktopConnection connection;
+  final Widget? desktopPicker;
+  final bool switching;
+  final ValueChanged<bool> onScanning;
+
+  @override
+  ConsumerState<_RegistryBrowser> createState() => _RegistryBrowserState();
+}
+
+class _RegistryBrowserState extends ConsumerState<_RegistryBrowser> {
+  final _nameController = TextEditingController();
   final _pathController = TextEditingController(text: '~');
 
   @override
@@ -36,6 +116,7 @@ class _ProjectRegistryScreenState extends ConsumerState<ProjectRegistryScreen> {
 
   @override
   void dispose() {
+    _nameController.dispose();
     _pathController.dispose();
     super.dispose();
   }
@@ -51,12 +132,23 @@ class _ProjectRegistryScreenState extends ConsumerState<ProjectRegistryScreen> {
   Widget build(BuildContext context) {
     final provider = projectRegistryProvider(widget.connection);
     final state = ref.watch(provider);
+    ref.listen(
+      provider.select((state) => state.isScanning),
+      (_, scanning) => widget.onScanning(scanning),
+    );
     final controller = ref.read(provider.notifier);
     final hosts = ref.watch(projectHostsProvider(widget.connection));
     ref.listen(provider.select((value) => (value.path, value.isLoading)), (
       _,
       selection,
     ) {
+      if (_pathController.text != selection.$1 ||
+          _nameController.text.isEmpty) {
+        _nameController.text =
+            selection.$1.startsWith('/') || selection.$1.startsWith('~/')
+            ? selection.$1.split('/').last
+            : '';
+      }
       _pathController.text = selection.$1;
     });
 
@@ -84,25 +176,52 @@ class _ProjectRegistryScreenState extends ConsumerState<ProjectRegistryScreen> {
         bottomNavigationBar: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(AppSizes.p16),
-            child: Semantics(
-              identifier: 'project-scan',
-              child: FilledButton.icon(
-                key: const ValueKey('project-scan'),
-                onPressed:
-                    state.isBusy ||
-                        !state.hasDirectory ||
-                        _pathController.text != state.path
-                    ? null
-                    : controller.scan,
-                icon: state.isScanning
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.create_new_folder_outlined),
-                label: Text(state.isScanning ? '프로젝트 등록 중…' : '이 폴더에서 프로젝트 등록'),
-              ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    identifier: 'project-scan',
+                    child: TextButton(
+                      key: const ValueKey('project-scan'),
+                      onPressed:
+                          widget.switching ||
+                              state.isBusy ||
+                              !state.hasDirectory ||
+                              _pathController.text != state.path
+                          ? null
+                          : controller.scan,
+                      child: Text(context.tr('이 폴더에서 프로젝트 등록')),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Semantics(
+                    identifier: 'project-register',
+                    child: FilledButton.icon(
+                      key: const ValueKey('project-register'),
+                      onPressed:
+                          widget.switching ||
+                              state.isBusy ||
+                              _nameController.text.trim().isEmpty ||
+                              !state.hasDirectory ||
+                              _pathController.text != state.path
+                          ? null
+                          : () => controller.register(_nameController.text),
+                      icon: state.isScanning
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.create_new_folder_outlined),
+                      label: Text(
+                        context.tr(state.isScanning ? '프로젝트 등록 중…' : '프로젝트 등록'),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -115,6 +234,10 @@ class _ProjectRegistryScreenState extends ConsumerState<ProjectRegistryScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (widget.desktopPicker case final picker?) ...[
+                        picker,
+                        const SizedBox(height: AppSizes.p12),
+                      ],
                       Text(
                         context.tr('{host}의 폴더', {
                           'host':
@@ -191,6 +314,16 @@ class _ProjectRegistryScreenState extends ConsumerState<ProjectRegistryScreen> {
                             child: Text(context.tr('경로 열기')),
                           ),
                         ],
+                      ),
+                      TextField(
+                        key: const ValueKey('project-name'),
+                        controller: _nameController,
+                        maxLength: 48,
+                        enabled: !state.isBusy && state.hasDirectory,
+                        decoration: InputDecoration(
+                          labelText: context.tr('프로젝트 이름'),
+                        ),
+                        onChanged: (_) => setState(() {}),
                       ),
                       if (state.failure != null) ...[
                         Text(

@@ -243,6 +243,18 @@
     "delete": "删除"
   },
   "settings": {
+    "registryEditor": {
+      "name": "项目名称",
+      "register": "注册项目",
+      "edit": "编辑",
+      "pick": "选择图标",
+      "clear": "移除图标",
+      "picked": "已选择图标",
+      "save": "保存",
+      "cancel": "取消",
+      "badIcon": "请检查图片文件。",
+      "saveError": "保存失败，请重试。"
+    },
     "title": "设置",
     "pageDescription": "管理项目、外观、通知和任务创建默认值。",
     "appearanceSection": "外观",

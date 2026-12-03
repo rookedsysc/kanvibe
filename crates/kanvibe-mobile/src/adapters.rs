@@ -39,7 +39,7 @@ use kanvibe_services::kanban::{
 use kanvibe_services::project::ports::{
     AiSessionAttachmentRequest, AiSessionDetailRequest, AiSessionListRequest,
 };
-use kanvibe_services::project::{ProjectService, ScanResult};
+use kanvibe_services::project::{ProjectRegistrationResult, ProjectService, ScanResult};
 use kanvibe_services::session_dependency::SessionDependencyService;
 use kanvibe_terminal::terminal_bridge::TerminalBridge;
 use kanvibe_terminal::terminal_tab_service::TerminalTabService;
@@ -213,12 +213,30 @@ impl ProjectCatalog for ProjectService {
         ProjectService::list_subdirectories(self, parent_path, ssh_host)
     }
 
+    fn register_project(
+        self: Arc<Self>,
+        name: &str,
+        path: &str,
+        ssh_host: Option<&str>,
+    ) -> ServiceResult<ProjectRegistrationResult> {
+        ProjectService::register_project(&self, name, path, ssh_host)
+    }
+
     fn scan_and_register_projects(
         &self,
         root_path: &str,
         ssh_host: Option<&str>,
     ) -> ServiceResult<ScanResult> {
         ProjectService::scan_and_register_projects(self, root_path, ssh_host)
+    }
+
+    fn edit_project(
+        &self,
+        project_id: &str,
+        name: &str,
+        icon: Option<&str>,
+    ) -> ServiceResult<bool> {
+        ProjectService::edit_project(self, project_id, name, icon)
     }
 
     fn delete_project(&self, project_id: &str) -> ServiceResult<bool> {

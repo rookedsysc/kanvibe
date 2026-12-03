@@ -23,7 +23,7 @@ pub struct RegistryNotice {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct ScanAction {
     pub is_pending: bool,
-    pub last_request: Option<(String, Option<String>)>,
+    pub last_request: Option<(String, Option<String>, Option<String>)>,
     pub failure: Option<String>,
     pub result: Option<ScanResult>,
 }
@@ -43,6 +43,7 @@ pub(super) struct RegistryState {
     pub delete: DeleteAction,
     pub notice: Option<RegistryNotice>,
     pub folder_request: Option<(String, Option<String>)>,
+    pub folder_revision: u64,
     /// 대화상자를 열 때마다 바뀐다. 닫았다 다시 연 대화상자는 이전 요청의 결과를 받지 않는다
     pub generation: u64,
 }
@@ -112,6 +113,14 @@ impl BoardView {
     /// 입력칸 글자를 폴더 검색 상태와 맞춘다(Tab·선택으로 경로가 바뀐 뒤)
     pub(super) fn sync_registry_path_field(&mut self, cx: &mut Context<Self>) {
         let input = self.registry.folder.input.clone();
+        let name = input
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .filter(|name| *name != "~")
+            .unwrap_or_default();
+        self.registry_name
+            .update(cx, |field, cx| field.set_text(name, cx));
         self.registry_path
             .update(cx, |field, cx| field.set_text(input, cx));
         self.request_folder_listing(cx);
@@ -128,6 +137,9 @@ impl BoardView {
         let Some(services) = self.services.clone() else {
             return;
         };
+        self.registry.folder_revision += 1;
+        let revision = self.registry.folder_revision;
+        let generation = self.registry.generation;
         self.registry.folder_request = Some(request.clone());
         let (parent_path, ssh_host) = request;
         let load = services.list_subdirectories(parent_path.clone(), ssh_host.clone(), cx);
@@ -135,9 +147,13 @@ impl BoardView {
             let result = load.await;
             let _ = this.update(cx, |this, cx| {
                 let request = (parent_path.clone(), ssh_host.clone());
-                if this.registry.folder_request.as_ref() == Some(&request) {
-                    this.registry.folder_request = None;
+                if this.registry.generation != generation
+                    || this.registry.folder_revision != revision
+                    || this.registry.folder_request.as_ref() != Some(&request)
+                {
+                    return;
                 }
+                this.registry.folder_request = None;
                 let outcome = result.map_err(|failure| failure.reason);
                 this.registry.folder.receive(parent_path, ssh_host, outcome);
                 cx.notify();
@@ -160,8 +176,15 @@ impl BoardView {
 
     pub(super) fn choose_scan_host(&mut self, ssh_host: Option<String>, cx: &mut Context<Self>) {
         self.registry.is_host_menu_open = false;
-        self.registry.folder.change_host(ssh_host);
-        self.request_folder_listing(cx);
+        if self.registry.scan.is_pending {
+            return;
+        }
+        if self.registry.folder.ssh_host() != ssh_host.as_deref() {
+            self.registry.folder.change_host(ssh_host);
+            self.registry.scan = ScanAction::default();
+            self.registry.notice = None;
+            self.sync_registry_path_field(cx);
+        }
         cx.notify();
     }
 
@@ -181,13 +204,25 @@ impl BoardView {
             return;
         }
         let ssh_host = self.registry.folder.ssh_host().map(str::to_string);
-        self.run_registry_scan(scan_path, ssh_host, cx);
+        self.run_registry_scan(scan_path, ssh_host, None, cx);
+    }
+
+    pub(super) fn register_selected_project(&mut self, cx: &mut Context<Self>) {
+        let name = self.registry_name.read(cx).text().trim().to_string();
+        let path = self.registry.folder.submitted_path();
+        if path.is_empty() || name.is_empty() || name.chars().count() > 48 {
+            return;
+        }
+        let host = self.registry.folder.ssh_host().map(str::to_owned);
+        self.registry.notice = None;
+        self.registry.scan.result = None;
+        self.run_registry_scan(path, host, Some(name), cx);
     }
 
     /// 실패한 스캔을 같은 경로·호스트로 다시 돌린다
     pub(super) fn retry_registry_scan(&mut self, cx: &mut Context<Self>) {
-        if let Some((scan_path, ssh_host)) = self.registry.scan.last_request.clone() {
-            self.run_registry_scan(scan_path, ssh_host, cx);
+        if let Some((scan_path, ssh_host, name)) = self.registry.scan.last_request.clone() {
+            self.run_registry_scan(scan_path, ssh_host, name, cx);
         }
     }
 
@@ -195,6 +230,7 @@ impl BoardView {
         &mut self,
         scan_path: String,
         ssh_host: Option<String>,
+        name: Option<String>,
         cx: &mut Context<Self>,
     ) {
         let Some(services) = self.services.clone() else {
@@ -205,8 +241,11 @@ impl BoardView {
         }
         self.registry.scan.is_pending = true;
         self.registry.scan.failure = None;
-        self.registry.scan.last_request = Some((scan_path.clone(), ssh_host.clone()));
-        let scan = services.scan_projects(scan_path, ssh_host, cx);
+        self.registry.scan.last_request = Some((scan_path.clone(), ssh_host.clone(), name.clone()));
+        let scan = match name {
+            Some(name) => services.register_project(name, scan_path, ssh_host, cx),
+            None => services.scan_projects(scan_path, ssh_host, cx),
+        };
         let generation = self.registry.generation;
         cx.spawn(async move |this, cx| {
             let result = scan.await;
