@@ -16,11 +16,13 @@ class AiAccountForm extends ConsumerStatefulWidget {
   const AiAccountForm({
     this.initialProvider = AiAccountProvider.claude,
     this.fullPage = false,
+    this.showNavigation = true,
     this.existing,
     super.key,
   });
   final AiAccountProvider initialProvider;
   final bool fullPage;
+  final bool showNavigation;
   final AiAccount? existing;
   @override
   ConsumerState<AiAccountForm> createState() => _AiAccountFormState();
@@ -161,7 +163,9 @@ class _AiAccountFormState extends ConsumerState<AiAccountForm> {
           title: Text(context.tr('프로필 연결')),
           actions: const [HeaderUsageIndicators()],
         ),
-        bottomNavigationBar: const BoardNavigation(),
+        bottomNavigationBar: widget.showNavigation
+            ? const BoardNavigation(settingsSelected: true)
+            : null,
         body: SafeArea(
           child: ListView(
             children: [

@@ -52,17 +52,22 @@ const SECTION_NAV: [(&str, &str); 9] = [
     ("connections", "registryCategory"),
 ];
 
-pub fn render_settings_page(
-    view: &mut SettingsView,
-    window: &mut Window,
-    cx: &mut Context<SettingsView>,
-) -> AnyElement {
+pub(crate) fn settings_theme(cx: &gpui_kit::App) -> ThemeTokens {
     let mut theme = *cx.global::<ThemeTokens>();
     if theme.mode == crate::theme::ThemeMode::Dark {
         theme.background.page = gpui_kit::rgb(0x151619);
         theme.background.surface = gpui_kit::rgb(0x1b1c20);
         theme.border.default = gpui_kit::rgb(0x2d2f36);
     }
+    theme
+}
+
+pub fn render_settings_page(
+    view: &mut SettingsView,
+    window: &mut Window,
+    cx: &mut Context<SettingsView>,
+) -> AnyElement {
+    let theme = settings_theme(cx);
     if view.loaded.is_none() {
         return div()
             .size_full()

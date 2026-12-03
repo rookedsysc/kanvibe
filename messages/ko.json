@@ -862,6 +862,7 @@
     "unsavedChanges": "저장하지 않은 변경"
   },
   "aiAccounts": {
+    "profileConnectTitle": "{provider} 프로필 연결",
     "connect": "계정 연결",
     "cancelConnect": "취소",
     "noConnectedAccounts": "연결된 계정 없음",

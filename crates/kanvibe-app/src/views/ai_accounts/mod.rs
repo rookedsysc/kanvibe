@@ -324,6 +324,7 @@ impl AiAccountsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.adding_provider = None;
         self.model.open_login(provider, account_root.clone());
         let backend = self.backend.clone();
         let terminal =
@@ -405,7 +406,11 @@ impl Render for AiAccountsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         set_window_title_once(&mut self.is_title_set, "AI Accounts", window);
         self.watch_window_activation(window, cx);
-        let theme = *cx.global::<ThemeTokens>();
+        let theme = if self.adding_provider.is_some() {
+            crate::views::settings::page::settings_theme(cx)
+        } else {
+            *cx.global::<ThemeTokens>()
+        };
         if self.model.accounts.is_none() {
             return self.render_first_load(&theme, cx).into_any_element();
         }
@@ -457,6 +462,9 @@ impl AiAccountsView {
         is_wide: bool,
         cx: &mut Context<Self>,
     ) -> Div {
+        if let Some(provider) = self.adding_provider {
+            return self.render_connection_page(theme, provider, is_wide, cx);
+        }
         let mut provider_cards = Vec::new();
         let mut disconnected = Vec::new();
         for provider in [
@@ -473,7 +481,7 @@ impl AiAccountsView {
                     && (!manage || (!account.is_removable && account.account_name.is_none()))
             });
             let card = self.render_provider_card(theme, provider, compact, manage, cx);
-            if compact && manage && self.adding_provider != Some(provider) {
+            if compact && manage {
                 disconnected.push(div().min_w_0().flex_1().child(card));
             } else {
                 provider_cards.push(card);
@@ -707,6 +715,85 @@ impl AiAccountsView {
         })
     }
 
+    fn render_connection_page(
+        &self,
+        theme: &ThemeTokens,
+        provider: AiUsageProvider,
+        is_wide: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let labels = self.translator("aiAccounts");
+        let name = provider_title(provider);
+        let title = labels.translate_with("profileConnectTitle", &[("provider", name)]);
+        let cancel = make_pressable(
+            outline_text_button(
+                theme,
+                "ai-account-cancel-connect".into(),
+                labels.translate("cancelConnect"),
+                text_scale::XS,
+            ),
+            theme,
+            self.model.add_states[provider_index(provider)].is_pending,
+            cx.listener(|view, _, _, cx| {
+                view.adding_provider = None;
+                cx.notify();
+            }),
+        );
+        let accounts = self.model.accounts_of(provider);
+        let default = accounts
+            .iter()
+            .find(|account| !account.is_logged_in && account.account_name.is_none());
+        let panel = div()
+            .relative()
+            .w_full()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(theme.border.default)
+            .bg(theme.background.surface)
+            .p(px(18.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(crate::qa::targets::qa_target_layer(
+                crate::qa::targets::QaTargetDescription {
+                    role: "region",
+                    name: name.into(),
+                    text: title.clone().into(),
+                },
+            ))
+            .children(default.map(|account| {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().css_weight(600).child(account.label.clone()))
+                    .child(self.render_login_button(theme, account, true, cx))
+            }))
+            .child(self.render_add_form(theme, provider, cx));
+        div()
+            .w_full()
+            .min_h_full()
+            .bg(theme.background.page)
+            .px(px(if is_wide { 30. } else { 14. }))
+            .py(px(26.))
+            .child(
+                div()
+                    .max_w(px(890.))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .items_center()
+                            .child(div().text_size(px(26.)).css_weight(600).child(title))
+                            .child(cancel),
+                    )
+                    .children(self.render_login_section(theme, cx))
+                    .child(div().mt(px(32.)).child(panel)),
+            )
+    }
+
     fn render_provider_card(
         &self,
         theme: &ThemeTokens,
@@ -717,19 +804,18 @@ impl AiAccountsView {
     ) -> AnyElement {
         let labels = self.translator("aiAccounts");
         let accounts = self.model.accounts_of(provider);
-        let adding = manage && self.adding_provider == Some(provider);
         let connect = manage.then(|| {
             make_pressable(
                 outline_text_button(
                     theme,
                     keyed_id("ai-account-connect", provider.id()),
-                    labels.translate(if adding { "cancelConnect" } else { "connect" }),
+                    labels.translate("connect"),
                     text_scale::XS,
                 ),
                 theme,
                 false,
                 cx.listener(move |this, _, _, cx| {
-                    this.adding_provider = if adding { None } else { Some(provider) };
+                    this.adding_provider = Some(provider);
                     cx.notify();
                 }),
             )
@@ -788,22 +874,6 @@ impl AiAccountsView {
             for account in accounts.iter().filter(|a| manage || a.is_logged_in) {
                 card = card.child(self.render_account_row(theme, account, manage, cx));
             }
-        }
-        if adding {
-            let default = accounts
-                .iter()
-                .find(|account| !account.is_logged_in && account.account_name.is_none());
-            card = card.child(
-                div()
-                    .border_t_1()
-                    .border_color(theme.border.default)
-                    .px(px(18.))
-                    .py(px(12.))
-                    .children(
-                        default.map(|account| self.render_login_button(theme, account, true, cx)),
-                    )
-                    .child(self.render_add_form(theme, provider, cx)),
-            );
         }
         card.into_any_element()
     }

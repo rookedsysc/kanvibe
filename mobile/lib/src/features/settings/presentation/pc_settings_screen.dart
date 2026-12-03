@@ -263,7 +263,7 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
               onPressed: () => Navigator.of(routeContext).pop(),
             ),
           ),
-          body: _categoryNavigator(category),
+          body: category.page(),
         ),
       );
 

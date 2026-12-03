@@ -22,11 +22,14 @@ class AiAccountsScreen extends ConsumerWidget {
         .value
         ?.activeConnection;
     if (connection == null) return;
-    Navigator.of(context, rootNavigator: true)
+    Navigator.of(context)
         .push(
           MaterialPageRoute<void>(
-            builder: (_) =>
-                AiAccountLoginScreen(account: account, connection: connection),
+            builder: (_) => AiAccountLoginScreen(
+              account: account,
+              connection: connection,
+              showNavigation: !embedded,
+            ),
           ),
         )
         .whenComplete(() {
@@ -51,13 +54,15 @@ class AiAccountsScreen extends ConsumerWidget {
     final account = provider == null
         ? await showDialog<AiAccount>(
             context: context,
+            useRootNavigator: !embedded,
             builder: (_) => const AiAccountForm(),
           )
-        : await Navigator.of(context, rootNavigator: true).push<AiAccount>(
+        : await Navigator.of(context).push<AiAccount>(
             MaterialPageRoute(
               builder: (_) => AiAccountForm(
                 initialProvider: provider,
                 fullPage: true,
+                showNavigation: !embedded,
                 existing: existing,
               ),
             ),

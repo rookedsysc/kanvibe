@@ -830,6 +830,7 @@
     "unsavedChanges": "未保存的更改"
   },
   "aiAccounts": {
+    "profileConnectTitle": "连接 {provider} 配置文件",
     "connect": "连接账户",
     "cancelConnect": "取消",
     "noConnectedAccounts": "无已连接的账户",

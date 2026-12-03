@@ -862,6 +862,7 @@
     "unsavedChanges": "Unsaved changes"
   },
   "aiAccounts": {
+    "profileConnectTitle": "Connect {provider} profile",
     "connect": "Connect account",
     "cancelConnect": "Cancel",
     "noConnectedAccounts": "No connected accounts",

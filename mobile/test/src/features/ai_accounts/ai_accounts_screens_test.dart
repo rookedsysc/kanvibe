@@ -1,3 +1,5 @@
+import 'package:kanvibe_mobile/src/features/board/presentation/widgets/board_navigation.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -268,6 +270,8 @@ void main() {
     expect(find.textContaining(' 초기화'), findsOneWidget);
   });
   testWidgets('사용량에서 전체 설정의 AI 계정으로 들어가 미연결 기본 프로필을 연다', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final client = AiStreamClient(
       (request) async => aiResponse(
         request.url.path.endsWith('/usage')
@@ -296,6 +300,26 @@ void main() {
     await tester.tap(find.descendant(of: claude, matching: find.text('계정 연결')));
     await tester.pumpAndSettle();
     expect(find.text('Claude 프로필 연결'), findsOneWidget);
+    void expectSettingsTabs() {
+      expect(find.byType(AppBar), findsOneWidget);
+      for (final tab in ['kanban', 'list', 'sessions', 'settings']) {
+        expect(find.byKey(ValueKey('nav-$tab')).hitTestable(), findsOneWidget);
+      }
+      expect(
+        tester
+            .widget<BoardNavigation>(find.byType(BoardNavigation))
+            .settingsSelected,
+        isTrue,
+      );
+    }
+
+    expectSettingsTabs();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AiAccountsScreen), findsOneWidget);
+    await tester.tap(find.descendant(of: claude, matching: find.text('계정 연결')));
+    await tester.pumpAndSettle();
+    expectSettingsTabs();
     expect(find.byType(TextFormField), findsNothing);
     expect(
       find.byKey(const ValueKey('settings-category-general')),
@@ -305,6 +329,11 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(client.loginSegments, ['ai', 'accounts', 'opaque-id', 'login']);
+    expectSettingsTabs();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AiAccountsScreen), findsOneWidget);
+    expectSettingsTabs();
   });
 
   testWidgets('계정 폼을 연 뒤 PC를 전환하면 새 PC에 계정을 추가할 수 없다', (tester) async {
