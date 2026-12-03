@@ -128,13 +128,7 @@ class ListTaskRail extends StatelessWidget {
                                   vertical: 8,
                                 ),
                                 child: Text(
-                                  '${context.tr(switch (group.key) {
-                                    TaskStatus.todo => '할 일',
-                                    TaskStatus.progress => '진행 중',
-                                    TaskStatus.pending => '대기 중',
-                                    TaskStatus.review => '검토 중',
-                                    TaskStatus.done => '완료',
-                                  })}  ${group.value.length}',
+                                  '${context.tr(group.key.labelKey)}  ${group.value.length}',
                                   style: style.labelMedium,
                                 ),
                               ),

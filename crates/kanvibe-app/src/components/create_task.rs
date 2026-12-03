@@ -758,7 +758,7 @@ impl Render for CreateTaskModal {
                 .into_any_element(),
         );
         if !is_branch {
-            let statuses = Translator::new(self.locale, "board.columns");
+            let statuses = Translator::new(self.locale, "task.cardStatus");
             let selected = self.initial_status.unwrap_or(TaskStatus::Todo);
             let controls = TASK_STATUS_ORDER.map(|status| {
                 let title = statuses.translate(status.as_str());

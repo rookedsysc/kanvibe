@@ -565,7 +565,7 @@ impl BoardView {
                 .into_iter()
                 .any(|status| !column(&board.tasks, status).is_empty())
         });
-        let column_labels = Translator::new(self.locale(), "board.columns");
+        let column_labels = Translator::new(self.locale(), "task.cardStatus");
         let mut groups = Vec::new();
         for tasks in listed.chunk_by(|a, b| a.status == b.status) {
             let status = tasks[0].status;

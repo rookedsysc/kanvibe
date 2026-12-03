@@ -110,19 +110,27 @@ void main() {
     expect(find.bySemanticsLabel('할 일 1'), findsOneWidget);
     expect(find.bySemanticsLabel('진행 중 2'), findsOneWidget);
     expect(
-      tester.getTopLeft(find.text('Todo')).dx,
-      lessThan(tester.getTopLeft(find.text('Progress')).dx),
+      tester.getTopLeft(find.byKey(const ValueKey('board-heading-todo'))).dx,
+      lessThan(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('board-heading-progress')))
+            .dx,
+      ),
     );
     await toggle('todo');
     await toggle('todo');
     expect(find.bySemanticsLabel('진행 중 1'), findsOneWidget);
     expect(find.bySemanticsLabel('할 일 2'), findsOneWidget);
     expect(
-      tester.getTopLeft(find.text('Progress')).dx,
-      lessThan(tester.getTopLeft(find.text('Todo')).dx),
+      tester
+          .getTopLeft(find.byKey(const ValueKey('board-heading-progress')))
+          .dx,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('board-heading-todo'))).dx,
+      ),
     );
     await toggle('all');
-    expect(find.text('Review'), findsOneWidget);
+    expect(find.byKey(const ValueKey('board-heading-review')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('nav-list')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('status-picker-trigger')));
@@ -471,8 +479,12 @@ void main() {
       findsNothing,
       reason: '칸반은 구획 목록을 쓰지 않는다',
     );
-    final todo = tester.getTopLeft(find.text('Todo').last);
-    final progress = tester.getTopLeft(find.text('Progress').last);
+    final todo = tester.getTopLeft(
+      find.byKey(const ValueKey('board-heading-todo')).last,
+    );
+    final progress = tester.getTopLeft(
+      find.byKey(const ValueKey('board-heading-progress')).last,
+    );
     expect(progress.dx, greaterThan(todo.dx));
     expect(progress.dy, todo.dy, reason: '상태 칸 머리글은 같은 행에 있다');
   });
