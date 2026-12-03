@@ -11,9 +11,9 @@ use kanvibe_domain::shortcuts::key_event::{
 
 /// 화면 그룹 순서
 pub const SHORTCUT_GROUP_ORDER: [ShortcutCommandGroup; 4] = [
+    ShortcutCommandGroup::Board,
     ShortcutCommandGroup::TaskDetailDock,
     ShortcutCommandGroup::TaskDetail,
-    ShortcutCommandGroup::Board,
     ShortcutCommandGroup::Terminal,
 ];
 

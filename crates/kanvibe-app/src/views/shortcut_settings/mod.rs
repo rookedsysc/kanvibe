@@ -527,6 +527,11 @@ impl ShortcutSettingsView {
                     cancel.clone(),
                     cancel.clone(),
                 )
+                .rounded(radius::MD)
+                .border_1()
+                .border_color(theme.border.default)
+                .px(px(10.))
+                .py(px(6.))
                 .child(cancel),
                 theme,
                 false,
@@ -539,6 +544,11 @@ impl ShortcutSettingsView {
                     apply.clone(),
                     apply.clone(),
                 )
+                .rounded(radius::MD)
+                .bg(theme.brand.primary)
+                .text_color(theme.text.inverse)
+                .px(px(10.))
+                .py(px(6.))
                 .child(apply),
                 theme,
                 !reset && self.model.draft.is_none(),
@@ -553,6 +563,7 @@ impl ShortcutSettingsView {
                 }),
             ));
         let panel = dialog_panel(theme, DialogWidth::Medium)
+            .max_w(px(if reset { 448. } else { 468. }))
             .id("shortcut-record-modal")
             .track_focus(&self.modal_focus)
             .on_key_down(
