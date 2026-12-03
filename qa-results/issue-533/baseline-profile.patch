@@ -1,17 +1,11 @@
 --- a/crates/kanvibe-app/Cargo.toml
 +++ b/crates/kanvibe-app/Cargo.toml
-@@ -14,6 +14,11 @@
- # 배포 바이너리(TS `app.isPackaged`). 패키지 스크립트(packaging/linux/build-linux.sh, packaging/macos/build-macos.sh)만
- # 켠다. 켜야 설치된 앱의 데이터 디렉터리(`<appData>/KanVibe`)와 hook 포트 9736을 쓴다(desktop_process.rs `AppBuild`)
- packaged = []
+@@ -16,0 +17,5 @@
 +session-graph-profile = ["gpui-kit/profiler"]
 +
 +[[example]]
 +name = "session_graph_profile"
 +required-features = ["session-graph-profile"]
- 
- [dependencies]
- # gpui-kit 0.11.0은 gpui-pre =0.3.14(zed@f126950 스냅샷)와 gpui-component 0.11.0을 함께 고정한다(계획 AD-2)
 --- /dev/null
 +++ b/crates/kanvibe-app/examples/session_graph_profile.rs
 @@ -0,0 +1,226 @@
@@ -243,89 +237,36 @@
 +}
 --- a/crates/kanvibe-app/src/components/session_graph/mod.rs
 +++ b/crates/kanvibe-app/src/components/session_graph/mod.rs
-@@ -1,5 +1,7 @@
- mod layout;
- mod preview;
+@@ -2,0 +3,2 @@
 +#[cfg(feature="session-graph-profile")]
 +pub mod profile;
- 
- use std::cell::Cell;
- use std::collections::{HashMap, HashSet};
-@@ -24,7 +26,7 @@
- use kanvibe_runtime::DesktopRuntime;
- use kanvibe_services::project::session_graph::{SessionGraphBinding, SessionGraphSnapshot};
- use layout::{Box2, Layout, Node, NodeId};
+@@ -27 +29 @@
 -use preview::{BranchUpdate, PanePreview};
 +use preview::{BranchUpdate, PanePreview,PreviewSource};
- 
- #[derive(Clone)]
- pub struct OpenSessionPane {
-@@ -53,6 +55,9 @@
- pub struct SessionGraph {
-     locale: Locale,
-     runtime: Option<Arc<DesktopRuntime>>,
+@@ -55,0 +58,3 @@
 +    preview_source:Option<PreviewSource>,
 +    #[cfg(feature="session-graph-profile")]
 +    profile_counts:(usize,usize),
-     source: SessionGraphSnapshot,
-     ready: bool,
-     error: bool,
-@@ -177,6 +182,9 @@
-             sort_keys,
-             _sort_subscription: sort_subscription,
-             locale,
+@@ -179,0 +185,3 @@
 +            preview_source:runtime.clone().map(PreviewSource::Desktop),
 +            #[cfg(feature="session-graph-profile")]
 +            profile_counts:(0,0),
-             runtime,
-             source: Default::default(),
-             ready: false,
-@@ -225,12 +233,12 @@
-         binding: &SessionGraphBinding,
-         cx: &mut Context<Self>,
-     ) -> Option<Entity<PanePreview>> {
+@@ -228 +236 @@
 -        let runtime = self.runtime.clone()?;
 +        let source = self.preview_source.clone()?;
-         let key = node.id.clone();
-         let zoom = self.zoom;
-         let (entity, _) = self.previews.entry(key.clone()).or_insert_with(|| {
-             let preview =
+@@ -233 +241 @@
 -                cx.new(|cx| PanePreview::new(binding.clone(), self.locale, runtime, zoom, cx));
 +                cx.new(|cx| PanePreview::new(binding.clone(), self.locale, source, zoom, cx));
-             let sub = cx.subscribe(&preview, move |this, _, branch: &BranchUpdate, cx| {
-                 let changed = this.branches.get(&key).is_none_or(|previous| {
-                     previous.launch != branch.launch
-@@ -453,6 +461,7 @@
-         let labels = Translator::new(self.locale, "taskDetail");
-         let origin = self.origin.clone();
-         let view = cx.entity().downgrade();
+@@ -455,0 +464 @@
 +        #[cfg(feature="session-graph-profile")] let geometry_changed=self.layout.is_none();
-         let layout = self.scene();
-         let z = self.zoom;
-         let (dx, dy) = self.offset;
-@@ -493,6 +502,7 @@
-             }
-         }
-         self.previews.retain(|k, _| mounted.contains(k));
+@@ -495,0 +505 @@
 +        #[cfg(feature="session-graph-profile")]{self.profile_counts.0=mounted.len();self.profile_counts.1+=usize::from(geometry_changed);}
-         let overlay = canvas(
-             move |bounds, window, cx| {
-                 let size = (f32::from(bounds.size.width), f32::from(bounds.size.height));
 --- a/crates/kanvibe-app/src/components/session_graph/preview.rs
 +++ b/crates/kanvibe-app/src/components/session_graph/preview.rs
-@@ -19,7 +19,7 @@
- use kanvibe_runtime::DesktopRuntime;
- use kanvibe_services::project::session_graph::SessionGraphBinding;
- use kanvibe_terminal::pane_chat::subscription::{
+@@ -22 +22 @@
 -    PaneChatSubscriberOwner, PaneChatSubscriptionRequest,
 +    PaneChatPushSender, PaneChatSubscriberOwner, PaneChatSubscriptionRequest,
- };
- 
- use crate::theme::ThemeTokens;
-@@ -176,10 +176,50 @@
-     pub activity: Option<PaneChatAgentActivity>,
- }
- 
+@@ -178,0 +179,40 @@
 +#[derive(Clone)]
 +pub(super) enum PreviewSource {
 +    Desktop(Arc<DesktopRuntime>),
@@ -366,46 +307,21 @@
 +    }
 +}
 +
- pub(super) struct PanePreview {
-     binding: SessionGraphBinding,
-     locale: Locale,
+@@ -182 +222 @@
 -    runtime: Arc<DesktopRuntime>,
 +    source: PreviewSource,
-     owner: PaneChatSubscriberOwner,
-     tail: Tail,
-     zoom: f32,
-@@ -194,9 +234,7 @@
- 
- impl Drop for PanePreview {
-     fn drop(&mut self) {
+@@ -197,3 +237 @@
 -        self.runtime
 -            .pane_chat()
 -            .clear_pane_chat_subscriptions(self.owner);
 +        self.source.unsubscribe(self.owner);
-     }
- }
- 
-@@ -204,14 +242,14 @@
-     pub fn new(
-         binding: SessionGraphBinding,
-         locale: Locale,
+@@ -207 +245 @@
 -        runtime: Arc<DesktopRuntime>,
 +        source: PreviewSource,
-         zoom: f32,
-         cx: &mut Context<Self>,
-     ) -> Self {
-         let mut this = Self {
-             binding,
-             locale,
+@@ -214 +252 @@
 -            runtime,
 +            source,
-             zoom,
-             owner: PaneChatSubscriberOwner(NEXT_GRAPH_OWNER.fetch_add(1, Ordering::Relaxed)),
-             tail: Tail::default(),
-@@ -221,7 +259,28 @@
-             children: Task::ready(()),
-             graph: None,
-         };
+@@ -224 +262,22 @@
 -        this.load_snapshot(cx);
 +        match &this.source {
 +            PreviewSource::Desktop(_) => this.load_snapshot(cx),
@@ -429,63 +345,30 @@
 +                );
 +            }
 +        }
-         this
-     }
-     pub fn zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
-@@ -230,6 +289,10 @@
-             cx.notify();
-         }
-     }
+@@ -232,0 +292,4 @@
 +    #[cfg(feature = "session-graph-profile")]
 +    pub fn retained_bytes(&self) -> usize {
 +        self.tail.screen.len() + self.tail.rows.values().map(String::len).sum::<usize>()
 +    }
-     pub fn binding(&self) -> &SessionGraphBinding {
-         &self.binding
-     }
-@@ -245,7 +308,9 @@
-             return;
-         }
-         self.refreshing = true;
+@@ -248 +311,3 @@
 -        let runtime = self.runtime.clone();
 +        let Some(runtime) = self.source.runtime().cloned() else {
 +            return;
 +        };
-         let binding = self.binding.clone();
-         let read = cx.background_spawn(async move {
-             let snap = runtime
-@@ -284,9 +349,9 @@
-         let output = mailbox.clone();
-         let sender = Mutex::new(sender);
-         let provider = self.binding.pane.provider;
+@@ -287 +352 @@
 -        self.runtime.pane_chat().set_pane_chat_subscriptions(
 +        self.source.subscribe(
-             self.owner,
+@@ -289 +354 @@
 -            &[PaneChatSubscriptionRequest {
 +            PaneChatSubscriptionRequest {
-                 target: PaneChatSubscriptionTarget {
-                     task_id: self.binding.task_id.clone(),
-                     pane_id,
-@@ -294,7 +359,7 @@
-                     should_include_screen: true,
-                 },
-                 cursor,
+@@ -297 +362 @@
 -            }],
 +            },
-             Arc::new(move |event| {
-                 output.lock().expect("graph preview").apply(event, provider);
-                 let _ = sender.lock().expect("graph signal").try_send(());
-@@ -351,7 +416,9 @@
-             if self.tail.launch.is_some()
-                 && let Some(session) = self.tail.session.clone()
-             {
+@@ -354 +419,3 @@
 -                let runtime = self.runtime.clone();
 +                let Some(runtime) = self.source.runtime().cloned() else {
 +                    return;
 +                };
-                 let binding = self.binding.clone();
-                 let launch = self.tail.launch.clone();
-                 self.children = cx.spawn(async move |view, cx| {
 --- /dev/null
 +++ b/crates/kanvibe-app/src/components/session_graph/profile.rs
 @@ -0,0 +1,133 @@

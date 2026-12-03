@@ -544,8 +544,9 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                     setState(() => _filter = null);
                                     WidgetsBinding.instance
                                         .addPostFrameCallback((_) {
-                                          if (mounted)
+                                          if (mounted) {
                                             _graphFocus.requestFocus();
+                                          }
                                         });
                                   },
                                   child: Text(context.tr('전체')),

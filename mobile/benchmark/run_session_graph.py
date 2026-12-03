@@ -60,7 +60,8 @@ def main():
 
     def keyboard():
         try:
-            while not stop.is_set():
+            end = time.monotonic() + args.active_seconds + args.retention_seconds
+            while not stop.is_set() and time.monotonic() < end:
                 started = time.monotonic()
                 key = KEYS[len(keys_sent) % len(KEYS)]
                 adb("shell", "input", "keyevent", str(key))
