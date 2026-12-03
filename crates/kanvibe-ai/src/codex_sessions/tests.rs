@@ -126,6 +126,31 @@ fn refuses_child_mismatched_and_out_of_scope_records() {
 }
 
 #[test]
+fn codex_tool_status_uses_structured_exit_codes() {
+    use crate::types::ToolStatus;
+    for (output, status) in [
+        (json!({"exit_code":1}), ToolStatus::Failed),
+        (
+            json!(r#"{"output":"error", "metadata":{"exit_code":2}}"#),
+            ToolStatus::Failed,
+        ),
+        (json!({"metadata":{"exit_code":0}}), ToolStatus::Completed),
+        (
+            json!("arbitrary output mentions exit_code: 1"),
+            ToolStatus::Completed,
+        ),
+    ] {
+        let item = response_item(
+            1,
+            json!({"type":"function_call_output","call_id":"call-1","output":output}),
+        );
+        let messages =
+            super::messages::extract_codex_event_messages(&item, "test", &mut Default::default());
+        assert_eq!(messages[0].tool_status, Some(status));
+    }
+}
+
+#[test]
 fn classifies_developer_user_reasoning_tool_and_assistant_events() {
     let (_directory, home) = temp_home();
     let worktree_path = format!("{home}/repo__worktrees/task");
