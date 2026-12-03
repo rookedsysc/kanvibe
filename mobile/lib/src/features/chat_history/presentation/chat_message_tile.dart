@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/semantics.dart';
 
 import '../../../common/constants/app_colors.dart';
@@ -30,6 +31,40 @@ class ChatMessageTile extends StatefulWidget {
 
 class _ChatMessageTileState extends State<ChatMessageTile> {
   bool _expanded = false;
+  final _summaryKey = GlobalKey();
+
+  void _toggleDetails() {
+    final header = _summaryKey.currentContext?.findRenderObject();
+    final viewport = RenderAbstractViewport.maybeOf(header);
+    final scroll = Scrollable.maybeOf(context);
+    final position = scroll?.position;
+    setState(() => _expanded = !_expanded);
+    if (header == null ||
+        viewport == null ||
+        position == null ||
+        !position.hasPixels) {
+      return;
+    }
+    final relativeOffset =
+        viewport.getOffsetToReveal(header, 0).offset - position.pixels;
+    // A reversed transcript grows toward the top. Keep the tapped summary at
+    // the same place when inserting its arguments and result underneath.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !header.attached ||
+          !viewport.attached ||
+          !identical(Scrollable.maybeOf(context)?.position, position) ||
+          !position.hasContentDimensions) {
+        return;
+      }
+      final offset =
+          (viewport.getOffsetToReveal(header, 0).offset - relativeOffset).clamp(
+            position.minScrollExtent,
+            position.maxScrollExtent,
+          );
+      if ((position.pixels - offset).abs() > 0.5) position.jumpTo(offset);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -92,9 +127,10 @@ class _ChatMessageTileState extends State<ChatMessageTile> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Semantics(
+            key: _summaryKey,
             expanded: _expanded,
             child: TextButton(
-              onPressed: () => setState(() => _expanded = !_expanded),
+              onPressed: _toggleDetails,
               style: TextButton.styleFrom(
                 foregroundColor: colors.textSecondary,
                 minimumSize: Size(
