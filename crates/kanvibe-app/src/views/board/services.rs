@@ -88,13 +88,23 @@ pub const BOARD_VIEW_MODE_KEY: &str = "board_view_mode";
 pub enum BoardViewMode {
     Kanban,
     Workspace,
+    AgentSessions,
 }
 
 impl BoardViewMode {
+    pub fn setting_value(self) -> &'static str {
+        match self {
+            Self::Kanban => "kanban",
+            Self::Workspace => "workspace",
+            Self::AgentSessions => "sessions",
+        }
+    }
+
     /// 모르는 값과 읽기 실패는 칸반이다
     pub fn parse(value: Option<&str>) -> Self {
         match value {
             Some("workspace") => Self::Workspace,
+            Some("sessions") => Self::AgentSessions,
             _ => Self::Kanban,
         }
     }
