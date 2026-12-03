@@ -1,6 +1,7 @@
 const appTranslations = <String, (String, String)>{
   "계정 연결": ("Connect account", "连接账号"),
   "최근 활동": ("Recent activity", "近期活动"),
+  "작업 변경 파일 {count}개": ("{count} changed task files", "任务更改了 {count} 个文件"),
   "작업 속성": ("Task properties", "任务属性"),
   "이미지를 열 수 없습니다.": ("Could not open the image.", "无法打开图片。"),
   "편집": ("Edit", "编辑"),
