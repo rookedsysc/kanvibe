@@ -5,6 +5,7 @@ import '../../../common/constants/app_sizes.dart';
 import '../../../common/l10n/app_localizations.dart';
 import '../../../common/providers.dart';
 import '../application/task_search_provider.dart';
+import 'widgets/mobile_shell_theme.dart';
 import '../domain/board_task.dart';
 import '../domain/board_view_options.dart';
 
@@ -83,96 +84,137 @@ class _TaskQuickSearchScreenState extends ConsumerState<TaskQuickSearchScreen> {
         }
       },
     );
-    return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: Text(context.tr('전체 태스크 검색')),
-        actions: const [CloseButton()],
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(AppSizes.p16),
-              child: Semantics(
-                identifier: 'task-search-query',
+    return Material(
+      color: context.shellPanel,
+      child: Column(
+        children: [
+          SizedBox(
+            height: 69,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 7, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      context.tr('빠른 검색'),
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const CloseButton(),
+                ],
+              ),
+            ),
+          ),
+          Divider(height: 1, color: context.shellEdge),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 7),
+            child: Semantics(
+              identifier: 'task-search-query',
+              child: SizedBox(
+                height: 42,
                 child: TextField(
                   controller: _queryController,
-                  autofocus: true,
+                  autofocus: false,
+                  style: const TextStyle(fontSize: 13),
                   decoration: InputDecoration(
-                    labelText: context.tr('제목·프로젝트·브랜치 검색'),
-                    prefixIcon: const Icon(Icons.search),
+                    hintText: context.tr('작업 이름, 프로젝트 또는 브랜치'),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                    prefixIconConstraints: const BoxConstraints(minWidth: 34),
+                    prefixIcon: const Icon(Icons.search, size: 16),
                   ),
                   onChanged: (value) => setState(() => _query = value),
                 ),
               ),
             ),
-            if (_failure != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSizes.p16),
-                child: Text(
-                  context.tr(_failure!),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            Expanded(
-              child: tasks.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (_, _) => Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(context.tr('태스크 목록을 불러오지 못했습니다.')),
-                      TextButton(
-                        onPressed: () => ref.invalidate(taskSearchProvider),
-                        child: Text(context.tr('다시 시도')),
-                      ),
-                    ],
-                  ),
-                ),
-                data: (all) {
-                  final scores = {
-                    for (final task in all)
-                      task.id: ?fuzzyTaskScore(task, _query),
-                  };
-                  final matches =
-                      all.where((task) => scores.containsKey(task.id)).toList()
-                        ..sort(
-                          (a, b) => scores[a.id]!.compareTo(scores[b.id]!),
-                        );
-                  if (matches.isEmpty) {
-                    return Center(child: Text(context.tr('검색 결과가 없습니다.')));
-                  }
-                  return ListView.builder(
-                    itemCount: matches.length,
-                    itemBuilder: (context, index) {
-                      final task = matches[index];
-                      return ListTile(
-                        key: ValueKey('search-${task.id}'),
-                        title: Text(task.title),
-                        subtitle: Text(
-                          [
-                            task.projectName,
-                            task.branchName,
-                          ].whereType<String>().join(' · '),
-                        ),
-                        trailing: _openingTaskId == task.id
-                            ? const SizedBox(
-                                width: 24,
-                                height: 24,
-                                child: CircularProgressIndicator(),
-                              )
-                            : Text(task.status.label),
-                        enabled: _openingTaskId == null,
-                        onTap: () => _open(task),
-                      );
-                    },
-                  );
-                },
+          ),
+          if (_failure != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSizes.p16),
+              child: Text(
+                context.tr(_failure!),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
-          ],
-        ),
+          Expanded(
+            child: tasks.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (_, _) => Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(context.tr('태스크 목록을 불러오지 못했습니다.')),
+                    TextButton(
+                      onPressed: () => ref.invalidate(taskSearchProvider),
+                      child: Text(context.tr('다시 시도')),
+                    ),
+                  ],
+                ),
+              ),
+              data: (all) {
+                final scores = {
+                  for (final task in all)
+                    task.id: ?fuzzyTaskScore(task, _query),
+                };
+                final matches =
+                    all.where((task) => scores.containsKey(task.id)).toList()
+                      ..sort((a, b) => scores[a.id]!.compareTo(scores[b.id]!));
+                if (matches.isEmpty) {
+                  return Center(child: Text(context.tr('검색 결과가 없습니다.')));
+                }
+                return ListView.separated(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: matches.length,
+                  separatorBuilder: (_, _) =>
+                      Divider(height: 1, color: context.shellEdge),
+                  itemBuilder: (context, index) {
+                    final task = matches[index];
+                    return InkWell(
+                      key: ValueKey('search-${task.id}'),
+                      onTap: _openingTaskId == null ? () => _open(task) : null,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.view_kanban_outlined, size: 16),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                [
+                                  task.title,
+                                  if (task.projectName != null)
+                                    task.projectName!,
+                                ].join(' · '),
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            ),
+                            if (_openingTaskId == task.id)
+                              const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            else
+                              Icon(
+                                Icons.chevron_right,
+                                size: 16,
+                                color: context.shellMuted,
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
