@@ -825,7 +825,14 @@ impl TaskDetailView {
         );
         self.sync_usage_panel(visible_panel == Some(DetailPanel::Usage), window, cx);
         self.sync_hooks_card(visible_panel == Some(DetailPanel::Status), cx);
-        self.sync_diff_polling(visible_panel == Some(DetailPanel::Overview), window, cx);
+        self.sync_diff_polling(
+            matches!(
+                visible_panel,
+                Some(DetailPanel::Overview | DetailPanel::PullRequest)
+            ),
+            window,
+            cx,
+        );
         let viewport = window.viewport_size();
         let content = match visible_panel {
             Some(panel) => self.render_panel(theme, panel, &snapshot, viewport, cx),

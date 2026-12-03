@@ -835,12 +835,11 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                       TaskDockTab.history => ChatHistoryScreen(
                         taskId: _task.id,
                       ),
-                      TaskDockTab.pullRequest => Center(
-                        child: TextButton.icon(
-                          onPressed: _openPullRequest,
-                          icon: const Icon(Icons.open_in_new),
-                          label: Text(_task.prUrl ?? ''),
-                        ),
+                      TaskDockTab.pullRequest => TaskPullRequestPanel(
+                        task: _task,
+                        openPullRequest: _openPullRequest,
+                        showChanges: () =>
+                            setState(() => _tab = TaskDockTab.changes),
                       ),
                       TaskDockTab.changes => DiffScreen(taskId: _task.id),
                       TaskDockTab.sessions => LiveAiSessionsScreen(

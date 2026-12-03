@@ -1,5 +1,6 @@
 const appTranslations = <String, (String, String)>{
   "최근 활동": ("Recent activity", "近期活动"),
+  "작업 변경 파일 {count}개": ("{count} changed task files", "任务更改了 {count} 个文件"),
   "작업 속성": ("Task properties", "任务属性"),
   "개요": ("Overview", "概览"),
   "풀 리퀘스트": ("Pull request", "拉取请求"),
