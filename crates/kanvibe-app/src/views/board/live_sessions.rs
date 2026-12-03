@@ -6,6 +6,7 @@ use crate::components::TailwindText;
 use crate::components::session_graph::{OpenSessionPane, SessionGraph};
 use crate::qa::targets::{QaTargetBehavior, QaTargetDescription, qa_target_layer_with};
 use crate::theme::ThemeTokens;
+use crate::windows::TaskNavigationRequest;
 use gpui_kit::{AnyElement, IntoElement, ParentElement, Styled, div, img, px};
 use gpui_kit::{AppContext, Context, Entity, Subscription, Window};
 use kanvibe_ai::providers::AiSessionProvider;
@@ -70,20 +71,28 @@ impl BoardView {
         let locale = self.locale();
         let (graph, _) = self.live_sessions.graph.get_or_insert_with(|| {
             let graph = cx.new(|cx| SessionGraph::new(locale, window, cx));
-            let open =
-                cx.subscribe_in(&graph, window, |this, _, event: &OpenSessionPane, _, cx| {
-                    let query = form_urlencoded::Serializer::new(String::new())
-                        .append_pair("windowId", &event.window_id)
-                        .append_pair("paneId", &event.pane_id)
-                        .finish();
-                    let href = crate::routes::task_detail_href(
-                        &event.task_id,
-                        Some(this.locale().as_str()),
-                    );
-                    this.screen
-                        .navigator
-                        .navigate(&format!("{href}?{query}"), cx);
-                });
+            let open = cx.subscribe_in(
+                &graph,
+                window,
+                |this, _, event: &OpenSessionPane, window, cx| {
+                    let event = event.clone();
+                    let locale = this.locale();
+                    let origin_window = Some(window.window_handle().window_id());
+                    window.defer(cx, move |_, cx| {
+                        crate::windows::navigate_to_task_pane(
+                            &event.task_id,
+                            locale,
+                            TaskNavigationRequest {
+                                origin_window,
+                                should_open_new_window: false,
+                            },
+                            &event.window_id,
+                            &event.pane_id,
+                            cx,
+                        );
+                    });
+                },
+            );
             (graph, open)
         });
         graph.update(cx, |graph, cx| graph.set_scope(Some(task_ids), cx));
