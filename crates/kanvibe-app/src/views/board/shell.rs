@@ -95,7 +95,7 @@ impl BoardView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.view_mode == mode {
+        if self.view_mode == mode && self.task_content.is_none() {
             return;
         }
         if let Some(runtime) = cx.global::<AppServices>().runtime()
@@ -107,6 +107,10 @@ impl BoardView {
         }
         self.view_mode = mode;
         remember_board_view_mode(mode, cx);
+        if self.task_content.is_some() {
+            self.screen.navigator.navigate("/", cx);
+            return;
+        }
         self.open_popover = None;
         self.board_focus.focus(window, cx);
         cx.notify();
@@ -137,11 +141,16 @@ impl BoardView {
             theme.background.surface
         };
         let shell = Translator::new(self.locale(), "board.shell");
-        let selected = match self.view_mode {
-            BoardViewMode::Kanban => self.focused_card(window),
-            BoardViewMode::Workspace => self.workspace.selected_task_id.clone(),
-            BoardViewMode::AgentSessions => None,
-        };
+        let selected =
+            if let crate::routes::AppRoute::TaskDetail { task_id } = &self.screen.route.route {
+                Some(task_id.clone())
+            } else {
+                match self.view_mode {
+                    BoardViewMode::Kanban => self.focused_card(window),
+                    BoardViewMode::Workspace => self.workspace.selected_task_id.clone(),
+                    BoardViewMode::AgentSessions => None,
+                }
+            };
         let task = selected
             .as_deref()
             .and_then(|id| board_model::find_task(&self.board.as_ref()?.tasks, id));
@@ -228,43 +237,49 @@ impl BoardView {
                         .filterable_projects(&self.filters.selected_desktops)
                 })
                 .unwrap_or_default();
-            let project_rows =
-                projects
-                    .into_iter()
-                    .map(|project| {
-                        let selected = self
-                            .filters
-                            .selected_project_ids
-                            .as_ref()
-                            .is_none_or(|ids| ids.contains(&project.id));
-                        let icon = self
-                            .board
-                            .as_ref()
-                            .and_then(|board| board.catalog.displays.get(&project.id))
-                            .map(|display| super::task_card::project_marker(display, 16.));
-                        let title = project.name;
-                        let id = project.id;
-                        div()
-                            .id(gpui_kit::SharedString::from(format!(
-                                "sidebar-project-{id}"
-                            )))
-                            .relative()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .px(px(8.))
-                            .py(px(5.))
-                            .rounded(px(4.))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
+            let project_rows = projects
+                .into_iter()
+                .map(|project| {
+                    let selected = self
+                        .filters
+                        .selected_project_ids
+                        .as_ref()
+                        .is_none_or(|ids| ids.contains(&project.id));
+                    let icon = self
+                        .board
+                        .as_ref()
+                        .and_then(|board| board.catalog.displays.get(&project.id))
+                        .map(|display| super::task_card::project_marker(display, 16.));
+                    let title = project.name;
+                    let id = project.id;
+                    div()
+                        .id(gpui_kit::SharedString::from(format!(
+                            "sidebar-project-{id}"
+                        )))
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .px(px(8.))
+                        .py(px(5.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.task_content.is_some() {
+                                let query = form_urlencoded::Serializer::new(String::new())
+                                    .append_pair("projects", &id)
+                                    .finish();
+                                this.screen.navigator.navigate(&format!("/?{query}"), cx);
+                            } else {
                                 this.toggle_project_selection(&id, cx)
-                            }))
-                            .children(icon)
-                            .child(div().min_w_0().flex_1().truncate().child(title.clone()))
-                            .children(selected.then_some("✓"))
-                            .child(qa_button_layer(&title, ""))
-                    })
-                    .collect::<Vec<_>>();
+                            }
+                        }))
+                        .children(icon)
+                        .child(div().min_w_0().flex_1().truncate().child(title.clone()))
+                        .children(selected.then_some("✓"))
+                        .child(qa_button_layer(&title, ""))
+                })
+                .collect::<Vec<_>>();
             let project_filter = self.render_project_filter(&theme, &labels, false, cx);
             Some(
                 div()

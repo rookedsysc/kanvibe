@@ -41,6 +41,7 @@ pub struct AppWindow {
     focus_handle: FocusHandle,
     /// 현재 경로의 화면 뷰(`views::build_screen_view`). 경로가 바뀔 때마다 새로 만든다
     screen: AnyView,
+    task_shell: Option<Entity<BoardView>>,
     /// 경로가 바뀌어도 남는 전역 덮개(TS `LocaleShell`). locale이 바뀌면 새로 만든다
     locale_shell: Entity<LocaleShell>,
     /// QA 재생이 첫 프레임(`index.html` 정적 스켈레톤)을 붙잡았는지
@@ -113,6 +114,7 @@ impl AppWindow {
         } else {
             Self::build_screen(&history, cx)
         };
+        let task_shell = Self::task_shell(&history, &screen, cx);
         let system_appearance = cx.observe_window_appearance(window, |_, window, cx| {
             crate::views::settings::follow_system_appearance(window.appearance(), cx);
         });
@@ -121,6 +123,7 @@ impl AppWindow {
             history,
             focus_handle,
             screen,
+            task_shell,
             locale_shell,
             is_first_frame_held: loading_holds.is_first_frame_held,
             _system_appearance: system_appearance,
@@ -206,6 +209,7 @@ impl AppWindow {
         // TS는 문서를 다시 불러오면(`did-navigate`) 그 창의 녹화 표시를 지웠다. 녹화하던 화면 뷰가 여기서 버려진다
         end_shortcut_capture(self.window_handle.window_id(), cx);
         self.screen = Self::build_screen(&self.history, cx);
+        self.task_shell = Self::task_shell(&self.history, &self.screen, cx);
         self.rebuild_locale_shell_if_needed(cx);
         self.attach_screen_to_shell(cx);
         self.record_current_path(cx);
@@ -257,6 +261,19 @@ impl AppWindow {
             navigator: WindowNavigator::new(cx.entity().downgrade()),
         };
         build_screen_view(screen, cx)
+    }
+
+    fn task_shell(
+        history: &NavigationHistory,
+        screen: &AnyView,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<BoardView>> {
+        let detail = screen.clone().downcast::<TaskDetailView>().ok()?;
+        let context = ScreenContext {
+            route: history.current_route(),
+            navigator: WindowNavigator::new(cx.entity().downgrade()),
+        };
+        Some(cx.new(|cx| BoardView::for_task(context, detail, cx)))
     }
 
     fn record_current_path(&self, cx: &mut Context<Self>) {
@@ -402,6 +419,7 @@ impl Render for AppWindow {
             .pt(
                 if cfg!(target_os = "macos")
                     && !window.is_fullscreen()
+                    && self.task_shell.is_none()
                     && self.history.current_route().route != AppRoute::Board
                 {
                     MACOS_TITLEBAR_HEIGHT
@@ -416,7 +434,10 @@ impl Render for AppWindow {
             .text_color(theme.text.primary)
             // 창 단위 글자 선택(대화 본문·pane 채팅 메시지 등 여러 화면이 함께 쓴다). 루트의 첫 자식이어야 한다
             .child(TextSelectionLayer)
-            .child(self.screen.clone())
+            .child(match &self.task_shell {
+                Some(shell) => shell.clone().into(),
+                None => self.screen.clone(),
+            })
             .children((!self.is_first_frame_held).then(|| self.locale_shell.clone()))
             .children(linux_window_controls())
     }

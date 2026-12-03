@@ -93,6 +93,7 @@ impl DiffPage {
         locale: Locale,
         files: Vec<DiffFile>,
         source: SharedDiffSource,
+        requested_file: Option<String>,
         cx: &mut Context<Self>,
     ) -> Self {
         let expanded_folders = all_folder_paths(&files);
@@ -101,7 +102,7 @@ impl DiffPage {
             locale,
             files,
             source,
-            selected_file: None,
+            selected_file: requested_file,
             view_mode: ViewMode::Diff,
             viewed_files: HashSet::new(),
             expanded_folders,
