@@ -50,7 +50,7 @@ class TaskInfoSheet extends StatelessWidget {
                   Expanded(
                     child: Text(
                       [
-                        if (task.projectName != null) task.projectName!,
+                        ?task.projectName,
                         context.tr(task.status.label),
                       ].join(' · '),
                       style: Theme.of(context).textTheme.labelMedium,

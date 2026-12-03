@@ -1013,13 +1013,13 @@ fn shell_search_overlays_keep_focus_across_task_detail_renders(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn closing_a_panel_returns_input_focus_to_the_terminal(cx: &mut TestAppContext) {
+fn selecting_the_terminal_tab_restores_input_focus(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let database = init_app(cx, dir.path().to_path_buf());
     let stored = task(&database, "task title", |_| {});
     let mut detail = open_detail(cx, &stored.id);
     detail.keys("ctrl-1");
-    detail.click("button", "닫기");
+    detail.click("button", "터미널");
     assert!(!detail.has("heading", INFO_PANEL));
     assert!(detail.is_terminal_focused());
 }
@@ -1089,7 +1089,7 @@ fn a_slow_diff_does_not_hold_the_task_screen_or_terminal_input(cx: &mut TestAppC
     detail.keys("ctrl-1");
     assert!(detail.has("heading", INFO_PANEL));
     assert!(detail.has("heading", "slow diff task"));
-    detail.click("button", "닫기");
+    detail.click("button", "터미널");
     assert!(!detail.has("heading", INFO_PANEL));
     assert!(!detail.has("status", CONNECTING));
     assert!(detail.is_terminal_focused());

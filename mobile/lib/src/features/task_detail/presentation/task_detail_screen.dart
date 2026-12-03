@@ -750,8 +750,9 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                         key: ValueKey('task-dock-${tab.name}'),
                         onTap: () => setState(() {
                           _tab = tab;
-                          if (tab == TaskDockTab.terminal)
+                          if (tab == TaskDockTab.terminal) {
                             _visitedTerminal = true;
+                          }
                         }),
                         child: DecoratedBox(
                           decoration: BoxDecoration(
