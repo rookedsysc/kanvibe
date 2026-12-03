@@ -119,6 +119,7 @@ impl SessionGraph {
     }
     pub fn profile_pan_zoom(&mut self, tick: usize, cx: &mut Context<Self>) {
         let d = if tick.is_multiple_of(2) { 1. } else { -1. };
+        self.profile_input.set(None);
         self.selection.centered = false;
         self.offset.0 += 5. * d;
         self.offset.1 += 3. * d;
@@ -128,10 +129,10 @@ impl SessionGraph {
         );
         cx.notify();
     }
-    pub fn profile_clear_center_error(&mut self) {
-        self.measured_focus.set(None);
+    pub fn profile_start_input(&self, time: std::time::Instant) {
+        self.profile_input.set(Some(time));
     }
-    pub fn profile_center_error(&self) -> Option<(f32, f32)> {
-        self.measured_focus.get()
+    pub fn profile_take_focus(&self) -> Option<(f32, f32, u64)> {
+        self.measured_focus.take()
     }
 }

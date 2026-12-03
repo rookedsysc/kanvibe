@@ -60,7 +60,9 @@ pub struct SessionGraph {
     #[cfg(feature = "session-graph-profile")]
     profile_counts: (usize, usize),
     #[cfg(feature = "session-graph-profile")]
-    measured_focus: Rc<Cell<Option<(f32, f32)>>>,
+    measured_focus: Rc<Cell<Option<(f32, f32, u64)>>>,
+    #[cfg(feature = "session-graph-profile")]
+    profile_input: Rc<Cell<Option<std::time::Instant>>>,
     source: SessionGraphSnapshot,
     ready: bool,
     error: bool,
@@ -194,6 +196,8 @@ impl SessionGraph {
             profile_counts: (0, 0),
             #[cfg(feature = "session-graph-profile")]
             measured_focus: Rc::default(),
+            #[cfg(feature = "session-graph-profile")]
+            profile_input: Rc::default(),
             runtime,
             source: Default::default(),
             ready: false,
@@ -455,7 +459,8 @@ impl SessionGraph {
             card = card.aria_active_descendant();
         }
         #[cfg(feature = "session-graph-profile")]
-        if self.selection.lineage.first() == Some(&node.id) {
+        if self.selection.centered && self.selection.lineage.first() == Some(&node.id) {
+            let input = self.profile_input.clone();
             let measured = self.measured_focus.clone();
             let origin = self.origin.clone();
             let (width, height) = self.view_size;
@@ -464,12 +469,16 @@ impl SessionGraph {
                     move |bounds, _, _| {
                         let center = bounds.center();
                         let (x, y) = origin.get();
-                        measured.set(Some((
+                        (
                             (f32::from(center.x) - x - width / 2.).abs(),
                             (f32::from(center.y) - y - height / 2.).abs(),
-                        )));
+                        )
                     },
-                    |_, _, _, _| {},
+                    move |_, (x, y), _, _| {
+                        if let Some(start) = input.take() {
+                            measured.set(Some((x, y, start.elapsed().as_micros() as u64)));
+                        }
+                    },
                 )
                 .absolute()
                 .top_0()

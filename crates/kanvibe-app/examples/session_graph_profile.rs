@@ -108,15 +108,16 @@ impl Replay {
                     samples.borrow_mut().updates+=10;
                     if navigate && tick.is_multiple_of(4) {
                         let input=Instant::now();
-                        entity.update(cx, |g,_| g.profile_clear_center_error());
+                        entity.read(cx).profile_start_input(input);
                         window.dispatch_keystroke(Keystroke::parse(keys[tick/4%keys.len()]).unwrap(),cx);
                         samples.borrow_mut().keys+=1;
-                        if input.duration_since(begin).as_secs()<active{
-                            let s=samples.clone();let e=entity.clone();
-                            window.on_next_frame(move |_,cx|{
-                                if let Some((x,y))=e.read(cx).profile_center_error(){let mut sample=s.borrow_mut();sample.centered+=1;sample.error=(sample.error.0.max(x),sample.error.1.max(y));sample.input.push(input.elapsed().as_micros() as u64);}
-                            });
-                        }
+                    }
+                    if let Some((x,y,latency)) = entity.read(cx).profile_take_focus()
+                        && begin.elapsed().as_secs()<active {
+                        let mut sample = samples.borrow_mut();
+                        sample.centered += 1;
+                        sample.error = (sample.error.0.max(x), sample.error.1.max(y));
+                        sample.input.push(latency);
                     }
                     if navigate && tick%10==9{entity.update(cx,|g,cx|g.profile_pan_zoom(tick/10,cx));}
                     if tick.is_multiple_of(20){let (nodes,layouts,bytes)=entity.read(cx).profile_sample(cx);let mut s=samples.borrow_mut();s.nodes=s.nodes.max(nodes);s.subscriptions=s.subscriptions.max(feeds.active());s.bytes=s.bytes.max(bytes);s.layouts=layouts;s.rss.extend(rss());}
