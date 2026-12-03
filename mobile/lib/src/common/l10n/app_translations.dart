@@ -30,7 +30,6 @@ const appTranslations = <String, (String, String)>{
   "설치되지 않음": ("Not installed", "未安装"),
   "메모를 불러오지 못했습니다. 다시 시도": ("Could not load memo. Retry", "未能加载备注。重试"),
   "Hooks 상태를 불러오지 못했습니다. 다시 시도": ("Could not load hook status. Retry", "未能加载 Hooks 状态。重试"),
-  "세션": ("Sessions", "会话"),
   "프로젝트 관리": ("Manage projects", "管理项目"),
   "작업 이름, 프로젝트 또는 브랜치": ("Task name, project or branch", "任务名称、项目或分支"),
   "빠른 검색": ("Quick search", "快速搜索"),
