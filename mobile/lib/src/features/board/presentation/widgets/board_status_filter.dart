@@ -18,14 +18,7 @@ class BoardStatusFilter extends ConsumerWidget {
     for (final status in [null, ...TaskStatus.values]) {
       final rank = status == null ? 0 : selected.indexOf(status) + 1;
       final active = status == null ? selected.isEmpty : rank > 0;
-      final label = context.tr(switch (status) {
-        null => '전체 작업',
-        TaskStatus.todo => '할 일',
-        TaskStatus.progress => '진행 중',
-        TaskStatus.pending => '대기 중',
-        TaskStatus.review => '검토 중',
-        TaskStatus.done => '완료',
-      });
+      final label = context.tr(status?.labelKey ?? '전체 작업');
       final activate = status == null
           ? controller.clear
           : () => controller.toggle(status);

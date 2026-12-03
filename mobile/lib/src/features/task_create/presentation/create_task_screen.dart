@@ -230,7 +230,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
                       for (final status in TaskStatus.values)
                         DropdownMenuItem(
                           value: status,
-                          child: Text(status.label),
+                          child: Text(context.tr(status.labelKey)),
                         ),
                     ],
                     onChanged: _isCreating

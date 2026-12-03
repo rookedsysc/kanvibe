@@ -105,7 +105,7 @@ impl BoardView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let labels = Translator::new(self.locale(), "board.columns");
+        let labels = Translator::new(self.locale(), "task.cardStatus");
         let label = status_label(&labels, status).to_uppercase();
         let count = match status {
             TaskStatus::Done => self

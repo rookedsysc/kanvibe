@@ -104,19 +104,27 @@ void main() {
     expect(find.bySemanticsLabel('할 일 1'), findsOneWidget);
     expect(find.bySemanticsLabel('진행 중 2'), findsOneWidget);
     expect(
-      tester.getTopLeft(find.text('Todo')).dx,
-      lessThan(tester.getTopLeft(find.text('Progress')).dx),
+      tester.getTopLeft(find.byKey(const ValueKey('board-heading-todo'))).dx,
+      lessThan(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('board-heading-progress')))
+            .dx,
+      ),
     );
     await toggle('todo');
     await toggle('todo');
     expect(find.bySemanticsLabel('진행 중 1'), findsOneWidget);
     expect(find.bySemanticsLabel('할 일 2'), findsOneWidget);
     expect(
-      tester.getTopLeft(find.text('Progress')).dx,
-      lessThan(tester.getTopLeft(find.text('Todo')).dx),
+      tester
+          .getTopLeft(find.byKey(const ValueKey('board-heading-progress')))
+          .dx,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('board-heading-todo'))).dx,
+      ),
     );
     await toggle('all');
-    expect(find.text('Review'), findsOneWidget);
+    expect(find.byKey(const ValueKey('board-heading-review')), findsOneWidget);
   });
 
   testWidgets('휴대폰 목록 위에서 검색을 닫으면 같은 목록에 돌아온다', (tester) async {
@@ -426,7 +434,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('nav-list')));
     await tester.pumpAndSettle();
     expect(find.byType(CustomScrollView), findsOneWidget);
-    for (final label in ['Todo', 'Progress', 'Pending', 'Review', 'Done']) {
+    for (final label in ['할 일', '진행 중', '대기 중', '검토 중', '완료']) {
       expect(
         find.descendant(
           of: find.byType(CustomScrollView),
@@ -452,8 +460,12 @@ void main() {
       findsNothing,
       reason: '칸반은 구획 목록을 쓰지 않는다',
     );
-    final todo = tester.getTopLeft(find.text('Todo').last);
-    final progress = tester.getTopLeft(find.text('Progress').last);
+    final todo = tester.getTopLeft(
+      find.byKey(const ValueKey('board-heading-todo')).last,
+    );
+    final progress = tester.getTopLeft(
+      find.byKey(const ValueKey('board-heading-progress')).last,
+    );
     expect(progress.dx, greaterThan(todo.dx));
     expect(progress.dy, todo.dy, reason: '상태 칸 머리글은 같은 행에 있다');
   });
