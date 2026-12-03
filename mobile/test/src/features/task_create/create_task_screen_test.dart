@@ -159,9 +159,9 @@ void main() {
       find.byKey(const ValueKey('create-task-title')),
       '출시 확인',
     );
-    await tester.tap(find.text('Todo'));
+    await tester.tap(find.text('할 일'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Review').last);
+    await tester.tap(find.text('검토 중').last);
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('create-task-branch')),

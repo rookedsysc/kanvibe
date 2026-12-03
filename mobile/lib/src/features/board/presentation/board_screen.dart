@@ -4,6 +4,7 @@ import '../../ai_sessions/presentation/live_ai_sessions_screen.dart';
 import '../../ai_accounts/presentation/ai_accounts_screen.dart';
 import '../../ai_accounts/presentation/ai_usage_screen.dart';
 import '../../diff/presentation/widgets/task_diff_summary.dart';
+import '../../diff/presentation/diff_screen.dart';
 import '../../pane_layouts/presentation/pane_layouts_screen.dart';
 
 import 'dart:async';
@@ -851,7 +852,8 @@ class _KanbanBoardState extends State<_KanbanBoard> {
                           ),
                         ),
                         IconButton(
-                          tooltip: '${status.label} · ${context.tr('새 태스크')}',
+                          tooltip:
+                              '${context.tr(status.labelKey)} · ${context.tr('새 태스크')}',
                           onPressed: () =>
                               _createTask(context, snapshot, status),
                           icon: const Icon(Icons.add, size: 16),
@@ -922,7 +924,8 @@ class _StatusHeading extends StatelessWidget {
         const SizedBox(width: AppSizes.p8),
         Flexible(
           child: Text(
-            status.label,
+            context.tr(status.labelKey),
+            key: ValueKey('board-heading-${status.wireValue}'),
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.labelMedium,
           ),
@@ -1130,13 +1133,7 @@ class _TaskCard extends ConsumerWidget {
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
-                        context.tr(switch (task.status) {
-                          TaskStatus.todo => '할 일',
-                          TaskStatus.progress => '진행 중',
-                          TaskStatus.pending => '대기 중',
-                          TaskStatus.review => '검토 중',
-                          TaskStatus.done => '완료',
-                        }),
+                        context.tr(task.status.labelKey),
                         style: Theme.of(context).textTheme.labelSmall,
                       ),
                     ),
@@ -1175,17 +1172,27 @@ class _TaskCard extends ConsumerWidget {
                   ),
                 if (task.branchName case final branch?
                     when branch.trim().isNotEmpty)
-                  Row(
-                    children: [
-                      const Icon(Icons.account_tree_outlined, size: 14),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          branch,
-                          style: Theme.of(context).textTheme.bodySmall,
+                  Tooltip(
+                    message: context.tr('변경 검토'),
+                    child: InkWell(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => DiffScreen(taskId: task.id),
                         ),
                       ),
-                    ],
+                      child: Row(
+                        children: [
+                          const Icon(Icons.account_tree_outlined, size: 14),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              branch,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 const SizedBox(height: 4),
                 Wrap(
@@ -1240,8 +1247,8 @@ class _TaskCard extends ConsumerWidget {
                 if (task.updatedAt case final updated?) ...[
                   const Divider(height: 12),
                   Text(
-                    MaterialLocalizations.of(context)
-                        .formatCompactDate(updated.toLocal()),
+                    '${MaterialLocalizations.of(context).formatCompactDate(updated.toLocal())} '
+                    '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(updated.toLocal()), alwaysUse24HourFormat: true)}',
                     style: Theme.of(context).textTheme.labelSmall,
                   ),
                 ],
