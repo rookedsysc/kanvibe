@@ -134,6 +134,16 @@ pub enum FeatureCall {
         offset: u64,
         limit: u64,
     },
+    TaskMemo {
+        task_id: String,
+    },
+    SaveTaskMemo {
+        task_id: String,
+        memo: String,
+    },
+    TaskHooks {
+        task_id: String,
+    },
     UpdateTaskDetails {
         task_id: String,
         body: Value,

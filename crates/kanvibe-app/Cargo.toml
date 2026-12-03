@@ -26,6 +26,7 @@ kanvibe-process.workspace = true
 kanvibe-ai.workspace = true
 kanvibe-services.workspace = true
 base64 = "0.22"
+form_urlencoded = "1.2"
 kanvibe-terminal.workspace = true
 kanvibe-runtime.workspace = true
 kanvibe-server.workspace = true

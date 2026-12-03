@@ -27,7 +27,8 @@ final boardDestinationProvider =
     );
 
 class BoardNavigation extends ConsumerWidget {
-  const BoardNavigation({super.key});
+  const BoardNavigation({super.key, this.settingsSelected = false});
+  final bool settingsSelected;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final current = ref.watch(boardDestinationProvider);
@@ -79,7 +80,7 @@ class BoardNavigation extends ConsumerWidget {
                     ref.read(boardDestinationProvider.notifier).select(mode);
                     Navigator.of(context).popUntil((route) => route.isFirst);
                   },
-                  selected: mode == current,
+                  selected: !settingsSelected && mode == current,
                 ),
               item(
                 'notifications',
@@ -87,16 +88,15 @@ class BoardNavigation extends ConsumerWidget {
                 Icons.notifications_none,
                 () => showNotificationCenter(context),
               ),
-              item(
-                'settings',
-                '설정',
-                Icons.settings_outlined,
-                () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const PcSettingsScreen(),
-                  ),
-                ),
-              ),
+              item('settings', '설정', Icons.settings_outlined, () {
+                if (!settingsSelected) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const PcSettingsScreen(),
+                    ),
+                  );
+                }
+              }, selected: settingsSelected),
             ],
           ),
         ),

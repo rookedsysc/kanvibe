@@ -166,6 +166,16 @@ pub fn navigate_to_task_detail(
     )
     .and_then(|window_id| registry.handle_for(window_id));
     if let Some(handle) = existing_window {
+        let current = registry
+            .view_for(handle.window_id())
+            .and_then(|view| view.upgrade());
+        if let Some(current) = current {
+            let _ = handle.update(cx, |_, window, cx| {
+                current.update(cx, |app_window, cx| {
+                    app_window.activate_task_terminal(window, cx)
+                });
+            });
+        }
         activate(handle, cx);
         return TaskNavigationOutcome::FocusedExistingWindow;
     }

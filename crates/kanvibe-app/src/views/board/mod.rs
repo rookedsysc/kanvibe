@@ -158,6 +158,7 @@ pub(crate) enum HeaderPopover {
 
 pub struct BoardView {
     screen: ScreenContext,
+    route_content: Option<gpui_kit::AnyView>,
     services: Option<Arc<BoardServices>>,
     view_mode: BoardViewMode,
     sidebar_folded: bool,
@@ -237,6 +238,16 @@ pub struct BoardView {
 }
 
 impl BoardView {
+    pub(crate) fn for_route(
+        screen: ScreenContext,
+        content: gpui_kit::AnyView,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut shell = Self::new(screen, cx);
+        shell.route_content = Some(content);
+        shell
+    }
+
     pub fn new(screen: ScreenContext, cx: &mut Context<Self>) -> Self {
         let services = board_services(cx);
         let view_mode = known_board_view_mode(cx).unwrap_or(BoardViewMode::Kanban);
@@ -261,6 +272,7 @@ impl BoardView {
         };
         let mut view = Self {
             screen,
+            route_content: None,
             services,
             view_mode,
             sidebar_folded: false,
@@ -804,6 +816,44 @@ pub(crate) fn inline_load_error(
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.subscribe_text_fields(window, cx);
+        if let Some(detail) = self.route_content.clone() {
+            let theme = *cx.global::<ThemeTokens>();
+            use crate::routes::AppRoute;
+            use crate::views::settings::page::{WIDE_LAYOUT_MIN_WIDTH, render_category_nav};
+            let category = match self.screen.route.route {
+                AppRoute::ShortcutSettings => Some("keyboard"),
+                AppRoute::AiAccounts => Some("accounts"),
+                AppRoute::PaneLayout => Some("layout"),
+                _ => None,
+            };
+            let content = if let Some(category) = category {
+                let wide = f32::from(window.viewport_size().width) >= WIDE_LAYOUT_MIN_WIDTH;
+                let settings = kanvibe_domain::i18n::Translator::new(self.locale(), "settings");
+                let nav = render_category_nav(
+                    &settings,
+                    category,
+                    &theme,
+                    wide,
+                    |this: &mut Self, id, cx| this.screen.navigator.open_settings_category(id, cx),
+                    cx,
+                );
+                let page = div().size_full().flex();
+                let page = if wide { page } else { page.flex_col() };
+                page.child(nav)
+                    .child(div().flex_1().min_h_0().min_w_0().child(detail))
+                    .into_any_element()
+            } else {
+                detail.into_any_element()
+            };
+            let shell = self.render_shell(content, window, cx);
+            return div()
+                .id("task-window-shell")
+                .relative()
+                .size_full()
+                .child(shell)
+                .children(self.render_board_dialogs(&theme, window, cx))
+                .into_any_element();
+        }
         self.claim_initial_focus(window, cx);
         if query_value(&self.screen.route.search, "manageProjects") == Some("1") {
             let remaining = self
@@ -862,7 +912,7 @@ impl Render for BoardView {
             .track_focus(&self.board_focus)
             .size_full()
             .child(content);
-        self.register_board_actions(root, cx)
+        self.register_board_actions(root, cx).into_any_element()
     }
 }
 

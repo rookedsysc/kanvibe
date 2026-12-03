@@ -99,6 +99,13 @@ impl SettingsView {
         view
     }
 
+    pub(crate) fn select_category(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        self.category = id;
+        self.scroll_handle
+            .set_offset(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.)));
+        cx.notify();
+    }
+
     /// 화면이 그리는 설정 값과 저장 상태. 첫 조회 전에는 `None`
     pub fn form(&self) -> Option<&SettingsForm> {
         self.loaded.as_ref().map(|loaded| &loaded.form)

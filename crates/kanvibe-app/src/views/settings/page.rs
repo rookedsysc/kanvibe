@@ -2,7 +2,7 @@
 
 use gpui_kit::{
     AnyElement, Context, Div, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, point, px,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use kanvibe_domain::i18n::Translator;
 
@@ -23,7 +23,7 @@ use crate::views::settings::text_field::themed_text_field;
 use crate::views::settings::{LoadedSettings, SettingsView};
 
 /// Tailwind `lg` 경계. 이보다 좁으면 nav가 위쪽 가로 줄이 된다
-const WIDE_LAYOUT_MIN_WIDTH: f32 = 762.0;
+pub(crate) const WIDE_LAYOUT_MIN_WIDTH: f32 = 762.0;
 /// Tailwind `sm` 경계. 이보다 좁으면 본문 여백이 줄어든다
 const SMALL_LAYOUT_MIN_WIDTH: f32 = 640.0;
 /// `lg:grid-cols-[240px_minmax(0,1fr)]`
@@ -68,7 +68,13 @@ pub fn render_settings_page(
             .flex()
             .flex_col()
             .bg(theme.background.page)
-            .child(settings_toolbar(view, &theme))
+            .children(
+                view.screen
+                    .navigator
+                    .locale_shell(cx)
+                    .is_none()
+                    .then(|| settings_toolbar(view, &theme)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -80,7 +86,14 @@ pub fn render_settings_page(
     let width = f32::from(window.viewport_size().width);
     let is_wide = width >= WIDE_LAYOUT_MIN_WIDTH;
     let content = render_content(view, &theme, width, window, cx);
-    let aside = render_aside(view, &theme, is_wide, cx);
+    let aside = render_category_nav(
+        &view.translator("settings"),
+        view.category,
+        &theme,
+        is_wide,
+        SettingsView::select_category,
+        cx,
+    );
     let color = scrollbar_color(&theme);
     let body = if is_wide {
         div()
@@ -115,7 +128,13 @@ pub fn render_settings_page(
         .flex()
         .flex_col()
         .text_color(theme.text.primary)
-        .child(settings_toolbar(view, &theme))
+        .children(
+            view.screen
+                .navigator
+                .locale_shell(cx)
+                .is_none()
+                .then(|| settings_toolbar(view, &theme)),
+        )
         .child(div().flex_1().min_h_0().child(body))
         .children(render_refresh_banner(view, &theme, width, cx))
         .into_any_element()
@@ -202,13 +221,14 @@ fn render_refresh_banner(
 
 /// 왼쪽(넓은 창) 또는 위쪽(좁은 창) 섹션 nav.
 /// `border-b border-border-default bg-bg-surface/80 px-4 pb-4 pt-4 lg:h-screen lg:border-b-0 lg:border-r lg:pb-6 lg:pt-6`
-fn render_aside(
-    view: &SettingsView,
+pub(crate) fn render_category_nav<V: 'static>(
+    settings: &Translator,
+    selected: &'static str,
     theme: &ThemeTokens,
     is_wide: bool,
-    cx: &mut Context<SettingsView>,
+    select: fn(&mut V, &'static str, &mut Context<V>),
+    cx: &mut Context<V>,
 ) -> Div {
-    let settings = view.translator("settings");
     let aside = div()
         .flex_none()
         .bg(fade(theme.background.surface, 0.8))
@@ -229,8 +249,14 @@ fn render_aside(
     let mut buttons = Vec::new();
     for (section_id, label_key) in SECTION_NAV {
         buttons.push(
-            render_nav_button(view, theme, section_id, settings.translate(label_key), cx)
-                .into_any_element(),
+            render_nav_button(
+                selected,
+                theme,
+                section_id,
+                settings.translate(label_key),
+                cx.listener(move |this, _, _, cx| select(this, section_id, cx)),
+            )
+            .into_any_element(),
         );
     }
     let nav = div()
@@ -279,11 +305,11 @@ fn fractional_width_label(label: String) -> Div {
 
 /// `block shrink-0 rounded-md px-3 py-2 text-text-secondary hover:bg-bg-page hover:text-text-primary`
 fn render_nav_button(
-    view: &SettingsView,
+    selected: &str,
     theme: &ThemeTokens,
     section_id: &'static str,
     label: String,
-    cx: &mut Context<SettingsView>,
+    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> impl IntoElement {
     let (hover_background, hover_text) = (theme.background.page, theme.text.primary);
     let button = pressable(
@@ -299,23 +325,14 @@ fn render_nav_button(
     .text_color(theme.text.secondary)
     .hover(move |style| style.bg(hover_background).text_color(hover_text))
     .child(fractional_width_label(label));
-    let button = if view.category == section_id {
+    let button = if selected == section_id {
         button
             .bg(theme.background.page)
             .text_color(theme.text.primary)
     } else {
         button
     };
-    make_pressable(
-        button,
-        theme,
-        false,
-        cx.listener(move |this, _, _, cx| {
-            this.category = section_id;
-            this.scroll_handle.set_offset(point(px(0.), px(0.)));
-            cx.notify();
-        }),
-    )
+    make_pressable(button, theme, false, on_click)
 }
 
 /// `min-h-screen min-w-0 px-4 py-5 sm:px-8 sm:py-6`

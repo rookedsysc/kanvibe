@@ -44,6 +44,7 @@ pub struct AppWindow {
     settings_origin: Option<(String, AnyView, Option<FocusHandle>)>,
     settings_index: Option<AnyView>,
     screen_focus: Option<FocusHandle>,
+    route_shell: Option<Entity<BoardView>>,
     /// 경로가 바뀌어도 남는 전역 덮개(TS `LocaleShell`). locale이 바뀌면 새로 만든다
     locale_shell: Entity<LocaleShell>,
     /// QA 재생이 첫 프레임(`index.html` 정적 스켈레톤)을 붙잡았는지
@@ -116,6 +117,7 @@ impl AppWindow {
         } else {
             Self::build_screen(&history, cx)
         };
+        let route_shell = Self::route_shell(&history, &screen, cx);
         let system_appearance = cx.observe_window_appearance(window, |_, window, cx| {
             crate::views::settings::follow_system_appearance(window.appearance(), cx);
         });
@@ -127,6 +129,7 @@ impl AppWindow {
             settings_origin: None,
             settings_index: None,
             screen_focus: None,
+            route_shell,
             locale_shell,
             is_first_frame_held: loading_holds.is_first_frame_held,
             _system_appearance: system_appearance,
@@ -143,6 +146,12 @@ impl AppWindow {
     ) -> Entity<LocaleShell> {
         let navigator = WindowNavigator::new(cx.entity().downgrade());
         cx.new(|cx| LocaleShell::new(locale, navigator, window, cx))
+    }
+
+    pub(crate) fn activate_task_terminal(&self, window: &mut Window, cx: &mut App) {
+        if let Ok(detail) = self.screen.clone().downcast::<TaskDetailView>() {
+            detail.update(cx, |detail, cx| detail.activate_terminal_tab(window, cx));
+        }
     }
 
     /// 전역 덮개가 보드 처리기(포커스된 카드, 카드 이동, 새 작업)를 쓸 수 있게 지금 화면을 알린다
@@ -264,6 +273,7 @@ impl AppWindow {
             }
             Self::build_screen(&self.history, cx)
         };
+        self.route_shell = Self::route_shell(&self.history, &self.screen, cx);
         self.rebuild_locale_shell_if_needed(cx);
         self.attach_screen_to_shell(cx);
         self.record_current_path(cx);
@@ -315,6 +325,23 @@ impl AppWindow {
             navigator: WindowNavigator::new(cx.entity().downgrade()),
         };
         build_screen_view(screen, cx)
+    }
+
+    fn route_shell(
+        history: &NavigationHistory,
+        screen: &AnyView,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<BoardView>> {
+        if !matches!(history.current_route().route, AppRoute::TaskDetail { .. })
+            && !is_preference_route(&history.current_route().route)
+        {
+            return None;
+        }
+        let context = ScreenContext {
+            route: history.current_route(),
+            navigator: WindowNavigator::new(cx.entity().downgrade()),
+        };
+        Some(cx.new(|cx| BoardView::for_route(context, screen.clone(), cx)))
     }
 
     fn record_current_path(&self, cx: &mut Context<Self>) {
@@ -471,6 +498,7 @@ impl Render for AppWindow {
             .pt(
                 if cfg!(target_os = "macos")
                     && !window.is_fullscreen()
+                    && self.route_shell.is_none()
                     && self.history.current_route().route != AppRoute::Board
                 {
                     MACOS_TITLEBAR_HEIGHT
@@ -485,7 +513,10 @@ impl Render for AppWindow {
             .text_color(theme.text.primary)
             // 창 단위 글자 선택(대화 본문·pane 채팅 메시지 등 여러 화면이 함께 쓴다). 루트의 첫 자식이어야 한다
             .child(TextSelectionLayer)
-            .child(self.screen.clone())
+            .child(match &self.route_shell {
+                Some(shell) => shell.clone().into(),
+                None => self.screen.clone(),
+            })
             .children((!self.is_first_frame_held).then(|| self.locale_shell.clone()))
             .children(linux_window_controls())
     }

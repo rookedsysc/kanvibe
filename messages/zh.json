@@ -493,6 +493,20 @@
     "configure": "设置"
   },
   "taskDetail": {
+    "paneRouteUnavailable": "无法找到请求的终端窗口或窗格。",
+    "findPullRequest": "查找拉取请求",
+    "memo": "备注",
+    "memoTooLong": "最多输入 16,000 个字符，不可包含 NUL。",
+    "dockTabs": {
+      "overview": "概览",
+      "terminal": "终端",
+      "chat": "历史",
+      "pullRequest": "PR",
+      "changes": "更改",
+      "liveSessions": "会话",
+      "status": "Hooks",
+      "usage": "用量"
+    },
     "paneChat": {
       "stopResponse": "停止响应",
       "agentWorking": "处理中…",

@@ -4773,6 +4773,7 @@ version = "1.6.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "form_urlencoded",
  "futures",
  "gpui-kit",
  "gpui-pre-apple",
