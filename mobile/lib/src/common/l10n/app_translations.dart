@@ -62,7 +62,6 @@ const appTranslations = <String, (String, String)>{
   "칸반": ("Kanban", "看板"),
   "환경설정": ("Preferences", "偏好设置"),
   "연결 및 계정": ("Connections and accounts", "连接与账户"),
-  "터미널 콤보": ("Terminal combos", "终端组合键"),
   "화면 및 언어": ("Appearance and language", "外观与语言"),
   "Vim 키 바인딩 켜기": ("Enable Vim keybindings", "启用 Vim 键绑定"),
   "칸반에서 H·J·K·L로 이동하고 /로 작업을 검색합니다.": (

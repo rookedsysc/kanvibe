@@ -50,7 +50,7 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
         : ref.watch(boardDesktopFilterProvider(id));
     final projects = board.value?.projectsOnDesktops(desktops) ?? const [];
     final selected = id == null
-        ? const <String>{}
+        ? null
         : ref.watch(boardProjectFilterProvider(id));
     final controller = id == null
         ? null
@@ -186,15 +186,18 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
               context.tr('전체 프로젝트'),
               const Icon(Icons.view_column_outlined, size: 16),
               controller?.showAllProjects,
-              checked: selected.isEmpty,
+              checked: selected == null,
             ),
             for (final project in matches)
               row(
                 'project-filter-option-${project.id}',
                 project.name,
                 TaskProjectIcon(dataUrl: project.iconDataUrl),
-                () => controller?.toggleProject(project.id),
-                checked: selected.isEmpty || selected.contains(project.id),
+                () => controller?.toggleProject(
+                  project.id,
+                  allIds: projects.map((project) => project.id),
+                ),
+                checked: selected == null || selected.contains(project.id),
               ),
             if (board.isLoading && !board.hasValue)
               const LinearProgressIndicator()
