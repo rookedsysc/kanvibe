@@ -264,6 +264,17 @@ impl TerminalTabsController {
         }));
     }
 
+    /// Install the host-verified tab list and supersede polls started before the pane link was resolved.
+    pub(crate) fn accept_route_selection(
+        &mut self,
+        list: TerminalTabListResult,
+        cx: &mut Context<Self>,
+    ) {
+        self._refresh = None;
+        self.is_refresh_queued = false;
+        self.finish_tab_read(Ok(list), cx);
+    }
+
     fn finish_tab_read(
         &mut self,
         result: Result<TerminalTabListResult, String>,

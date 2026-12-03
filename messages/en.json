@@ -494,6 +494,20 @@
     "configure": "Configure"
   },
   "taskDetail": {
+    "paneRouteUnavailable": "The requested terminal window or pane is unavailable.",
+    "findPullRequest": "Find pull request",
+    "memo": "Memo",
+    "memoTooLong": "Enter up to 16,000 characters without NUL.",
+    "dockTabs": {
+      "overview": "Overview",
+      "terminal": "Terminal",
+      "chat": "History",
+      "pullRequest": "PR",
+      "changes": "Changes",
+      "liveSessions": "Sessions",
+      "status": "Hooks",
+      "usage": "Usage"
+    },
     "paneChat": {
       "attachmentTargetChanged": "The connection target was renewed. Retry to attach this file again.",
       "searchSkills": "Search skills…",

@@ -17,8 +17,8 @@ use kanvibe_domain::notifications::AppNotification;
 use kanvibe_domain::platform::ShortcutPlatform;
 use kanvibe_domain::shortcuts::bindings::ShortcutCommandId;
 use kanvibe_domain::task::{SessionType, TaskStatus};
+use rusqlite::Connection;
 use rusqlite::types::Value;
-use rusqlite::{Connection, OpenFlags};
 
 const SNAPSHOT_TABLES: [&str; 6] = [
     "migrations",
@@ -35,11 +35,16 @@ fn fixture_path(file_name: &str) -> PathBuf {
         .join(file_name)
 }
 
-/// fixture는 WAL 모드라 그냥 읽기 전용으로 열어도 `-shm` 파일이 생긴다. 변하지 않는 파일로 열어 원본 디렉터리를 건드리지 않는다
-fn open_read_only(database_path: &Path) -> Connection {
-    let immutable_uri = format!("file:{}?immutable=1", database_path.display());
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI;
-    Connection::open_with_flags(immutable_uri, flags).unwrap()
+/// 기대 DB에는 검수 대상인 네이티브 메모 마이그레이션 한 건만 직접 적용한다.
+fn expected_native_schema(name: &str) -> (CopiedFixture, Connection) {
+    let copy = copy_fixture(name);
+    let db = Connection::open(&copy.location.database_path).unwrap();
+    db.execute_batch(
+        "ALTER TABLE kanban_tasks ADD COLUMN memo TEXT NOT NULL DEFAULT '';
+        INSERT INTO migrations(timestamp, name) VALUES(1796256000000, 'AddTaskMemo1796256000000');",
+    )
+    .unwrap();
+    (copy, db)
 }
 
 /// sqlite_master의 모든 객체. 내부 autoindex 이름과 SQL 원문 공백까지 비교한다
@@ -121,16 +126,43 @@ fn stored_setting(service: &AppSettingsService<'_>, key: &str) -> String {
 }
 
 #[test]
-fn rust_opens_the_ts_database_without_running_migrations_or_changing_rows() {
-    let original = open_read_only(&fixture_path("ts-reference.db"));
+fn rust_opens_the_ts_database_with_only_the_memo_migration() {
+    let (_reference, original) = expected_native_schema("ts-reference.db");
     let fixture = copy_fixture("ts-reference.db");
 
     let database = Database::open(&fixture.location).unwrap();
     let connection = database.connection();
 
-    assert_eq!(table_rows(&connection, "migrations").len(), 17);
+    assert_eq!(table_rows(&connection, "migrations").len(), 18);
     assert_eq!(all_rows(&connection), all_rows(&original));
     assert_eq!(schema_objects(&connection), schema_objects(&original));
+}
+
+#[test]
+fn a_migrated_task_keeps_its_memo_and_description_after_reopening() {
+    use kanvibe_db::repositories::task_memo;
+    let fixture = copy_fixture("ts-reference.db");
+    let database = Database::open(&fixture.location).unwrap();
+    let task = tasks::list_tasks(&database.connection()).unwrap().remove(0);
+    assert_eq!(
+        task_memo::read(&database, &task.id).unwrap().as_deref(),
+        Some("")
+    );
+    assert!(task_memo::save(&database, &task.id, "다음 세션에서 확인").unwrap());
+    assert!(!task_memo::save(&database, "missing", "unused").unwrap());
+    drop(database);
+    let database = Database::open(&fixture.location).unwrap();
+    assert_eq!(
+        task_memo::read(&database, &task.id).unwrap().as_deref(),
+        Some("다음 세션에서 확인")
+    );
+    assert_eq!(
+        tasks::find_task(&database.connection(), &task.id)
+            .unwrap()
+            .unwrap()
+            .description,
+        task.description
+    );
 }
 
 #[test]
@@ -253,7 +285,7 @@ fn fresh_rust_database_from_the_seed_matches_the_ts_schema() {
     );
 
     let database = Database::open(&location).unwrap();
-    let ts_database = open_read_only(&fixture_path("ts-reference.db"));
+    let (_reference, ts_database) = expected_native_schema("ts-reference.db");
 
     assert_eq!(
         normalized_schema(&database.connection()),
@@ -271,7 +303,7 @@ fn fresh_rust_database_without_a_seed_matches_the_ts_migration_schema() {
     let location = DatabaseLocation::in_app_data_directory(directory.path(), None);
 
     let database = Database::open(&location).unwrap();
-    let ts_database = open_read_only(&fixture_path("ts-migrated-empty.db"));
+    let (_reference, ts_database) = expected_native_schema("ts-migrated-empty.db");
     let connection = database.connection();
 
     assert_eq!(
@@ -287,7 +319,7 @@ fn fresh_rust_database_without_a_seed_matches_the_ts_migration_schema() {
 
 #[test]
 fn rust_opens_the_ts_migrated_database_without_changes() {
-    let original = open_read_only(&fixture_path("ts-migrated-empty.db"));
+    let (_reference, original) = expected_native_schema("ts-migrated-empty.db");
     let fixture = copy_fixture("ts-migrated-empty.db");
 
     let database = Database::open(&fixture.location).unwrap();
