@@ -68,6 +68,7 @@ pub struct SettingsView {
     scroll_handle: ScrollHandle,
     category: &'static str,
     _sync_watch: Subscription,
+    _notification_watch: Option<Subscription>,
     _load_task: Option<Task<()>>,
     _requests: Vec<Task<()>>,
     _refresh_subscription: Option<Subscription>,
@@ -87,6 +88,15 @@ impl SettingsView {
             scroll_handle: ScrollHandle::new(),
             category: "general",
             _sync_watch: cx.observe(&sync, |_, _, cx| cx.notify()),
+            _notification_watch: cx
+                .try_global::<crate::app_events::AppEvents>()
+                .map(|events| events.0.clone())
+                .map(|bus| {
+                    cx.subscribe(
+                        &bus,
+                        |_, _, _: &crate::app_events::NotificationsChanged, cx| cx.notify(),
+                    )
+                }),
             _load_task: None,
             _requests: Vec::new(),
             _refresh_subscription: subscribe_to_refresh(
@@ -251,27 +261,28 @@ impl SettingsView {
         &mut self,
         input: &Entity<InputState>,
         event: &InputEvent,
-        window: &mut Window,
+        _: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(loaded) = self.loaded.as_mut() else {
             return;
         };
+        if !loaded.form.values.background_sync.is_enabled {
+            return;
+        }
+        let text = input.read(cx).value().to_string();
         match event {
             InputEvent::Change => {
-                let text = input.read(cx).value().to_string();
+                loaded.form.interval_input = text;
+                cx.notify();
+            }
+            InputEvent::Blur | InputEvent::PressEnter { .. } => {
                 if let Some(change) = loaded.form.edit_interval_input(&text) {
                     self.save_interval(change, cx);
                 }
+                cx.notify();
             }
-            InputEvent::Blur => {
-                loaded.form.blur_interval_input();
-                let text = loaded.form.interval_input.clone();
-                if input.read(cx).value().as_ref() != text {
-                    input.update(cx, |input, cx| input.set_value(text, window, cx));
-                }
-            }
-            InputEvent::PressEnter { .. } | InputEvent::Focus => {}
+            InputEvent::Focus => {}
         }
     }
 }
