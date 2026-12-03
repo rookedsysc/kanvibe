@@ -95,10 +95,12 @@ class ChatHistoryPage {
   const ChatHistoryPage({
     required this.sessions,
     required this.providers,
+    this.providerCounts = const {},
     this.nextCursor,
   });
   final List<ChatSession> sessions;
   final List<String> providers;
+  final Map<String, int> providerCounts;
   final String? nextCursor;
 
   factory ChatHistoryPage.fromJson(Map<String, dynamic> value) =>
@@ -110,6 +112,11 @@ class ChatHistoryPage {
             .where((entry) => entry['available'] == true)
             .map((entry) => entry['provider'] as String)
             .toList(),
+        providerCounts: {
+          for (final source in (value['sources'] as List).whereType<Map>())
+            if (source['provider'] is String && source['sessionCount'] is int)
+              source['provider'] as String: source['sessionCount'] as int,
+        },
         nextCursor: value['nextCursor'] as String?,
       );
 }

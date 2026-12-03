@@ -12,10 +12,12 @@ class ChatConversationView extends ConsumerStatefulWidget {
   const ChatConversationView({
     required this.taskId,
     required this.session,
+    this.heading,
     super.key,
   });
   final String taskId;
   final ChatSession session;
+  final Widget? heading;
 
   @override
   ConsumerState<ChatConversationView> createState() =>
@@ -33,7 +35,8 @@ class _ChatConversationViewState extends ConsumerState<ChatConversationView> {
   }
 
   void _onScroll() {
-    final showLatest = _scroll.offset > _scroll.position.viewportDimension;
+    final showLatest =
+        _scroll.position.extentAfter > _scroll.position.viewportDimension;
     if (showLatest != _showLatest) setState(() => _showLatest = showLatest);
   }
 
@@ -51,163 +54,174 @@ class _ChatConversationViewState extends ConsumerState<ChatConversationView> {
     ));
     final messages = ref.watch(provider);
     final target = (taskId: widget.taskId, session: widget.session);
-    return Column(
+    final selected = ref.watch(chatMessageRolesProvider(target));
+    return Stack(
       children: [
-        Padding(
-          padding: const EdgeInsets.all(AppSizes.p12),
-          child: _ChatMessageSearchField(
-            key: ValueKey((widget.taskId, widget.session.key)),
-            target: target,
+        CustomScrollView(
+          key: PageStorageKey(
+            'chat-messages:${widget.taskId}:${widget.session.key}',
           ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
-          child: Row(
-            children: [
-              for (final role in [
-                'user',
-                'assistant',
-                'tool',
-                'system',
-                'developer',
-                'reasoning',
-                'unknown',
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(right: AppSizes.p8),
-                  child: FilterChip(
-                    label: Text(role),
-                    selected: ref
-                        .watch(chatMessageRolesProvider(target))
-                        .contains(role),
-                    onSelected: (_) => ref
-                        .read(chatMessageRolesProvider(target).notifier)
-                        .toggle(role),
-                  ),
+          controller: _scroll,
+          slivers: [
+            if (widget.heading != null)
+              SliverToBoxAdapter(child: widget.heading),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 7),
+              sliver: SliverToBoxAdapter(
+                child: _ChatMessageSearchField(
+                  key: ValueKey((widget.taskId, widget.session.key)),
+                  target: target,
                 ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: messages.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (_, _) => Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('대화를 불러오지 못했습니다.'),
-                  TextButton(
-                    onPressed: () => ref.invalidate(provider),
-                    child: const Text('다시 시도'),
-                  ),
-                ],
               ),
             ),
-            data: (state) {
-              final rows = chatTranscriptRows(state.page.messages);
-              final indices = {
-                for (var i = 0; i < rows.length; i++) rows[i].key: i,
-              };
-              return Stack(
-                children: [
-                  Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: AppSizes.tabletBreakpoint,
-                      ),
-                      child: ListView.builder(
-                        key: PageStorageKey(
-                          'chat-messages:${widget.taskId}:${widget.session.key}',
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              sliver: SliverToBoxAdapter(
+                child: Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    for (final role in const {
+                      '': '전체',
+                      'user': '사용자',
+                      'assistant': '어시스턴트',
+                      'system': '시스템',
+                      'developer': '개발자',
+                      'reasoning': '추론',
+                      'tool': '도구',
+                      'unknown': '기타',
+                    }.entries)
+                      FilterChip(
+                        label: Text(context.tr(role.value)),
+                        labelStyle: Theme.of(context).textTheme.bodySmall,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(5),
                         ),
-                        controller: _scroll,
-                        reverse: true,
-                        padding: const EdgeInsets.all(AppSizes.p16),
-                        findChildIndexCallback: (key) => indices[key],
-                        itemCount: rows.length + 1,
-                        itemBuilder: (context, index) {
-                          if (index == rows.length) {
-                            return state.page.nextCursor != null
-                                ? TextButton(
-                                    onPressed: state.isLoadingMore
-                                        ? null
-                                        : () => ref
-                                              .read(provider.notifier)
-                                              .loadMore(),
-                                    child: Text(
-                                      state.isLoadingMore
-                                          ? '불러오는 중…'
-                                          : state.loadMoreFailed
-                                          ? '이전 메시지 다시 불러오기'
-                                          : '이전 메시지 보기',
-                                    ),
-                                  )
-                                : state.page.messages.isEmpty
-                                ? const Padding(
-                                    padding: EdgeInsets.all(AppSizes.p32),
-                                    child: Center(
-                                      child: Text('표시할 메시지가 없습니다.'),
-                                    ),
-                                  )
-                                : const SizedBox.shrink();
-                          }
-                          return rows[index].render(
-                            provider: widget.session.provider,
-                            taskId: widget.taskId,
-                            sessionId: widget.session.id,
-                          );
-                        },
+                        selected: role.key.isEmpty
+                            ? selected.isEmpty
+                            : selected.contains(role.key),
+                        onSelected: (_) => ref
+                            .read(chatMessageRolesProvider(target).notifier)
+                            .toggle(role.key),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            ...messages.when<List<Widget>>(
+              loading: () => const [
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ],
+              error: (_, _) => [
+                SliverToBoxAdapter(
+                  child: Column(
+                    children: [
+                      const Text('대화를 불러오지 못했습니다.'),
+                      TextButton(
+                        onPressed: () => ref.invalidate(provider),
+                        child: const Text('다시 시도'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              data: (state) {
+                final rows = chatTranscriptRows(state.page.messages);
+                final hasOlder = state.page.nextCursor != null;
+                final indices = {
+                  for (var i = 0; i < rows.length; i++)
+                    rows[i].key: rows.length - 1 - i,
+                };
+                return [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                    sliver: SliverToBoxAdapter(
+                      child: Text(
+                        context.tr('메시지 {count}개', {
+                          'count': state.page.messages.length,
+                        }),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
                   ),
-                  if (_showLatest)
-                    Positioned(
-                      bottom: AppSizes.p16,
-                      right: AppSizes.p16,
-                      child: IconButton.filledTonal(
-                        tooltip: '최신 메시지로 이동',
-                        style: IconButton.styleFrom(
-                          backgroundColor: AppColors.bgSurface,
-                          foregroundColor: AppColors.textPrimary,
+                  if (hasOlder)
+                    SliverToBoxAdapter(
+                      child: TextButton(
+                        onPressed: state.isLoadingMore
+                            ? null
+                            : () => ref.read(provider.notifier).loadMore(),
+                        child: Text(
+                          state.isLoadingMore
+                              ? '불러오는 중…'
+                              : state.loadMoreFailed
+                              ? '이전 메시지 다시 불러오기'
+                              : '이전 메시지 보기',
                         ),
-                        onPressed: () {
-                          final reduceMotion = MediaQuery.disableAnimationsOf(
-                            context,
-                          );
-                          if (reduceMotion) {
-                            _scroll.jumpTo(0);
-                          } else {
-                            _scroll.animateTo(
-                              0,
-                              duration: Durations.short4,
-                              curve: Curves.easeOut,
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.arrow_downward),
                       ),
                     ),
-                ],
-              );
-            },
-          ),
+                  if (rows.isEmpty)
+                    const SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.all(AppSizes.p32),
+                        child: Center(child: Text('표시할 메시지가 없습니다.')),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      sliver: DecoratedSliver(
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: context.colors.borderStrong,
+                          ),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        sliver: SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(13, 16, 13, 0),
+                          sliver: SliverList.builder(
+                            itemCount: rows.length,
+                            findChildIndexCallback: (key) => indices[key],
+                            itemBuilder: (context, index) =>
+                                rows[rows.length - 1 - index].render(
+                                  provider: widget.session.provider,
+                                  taskId: widget.taskId,
+                                  sessionId: widget.session.id,
+                                ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ];
+              },
+            ),
+          ],
         ),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSizes.p16,
-            vertical: AppSizes.p12,
+        if (_showLatest)
+          Positioned(
+            bottom: 16,
+            right: 16,
+            child: IconButton.filledTonal(
+              tooltip: context.tr('최신 메시지로 이동'),
+              icon: const Icon(Icons.arrow_downward),
+              onPressed: () {
+                if (MediaQuery.disableAnimationsOf(context)) {
+                  _scroll.jumpTo(_scroll.position.maxScrollExtent);
+                } else {
+                  _scroll.animateTo(
+                    _scroll.position.maxScrollExtent,
+                    duration: Durations.short4,
+                    curve: Curves.easeOut,
+                  );
+                }
+              },
+            ),
           ),
-          decoration: const BoxDecoration(
-            border: Border(top: BorderSide(color: AppColors.borderDefault)),
-          ),
-          child: Text(
-            '저장된 대화 · 읽기 전용',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ),
       ],
     );
   }
@@ -264,19 +278,29 @@ class _ChatMessageSearchFieldState
     ref.listen(query, (_, next) => _syncCommittedQuery(next));
     return TextFormField(
       controller: _search,
+      onChanged: (_) => setState(() {}),
       textInputAction: TextInputAction.search,
       onFieldSubmitted: (value) => ref.read(query.notifier).search(value),
       decoration: InputDecoration(
-        labelText: context.tr('메시지 본문 검색'),
-        prefixIcon: Icon(Icons.search),
-        suffixIcon: IconButton(
-          tooltip: context.tr('검색 지우기'),
-          icon: Icon(Icons.clear),
-          onPressed: () {
-            _search.clear();
-            ref.read(query.notifier).search('');
-          },
+        hintText: context.tr('메시지 검색'),
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        prefixIconConstraints: const BoxConstraints.tightFor(width: 34),
+        suffixIconConstraints: const BoxConstraints.tightFor(
+          width: 34,
+          height: 34,
         ),
+        prefixIcon: const Icon(Icons.search, size: 16),
+        suffixIcon: _search.text.isEmpty
+            ? null
+            : IconButton(
+                tooltip: context.tr('검색 지우기'),
+                icon: Icon(Icons.clear),
+                onPressed: () {
+                  setState(_search.clear);
+                  ref.read(query.notifier).search('');
+                },
+              ),
       ),
     );
   }

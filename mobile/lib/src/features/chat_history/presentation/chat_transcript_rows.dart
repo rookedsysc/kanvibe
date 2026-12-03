@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../common/constants/app_colors.dart';
 import '../../../common/constants/app_sizes.dart';
+import '../../../common/l10n/app_localizations.dart';
 import '../domain/chat_history.dart';
 import 'chat_message_tile.dart';
 
@@ -80,7 +81,7 @@ List<ChatTranscriptRow> chatTranscriptRows(List<ChatMessage> messages) {
   return rows;
 }
 
-/// 연달아 실행한 도구와 추론을 한 줄로 접어 답변 본문이 먼저 읽히게 한다
+/// Short runs show each action; long runs can be opened as a group.
 class ChatToolRunCard extends StatefulWidget {
   const ChatToolRunCard({
     required this.messages,
@@ -102,7 +103,7 @@ class ChatToolRunCard extends StatefulWidget {
 }
 
 class ChatToolRunCardState extends State<ChatToolRunCard> {
-  bool _expanded = false;
+  late bool _expanded = widget.messages.length <= 4;
 
   @override
   Widget build(BuildContext context) {
@@ -111,17 +112,16 @@ class ChatToolRunCardState extends State<ChatToolRunCard> {
         .length;
     final reasoningCount = widget.messages.length - toolCount;
     final summary = [
-      if (toolCount > 0) '도구 실행 $toolCount개',
-      if (reasoningCount > 0) '추론 $reasoningCount개',
+      if (toolCount > 0) context.tr('도구 실행 {count}건', {'count': toolCount}),
+      if (reasoningCount > 0) context.tr('추론 {count}개', {'count': reasoningCount}),
     ].join(' · ');
     return Container(
       margin: const EdgeInsets.only(bottom: AppSizes.p16),
       decoration: BoxDecoration(
-        color: context.colors.bgSurface,
-        border: Border.all(color: context.colors.borderDefault),
-        borderRadius: BorderRadius.circular(AppSizes.radiusLg),
+        border: Border.symmetric(
+          horizontal: BorderSide(color: context.colors.borderDefault),
+        ),
       ),
-      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -130,21 +130,38 @@ class ChatToolRunCardState extends State<ChatToolRunCard> {
             child: InkWell(
               onTap: () => setState(() => _expanded = !_expanded),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: AppSizes.minTouchTarget,
-                ),
+                constraints: const BoxConstraints(minHeight: 39),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: Row(
                     children: [
-                      const Icon(Icons.build_outlined, size: AppSizes.p16),
+                      const Icon(Icons.terminal, size: AppSizes.p16),
                       const SizedBox(width: AppSizes.p8),
                       Expanded(
-                        child: Text(
-                          summary,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: context.colors.textSecondary),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                summary,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            if (widget.messages.any(
+                              (message) => message.toolStatus == 'failed',
+                            )) ...[
+                              const SizedBox(width: 7),
+                              Text(
+                                context.tr('실패 포함'),
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(
+                                      fontSize: 10,
+                                      color: AppColors.statusProgress,
+                                    ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                       Icon(
@@ -159,15 +176,31 @@ class ChatToolRunCardState extends State<ChatToolRunCard> {
             ),
           ),
           if (_expanded)
-            // 실행한 순서대로 읽히도록 오래된 것부터 놓는다
-            for (var index = widget.messages.length - 1; index >= 0; index--)
-              ChatMessageTile(
-                key: widget.messageKeys[index],
-                message: widget.messages[index],
-                provider: widget.provider,
-                taskId: widget.taskId,
-                sessionId: widget.sessionId,
+            Container(
+              margin: const EdgeInsets.fromLTRB(4, 0, 4, 7),
+              padding: const EdgeInsets.only(left: 5),
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: context.colors.borderStrong),
+                ),
               ),
+              child: Column(
+                children: [
+                  for (
+                    var index = widget.messages.length - 1;
+                    index >= 0;
+                    index--
+                  )
+                    ChatMessageTile(
+                      key: widget.messageKeys[index],
+                      message: widget.messages[index],
+                      provider: widget.provider,
+                      taskId: widget.taskId,
+                      sessionId: widget.sessionId,
+                    ),
+                ],
+              ),
+            ),
         ],
       ),
     );

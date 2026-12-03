@@ -33,9 +33,6 @@ class PaneChatTranscriptList extends ConsumerStatefulWidget {
 
 class _PaneChatTranscriptListState
     extends ConsumerState<PaneChatTranscriptList> {
-  /// 떠 있는 채팅 버튼이 가장 오래된 메시지를 가리지 않도록 비워 두는 높이
-  static const _floatingToggleInset = AppSizes.minTouchTarget + AppSizes.p24;
-
   final _scroll = ScrollController();
 
   @override
@@ -120,10 +117,11 @@ class _PaneChatTranscriptListState
               findChildIndexCallback: (key) => entryIndexes[key],
               controller: _scroll,
               reverse: true,
+              shrinkWrap: true,
               padding: const EdgeInsets.fromLTRB(
+                AppSizes.p12,
                 AppSizes.p16,
-                _floatingToggleInset,
-                AppSizes.p16,
+                AppSizes.p12,
                 AppSizes.p16,
               ),
               itemCount:

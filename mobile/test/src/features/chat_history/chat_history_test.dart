@@ -271,8 +271,7 @@ void main() {
     expect(find.text('읽을 답변'), findsOneWidget);
     expect(find.text('숨겨진 추론 전문'), findsNothing);
     expect(find.text('숨겨진 도구 결과'), findsNothing);
-    await tester.tap(find.text('도구 실행 1개 · 추론 1개'));
-    await tester.pumpAndSettle();
+    expect(find.text('도구 실행 1건 · 추론 1개'), findsOneWidget);
     await tester.tap(find.text('추론 과정'));
     await tester.pumpAndSettle();
     expect(find.text('숨겨진 추론 전문'), findsOneWidget);
