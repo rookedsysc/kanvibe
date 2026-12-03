@@ -3,6 +3,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../common/providers.dart';
 import '../../../common/network/desktop_connection.dart';
 import '../domain/board_view_options.dart';
+import '../domain/task_status.dart';
+
+final boardStatusesProvider =
+    NotifierProvider<BoardStatusesController, List<TaskStatus>>(
+      BoardStatusesController.new,
+    );
+
+class BoardStatusesController extends Notifier<List<TaskStatus>> {
+  @override
+  List<TaskStatus> build() {
+    ref.watch(
+      connectionControllerProvider.select((value) => value.value?.activeId),
+    );
+    return const [];
+  }
+
+  void toggle(TaskStatus status) {
+    final selection = [...state];
+    if (!selection.remove(status)) selection.add(status);
+    state = List.unmodifiable(selection);
+  }
+
+  void clear() => state = const [];
+}
 
 final boardTaskKindProvider =
     NotifierProvider<BoardTaskKindController, BoardTaskKind>(

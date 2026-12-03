@@ -25,6 +25,7 @@ import '../domain/board_view_options.dart';
 import '../domain/task_priority.dart';
 import 'task_quick_search_screen.dart';
 import 'widgets/board_sort_sheet.dart';
+import 'widgets/board_status_filter.dart';
 import 'widgets/done_pagination_control.dart';
 import 'widgets/task_project_icon.dart';
 import '../../task_create/presentation/create_task_screen.dart';
@@ -354,6 +355,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            BoardStatusFilter(compact: _isWorkspace),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
               child: Row(
@@ -604,7 +606,7 @@ class _KanbanBoard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final status in TaskStatus.values)
+          for (final status in snapshot.tasksByStatus.keys)
             Padding(
               padding: const EdgeInsets.only(right: AppSizes.p12),
               child: SizedBox(
@@ -661,7 +663,7 @@ class _StatusListView extends StatelessWidget {
             child: Text(context.tr('아직 태스크가 없습니다.')),
           ),
         ),
-      for (final status in TaskStatus.values) ...[
+      for (final status in snapshot.tasksByStatus.keys) ...[
         SliverPersistentHeader(
           pinned: true,
           delegate: _StatusHeaderDelegate(

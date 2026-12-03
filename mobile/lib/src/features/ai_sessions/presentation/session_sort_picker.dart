@@ -1,0 +1,84 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../../../common/l10n/app_localizations.dart';
+import '../../../common/widgets/ordered_sort_editor.dart';
+import '../domain/session_sort.dart';
+
+final sessionSortProvider =
+    AsyncNotifierProvider<SessionSortController, List<SessionSortKey>>(
+      SessionSortController.new,
+      retry: (_, _) => null,
+    );
+
+class SessionSortController extends AsyncNotifier<List<SessionSortKey>> {
+  static const _key = 'kanvibe_session_sort_v1';
+  static const _storage = FlutterSecureStorage();
+
+  @override
+  Future<List<SessionSortKey>> build() async {
+    final raw = await _storage.read(key: _key);
+    if (raw == null) return const [];
+    try {
+      return readSessionSort(jsonDecode(raw));
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  Future<bool> save(List<SessionSortKey> draft) async {
+    try {
+      await _storage.write(
+        key: _key,
+        value: jsonEncode([
+          for (final key in draft)
+            {
+              'field': key.field.name,
+              'direction': key.descending ? 'desc' : 'asc',
+            },
+        ]),
+      );
+      if (ref.mounted) state = AsyncData(List.unmodifiable(draft));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+class SessionSortPicker extends ConsumerWidget {
+  const SessionSortPicker({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final keys = ref.watch(sessionSortProvider);
+    return IconButton(
+      tooltip: context.tr('세션 정렬'),
+      icon: const Icon(Icons.sort),
+      onPressed: keys.isLoading
+          ? null
+          : () => showModalBottomSheet<void>(
+              context: context,
+              useSafeArea: true,
+              isScrollControlled: true,
+              builder: (_) => OrderedSortEditor<SessionSortField>(
+                title: context.tr('세션 정렬'),
+                fields: SessionSortField.values,
+                initial: keys.value ?? const [],
+                defaultDescending: (field) =>
+                    field == SessionSortField.lastActivityAt,
+                label: (field) => context.tr(switch (field) {
+                  SessionSortField.lastActivityAt => '최근 활동',
+                  SessionSortField.title => '작업 이름',
+                  SessionSortField.project => '프로젝트',
+                  SessionSortField.agent => '에이전트',
+                  SessionSortField.status => '세션 상태',
+                }),
+                save: ref.read(sessionSortProvider.notifier).save,
+              ),
+            ),
+    );
+  }
+}

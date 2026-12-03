@@ -354,6 +354,7 @@ impl super::BoardView {
             .flex_col()
             .bg(theme.background.page)
             .child(header)
+            .child(self.render_status_filter(&theme, cx))
             .child(
                 main_area(super::header::is_mac_titlebar_layout(cx)).child(
                     div()
