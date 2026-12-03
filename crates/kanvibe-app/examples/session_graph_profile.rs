@@ -87,13 +87,15 @@ impl Replay {
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(300);
-        cx.spawn_in(window,async move |this,cx|{
+        let driver = std::env::var("GRAPH_DRIVER").unwrap_or_else(|_| "keyboard".into());
+        let navigate = driver != "output";
+        cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(3)).await;
             let samples=Rc::new(RefCell::new(Samples::default()));
             let begin=Instant::now();
             samples.borrow_mut().start=Some(begin);
             this.update_in(cx,|_,window,_|frame_loop(samples.clone(),active,window)).unwrap();
-            println!("KANVIBE_GRAPH {}",json!({"phase":"start","indexedNodes":1000,"availableFeeds":900,"activeSeconds":active,"retentionSeconds":retention}));
+            println!("KANVIBE_GRAPH {}",json!({"phase":"start","driver":driver,"indexedNodes":1000,"availableFeeds":900,"activeSeconds":active,"retentionSeconds":retention}));
             let keys=["home","right","right","down","down","end","up"];
             let mut reported=false;
             let mut tick=0usize;
@@ -101,11 +103,12 @@ impl Replay {
                 let deadline=begin+Duration::from_millis((tick as u64+1)*50);
                 cx.background_executor().timer(deadline.saturating_duration_since(Instant::now())).await;
                 feeds.tick(tick);
-                this.update_in(cx,|root,window,cx|{
-                    let entity=root.graph.as_ref().unwrap();
+                let entity=this.update(cx, |root, _| root.graph.clone().unwrap()).unwrap();
+                cx.update(|window, cx| {
                     samples.borrow_mut().updates+=10;
-                    if tick.is_multiple_of(4) {
+                    if navigate && tick.is_multiple_of(4) {
                         let input=Instant::now();
+                        entity.update(cx, |g,_| g.profile_clear_center_error());
                         window.dispatch_keystroke(Keystroke::parse(keys[tick/4%keys.len()]).unwrap(),cx);
                         samples.borrow_mut().keys+=1;
                         if input.duration_since(begin).as_secs()<active{
@@ -115,7 +118,7 @@ impl Replay {
                             });
                         }
                     }
-                    if tick%10==9{entity.update(cx,|g,cx|g.profile_pan_zoom(tick/10,cx));}
+                    if navigate && tick%10==9{entity.update(cx,|g,cx|g.profile_pan_zoom(tick/10,cx));}
                     if tick.is_multiple_of(20){let (nodes,layouts,bytes)=entity.read(cx).profile_sample(cx);let mut s=samples.borrow_mut();s.nodes=s.nodes.max(nodes);s.subscriptions=s.subscriptions.max(feeds.active());s.bytes=s.bytes.max(bytes);s.layouts=layouts;s.rss.extend(rss());}
                 }).unwrap();
                 if !reported && begin.elapsed().as_secs()>=active{

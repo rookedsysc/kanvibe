@@ -174,6 +174,7 @@ class _Replay {
   final ProviderContainer container;
   final ValueNotifier<bool> open;
   final frames = <int>[], inputs = <int>[], paintedInputs = <int>[];
+  final builds = <int>[], rasters = <int>[], waits = <int>[];
   double maxCenterDx = 0, maxCenterDy = 0;
   FocusNode? targetFocus;
   final pending = <int, int>{};
@@ -194,6 +195,9 @@ class _Replay {
     for (final frame in batch) {
       if (clock.isRunning && clock.elapsed.inSeconds < activeSeconds) {
         frames.add(frame.totalSpan.inMicroseconds);
+        builds.add(frame.buildDuration.inMicroseconds);
+        rasters.add(frame.rasterDuration.inMicroseconds);
+        waits.add(frame.vsyncOverhead.inMicroseconds);
       }
       final start = pending.remove(
         frame.timestampInMicroseconds(FramePhase.vsyncStart),
@@ -413,6 +417,9 @@ class _Replay {
     emit({
       'phase': 'active',
       'frames': frames.length,
+      'buildP95us': p(builds, .95),
+      'rasterP95us': p(rasters, .95),
+      'vsyncOverheadP95us': p(waits, .95),
       'frameP95us': p(frames, .95),
       'frameP99us': p(frames, .99),
       'keys': keys,

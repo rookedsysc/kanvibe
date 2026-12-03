@@ -128,6 +128,9 @@ impl SessionGraph {
         );
         cx.notify();
     }
+    pub fn profile_clear_center_error(&mut self) {
+        self.measured_focus.set(None);
+    }
     pub fn profile_center_error(&self) -> Option<(f32, f32)> {
         self.measured_focus.get()
     }
