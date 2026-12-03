@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../common/l10n/app_localizations.dart';
+import '../../../common/constants/app_colors.dart';
 import '../../../common/providers.dart';
 import '../../../common/network/desktop_client.dart';
 import '../../board/domain/board_task.dart';
@@ -20,6 +21,7 @@ import '../domain/session_sort.dart';
 import 'session_sort_picker.dart';
 import 'widgets/ai_polling.dart';
 import 'widgets/graph_transcript_preview.dart';
+import 'widgets/session_grid.dart';
 
 typedef OpenSessionPane = void Function(
   BoardTask task,
@@ -369,7 +371,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                       }
                       _view = constraints.biggest;
                       _extent = Size(extent.dx + 12, extent.dy + 12);
-                      return InteractiveViewer.builder(
+                      final viewer = InteractiveViewer.builder(
                         transformationController: _camera,
                         minScale: .25,
                         maxScale: 2.5,
@@ -424,57 +426,69 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.stretch,
                                           children: [
-                                            InkWell(
-                                              onTap: node.children.isEmpty
-                                                  ? null
-                                                  : () => setState(() {
-                                                      if (!_collapsed.remove(
-                                                        node.id,
-                                                      )) {
-                                                        _collapsed.add(node.id);
-                                                      }
-                                                    }),
-                                              child: Padding(
-                                                padding: const EdgeInsets.all(
-                                                  8,
-                                                ),
-                                                child: Row(
-                                                  children: [
-                                                    if (node.id.$1 == 'project')
-                                                      TaskProjectIcon(
-                                                        dataUrl:
-                                                            node.projectIcon,
-                                                      )
-                                                    else if (node.pane
-                                                        case final pane?)
-                                                      _ProviderIcon(
-                                                        provider: pane.provider,
-                                                      )
-                                                    else
-                                                      Icon(node.icon, size: 16),
-                                                    const SizedBox(width: 5),
-                                                    Expanded(
-                                                      child: Text(
-                                                        node.title,
-                                                        maxLines: 2,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
+                                            if (node.pane == null)
+                                              InkWell(
+                                                onTap: node.children.isEmpty
+                                                    ? null
+                                                    : () => setState(() {
+                                                        if (!_collapsed.remove(
+                                                          node.id,
+                                                        )) {
+                                                          _collapsed.add(
+                                                            node.id,
+                                                          );
+                                                        }
+                                                      }),
+                                                child: Padding(
+                                                  padding: const EdgeInsets.all(
+                                                    8,
+                                                  ),
+                                                  child: Row(
+                                                    children: [
+                                                      if (node.id.$1 ==
+                                                          'project')
+                                                        TaskProjectIcon(
+                                                          dataUrl:
+                                                              node.projectIcon,
+                                                        )
+                                                      else
+                                                        Icon(
+                                                          node.icon,
+                                                          size: 16,
+                                                        ),
+                                                      const SizedBox(width: 5),
+                                                      Expanded(
+                                                        child: Text(
+                                                          node.title,
+                                                          maxLines: 2,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                        ),
                                                       ),
-                                                    ),
-                                                    if (node
-                                                        .children
-                                                        .isNotEmpty)
-                                                      Text(
-                                                        '${_collapsed.contains(node.id) ? "▸" : "▾"} ${node.children.length}',
-                                                      ),
-                                                  ],
+                                                      if (node
+                                                          .children
+                                                          .isNotEmpty)
+                                                        Text(
+                                                          '${_collapsed.contains(node.id) ? "▸" : "▾"} ${node.children.length}',
+                                                        ),
+                                                    ],
+                                                  ),
                                                 ),
                                               ),
-                                            ),
                                             if (node.pane case final pane?)
                                               Expanded(
                                                 child: _PanePreview(
                                                   binding: pane,
+                                                  childrenCount:
+                                                      node.children.length,
+                                                  collapsed: _collapsed
+                                                      .contains(node.id),
+                                                  onToggle: () => setState(() {
+                                                    if (!_collapsed.remove(
+                                                      node.id,
+                                                    ))
+                                                      _collapsed.add(node.id);
+                                                  }),
                                                   onOpen: widget.onOpenPane,
                                                   onActivity: (time) =>
                                                       _latestActivity[pane
@@ -533,6 +547,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                           );
                         },
                       );
+                      return SessionGrid(camera: _camera, child: viewer);
                     },
                   ),
           ),
@@ -629,11 +644,17 @@ class _Wires extends CustomPainter {
 class _PanePreview extends ConsumerStatefulWidget {
   const _PanePreview({
     required this.binding,
+    required this.childrenCount,
+    required this.collapsed,
+    required this.onToggle,
     required this.onOpen,
     required this.onTree,
     required this.onActivity,
   });
   final SessionPaneBinding binding;
+  final int childrenCount;
+  final bool collapsed;
+  final VoidCallback onToggle;
   final OpenSessionPane onOpen;
   final ValueChanged<_ChildTree> onTree;
   final ValueChanged<DateTime?> onActivity;
@@ -760,22 +781,133 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primary
-                    .withValues(alpha: .10),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                child: Text(
-                  status,
-                  style: Theme.of(context).textTheme.labelSmall,
+          Tooltip(
+            message: context.tr('터미널 열기'),
+            child: InkWell(
+              onTap: verified?.targetToken == null
+                  ? null
+                  : () async {
+                      final connection = ref
+                          .read(connectionControllerProvider)
+                          .value
+                          ?.activeConnection;
+                      if (connection == null) return;
+                      try {
+                        final fresh = await ref
+                            .read(desktopClientProvider)
+                            .fetchPaneChat(
+                              connection,
+                              target,
+                              includeScreen: false,
+                            );
+                        if (!context.mounted) return;
+                        final active = ref
+                            .read(connectionControllerProvider)
+                            .value
+                            ?.activeConnection;
+                        if (active?.id == connection.id &&
+                            active?.token == connection.token &&
+                            fresh.targetToken == verified!.targetToken &&
+                            fresh.paneId == binding.paneId &&
+                            fresh.provider == binding.provider) {
+                          onOpen(
+                            binding.task,
+                            binding.windowId,
+                            binding.paneId,
+                          );
+                          return;
+                        }
+                      } on DesktopRequestException {
+                        if (!context.mounted) return;
+                      }
+                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                        SnackBar(
+                          content: Text(context.tr('해당 터미널 탭을 찾지 못했습니다.')),
+                        ),
+                      );
+                    },
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 40),
+                child: Row(
+                  children: [
+                    _ProviderIcon(provider: binding.provider),
+                    const SizedBox(width: 6),
+                    Text(
+                      switch (binding.provider) {
+                        'claude' => 'Claude',
+                        'codex' => 'Codex',
+                        'gemini' => 'Gemini',
+                        'opencode' => 'OpenCode',
+                        _ => binding.provider,
+                      },
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).scaffoldBackgroundColor,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
+                          ),
+                          child: Text(
+                            status,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: switch (verified?.agentActivity) {
+                                PaneChatAgentActivity.working =>
+                                  AppColors.statusDone,
+                                PaneChatAgentActivity.idle =>
+                                  AppColors.statusProgress,
+                                _ => Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    const Icon(Icons.open_in_new, size: 15),
+                  ],
                 ),
               ),
             ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${binding.windowId} · ${binding.paneId}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ),
+              if (widget.childrenCount > 0)
+                InkWell(
+                  onTap: widget.onToggle,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    child: Text(
+                      '${widget.collapsed ? '▸' : '▾'} ${widget.childrenCount}',
+                    ),
+                  ),
+                ),
+            ],
           ),
           Expanded(
             child: ListView(
@@ -794,48 +926,6 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
                 ),
               ],
             ),
-          ),
-          TextButton.icon(
-            onPressed: verified?.targetToken == null
-                ? null
-                : () async {
-                    final connection = ref
-                        .read(connectionControllerProvider)
-                        .value
-                        ?.activeConnection;
-                    if (connection == null) return;
-                    try {
-                      final fresh = await ref
-                          .read(desktopClientProvider)
-                          .fetchPaneChat(
-                            connection,
-                            target,
-                            includeScreen: false,
-                          );
-                      if (!context.mounted) return;
-                      final active = ref
-                          .read(connectionControllerProvider)
-                          .value
-                          ?.activeConnection;
-                      if (active?.id == connection.id &&
-                          active?.token == connection.token &&
-                          fresh.targetToken == verified!.targetToken &&
-                          fresh.paneId == binding.paneId &&
-                          fresh.provider == binding.provider) {
-                        onOpen(binding.task, binding.windowId, binding.paneId);
-                        return;
-                      }
-                    } on DesktopRequestException {
-                      if (!context.mounted) return;
-                    }
-                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                      SnackBar(
-                        content: Text(context.tr('해당 터미널 탭을 찾지 못했습니다.')),
-                      ),
-                    );
-                  },
-            icon: const Icon(Icons.terminal, size: 14),
-            label: Text(context.tr('터미널 열기')),
           ),
         ],
       ),

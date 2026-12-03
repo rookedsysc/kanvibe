@@ -98,11 +98,11 @@ void main() {
         expect(find.text('Another repository'), findsNothing);
         expect(find.text('actual terminal tail'), findsOneWidget);
         expect(find.text('대기 중 1'), findsOneWidget);
-        await tester.tap(find.text('터미널 열기'));
+        await tester.tap(find.byTooltip('터미널 열기'));
         await tester.pump();
         expect(opens, [('task', '@7', '%21')]);
         client.launch = 'second-pane-launch';
-        await tester.tap(find.text('터미널 열기'));
+        await tester.tap(find.byTooltip('터미널 열기'));
         await tester.pump();
         expect(opens, hasLength(1));
         await tester.tap(find.text('Feature work'));
