@@ -1,6 +1,5 @@
 const appTranslations = <String, (String, String)>{
   "목록으로": ("Back to list", "返回列表"),
-  "작업 검색": ("Task search", "搜索任务"),
   "작업 목록 접기 또는 펼치기": ("Toggle task list", "展开或收起任务列表"),
   "표시할 작업이 없습니다.": ("No matching tasks.", "没有匹配的任务。"),
   "작업 정렬": ("Sort tasks", "任务排序"),
