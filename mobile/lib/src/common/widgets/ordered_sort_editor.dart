@@ -113,7 +113,7 @@ class _OrderedSortEditorState<F extends Enum>
                 onChanged: busy
                     ? null
                     : (field) {
-                        if (field != null)
+                        if (field != null) {
                           setState(
                             () => draft.add((
                               field: field,
@@ -122,6 +122,7 @@ class _OrderedSortEditorState<F extends Enum>
                                   false,
                             )),
                           );
+                        }
                       },
               ),
             if (failed)
