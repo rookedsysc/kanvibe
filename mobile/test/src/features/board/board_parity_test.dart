@@ -589,7 +589,7 @@ void main() {
         wrapWithApp(const BoardScreen(), client: client, size: tabletSize),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Workspace 보기'));
+      await tester.tap(find.byKey(const ValueKey('nav-list')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('first'));
       await tester.pumpAndSettle();
@@ -597,7 +597,7 @@ void main() {
         tester.widget<TaskDetailScreen>(find.byType(TaskDetailScreen)).task.id,
         'first',
       );
-      final createButton = find.widgetWithIcon(FloatingActionButton, Icons.add);
+      final createButton = find.byTooltip('새 태스크');
       expect(
         tester
             .getRect(createButton)

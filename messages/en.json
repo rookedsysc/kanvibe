@@ -109,6 +109,14 @@
     "notificationMarkReadFailed": "Could not mark as read: {reason}"
   },
   "board": {
+    "shell": {
+      "kanban": "Kanban",
+      "workspace": "List",
+      "sessions": "Agent Sessions",
+      "sidebar": "Toggle sidebar",
+      "search": "Search",
+      "emptySessions": "No active agent sessions."
+    },
     "title": "",
     "newTask": "+ New Task",
     "allProjects": "All Projects",
