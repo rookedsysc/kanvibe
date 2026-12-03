@@ -162,6 +162,7 @@ impl TaskDetailView {
     pub(crate) fn new_embedded(screen: ScreenContext, cx: &mut Context<Self>) -> Self {
         let mut view = Self::new(screen, cx);
         view.embedded = true;
+        view.auto_connect = auto_connect::AutoConnectState::Ready;
         view
     }
 
@@ -358,7 +359,7 @@ impl TaskDetailView {
         let needs_auto_connect = self
             .snapshot()
             .is_some_and(|snapshot| !snapshot.has_terminal() && snapshot.task.project_id.is_some());
-        if needs_auto_connect {
+        if needs_auto_connect && !self.embedded {
             self.start_auto_connect(cx);
         }
     }

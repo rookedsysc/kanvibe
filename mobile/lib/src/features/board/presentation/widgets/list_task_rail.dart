@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../common/constants/app_theme.dart';
 import '../../../../common/l10n/app_localizations.dart';
 import '../../data/board_snapshot.dart';
 import '../../domain/board_task.dart';
@@ -111,61 +112,47 @@ class ListTaskRail extends StatelessWidget {
                   children: [
                     for (final group in groups.entries)
                       if (group.value.isNotEmpty)
-                        Container(
-                          decoration: BoxDecoration(
-                            border: Border(
-                              left: BorderSide(
-                                color: group.key.color,
-                                width: 3,
-                              ),
-                            ),
-                          ),
-                          margin: const EdgeInsets.only(bottom: 8),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
                           child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                ),
-                                child: Text(
-                                  '${context.tr(group.key.labelKey)}  ${group.value.length}',
-                                  style: style.labelMedium,
+                                padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.circle_outlined,
+                                      size: 12,
+                                      color: group.key.color,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '${context.tr(group.key.labelKey)}  ${group.value.length}',
+                                      style: style.labelMedium,
+                                    ),
+                                  ],
                                 ),
                               ),
-                              for (final task in group.value)
-                                Semantics(
-                                  key: ValueKey('list-task-${task.id}'),
-                                  identifier: 'list-task-${task.id}',
-                                  selected: selectedId == task.id,
-                                  child: ListTile(
-                                    dense: true,
-                                    selected: selectedId == task.id,
-                                    focusNode: selectedId == task.id
-                                        ? selectedFocus
-                                        : null,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  border: Border(
+                                    left: BorderSide(
+                                      color: group.key.color,
+                                      width: 3,
                                     ),
-                                    title: Text(
-                                      task.title,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    subtitle: Text(
-                                      [
-                                        if (task.projectName case final name?)
-                                          name,
-                                        if (task.branchName case final branch?)
-                                          branch,
-                                      ].join(' · '),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    onTap: () => onSelect(task),
                                   ),
                                 ),
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 3),
+                                  child: Column(
+                                    children: [
+                                      for (final task in group.value)
+                                        _taskRow(context, task),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -176,6 +163,74 @@ class ListTaskRail extends StatelessWidget {
                 ),
         ),
       ],
+    );
+  }
+
+  Widget _taskRow(BuildContext context, BoardTask task) {
+    final selected = selectedId == task.id;
+    final theme = Theme.of(context);
+    final subtitle = [
+      if (task.projectName case final name?) name,
+      if (task.branchName case final branch?) branch,
+    ].join(' · ');
+    return Semantics(
+      key: ValueKey('list-task-${task.id}'),
+      identifier: 'list-task-${task.id}',
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected
+            ? theme.colorScheme.surfaceContainerHigh
+            : Colors.transparent,
+        child: InkWell(
+          focusNode: selected ? selectedFocus : null,
+          onTap: () => onSelect(task),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          task.title,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontSize: 13,
+                            height: 1.45,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (subtitle.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: monoStyle(
+                              fontSize: 10,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    Icons.chevron_right,
+                    size: 16,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

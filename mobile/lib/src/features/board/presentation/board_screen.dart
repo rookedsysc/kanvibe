@@ -223,7 +223,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
       snapshot: snapshot,
       query: _listQuery,
       scroll: _listScroll,
-      selectedId: selected?.id,
+      selectedId: wide ? selected?.id : _selectedTaskId,
       selectedFocus: _listRowFocus,
       onSelect: _openTask,
       sortButton: sortButton,
@@ -1087,7 +1087,12 @@ class _TaskCard extends ConsumerWidget {
             constraints: const BoxConstraints(
               minHeight: AppSizes.minTouchTarget,
             ),
-            padding: const EdgeInsets.all(11),
+            padding: EdgeInsets.fromLTRB(
+              11,
+              11,
+              11,
+              task.prUrl == null ? 11 : 8,
+            ),
             decoration: BoxDecoration(
               border: Border.all(
                 width: isFindMatch || isSelected ? 2 : 1,
