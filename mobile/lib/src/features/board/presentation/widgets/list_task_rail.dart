@@ -7,6 +7,7 @@ import '../../domain/board_task.dart';
 import '../../domain/task_status.dart';
 import 'board_status_filter.dart';
 import 'done_pagination_control.dart';
+import 'mobile_shell_theme.dart';
 
 class ListTaskRail extends StatelessWidget {
   const ListTaskRail({
@@ -47,122 +48,140 @@ class ListTaskRail extends StatelessWidget {
             .toList(),
     };
     final style = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 18),
-                child: Text(context.tr('작업 검색'), style: style.labelSmall),
-              ),
-              const SizedBox(height: 6),
-              SizedBox(
-                height: 40,
-                child: TextField(
-                  key: const ValueKey('list-task-query'),
-                  controller: query,
-                  onChanged: (_) => onSearch(),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: context.tr('이름, 브랜치 또는 프로젝트'),
-                    suffixIcon: query.text.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: context.tr('검색 지우기'),
-                            icon: const Icon(Icons.close, size: 16),
-                            onPressed: () {
-                              query.clear();
-                              onSearch();
-                            },
-                          ),
-                  ),
+    return ColoredBox(
+      color: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xff151619)
+          : Theme.of(context).colorScheme.surface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 18),
+                  child: Text(context.tr('작업 검색'), style: style.labelSmall),
                 ),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  const Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: BoardStatusFilter(compact: true),
+                const SizedBox(height: 6),
+                SizedBox(
+                  height: 40,
+                  child: TextField(
+                    key: const ValueKey('list-task-query'),
+                    controller: query,
+                    onChanged: (_) => onSearch(),
+                    style: const TextStyle(fontSize: 13, height: 1.5),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      fillColor: context.shellSide,
+                      hintText: context.tr('이름, 브랜치 또는 프로젝트'),
+                      suffixIcon: query.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: context.tr('검색 지우기'),
+                              icon: const Icon(Icons.close, size: 16),
+                              onPressed: () {
+                                query.clear();
+                                onSearch();
+                              },
+                            ),
                     ),
                   ),
-                  sortButton,
-                ],
-              ),
-            ],
-          ),
-        ),
-        const Divider(height: 1),
-        Expanded(
-          child:
-              groups.values.every((tasks) => tasks.isEmpty) &&
-                  !(groups.containsKey(TaskStatus.done) && snapshot.hasMoreDone)
-              ? Center(child: Text(context.tr('표시할 작업이 없습니다.')))
-              : ListView(
-                  key: const PageStorageKey('list-task-rows'),
-                  controller: scroll,
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                ),
+                const SizedBox(height: 6),
+                Row(
                   children: [
-                    for (final group in groups.entries)
-                      if (group.value.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.circle_outlined,
-                                      size: 12,
-                                      color: group.key.color,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      '${context.tr(group.key.labelKey)}  ${group.value.length}',
-                                      style: style.labelMedium,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              DecoratedBox(
-                                decoration: BoxDecoration(
-                                  border: Border(
-                                    left: BorderSide(
-                                      color: group.key.color,
-                                      width: 3,
-                                    ),
-                                  ),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.only(left: 3),
-                                  child: Column(
-                                    children: [
-                                      for (final task in group.value)
-                                        _taskRow(context, task),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    if (groups.containsKey(TaskStatus.done) &&
-                        snapshot.hasMoreDone)
-                      const DonePaginationControl(),
+                    const Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: BoardStatusFilter(compact: true),
+                      ),
+                    ),
+                    sortButton,
                   ],
                 ),
-        ),
-      ],
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child:
+                groups.values.every((tasks) => tasks.isEmpty) &&
+                    !(groups.containsKey(TaskStatus.done) &&
+                        snapshot.hasMoreDone)
+                ? Center(child: Text(context.tr('표시할 작업이 없습니다.')))
+                : ListView(
+                    key: const PageStorageKey('list-task-rows'),
+                    controller: scroll,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    children: [
+                      for (final group in groups.entries)
+                        if (group.value.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    4,
+                                    8,
+                                    4,
+                                    4,
+                                  ),
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minHeight: 24,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.circle_outlined,
+                                          size: 12,
+                                          color: group.key.color,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          '${context.tr(group.key.labelKey)}  ${group.value.length}',
+                                          style: style.labelMedium,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: group.key.color,
+                                        width: 3,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(left: 3),
+                                    child: Column(
+                                      children: [
+                                        for (final task in group.value)
+                                          _taskRow(context, task),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      if (groups.containsKey(TaskStatus.done) &&
+                          snapshot.hasMoreDone)
+                        const DonePaginationControl(),
+                    ],
+                  ),
+          ),
+        ],
+      ),
     );
   }
 
