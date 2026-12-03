@@ -80,7 +80,20 @@ try:
                     def windows():return native('list',proc.pid).split()
                     one=wait_for(windows,'no real macOS app window')
                     assert len(one)==1,one
+                    time.sleep(.3)
+                    item['activeInputSource']=native('source')
+                    if source_name=='korean' and item['activeInputSource']!=identifier:
+                        native('select-source',identifier)
+                        item['activeInputSource']=native('source')
+                        if item['activeInputSource']!=identifier:raise RuntimeError('input source changed after app activation')
                     item['windowMenu']=menu_probe(proc.pid)
+                    if name=='board' and item['windowMenu']['status']=='inspected':
+                        probe='tell application "System Events" to click menu bar item "Window" of menu bar 1 of (first application process whose unix id is '+str(proc.pid)+')'
+                        subprocess.run(['osascript','-e',probe],capture_output=True,timeout=8)
+                        time.sleep(.25)
+                        shot=subprocess.run(['screencapture','-x','-R0,0,900,480',str(out/(source_name+'-window-menu.png'))],timeout=10)
+                        item['menuScreenCapture']=shot.returncode==0
+                        subprocess.run(['osascript','-e','tell application "System Events" to key code 53'],capture_output=True,timeout=8)
                     if name=='board':
                         native('key',45) # macOS ANSI N with Cmd+Shift
                         two=wait_for(lambda:windows() if len(windows())==2 else None,'second window did not open')

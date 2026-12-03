@@ -40,8 +40,22 @@ case "select-source":
     let sources = TISCreateInputSourceList(filter, true).takeRetainedValue() as NSArray
     guard let entry = sources.firstObject else { fail("input source unavailable: "+args[1]) }
     let input = entry as! TISInputSource
-    guard TISEnableInputSource(input) == noErr, TISSelectInputSource(input) == noErr,
-          inputID(TISCopyCurrentKeyboardInputSource().takeRetainedValue()) == args[1] else { fail("could not select requested input source") }
+    let all = TISCreateInputSourceList(nil, true).takeRetainedValue() as NSArray
+    for candidate in all {
+        let source = candidate as! TISInputSource
+        if inputID(source) == "com.apple.inputmethod.Korean" {
+            print("parent enable status", TISEnableInputSource(source))
+        }
+    }
+    // Selection can be delivered by the input-method process after TISSelectInputSource returns.
+    let enable = TISEnableInputSource(input)
+    let select = TISSelectInputSource(input)
+    for _ in 0..<30 {
+        RunLoop.current.run(until: Date(timeIntervalSinceNow:0.1))
+        if inputID(TISCopyCurrentKeyboardInputSource().takeRetainedValue()) == args[1] { exit(0) }
+    }
+    let current = inputID(TISCopyCurrentKeyboardInputSource().takeRetainedValue())
+    fail("TIS selection failed: enable \(enable), select \(select), current \(current)")
 case "key":
     guard args.count == 2, let key = UInt16(args[1]), CGPreflightPostEventAccess() else { fail("native key-post permission unavailable") }
     for down in [true,false] {
