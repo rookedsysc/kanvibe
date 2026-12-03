@@ -784,23 +784,10 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                     ),
                   if (active != TaskDockTab.terminal)
                     switch (active) {
-                      TaskDockTab.overview => Column(
-                        children: [
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: TextButton.icon(
-                              onPressed: _editTask,
-                              icon: const Icon(Icons.edit_outlined, size: 16),
-                              label: Text(context.tr('정보 수정')),
-                            ),
-                          ),
-                          Expanded(
-                            child: TaskInfoSheet(
-                              task: _task,
-                              memo: TaskMemoEditor(taskId: _task.id),
-                            ),
-                          ),
-                        ],
+                      TaskDockTab.overview => TaskInfoSheet(
+                        task: _task,
+                        memo: TaskMemoEditor(taskId: _task.id),
+                        onEdit: _editTask,
                       ),
                       TaskDockTab.history => ChatHistoryScreen(
                         taskId: _task.id,
