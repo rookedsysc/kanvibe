@@ -204,7 +204,7 @@ void main() {
     );
     await tester.tap(find.text('中文'));
     await tester.pumpAndSettle();
-    expect(find.text('外观和语言'), findsOneWidget);
+    expect(find.text('外观与语言'), findsOneWidget);
     expect(find.text('外观'), findsOneWidget);
   });
 
@@ -265,7 +265,7 @@ void main() {
       expect(find.text('中文').hitTestable(), findsOneWidget);
       await tester.tap(find.text('中文'));
       await tester.pumpAndSettle();
-      expect(find.text('外观和语言'), findsOneWidget);
+      expect(find.text('外观与语言'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

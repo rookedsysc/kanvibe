@@ -10,12 +10,18 @@ import '../../../common/constants/app_sizes.dart';
 import '../../../common/constants/app_theme.dart';
 import '../../../common/network/desktop_connection.dart';
 import '../../../common/providers.dart';
+import '../../board/presentation/widgets/board_navigation.dart';
 
 /// 데스크탑을 처음 연결하거나 목록에 새 PC를 추가하는 화면.
 class ConnectionScreen extends ConsumerStatefulWidget {
-  const ConnectionScreen({this.isAdding = false, super.key});
+  const ConnectionScreen({
+    this.isAdding = false,
+    this.showNavigation = false,
+    super.key,
+  });
 
   final bool isAdding;
+  final bool showNavigation;
 
   @override
   ConsumerState<ConnectionScreen> createState() => _ConnectionScreenState();
@@ -99,6 +105,9 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.managementPage,
+      bottomNavigationBar: widget.showNavigation
+          ? const BoardNavigation(settingsSelected: true)
+          : null,
       appBar: AppBar(
         backgroundColor: context.managementPage,
         toolbarHeight: 44,

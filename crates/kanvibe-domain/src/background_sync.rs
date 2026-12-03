@@ -21,6 +21,8 @@ pub struct BackgroundTaskSyncStatus {
     pub completed_stages: u32,
     pub review_needed: bool,
     pub board_updated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_completed_at: Option<String>,
     pub error: Option<String>,
 }
 
@@ -36,6 +38,7 @@ mod tests {
             completed_stages: 1,
             review_needed: false,
             board_updated: false,
+            last_completed_at: None,
             error: None,
         };
 

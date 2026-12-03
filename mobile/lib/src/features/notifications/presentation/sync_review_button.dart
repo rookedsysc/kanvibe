@@ -12,7 +12,8 @@ import '../application/sync_review_controller.dart';
 import 'sync_review_screen.dart';
 
 class SyncReviewButton extends ConsumerStatefulWidget {
-  const SyncReviewButton({super.key});
+  const SyncReviewButton({this.settingsRow = false, super.key});
+  final bool settingsRow;
 
   @override
   ConsumerState<SyncReviewButton> createState() => _SyncReviewButtonState();
@@ -78,6 +79,24 @@ class _SyncReviewButtonState extends ConsumerState<SyncReviewButton> {
         : context.tr('탐지 항목 {count}개', {
             'count': review?.value?.detectedCount ?? 0,
           });
+    if (widget.settingsRow) {
+      return ListTile(
+        dense: true,
+        leading: const Icon(Icons.account_tree_outlined, size: 18),
+        title: Text(context.tr('워크트리 및 병합된 PR 검토')),
+        subtitle: Text(
+          notificationId == null && !isLoading && !hasError
+              ? context.tr('검토할 항목이 없습니다.')
+              : label,
+        ),
+        trailing: const Icon(Icons.chevron_right, size: 18),
+        onTap: notificationId != null
+            ? () => _open(notificationId)
+            : hasError
+            ? () => ref.invalidate(notificationInboxProvider)
+            : null,
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

@@ -141,11 +141,12 @@ class _DesktopConnectionsScreenState
         .showSnackBar(SnackBar(content: Text(context.tr(message))));
   }
 
-  void _add() {
+  void _add({required bool showNavigation}) {
     if (_busyId != null) return;
-    Navigator.of(context, rootNavigator: true).push(
+    Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => const ConnectionScreen(isAdding: true),
+        builder: (_) =>
+            ConnectionScreen(isAdding: true, showNavigation: showNavigation),
       ),
     );
   }
@@ -155,6 +156,10 @@ class _DesktopConnectionsScreenState
     final registry =
         ref.watch(connectionControllerProvider).value ?? SavedConnections();
 
+    final showNavigation =
+        !widget.embedded &&
+        registry.activeId != null &&
+        Navigator.of(context).canPop();
     return Scaffold(
       backgroundColor: context.managementPage,
       appBar: widget.embedded
@@ -167,12 +172,7 @@ class _DesktopConnectionsScreenState
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-      bottomNavigationBar:
-          !widget.embedded &&
-              registry.activeId != null &&
-              Navigator.of(context).canPop()
-          ? const BoardNavigation()
-          : null,
+      bottomNavigationBar: showNavigation ? const BoardNavigation() : null,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(14, 20, 14, 24),
@@ -281,7 +281,9 @@ class _DesktopConnectionsScreenState
               alignment: Alignment.centerLeft,
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
-                onPressed: _busyId == null ? _add : null,
+                onPressed: _busyId == null
+                    ? () => _add(showNavigation: showNavigation)
+                    : null,
                 icon: const Icon(Icons.add, size: 16),
                 label: Text(context.tr('PC 추가')),
               ),

@@ -65,6 +65,10 @@ impl BoardView {
     }
 
     pub(super) fn close_project_registry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.registry_editor.is_some() {
+            self.close_project_editor(window, cx);
+            return;
+        }
         if self.registry.delete.confirm.take().is_some() {
             cx.notify();
             return;
@@ -373,8 +377,9 @@ impl BoardView {
                 .with_priority(MODAL_LAYER_PRIORITY)
                 .into_any_element()
         });
+        let editor = self.project_edit_dialog(theme, &labels, window, cx);
         if self.registry_returns_to_settings && !self.registry.show_registration {
-            return manager;
+            return Some(div().children(manager).children(editor).into_any_element());
         }
         let body = div()
             .id("registry-body")
@@ -445,6 +450,7 @@ impl BoardView {
         Some(
             div()
                 .children(manager)
+                .children(editor)
                 .child(
                     deferred(anchored().position(point(px(0.0), px(0.0))).child(backdrop))
                         .with_priority(MODAL_LAYER_PRIORITY + 1),
@@ -999,7 +1005,6 @@ impl BoardView {
                             .child(delete_button),
                     ),
             )
-            .children(self.project_edit_form(theme, labels, &project.id, cx))
             .children(failure_banner)
             .into_any_element()
     }

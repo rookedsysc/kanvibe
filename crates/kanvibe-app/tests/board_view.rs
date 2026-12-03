@@ -2397,6 +2397,27 @@ fn registry_dialog_shows_the_scan_form_and_registered_projects(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn registry_editor_is_centered_and_escape_returns_to_the_registry(cx: &mut TestAppContext) {
+    let (mut board, _database) = host_board(cx);
+    board.click(role_name("button", "프로젝트 스캔"));
+    board.click(role_name("button", "편집"));
+    let dialog = board.find(role_name("dialog", "프로젝트 편집")).unwrap();
+    let viewport = board.cx.update(|window, _| window.viewport_size());
+    assert_eq!(dialog.size.width, gpui_kit::px(470.));
+    assert!(
+        (dialog.origin.x + dialog.size.width / 2. - viewport.width / 2.).abs() <= gpui_kit::px(1.)
+    );
+    assert!(
+        (dialog.origin.y + dialog.size.height / 2. - viewport.height / 2.).abs()
+            <= gpui_kit::px(1.)
+    );
+    assert!(board.has_role_name("button", "아이콘 선택"));
+    board.keys("escape");
+    assert!(!board.has_role_name("dialog", "프로젝트 편집"));
+    assert!(board.has_role_name("dialog", "프로젝트 스캔"));
+}
+
+#[gpui::test]
 fn escape_closes_the_registry_dialog(cx: &mut TestAppContext) {
     let (mut board, _database) = host_board(cx);
     board.click(role_name("button", "프로젝트 스캔"));
@@ -2552,6 +2573,7 @@ fn sync_status(phase: BackgroundTaskSyncPhase, is_running: bool) -> BoardEvent {
             completed_stages: 1,
             review_needed: false,
             board_updated: false,
+            last_completed_at: None,
             error: None,
         },
     })

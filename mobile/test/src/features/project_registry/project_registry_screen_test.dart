@@ -47,7 +47,7 @@ void main() {
     await tester.pumpAndSettle();
     tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('drawer-project-manager')));
+    await tester.tap(find.byKey(const ValueKey('project-manage')));
     await tester.pumpAndSettle();
     expect(find.byTooltip('프로젝트 편집'), findsOneWidget);
     await tester.tap(find.text('프로젝트 등록'));
@@ -86,9 +86,7 @@ void main() {
     await tester.pumpAndSettle();
     tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('보드 메뉴'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('프로젝트 등록'));
+    await tester.tap(find.byTooltip('프로젝트 등록'));
     await tester.pumpAndSettle();
     expect(find.text('127.0.0.1의 폴더'), findsOneWidget);
     await tester.tap(find.text('Documents'));

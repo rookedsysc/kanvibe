@@ -35,9 +35,11 @@ Future<FakeConnectionStore> pumpApp(
 }
 
 Future<void> openConnections(WidgetTester tester) async {
-  tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+  await tester.tap(find.byKey(const ValueKey('nav-settings')));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('데스크톱 연결'));
+  final category = find.byKey(const ValueKey('settings-category-connections'));
+  await tester.ensureVisible(category);
+  await tester.tap(category);
   await tester.pumpAndSettle();
 }
 
@@ -87,7 +89,7 @@ void main() {
     await tester.ensureVisible(category);
     await tester.tap(category);
     await tester.pumpAndSettle();
-    expect(find.text('모바일 연결'), findsOneWidget);
+    expect(find.text('데스크톱 연결 관리'), findsOneWidget);
     await tester.tap(find.text('집 PC'));
     await tester.pumpAndSettle();
     expect((await store.readRegistry()).activeId, pcB.id);
@@ -181,6 +183,14 @@ void main() {
     await tester.tap(find.text('PC 추가'));
     await tester.pumpAndSettle();
 
+    for (final tab in ['kanban', 'list', 'sessions', 'settings']) {
+      expect(find.byKey(ValueKey('nav-$tab')).hitTestable(), findsOneWidget);
+    }
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopConnectionsScreen), findsOneWidget);
+    await tester.tap(find.text('PC 추가'));
+    await tester.pumpAndSettle();
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(0), '집 PC');
     await tester.enterText(fields.at(1), pcB.host);
