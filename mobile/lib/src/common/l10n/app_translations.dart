@@ -1,4 +1,5 @@
 const appTranslations = <String, (String, String)>{
+  "작업 이름 입력": ("Enter a task name", "输入任务名称"),
   "작업 만들기": ("Create task", "创建任务"),
   "모든 상태": ("All statuses", "所有状态"),
   "데스크톱 필터": ("Desktop filter", "桌面筛选"),

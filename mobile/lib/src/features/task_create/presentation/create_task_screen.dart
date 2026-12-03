@@ -4,6 +4,7 @@ import '../domain/session_type.dart';
 import 'package:flutter/material.dart';
 
 import '../../board/domain/task_status.dart';
+import '../../board/presentation/widgets/mobile_shell_theme.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -48,6 +49,8 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
   late TaskStatus _status = widget.initialStatus;
   final _branchNameController = TextEditingController();
   final _titleController = TextEditingController();
+  final _titleFocus = FocusNode();
+  bool _titleTapped = false;
   final _descriptionController = TextEditingController();
 
   BoardProject? _selectedProject;
@@ -80,6 +83,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
   void dispose() {
     _branchNameController.dispose();
     _titleController.dispose();
+    _titleFocus.dispose();
     _descriptionController.dispose();
     super.dispose();
   }
@@ -96,7 +100,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
   /// 생성은 service가 끝까지 들고 있다. 화면을 먼저 나가면 결과를 앱 범위 안내로 알린다
   Future<void> _create() async {
     final project = _selectedProject;
-    if (project == null || !_formKey.currentState!.validate()) {
+    if (!_formKey.currentState!.validate() || project == null) {
       return;
     }
 
@@ -189,43 +193,85 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
   @override
   Widget build(BuildContext context) {
     if (widget.asDialog) {
+      final theme = Theme.of(context);
+      final media = MediaQuery.of(context);
+      final viewportHeight = media.size.height - media.viewPadding.vertical;
+      final border = OutlineInputBorder(
+        borderRadius: BorderRadius.circular(5),
+        borderSide: BorderSide(color: context.shellEdge),
+      );
       return Dialog(
+        backgroundColor: context.shellPanel,
+        surfaceTintColor: Colors.transparent,
         insetPadding: const EdgeInsets.symmetric(horizontal: 17, vertical: 16),
-        constraints: const BoxConstraints(maxWidth: 356, maxHeight: 658),
+        constraints: BoxConstraints(
+          maxWidth: 356,
+          maxHeight: (viewportHeight * .85).clamp(0, 658).toDouble(),
+        ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+          borderRadius: BorderRadius.circular(11),
+          side: BorderSide(color: context.shellEdge),
         ),
         clipBehavior: Clip.antiAlias,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 8, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      context.tr('작업 만들기'),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: context.tr('닫기'),
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close, size: 18),
-                  ),
-                ],
+        child: Theme(
+          data: theme.copyWith(
+            inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+              isDense: true,
+              filled: true,
+              fillColor: context.shellSide,
+              constraints: const BoxConstraints(minHeight: 42),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 10,
+              ),
+              border: border,
+              enabledBorder: border,
+              focusedBorder: border.copyWith(
+                borderSide: BorderSide(color: context.shellAccent, width: 2),
               ),
             ),
-            const Divider(height: 1),
-            Flexible(
-              child: widget.projects.isEmpty
-                  ? const _NoProjectGuide()
-                  : _buildForm(context),
-            ),
-          ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 17,
+                  vertical: 13,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        context.tr('작업 만들기'),
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      constraints: const BoxConstraints.tightFor(
+                        width: 44,
+                        height: 44,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      tooltip: context.tr('닫기'),
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: widget.projects.isEmpty
+                    ? const _NoProjectGuide()
+                    : _buildForm(context),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -246,16 +292,65 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
   }
 
   Widget _buildForm(BuildContext context) {
+    final dialog = widget.asDialog;
+    final fieldStyle = dialog
+        ? const TextStyle(fontSize: 13, height: 1.5)
+        : null;
+    InputDecoration decoration(String label, {String? hint}) => InputDecoration(
+      labelText: dialog ? null : context.tr(label),
+      hintText: dialog ? hint : null,
+    );
+    Widget labelled(String label, Widget field) {
+      if (!dialog) return field;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ExcludeSemantics(
+            child: Text(
+              context.tr(label),
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(height: 5),
+          Semantics(label: context.tr(label), child: field),
+        ],
+      );
+    }
+
     final title = TextFormField(
       key: const ValueKey('create-task-title'),
       controller: _titleController,
-      decoration: InputDecoration(labelText: context.tr('작업 이름')),
+      style: fieldStyle,
+      focusNode: _titleFocus,
+      autofocus: dialog,
+      keyboardType: dialog && !_titleTapped
+          ? TextInputType.none
+          : TextInputType.text,
+      onTap: dialog && !_titleTapped
+          ? () {
+              setState(() => _titleTapped = true);
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _titleFocus.hasFocus) {
+                  _titleFocus.context
+                      ?.findAncestorStateOfType<EditableTextState>()
+                      ?.requestKeyboard();
+                }
+              });
+            }
+          : null,
+      decoration: decoration('작업 이름', hint: context.tr('작업 이름 입력')),
       enabled: !_isCreating,
     );
     final status = DropdownButtonFormField<TaskStatus>(
+      style: fieldStyle,
       isExpanded: true,
       initialValue: _status,
-      decoration: InputDecoration(labelText: context.tr('상태')),
+      decoration: decoration('상태'),
       items: [
         for (final status in TaskStatus.values)
           DropdownMenuItem(
@@ -270,9 +365,10 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
             },
     );
     final project = DropdownButtonFormField<BoardProject>(
+      style: fieldStyle,
       isExpanded: true,
       initialValue: _selectedProject,
-      decoration: InputDecoration(labelText: context.tr('프로젝트 *')),
+      decoration: decoration('프로젝트 *'),
       items: [
         for (final project in widget.projects)
           DropdownMenuItem(
@@ -289,6 +385,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
           project == null ? context.tr('프로젝트를 골라 주세요.') : null,
     );
     final baseBranch = _BaseBranchField(
+      externalLabel: dialog,
       project: _selectedProject,
       selectedBranch: _baseBranch,
       isEnabled: !_isCreating,
@@ -299,15 +396,17 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
       controller: _branchNameController,
       enabled: !_isCreating,
       autocorrect: false,
-      decoration: InputDecoration(labelText: context.tr('브랜치 이름 *')),
+      style: fieldStyle,
+      decoration: decoration('브랜치 이름 *', hint: 'feat/my-task'),
       validator: (value) => value == null || value.trim().isEmpty
           ? context.tr('브랜치 이름을 적어 주세요.')
           : null,
     );
     final session = DropdownButtonFormField<SessionType>(
+      style: fieldStyle,
       isExpanded: true,
       initialValue: _sessionType,
-      decoration: InputDecoration(labelText: context.tr('세션 종류')),
+      decoration: decoration('세션 종류'),
       items: [
         for (final type in SessionType.values)
           DropdownMenuItem(value: type, child: Text(type.wireValue)),
@@ -324,12 +423,14 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
       controller: _descriptionController,
       enabled: !_isCreating,
       maxLines: 3,
-      decoration: InputDecoration(labelText: context.tr('설명')),
+      style: fieldStyle,
+      decoration: decoration('설명'),
     );
     final priority = DropdownButtonFormField<TaskPriority?>(
+      style: fieldStyle,
       isExpanded: true,
       initialValue: _priority,
-      decoration: InputDecoration(labelText: context.tr('우선순위')),
+      decoration: decoration('우선순위'),
       items: [
         DropdownMenuItem(value: null, child: Text(context.tr('고르지 않음'))),
         for (final priority in TaskPriority.values)
@@ -342,9 +443,29 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
           ? null
           : (priority) => setState(() => _priority = priority),
     );
-    final spacing = widget.asDialog ? 12.0 : 16.0;
-    final gap = SizedBox(width: spacing, height: spacing);
+    final spacing = widget.asDialog ? 14.0 : 16.0;
+    final gap = SizedBox(width: 12, height: spacing);
+    final actionStyle = widget.asDialog
+        ? ButtonStyle(
+            minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 10),
+            ),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            textStyle: const WidgetStatePropertyAll(
+              TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+            ),
+          )
+        : null;
     final createButton = FilledButton(
+      style: widget.asDialog
+          ? actionStyle!.copyWith(
+              backgroundColor: const WidgetStatePropertyAll(Color(0xff4569ca)),
+            )
+          : null,
       onPressed: _isCreating ? null : _create,
       child: Text(
         context.tr(
@@ -369,31 +490,31 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (widget.asDialog) ...[
-                  title,
+                  labelled('작업 이름', title),
                   gap,
-                  project,
+                  labelled('프로젝트 *', project),
                   gap,
-                  branch,
+                  labelled('브랜치 이름 *', branch),
                   gap,
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(child: status),
+                      Expanded(child: labelled('상태', status)),
                       gap,
-                      Expanded(child: priority),
+                      Expanded(child: labelled('우선순위', priority)),
                     ],
                   ),
                   gap,
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(child: session),
+                      Expanded(child: labelled('세션 종류', session)),
                       gap,
-                      Expanded(child: baseBranch),
+                      Expanded(child: labelled('베이스 브랜치', baseBranch)),
                     ],
                   ),
                   gap,
-                  description,
+                  labelled('설명', description),
                 ] else ...[
                   if (widget.existingTaskId == null) ...[
                     title,
@@ -427,9 +548,17 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
                 if (widget.asDialog)
                   Wrap(
                     alignment: WrapAlignment.end,
-                    spacing: 8,
+                    spacing: 7,
                     children: [
                       OutlinedButton(
+                        style: actionStyle?.copyWith(
+                          foregroundColor: WidgetStatePropertyAll(
+                            Theme.of(context).colorScheme.onSurface,
+                          ),
+                          side: WidgetStatePropertyAll(
+                            BorderSide(color: context.shellEdge),
+                          ),
+                        ),
                         onPressed: () => Navigator.of(context).pop(),
                         child: Text(context.tr('취소')),
                       ),
@@ -438,7 +567,8 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
                   )
                 else
                   createButton,
-                SizedBox(height: AppSizes.p8),
+                if (!widget.asDialog || _isCreating)
+                  SizedBox(height: AppSizes.p8),
                 if (_isCreating || !widget.asDialog)
                   Text(
                     context.tr(
@@ -466,12 +596,14 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
 class _BaseBranchField extends ConsumerWidget {
   const _BaseBranchField({
     required this.project,
+    required this.externalLabel,
     required this.selectedBranch,
     required this.isEnabled,
     required this.onChanged,
   });
 
   final BoardProject? project;
+  final bool externalLabel;
   final String? selectedBranch;
   final bool isEnabled;
   final ValueChanged<String?> onChanged;
@@ -483,7 +615,9 @@ class _BaseBranchField extends ConsumerWidget {
       return DropdownButtonFormField<String>(
         isExpanded: true,
         initialValue: null,
-        decoration: InputDecoration(labelText: context.tr('베이스 브랜치')),
+        decoration: InputDecoration(
+          labelText: externalLabel ? null : context.tr('베이스 브랜치'),
+        ),
         items: [],
         onChanged: null,
       );
@@ -502,7 +636,7 @@ class _BaseBranchField extends ConsumerWidget {
           isExpanded: true,
           initialValue: selectedBranch,
           decoration: InputDecoration(
-            labelText: context.tr('베이스 브랜치'),
+            labelText: externalLabel ? null : context.tr('베이스 브랜치'),
             helperText: branchList.isLoading
                 ? context.tr('브랜치 목록을 불러오는 중…')
                 : null,

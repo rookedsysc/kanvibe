@@ -64,6 +64,66 @@ Future<void> selectProject(
 }
 
 void main() {
+  for (final size in [const Size(320, 568), const Size(390, 844)]) {
+    testWidgets('보드 생성 폼은 제목에 포커스하고 확인 버튼을 같은 줄에 둔다 $size', (tester) async {
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        wrapWithApp(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) =>
+                    const CreateTaskScreen(projects: _projects, asDialog: true),
+              ),
+              child: const Text('열기'),
+            ),
+          ),
+          client: FakeDesktopClient(),
+          size: size,
+        ),
+      );
+      await tester.tap(find.text('열기'));
+      await tester.pumpAndSettle();
+      final title = find.byKey(const ValueKey('create-task-title'));
+      final editable = find.descendant(
+        of: title,
+        matching: find.byType(EditableText),
+      );
+      expect(
+        tester.widget<EditableText>(editable).focusNode.hasPrimaryFocus,
+        isTrue,
+      );
+      expect(
+        tester.widget<EditableText>(editable).keyboardType,
+        TextInputType.none,
+      );
+      expect(
+        tester.getBottomLeft(find.text('작업 이름')).dy,
+        lessThan(tester.getTopLeft(title).dy),
+      );
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<EditableText>(editable).keyboardType,
+        TextInputType.text,
+      );
+      final submit = find.widgetWithText(FilledButton, '작업 만들기');
+      final cancel = find.widgetWithText(OutlinedButton, '취소');
+      await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(cancel).dy, tester.getCenter(submit).dy);
+      expect(
+        tester.getTopRight(cancel).dx,
+        lessThan(tester.getTopLeft(submit).dx),
+      );
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(find.text('프로젝트를 골라 주세요.'), findsOneWidget);
+      expect(find.text('브랜치 이름을 적어 주세요.'), findsOneWidget);
+    });
+  }
   for (final size in [const Size(360, 900), const Size(840, 900)]) {
     testWidgets('긴 프로젝트와 브랜치의 overflow와 중앙 정렬 $size', (tester) async {
       addTearDown(() => tester.binding.setSurfaceSize(null));

@@ -1218,6 +1218,7 @@ class _TaskCard extends ConsumerWidget {
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           fontSize: 13,
+                          letterSpacing: 0,
                           fontWeight: FontWeight.w600,
                           height: 1.55,
                         ),
@@ -1268,16 +1269,34 @@ class _TaskCard extends ConsumerWidget {
                         style: Theme.of(context).textTheme.labelSmall,
                       ),
                     ),
-                    if (displayPriority != null)
-                      _TaskBadge(
-                        label:
-                            '${switch (displayPriority!) {
-                              TaskPriority.high => 'P1',
-                              TaskPriority.medium => 'P2',
-                              TaskPriority.low => 'P3',
-                            }}${isPriorityInherited ? ' ↓' : ''}',
-                        color: AppColors.brandPrimary,
+                    if (displayPriority case final priority?) ...[
+                      Text(
+                        '${switch (priority) {
+                          TaskPriority.high => 'P1',
+                          TaskPriority.medium => 'P2',
+                          TaskPriority.low => 'P3',
+                        }}${isPriorityInherited ? ' ↓' : ''}',
+                        style: monoStyle(
+                          fontSize: 10,
+                          color: priority == TaskPriority.high
+                              ? const Color(0xffd2a26d)
+                              : context.colors.textSecondary,
+                        ),
                       ),
+                      Flexible(
+                        child: Text(
+                          ' · ${context.tr(priority.label)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: monoStyle(
+                            fontSize: 10,
+                            color: priority == TaskPriority.high
+                                ? const Color(0xffd2a26d)
+                                : context.colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 7),
@@ -1336,11 +1355,22 @@ class _TaskCard extends ConsumerWidget {
                       _TaskBadge(
                         label: task.agentType!,
                         color: context.colors.textSecondary,
+                        plain: true,
                         provider: task.agentType,
+                      ),
+                    if (task.agentType != null && task.sessionType != null)
+                      Text(
+                        '·',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: context.colors.textSecondary,
+                        ),
                       ),
                     if (task.sessionType != null)
                       _TaskBadge(
                         label: task.sessionType!,
+                        isMono: true,
+                        plain: true,
                         color: context.colors.textSecondary,
                       ),
                     if (task.isRemote)
@@ -1452,6 +1482,7 @@ class _TaskBadge extends StatelessWidget {
   const _TaskBadge({
     required this.label,
     this.isMono = false,
+    this.plain = false,
     this.provider,
     this.color,
     this.background,
@@ -1460,6 +1491,7 @@ class _TaskBadge extends StatelessWidget {
   final String label;
   final String? provider;
   final bool isMono;
+  final bool plain;
   final Color? color;
   final Color? background;
 
@@ -1476,13 +1508,16 @@ class _TaskBadge extends StatelessWidget {
         ? context.colors.textPrimary
         : color ?? context.colors.textSecondary;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: AppSizes.p8, vertical: 2),
+      padding: plain
+          ? EdgeInsets.zero
+          : const EdgeInsets.symmetric(horizontal: AppSizes.p8, vertical: 2),
       decoration: BoxDecoration(
-        color:
-            background ??
-            (color == null
-                ? context.colors.buttonNeutral
-                : AppColors.brandSubtle),
+        color: plain
+            ? Colors.transparent
+            : background ??
+                  (color == null
+                      ? context.colors.buttonNeutral
+                      : AppColors.brandSubtle),
         borderRadius: BorderRadius.circular(AppSizes.radiusSm),
       ),
       child: Row(
