@@ -1,4 +1,5 @@
 import '../../settings/presentation/pc_settings_screen.dart';
+import '../../board/presentation/widgets/board_navigation.dart';
 
 import 'dart:async';
 
@@ -676,6 +677,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
         ];
 
     final content = Scaffold(
+      bottomNavigationBar: widget.embedded ? null : const BoardNavigation(),
       appBar: AppBar(
         automaticallyImplyLeading: !widget.embedded,
         titleSpacing: AppSizes.p8,

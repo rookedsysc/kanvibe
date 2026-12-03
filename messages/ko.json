@@ -109,6 +109,14 @@
     "notificationMarkReadFailed": "읽음 처리하지 못했습니다: {reason}"
   },
   "board": {
+    "shell": {
+      "kanban": "칸반",
+      "workspace": "리스트",
+      "sessions": "에이전트 세션",
+      "sidebar": "사이드바 열기/닫기",
+      "search": "검색",
+      "emptySessions": "실행 중인 에이전트 세션이 없습니다."
+    },
     "title": "",
     "newTask": "+ 새 작업",
     "allProjects": "전체 프로젝트",

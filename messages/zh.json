@@ -108,6 +108,14 @@
     "notificationMarkReadFailed": "无法标为已读：{reason}"
   },
   "board": {
+    "shell": {
+      "kanban": "看板",
+      "workspace": "列表",
+      "sessions": "智能体会话",
+      "sidebar": "切换侧边栏",
+      "search": "搜索",
+      "emptySessions": "暂无活跃的智能体会话。"
+    },
     "title": "",
     "newTask": "+ 新任务",
     "allProjects": "所有项目",

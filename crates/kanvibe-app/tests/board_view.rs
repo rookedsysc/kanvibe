@@ -680,10 +680,14 @@ fn project_name_is_shown_above_the_title(cx: &mut TestAppContext) {
     let title = board
         .find(TargetQuery::ExactText("물려받는 작업".into()))
         .unwrap();
-    let project = board.find(role_name("button", "kanvibe-demo"));
-    // 프로젝트 이름은 버튼이 아니라 글자라 카드 제목 위쪽에서 찾는다
-    assert!(project.is_none());
-    assert!(f32::from(title.origin.y) > 0.0);
+    let project = board
+        .find(role_name("text", "kanvibe-demo"))
+        .expect("card project");
+    let sidebar = board
+        .find(role_name("button", "kanvibe-demo"))
+        .expect("project filter");
+    assert!(sidebar.origin.x < title.origin.x);
+    assert!(project.origin.y < title.origin.y);
 }
 
 #[gpui::test]
@@ -1130,13 +1134,13 @@ fn task_kind_segment_changes_the_shown_cards(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn task_kind_segment_sits_left_of_the_project_filter_at_the_same_height(cx: &mut TestAppContext) {
+fn task_kind_segment_sits_to_the_right_of_the_project_sidebar(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = seeded_board(cx, false);
     let segment = board.find(role_name("button", "All")).unwrap();
     let project_filter = board
         .find(TargetQuery::ExactText("전체 프로젝트".into()))
         .unwrap();
-    assert!(segment.origin.x < project_filter.origin.x);
+    assert!(segment.origin.x > project_filter.origin.x);
 }
 
 #[gpui::test]
@@ -5380,9 +5384,14 @@ fn mac_desktop_places_board_controls_in_the_titlebar_row(cx: &mut TestAppContext
         .find(TargetQuery::ExactText("+ 새 작업".into()))
         .unwrap()
         .origin;
-    // 신호등 버튼 자리(pt-10)만큼 아래, 같은 한 줄에 놓인다
-    assert!(f32::from(mac_top.y) >= f32::from(linux_top.y) + 28.0);
-    assert!(f32::from(mac_top.y) < 80.0);
+    assert_eq!(mac_top.y, linux_top.y);
+    assert!(f32::from(mac_top.y) < 42.0);
+    let toggle = role_name("button", "사이드바 열기/닫기");
+    let place = board.find(toggle.clone()).expect("sidebar toggle");
+    assert!(f32::from(place.origin.x) >= 76.0);
+    assert!(f32::from(place.origin.y) < 42.0);
+    board.click(toggle.clone());
+    assert!(board.find(toggle).is_some(), "folded sidebar can reopen");
 }
 
 #[gpui::test]

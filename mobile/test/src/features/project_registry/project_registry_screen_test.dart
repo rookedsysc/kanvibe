@@ -38,6 +38,8 @@ void main() {
       wrapWithApp(const BoardScreen(), client: client, size: phoneSize),
     );
     await tester.pumpAndSettle();
+    tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('보드 메뉴'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('프로젝트 등록'));

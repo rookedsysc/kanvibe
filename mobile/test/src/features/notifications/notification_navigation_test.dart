@@ -229,7 +229,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(TaskDetailScreen), findsNothing);
-    expect(find.text('작업실'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-kanban')), findsOneWidget);
   });
 
   testWidgets('늦게 끝난 태스크 조회는 사용자가 바꾼 PC 선택을 되돌리지 않는다', (tester) async {
