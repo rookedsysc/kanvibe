@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:kanvibe_mobile/src/features/board/presentation/task_quick_search_screen.dart';
 
 import 'dart:async';
@@ -155,6 +156,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final boardTitle = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text('칸반'),
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(boardTitle).didExceedMaxLines,
+      isFalse,
+    );
     await tester.tap(find.byKey(const ValueKey('nav-list')));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('전체 태스크 검색'));

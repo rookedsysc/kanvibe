@@ -342,8 +342,11 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         leadingWidth: 40,
         title: Row(
           children: [
-            Icon(destination.icon, size: 16),
-            const SizedBox(width: 6),
+            if (destination != BoardDestination.kanban ||
+                MediaQuery.sizeOf(context).width > 760) ...[
+              Icon(destination.icon, size: 16),
+              const SizedBox(width: 6),
+            ],
             Flexible(
               child: Text(
                 [
@@ -383,6 +386,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
           if (destination == BoardDestination.kanban ||
               MediaQuery.sizeOf(context).width > 760)
             IconButton(
+              padding: const EdgeInsets.all(4),
               tooltip: context.tr('새 태스크'),
               onPressed: board.value == null
                   ? null
