@@ -1,7 +1,7 @@
 use super::{TaskDetailView, data::desktop_runtime, load_states};
 use crate::theme::ThemeTokens;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, AppContext, Context, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div,
 };
 
