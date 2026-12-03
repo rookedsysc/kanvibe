@@ -36,11 +36,11 @@ const buildLabel = String.fromEnvironment(
   'GRAPH_BUILD',
   defaultValue: 'candidate',
 );
-const activeSeconds = int.fromEnvironment(
+int activeSeconds = const int.fromEnvironment(
   'GRAPH_ACTIVE_SECONDS',
   defaultValue: 60,
 );
-const retentionSeconds = int.fromEnvironment(
+int retentionSeconds = const int.fromEnvironment(
   'GRAPH_RETENTION_SECONDS',
   defaultValue: 300,
 );
@@ -118,8 +118,19 @@ final snapshot = SessionGraphSnapshot([
     SessionPaneBinding(tasks[i ~/ 10], '%$i', '@${i ~/ 2}', 'codex'),
 ]);
 
-void main() {
+String driver = 'engine';
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final options = File(
+    '${Directory.systemTemp.path}/session-graph-profile.json',
+  );
+  if (await options.exists()) {
+    final config =
+        jsonDecode(await options.readAsString()) as Map<String, dynamic>;
+    driver = config['driver'] as String? ?? driver;
+    activeSeconds = config['activeSeconds'] as int? ?? activeSeconds;
+    retentionSeconds = config['retentionSeconds'] as int? ?? retentionSeconds;
+  }
   final source = _Source();
   final container = ProviderContainer(
     overrides: [
@@ -216,8 +227,6 @@ class _Replay {
   }
 
   void sendKey(LogicalKeyboardKey logical, PhysicalKeyboardKey physical) {
-    final at = DateTime.now().microsecondsSinceEpoch;
-    final epoch = gestureEpoch;
     final stamp = clock.elapsed;
     final dispatch = ui.PlatformDispatcher.instance.onKeyData!;
     for (final type in [ui.KeyEventType.down, ui.KeyEventType.up]) {
@@ -232,6 +241,12 @@ class _Replay {
         ),
       );
     }
+  }
+
+  bool measureKey(KeyEvent event) {
+    if (event is! KeyDownEvent || !clock.isRunning) return false;
+    final at = DateTime.now().microsecondsSinceEpoch;
+    final epoch = gestureEpoch;
     keys++;
     if (targetFocus?.hasPrimaryFocus == true &&
         clock.elapsed.inSeconds < activeSeconds) {
@@ -272,6 +287,7 @@ class _Replay {
         }
       });
     }
+    return false;
   }
 
   void sample() {
@@ -320,6 +336,7 @@ class _Replay {
   Future<void> run() async {
     final binding = SchedulerBinding.instance;
     binding.addTimingsCallback(timings);
+    HardwareKeyboard.instance.addHandler(measureKey);
     await Future<void>.delayed(const Duration(seconds: 3));
     targetFocus = graphFocus();
     targetFocus?.requestFocus();
@@ -339,6 +356,10 @@ class _Replay {
       'indexedNodes': 1000,
       'availableFeeds': 900,
       'keyboardTarget': targetFocus != null,
+      'driver': driver,
+      'configFile': File(
+        '${Directory.systemTemp.path}/session-graph-profile.json',
+      ).path,
       'activeSeconds': activeSeconds,
       'retentionSeconds': retentionSeconds,
       'rssBytes': ProcessInfo.currentRss,
@@ -372,11 +393,11 @@ class _Replay {
         });
         updates++;
       }
-      if (tick % 4 == 0) {
+      if (driver == 'engine' && tick % 4 == 0) {
         final k = keysToSend[(tick ~/ 4) % keysToSend.length];
         sendKey(k.$1, k.$2);
       }
-      if (tick % 10 == 9) panZoom(tick ~/ 10);
+      if (driver != 'output' && tick % 10 == 9) panZoom(tick ~/ 10);
       if (tick == 100) {
         emit({
           'phase': 'calibration',
@@ -443,6 +464,7 @@ class _Replay {
         'bytes': memory.skip(i).take(40).toList(),
       });
     }
+    HardwareKeyboard.instance.removeHandler(measureKey);
     binding.removeTimingsCallback(timings);
   }
 }

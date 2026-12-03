@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -269,10 +270,23 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
   final _collapsed = <_NodeId>{};
   final _trees = <_BindingKey, _ChildTree>{};
   final _latestActivity = <_BindingKey, DateTime?>{};
+  final _statusRevision = ValueNotifier<int>(0);
+  bool _treeDirty = true, _recentTimeChanged = false;
+  int? _sourceSignature;
+  Set<String> _cachedScope = {};
+  List<SessionSortKey> _cachedSort = const [];
+  PaneChatAgentActivity? _cachedFilter;
+  List<_GraphNode> _roots = const [];
+  List<_GraphNode>? _geometryRoots;
+  double? _geometryWidth;
+  int? _collapseSignature;
+  late _VerticalIndex _cardIndex, _edgeIndex;
+  Offset _graphExtent = Offset.zero;
 
   @override
   void dispose() {
     _graphFocus.dispose();
+    _statusRevision.dispose();
     _selected.dispose();
     _camera.dispose();
     super.dispose();
@@ -375,9 +389,25 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
   }
 
   void _receiveTree(SessionPaneBinding binding, _ChildTree tree) {
+    if (_trees[binding.key] == tree) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _trees[binding.key] == tree) return;
-      setState(() => _trees[binding.key] = tree);
+      if (!mounted) return;
+      final old = _trees[binding.key];
+      if (old == tree) return;
+      _trees[binding.key] = tree;
+      final changedChildren =
+          (old?.nodes.isNotEmpty ?? false) || tree.nodes.isNotEmpty;
+      final membershipChanged =
+          _filter != null &&
+          ((old?.activity == _filter) != (tree.activity == _filter));
+      final statusChanged = old?.activity != tree.activity;
+      if (changedChildren ||
+          membershipChanged ||
+          statusChanged &&
+              _cachedSort.any((k) => k.field == SessionSortField.status)) {
+        setState(() => _treeDirty = true);
+      }
+      if (statusChanged) _statusRevision.value++;
     });
   }
 
@@ -394,14 +424,40 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
         ? bindings
         : bindings.where((b) => _trees[b.key]?.activity == status).toList();
     _latestActivity.removeWhere((key, _) => !liveKeys.contains(key));
-    final roots = _buildForest(
-      matching(_filter),
-      ref.watch(sessionSortProvider).value ?? const [],
+    final sort =
+        ref.watch(sessionSortProvider).value ?? const <SessionSortKey>[];
+    final signature = Object.hashAll(
+      all.map(
+        (b) => Object.hash(
+          b.key,
+          b.windowId,
+          b.task.title,
+          b.task.projectName,
+          b.task.projectIconDataUrl,
+        ),
+      ),
     );
+    if (_treeDirty ||
+        signature != _sourceSignature ||
+        !setEquals(ids, _cachedScope) ||
+        !listEquals(sort, _cachedSort) ||
+        _cachedFilter != _filter) {
+      _roots = _buildForest(matching(_filter), sort);
+      _treeDirty = false;
+      _sourceSignature = signature;
+      _cachedScope = ids;
+      _cachedSort = sort;
+      _cachedFilter = _filter;
+    }
+    final roots = _roots;
     return AiPolling(
       interval: const Duration(seconds: 5),
       onRefresh: () {
         if (!ref.read(sessionGraphProvider).isLoading) {
+          if (_recentTimeChanged) {
+            _treeDirty = true;
+            _recentTimeChanged = false;
+          }
           ref.invalidate(sessionGraphProvider);
         }
       },
@@ -412,27 +468,31 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
             child: Row(
               children: [
                 Expanded(
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: [
-                      for (final (state, label) in [
-                        (null, '전체'),
-                        (PaneChatAgentActivity.working, '실행 중'),
-                        (PaneChatAgentActivity.idle, '대기 중'),
-                      ])
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 3),
-                          child: ChoiceChip(
-                            visualDensity: VisualDensity.compact,
-                            showCheckmark: false,
-                            label: Text(
-                              '${context.tr(label)} ${matching(state).length}',
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: _statusRevision,
+                    builder: (_, _, _) => ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        for (final (state, label) in [
+                          (null, '전체'),
+                          (PaneChatAgentActivity.working, '실행 중'),
+                          (PaneChatAgentActivity.idle, '대기 중'),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                            child: ChoiceChip(
+                              visualDensity: VisualDensity.compact,
+                              showCheckmark: false,
+                              label: Text(
+                                '${context.tr(label)} ${matching(state).length}',
+                              ),
+                              selected: _filter == state,
+                              onSelected: (_) =>
+                                  setState(() => _filter = state),
                             ),
-                            selected: _filter == state,
-                            onSelected: (_) => setState(() => _filter = state),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
                 const SessionSortPicker(),
@@ -452,78 +512,93 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                   )
                 : LayoutBuilder(
                     builder: (context, constraints) {
-                      final nodes = <_GraphNode>[];
-                      final widths = [
-                        (.14 * constraints.maxWidth).clamp(130.0, 180.0),
-                        (.2 * constraints.maxWidth).clamp(168.0, 240.0),
-                        (.29 * constraints.maxWidth).clamp(244.0, 350.0),
-                        (.24 * constraints.maxWidth).clamp(218.0, 300.0),
-                      ];
-                      final gap = (.026 * constraints.maxWidth).clamp(
-                        20.0,
-                        34.0,
-                      );
-                      var extent = Offset.zero;
-                      double layout(
-                        _GraphNode node,
-                        double x,
-                        double y,
-                        int depth,
-                      ) {
-                        final width = widths[math.min(3, depth)];
-                        final height = node.pane != null
-                            ? (width <= 244 ? 420.0 : 366.0)
-                            : (node.child != null
-                                  ? (node.child!.preview.isEmpty
-                                        ? 108.0
-                                        : 184.0)
-                                  : 68.0);
-                        node.box = Rect.fromLTWH(x, y, width, height);
-                        nodes.add(node);
-                        extent = Offset(
-                          math.max(extent.dx, node.box.right),
-                          math.max(extent.dy, node.box.bottom),
+                      final collapsed = Object.hashAllUnordered(_collapsed);
+                      final geometryChanged =
+                          !identical(roots, _geometryRoots) ||
+                          _geometryWidth != constraints.maxWidth ||
+                          _collapseSignature != collapsed;
+                      if (geometryChanged) {
+                        _geometryRoots = roots;
+                        _geometryWidth = constraints.maxWidth;
+                        _collapseSignature = collapsed;
+                        final nodes = <_GraphNode>[];
+                        final widths = [
+                          (.14 * constraints.maxWidth).clamp(130.0, 180.0),
+                          (.2 * constraints.maxWidth).clamp(168.0, 240.0),
+                          (.29 * constraints.maxWidth).clamp(244.0, 350.0),
+                          (.24 * constraints.maxWidth).clamp(218.0, 300.0),
+                        ];
+                        final gap = (.026 * constraints.maxWidth).clamp(
+                          20.0,
+                          34.0,
                         );
-                        var bottom = y;
-                        if (!_collapsed.contains(node.id)) {
-                          for (final child in node.children) {
-                            bottom =
-                                layout(
-                                  child,
-                                  x + width + gap,
-                                  bottom,
-                                  depth + 1,
-                                ) +
-                                10;
-                          }
-                        }
-                        return math.max(y + height, bottom - 10);
-                      }
-
-                      var y = 12.0;
-                      for (final root in roots) {
-                        y = layout(root, 12, y, 0) + 18;
-                      }
-                      final cardIndex = _VerticalIndex(
-                        nodes.map((n) => (n, n.box.top, n.box.bottom)),
-                      );
-                      final edgeIndex = _VerticalIndex(
-                        nodes.where((n) => n.parent != null).map((n) {
-                          final py = n.parent!.box.top + 22,
-                              cy = n.box.top + 22;
-                          return (
-                            n,
-                            math.min(py, cy) - 1,
-                            math.max(py, cy) + 1,
+                        var extent = Offset.zero;
+                        double layout(
+                          _GraphNode node,
+                          double x,
+                          double y,
+                          int depth,
+                        ) {
+                          final width = widths[math.min(3, depth)];
+                          final height = node.pane != null
+                              ? (width <= 244 ? 420.0 : 366.0)
+                              : (node.child != null
+                                    ? (node.child!.preview.isEmpty
+                                          ? 108.0
+                                          : 184.0)
+                                    : 68.0);
+                          node.box = Rect.fromLTWH(x, y, width, height);
+                          nodes.add(node);
+                          extent = Offset(
+                            math.max(extent.dx, node.box.right),
+                            math.max(extent.dy, node.box.bottom),
                           );
-                        }),
-                      );
-                      _visible = nodes;
-                      _order = {
-                        for (var i = 0; i < nodes.length; i++) nodes[i].id: i,
-                      };
+                          var bottom = y;
+                          if (!_collapsed.contains(node.id)) {
+                            for (final child in node.children) {
+                              bottom =
+                                  layout(
+                                    child,
+                                    x + width + gap,
+                                    bottom,
+                                    depth + 1,
+                                  ) +
+                                  10;
+                            }
+                          }
+                          return math.max(y + height, bottom - 10);
+                        }
+
+                        var y = 12.0;
+                        for (final root in roots) {
+                          y = layout(root, 12, y, 0) + 18;
+                        }
+                        _cardIndex = _VerticalIndex(
+                          nodes.map((n) => (n, n.box.top, n.box.bottom)),
+                        );
+                        _edgeIndex = _VerticalIndex(
+                          nodes.where((n) => n.parent != null).map((n) {
+                            final py = n.parent!.box.top + 22,
+                                cy = n.box.top + 22;
+                            return (
+                              n,
+                              math.min(py, cy) - 1,
+                              math.max(py, cy) + 1,
+                            );
+                          }),
+                        );
+                        _visible = nodes;
+                        _order = {
+                          for (var i = 0; i < nodes.length; i++) nodes[i].id: i,
+                        };
+                        _graphExtent = extent;
+                      }
+                      final cardIndex = _cardIndex, edgeIndex = _edgeIndex;
+                      final extent = _graphExtent;
+                      final resized = _view != constraints.biggest;
                       _view = constraints.biggest;
-                      if (_selected.value != null) {
+                      if ((geometryChanged || resized) &&
+                          _selected.value != null) {
                         WidgetsBinding.instance.addPostFrameCallback((_) {
                           if (!mounted) return;
                           final resolved = _resolve();
@@ -679,10 +754,17 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                           binding: pane,
                                                           onOpen:
                                                               widget.onOpenPane,
-                                                          onActivity: (time) =>
+                                                          onActivity: (time) {
+                                                            if (_latestActivity[pane
+                                                                    .key] !=
+                                                                time) {
                                                               _latestActivity[pane
                                                                       .key] =
-                                                                  time,
+                                                                  time;
+                                                              _recentTimeChanged =
+                                                                  true;
+                                                            }
+                                                          },
                                                           onTree: (tree) =>
                                                               _receiveTree(
                                                                 pane,
@@ -878,6 +960,7 @@ class _PanePreview extends ConsumerStatefulWidget {
 class _PanePreviewState extends ConsumerState<_PanePreview> {
   Timer? _treeRefresh;
   String? _epoch;
+  (PaneChatTarget, String?)? _screenRequested;
   int? _seq;
 
   @override
@@ -939,13 +1022,16 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
         chat?.paneId == binding.paneId && chat?.provider == binding.provider
         ? chat
         : null;
-    if (verified != null) {
+    if (verified != null &&
+        _screenRequested != (target, verified.targetToken)) {
+      _screenRequested = (target, verified.targetToken);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted) {
           ref.read(paneChatProvider(target).notifier).setWantsScreen(true);
         }
       });
     }
+    if (verified == null) _screenRequested = null;
     final session = verified?.targetToken == null
         ? null
         : verified?.transcript.sessionId;

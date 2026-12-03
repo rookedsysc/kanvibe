@@ -70,6 +70,7 @@ pub struct SessionGraph {
     sort_picker: Entity<SessionSortPicker>,
     sort_keys: Vec<SessionSortKey>,
     _sort_subscription: Subscription,
+    counts: Option<[usize; 3]>,
     branches: HashMap<NodeId, BranchUpdate>,
     layout: Option<Rc<Layout>>,
     view_size: (f32, f32),
@@ -137,6 +138,7 @@ impl SessionGraph {
                                 this.branches
                                     .retain(|id, _| bindings.get(id) == previous.get(id));
                                 this.source = source;
+                                this.counts = None;
                                 this.layout = None;
                             }
                             let mut activity_changed = false;
@@ -185,6 +187,7 @@ impl SessionGraph {
             sort_picker,
             sort_keys,
             _sort_subscription: sort_subscription,
+            counts: None,
             locale,
             preview_source: runtime.clone().map(PreviewSource::Desktop),
             #[cfg(feature = "session-graph-profile")]
@@ -215,6 +218,7 @@ impl SessionGraph {
     pub fn set_scope(&mut self, scope: Option<HashSet<String>>, cx: &mut Context<Self>) {
         if self.scope != scope {
             self.scope = scope;
+            self.counts = None;
             self.layout = None;
             cx.notify();
         }
@@ -247,13 +251,31 @@ impl SessionGraph {
             let preview =
                 cx.new(|cx| PanePreview::new(binding.clone(), self.locale, source, zoom, cx));
             let sub = cx.subscribe(&preview, move |this, _, branch: &BranchUpdate, cx| {
-                let changed = this.branches.get(&key).is_none_or(|previous| {
-                    previous.launch != branch.launch
-                        || previous.graph != branch.graph
-                        || this.filter != SessionFilter::All && previous.activity != branch.activity
-                });
+                let previous = this.branches.get(&key);
+                let previous_activity = previous.and_then(|b| b.activity);
+                let children = branch
+                    .graph
+                    .as_ref()
+                    .map(|g| g.roots.as_slice())
+                    .unwrap_or_default();
+                let old_children = previous
+                    .and_then(|b| b.graph.as_ref())
+                    .map(|g| g.roots.as_slice())
+                    .unwrap_or_default();
+                let status_changed = previous_activity != branch.activity;
+                let sort_status = this
+                    .sort_keys
+                    .iter()
+                    .any(|k| k.field == kanvibe_domain::session_sort::SessionSortField::Status);
+                let layout_changed = old_children != children
+                    || this.filter.includes(previous_activity)
+                        != this.filter.includes(branch.activity)
+                    || (status_changed && sort_status);
+                if status_changed {
+                    this.counts = None;
+                }
                 this.branches.insert(key.clone(), branch.clone());
-                if changed {
+                if layout_changed {
                     this.layout = None;
                 }
                 cx.notify();
@@ -657,12 +679,34 @@ impl Render for SessionGraph {
                     .child(label),
             );
         }
-        let eligible: Vec<_> = self
-            .source
-            .bindings
-            .iter()
-            .filter(|b| self.scope.as_ref().is_none_or(|s| s.contains(&b.task_id)))
-            .collect();
+        let counts = *self.counts.get_or_insert_with(|| {
+            let mut counts = [0; 3];
+            for binding in &self.source.bindings {
+                if self
+                    .scope
+                    .as_ref()
+                    .is_some_and(|s| !s.contains(&binding.task_id))
+                {
+                    continue;
+                }
+                counts[0] += 1;
+                let status = binding
+                    .pane
+                    .pane_id
+                    .as_ref()
+                    .and_then(|id| {
+                        self.branches
+                            .get(&NodeId::Pane(binding.task_id.clone(), id.clone()))
+                    })
+                    .and_then(|b| b.activity);
+                match status {
+                    Some(PaneChatAgentActivity::Working) => counts[1] += 1,
+                    Some(PaneChatAgentActivity::Idle) => counts[2] += 1,
+                    _ => {}
+                }
+            }
+            counts
+        });
         let mut filters = div()
             .flex()
             .gap(px(5.))
@@ -677,21 +721,7 @@ impl Render for SessionGraph {
         .into_iter()
         .enumerate()
         {
-            let count = eligible
-                .iter()
-                .filter(|binding| {
-                    let status = binding
-                        .pane
-                        .pane_id
-                        .as_ref()
-                        .and_then(|p| {
-                            self.branches
-                                .get(&NodeId::Pane(binding.task_id.clone(), p.clone()))
-                        })
-                        .and_then(|b| b.activity);
-                    filter.includes(status)
-                })
-                .count();
+            let count = counts[index];
             filters = filters.child(
                 div()
                     .id(("session-filter", index))
