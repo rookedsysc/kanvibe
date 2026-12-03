@@ -245,6 +245,26 @@ void main() {
         tester.view.physicalSize = const Size(320, 568);
         await settleFrames();
         assertCentered(nested);
+        tester.view.physicalSize = const Size(844, 390);
+        tester.view.padding = const FakeViewPadding(
+          left: 42,
+          right: 21,
+          bottom: 16,
+        );
+        tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(tester.view.resetPadding);
+        addTearDown(
+          tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        await settleFrames();
+        assertCentered(nested);
+        await tester.tap(find.text('실행 중 0'));
+        await settleFrames();
+        expect(find.text('실행 중인 AI 세션이 없습니다.'), findsOneWidget);
+        await tester.tap(find.widgetWithText(TextButton, '전체'));
+        await settleFrames();
+        assertCentered(nested);
         await key(LogicalKeyboardKey.home);
         assertCentered(root);
         await key(LogicalKeyboardKey.space);

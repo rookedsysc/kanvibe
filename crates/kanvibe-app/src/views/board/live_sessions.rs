@@ -3,21 +3,16 @@
 use super::BoardView;
 use crate::assets::provider_icon_paths;
 use crate::components::TailwindText;
-use crate::components::session_graph::{OpenSessionPane, SessionGraph};
 use crate::qa::targets::{QaTargetBehavior, QaTargetDescription, qa_target_layer_with};
 use crate::theme::ThemeTokens;
-use crate::windows::TaskNavigationRequest;
 use gpui_kit::{AnyElement, IntoElement, ParentElement, Styled, div, img, px};
-use gpui_kit::{AppContext, Context, Entity, Subscription, Window};
 use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_ai::running_agent_panes::{count_by_provider, filter_panes_by_worktree};
 use kanvibe_ai::types::RunningAgentPane;
 use kanvibe_domain::task::KanbanTask;
-use std::collections::HashSet;
 
 #[derive(Default)]
 pub(super) struct LiveSessionState {
-    graph: Option<(Entity<SessionGraph>, Subscription)>,
     pub running_panes: Vec<RunningAgentPane>,
 }
 
@@ -61,49 +56,6 @@ fn test_id_layer(test_id: String, text: String) -> impl IntoElement {
 }
 
 impl BoardView {
-    /// The board shell passes its filtered task IDs whenever the global destination is visible.
-    pub fn session_graph(
-        &mut self,
-        task_ids: HashSet<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<SessionGraph> {
-        let locale = self.locale();
-        let (graph, _) = self.live_sessions.graph.get_or_insert_with(|| {
-            let graph = cx.new(|cx| SessionGraph::new(locale, window, cx));
-            let open = cx.subscribe_in(
-                &graph,
-                window,
-                |this, _, event: &OpenSessionPane, window, cx| {
-                    let event = event.clone();
-                    let locale = this.locale();
-                    let origin_window = Some(window.window_handle().window_id());
-                    window.defer(cx, move |_, cx| {
-                        crate::windows::navigate_to_task_pane(
-                            &event.task_id,
-                            locale,
-                            TaskNavigationRequest {
-                                origin_window,
-                                should_open_new_window: false,
-                            },
-                            &event.window_id,
-                            &event.pane_id,
-                            cx,
-                        );
-                    });
-                },
-            );
-            (graph, open)
-        });
-        graph.update(cx, |graph, cx| graph.set_scope(Some(task_ids), cx));
-        graph.clone()
-    }
-
-    /// Release native feed subscriptions on leaving the global session destination.
-    pub fn close_session_graph(&mut self) {
-        self.live_sessions.graph = None;
-    }
-
     /// 같은 worktree에서 도는 에이전트를 provider별 개수로 보인다. 없으면 그리지 않는다
     pub(super) fn render_running_agents(
         &self,
