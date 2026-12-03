@@ -6,7 +6,12 @@ import '../../../board/domain/board_task.dart';
 import '../../../board/presentation/widgets/task_project_icon.dart';
 
 class TerminalChromeHeader extends StatelessWidget {
-  const TerminalChromeHeader({required this.task, this.boardLabel, this.returnToList = false, super.key});
+  const TerminalChromeHeader({
+    required this.task,
+    this.boardLabel,
+    this.returnToList = false,
+    super.key,
+  });
 
   final BoardTask task;
   final String? boardLabel;
@@ -34,7 +39,9 @@ class TerminalChromeHeader extends StatelessWidget {
                 child: Row(
                   children: [
                     Icon(
-                      returnToList ? Icons.arrow_back : Icons.view_kanban_outlined,
+                      returnToList
+                          ? Icons.arrow_back
+                          : Icons.view_kanban_outlined,
                       size: 14,
                       color: style.color,
                     ),

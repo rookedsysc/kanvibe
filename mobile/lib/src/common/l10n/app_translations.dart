@@ -4,9 +4,18 @@ const appTranslations = <String, (String, String)>{
   "작업 목록 접기 또는 펼치기": ("Toggle task list", "展开或收起任务列表"),
   "표시할 작업이 없습니다.": ("No matching tasks.", "没有匹配的任务。"),
   "작업 정렬": ("Sort tasks", "任务排序"),
-  "기본 순서는 최근 수정순입니다.": ("By default, recently updated tasks come first.", "默认按最近修改时间排序。"),
-  "기본 순서는 최근 활동순입니다.": ("By default, recently active sessions come first.", "默认按最近活动时间排序。"),
-  "위에서부터 적용하며, 값이 같으면 다음 기준으로 정렬합니다.": ("Rules apply from the top. Ties use the next rule.", "从上到下依次排序，值相同时应用下一条规则。"),
+  "기본 순서는 최근 수정순입니다.": (
+    "By default, recently updated tasks come first.",
+    "默认按最近修改时间排序。",
+  ),
+  "기본 순서는 최근 활동순입니다.": (
+    "By default, recently active sessions come first.",
+    "默认按最近活动时间排序。",
+  ),
+  "위에서부터 적용하며, 값이 같으면 다음 기준으로 정렬합니다.": (
+    "Rules apply from the top. Ties use the next rule.",
+    "从上到下依次排序，值相同时应用下一条规则。",
+  ),
   "＋ 기준 추가": ("＋ Add rule", "＋ 添加条件"),
   "기본 순서로": ("Reset order", "恢复默认顺序"),
   "높은 순": ("Highest first", "从高到低"),
@@ -48,7 +57,10 @@ const appTranslations = <String, (String, String)>{
   "설치됨": ("Installed", "已安装"),
   "설치되지 않음": ("Not installed", "未安装"),
   "메모를 불러오지 못했습니다. 다시 시도": ("Could not load memo. Retry", "未能加载备注。重试"),
-  "Hooks 상태를 불러오지 못했습니다. 다시 시도": ("Could not load hook status. Retry", "未能加载 Hooks 状态。重试"),
+  "Hooks 상태를 불러오지 못했습니다. 다시 시도": (
+    "Could not load hook status. Retry",
+    "未能加载 Hooks 状态。重试",
+  ),
   "기기 설정": ("Device settings", "设备设置"),
   "화면 테마": ("Appearance", "外观"),
   "시스템 설정 따르기": ("Use system setting", "跟随系统"),

@@ -152,18 +152,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
   }
 
   Future<void> _searchTasks() async {
-    final task = await showDialog<BoardTask>(
-      context: context,
-      requestFocus: false,
-      builder: (_) => LayoutBuilder(
-        builder: (context, viewport) => ShellDialog(
-          maxWidth: 620,
-          // Keep header and search field legible while the results use 53% of the usable viewport.
-          maxHeight: 178.5 + viewport.maxHeight * .53,
-          child: const TaskQuickSearchScreen(),
-        ),
-      ),
-    );
+    final task = await showTaskQuickSearch(context);
     if (mounted && task != null) _openTask(task);
   }
 
@@ -377,7 +366,9 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         title: LayoutBuilder(
           builder: (context, titleSpace) => Row(
             children: [
-              if (destination == BoardDestination.list && titleSpace.maxWidth >= 64) ...[
+              if (titleSpace.maxWidth >= 64 &&
+                  (destination != BoardDestination.kanban ||
+                      MediaQuery.sizeOf(context).width > 760)) ...[
                 Icon(destination.icon, size: 16),
                 const SizedBox(width: 6),
               ],
@@ -451,6 +442,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                   MediaQuery.sizeOf(context).width >=
                       AppSizes.tabletBreakpoint))
             IconButton(
+              padding: const EdgeInsets.all(4),
               tooltip: context.tr('새 태스크'),
               onPressed: board.value == null
                   ? null
