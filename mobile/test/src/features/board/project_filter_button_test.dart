@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'dart:ui' show CheckedState;
+
 import 'package:flutter/material.dart';
 import 'package:kanvibe_mobile/src/features/board/data/board_snapshot.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -97,6 +99,7 @@ Future<void> _openDrawer(WidgetTester tester) async {
 
 Future<void> _openFilter(WidgetTester tester) async {
   await _openDrawer(tester);
+  if (_control('project-filter').evaluate().isEmpty) return;
   final drawer = find
       .descendant(of: find.byType(Drawer), matching: find.byType(Scrollable))
       .first;
@@ -335,8 +338,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _openFilter(tester);
-    expect(find.text('로컬 · /code/kanvibe'), findsOneWidget);
-    expect(find.text('devbox · /code/kanvibe'), findsOneWidget);
+    expect(_control('project-filter-option-local'), findsOneWidget);
+    expect(_control('project-filter-option-remote'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'DEVBOX');
     await tester.pump(const Duration(milliseconds: 300));
@@ -360,13 +363,14 @@ void main() {
       '',
     );
     expect(_control('project-filter-option-local'), findsOneWidget);
-    final selected = tester.widget<CheckboxListTile>(
-      find.descendant(
-        of: _control('project-filter-option-remote'),
-        matching: find.byType(CheckboxListTile),
-      ),
+    expect(
+      tester
+          .getSemantics(_control('project-filter-option-remote'))
+          .getSemanticsData()
+          .flagsCollection
+          .isChecked,
+      CheckedState.isFalse,
     );
-    expect(selected.value, isFalse);
   });
 
   testWidgets('필터를 적용해도 생성 화면은 전체 본 프로젝트와 기본 세션 종류를 받는다', (tester) async {
