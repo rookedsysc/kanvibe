@@ -32,13 +32,21 @@ use crate::views::{ScreenContext, task_detail::TaskDetailView};
 pub(super) const LIST_SPLIT_WIDTH: f32 = 768.0;
 
 /// 세션이 붙은 작업인지
+const WORKSPACE_STATUS_ORDER: [TaskStatus; 5] = [
+    TaskStatus::Progress,
+    TaskStatus::Review,
+    TaskStatus::Todo,
+    TaskStatus::Pending,
+    TaskStatus::Done,
+];
+
 pub(super) fn has_terminal_session(task: &KanbanTask) -> bool {
     task.session_type.is_some() && task.session_name.is_some()
 }
 
 /// 처음 고를 작업: 상태 순서대로 세션이 있는 첫 작업. 세션 없는 작업을 고르면 화면을 연 것만으로 세션이 생긴다
 pub(super) fn initial_task_id(tasks: &TasksByStatus) -> Option<String> {
-    TASK_STATUS_ORDER
+    WORKSPACE_STATUS_ORDER
         .into_iter()
         .flat_map(|status| column(tasks, status))
         .find(|task| has_terminal_session(task))
@@ -92,7 +100,7 @@ pub(super) fn workspace_listed_tasks(
         collator: query.collator,
     };
     let status_order = if query.statuses.is_empty() {
-        &TASK_STATUS_ORDER[..]
+        &WORKSPACE_STATUS_ORDER[..]
     } else {
         query.statuses
     };
@@ -1161,7 +1169,7 @@ mod tests {
     #[test]
     fn without_filters_all_tasks_including_done_are_listed_in_status_order() {
         let (tasks, catalog) = sample();
-        assert_eq!(listed(&tasks, &catalog, |_| {}), ["todo", "root", "done"]);
+        assert_eq!(listed(&tasks, &catalog, |_| {}), ["root", "todo", "done"]);
     }
 
     #[test]

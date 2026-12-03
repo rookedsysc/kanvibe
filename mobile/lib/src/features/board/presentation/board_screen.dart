@@ -259,7 +259,25 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
     final board = ref.watch(boardProvider);
     final destination = ref.watch(boardDestinationProvider);
     final paneCount = ref.watch(runningAiPanesProvider).value?.length;
-    final filteredBoard = ref.watch(filteredBoardProvider);
+    final filtered = ref.watch(filteredBoardProvider);
+    final useListOrder =
+        destination == BoardDestination.list &&
+        ref.watch(boardStatusesProvider).isEmpty;
+    final filteredBoard = useListOrder
+        ? filtered.whenData(
+            (snapshot) => snapshot.withTasks({
+              for (final status in const [
+                TaskStatus.progress,
+                TaskStatus.review,
+                TaskStatus.todo,
+                TaskStatus.pending,
+                TaskStatus.done,
+              ])
+                if (snapshot.tasksByStatus[status] case final tasks?)
+                  status: tasks,
+            }),
+          )
+        : filtered;
     final connection = ref
         .watch(connectionControllerProvider)
         .value
