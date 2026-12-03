@@ -1,4 +1,5 @@
 mod camera;
+mod grid;
 mod layout;
 mod preview;
 #[cfg(feature = "session-graph-profile")]
@@ -408,30 +409,62 @@ impl SessionGraph {
         let z = self.zoom;
         let b = node.bounds;
         let key = node.id.clone();
-        let mut header = div().flex().items_center().gap(px(4. * z));
-        if let Some(icon) = node.icon.as_ref().and_then(|url| data_url_image(url)) {
-            header = header.child(img(icon).size(px(16. * z)));
-        }
-        if let Some(binding) = &node.pane {
-            header = header.child(ai_provider_icon(binding.pane.provider, 16. * z));
-        }
-        header = header.child(div().flex_1().min_w_0().child(node.title.clone()));
-        if !node.children.is_empty() {
-            header = header.child(format!(
-                "{} {}",
-                if self.collapsed.contains(&key) {
-                    "▸"
-                } else {
-                    "▾"
-                },
-                node.children.len()
-            ));
-        }
-        let header = div()
-            .id(("graph-heading", index))
-            .cursor_pointer()
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
-            .child(header);
+        let mut header = div().flex().items_center().gap(px(6. * z));
+        let toggle = |header: gpui_kit::Div| {
+            let key = node.id.clone();
+            div()
+                .id(("graph-heading", index))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
+                .child(header)
+        };
+        let disclosure = format!(
+            "{} {}",
+            if self.collapsed.contains(&key) {
+                "▸"
+            } else {
+                "▾"
+            },
+            node.children.len()
+        );
+        let header = if let Some(binding) = &node.pane {
+            let activity = self.branches.get(&key).and_then(|branch| branch.activity);
+            let (status, badge) = match activity {
+                Some(PaneChatAgentActivity::Working) => {
+                    ("liveSessions.running", theme.status.success)
+                }
+                Some(PaneChatAgentActivity::Idle) => ("liveSessions.idle", theme.status.warning),
+                None => ("liveSessions.unknown", theme.text.muted),
+            };
+            let labels = Translator::new(self.locale, "taskDetail");
+            let binding = binding.clone();
+            let row = header.w_full().min_h(px(30. * z))
+                .child(ai_provider_icon(binding.pane.provider, 15. * z))
+                .child(div().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(binding.pane.provider.label()))
+                .child(div().rounded(px(4. * z)).bg(theme.background.page).px(px(5. * z)).py(px(2. * z)).text_size(px(10. * z)).text_color(badge).child(labels.translate(status)))
+                .child(div().flex_1())
+                .child(gpui_kit::svg().data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="M13 4h7v7m0-7L9 15M10 5H4v15h15v-6"/></svg>"#).size(px(15. * z)).text_color(theme.text.secondary));
+            let key = key.clone();
+            div()
+                .id(("graph-open", index))
+                .role(gpui_kit::Role::Button)
+                .aria_label(labels.translate("liveSessions.openPane"))
+                .cursor_pointer()
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.activate(&key, binding.clone(), cx)),
+                )
+                .child(row)
+                .into_any_element()
+        } else {
+            if let Some(icon) = node.icon.as_ref().and_then(|url| data_url_image(url)) {
+                header = header.child(img(icon).size(px(16. * z)));
+            }
+            header = header.child(div().flex_1().min_w_0().child(node.title.clone()));
+            if !node.children.is_empty() {
+                header = header.child(disclosure.clone());
+            }
+            toggle(header).into_any_element()
+        };
         let mut card = div()
             .id(("session-graph-node", index))
             .role(gpui_kit::Role::TreeItem)
@@ -491,6 +524,14 @@ impl SessionGraph {
                 .size_full(),
             );
         }
+        if node.pane.is_some() && !node.children.is_empty() {
+            card = card.child(toggle(
+                div()
+                    .text_size(px(11. * z))
+                    .text_color(theme.text.muted)
+                    .child(disclosure),
+            ));
+        }
         if let Some(subtitle) = &node.subtitle {
             card = card.child(
                 div()
@@ -532,20 +573,6 @@ impl SessionGraph {
                         .child(preview),
                 );
             }
-            let key = node.id.clone();
-            let binding = binding.clone();
-            let label =
-                Translator::new(self.locale, "taskDetail").translate("liveSessions.openPane");
-            card = card.child(
-                div()
-                    .id(("graph-open", index))
-                    .cursor_pointer()
-                    .text_color(theme.brand.primary)
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.activate(&key, binding.clone(), cx)),
-                    )
-                    .child(label),
-            );
         }
         card.into_any_element()
     }
@@ -624,7 +651,15 @@ impl Render for SessionGraph {
                     });
                 }
             },
-            move |bounds, _, window, _| {
+            move |bounds, _, window, cx| {
+                grid::paint(
+                    bounds,
+                    (dx, dy),
+                    z,
+                    gpui_kit::Hsla::from(theme.text.muted).opacity(0.28),
+                    window,
+                    cx,
+                );
                 let at = |x, y| Point {
                     x: bounds.origin.x + px(x),
                     y: bounds.origin.y + px(y),
