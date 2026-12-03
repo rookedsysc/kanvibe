@@ -1,4 +1,4 @@
-//! 왼쪽 dock(TS `TaskDetailContent`의 `<aside>`). 보드 복귀 버튼, dock 항목, 아래쪽 사용량 버튼으로 이뤄진다.
+//! 작업 탭과 보드 복귀 버튼을 한 줄에 표시한다.
 //! 툴팁의 단축키 표기는 dock 항목 순서에서 나온 `Mod+{n}`을 지금 단축키 설정으로 표시한 값이다.
 
 use gpui_kit::{
@@ -15,29 +15,17 @@ use super::icons::{DetailIcon, detail_icon};
 use super::layout_state::DockEntry;
 use crate::components::spinner::spinner_ring;
 use crate::components::tooltip::text_tooltip;
-use crate::components::{box_shadows, fade};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::theme::{ThemeTokens, radius, spacing};
 
-/// `w-12`
-pub const DOCK_WIDTH: f32 = 48.0;
-const ICON_SIZE: f32 = 17.0;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum DockLayout {
-    Standard,
-    MacWindowed,
-    MacFullscreen,
-}
+const ICON_SIZE: f32 = 14.0;
 
 /// dock이 그리는 데 필요한 값
 pub struct DockModel<'a> {
     pub entries: &'a [DockEntry],
-    pub is_usage_active: bool,
     pub bindings: &'a ShortcutBindings,
     pub platform: ShortcutPlatform,
     pub translator: &'a Translator,
-    pub layout: DockLayout,
     /// 기다리는 자리의 고리를 돌릴지(QA 재생은 멈춘다)
     pub is_spinner_animated: bool,
 }
@@ -47,7 +35,6 @@ pub struct DockModel<'a> {
 pub enum DockAction {
     BackToBoard,
     Activate(u8),
-    ToggleUsage,
 }
 
 pub fn dock_icon_kind(id: TaskDetailDockItemId) -> DetailIcon {
@@ -57,7 +44,9 @@ pub fn dock_icon_kind(id: TaskDetailDockItemId) -> DetailIcon {
         TaskDetailDockItemId::Chat => DetailIcon::Chatting,
         TaskDetailDockItemId::PullRequest => DetailIcon::PullRequest,
         TaskDetailDockItemId::LiveSessions => DetailIcon::Activity,
-        TaskDetailDockItemId::Vscode => DetailIcon::SourceCode,
+        TaskDetailDockItemId::Terminal => DetailIcon::SourceCode,
+        TaskDetailDockItemId::Changes => DetailIcon::FileDiff,
+        TaskDetailDockItemId::Usage => DetailIcon::ChartHistogram,
     }
 }
 
@@ -78,33 +67,18 @@ pub fn render_dock(
     theme: &ThemeTokens,
     model: &DockModel<'_>,
     on_action: impl Fn(DockAction, &mut Window, &mut App) + Clone + 'static,
-) -> gpui_kit::Div {
-    let usage_title = format!(
-        "{} ({})",
-        model.translator.translate("aiUsage.title"),
-        format_shortcut_for_display(
-            model.bindings.shortcut(ShortcutCommandId::TaskDetailUsage),
-            model.platform
-        )
-    );
-    let mut aside = div()
-        .absolute()
-        .top(spacing(3.0))
-        .bottom(spacing(3.0))
-        .left(spacing(3.0))
-        .w(px(DOCK_WIDTH))
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let bar = div()
+        .id("task-dock-tabs")
+        .w_full()
+        .h(px(38.0))
+        .flex_none()
         .flex()
-        .flex_col()
         .items_center()
-        .rounded(radius::LG)
-        .border_1()
+        .overflow_x_scroll()
+        .border_b_1()
         .border_color(theme.border.default)
-        .bg(fade(theme.background.surface, 0.95))
-        .shadow(box_shadows(&theme.shadow.sm))
-        .p(spacing(1.5));
-    if model.layout == DockLayout::MacFullscreen {
-        aside = aside.pt(spacing(10.0));
-    }
+        .bg(theme.background.surface);
     let back_label = model.translator.translate("backToBoard");
     let back = dock_button(
         theme,
@@ -123,28 +97,7 @@ pub fn render_dock(
         .entries
         .iter()
         .map(|entry| render_dock_entry(theme, entry, model, on_action.clone()));
-    let usage = render_usage_button(theme, model, usage_title, on_action.clone());
-
-    if model.layout == DockLayout::MacWindowed {
-        // 창 루트가 신호등 자리를 확보한다. 높이가 부족하면 버튼 사이 여백부터 줄인다.
-        let gap = |steps| div().h(spacing(steps)).min_h_0();
-        aside
-            .child(back.flex_shrink_0())
-            .child(gap(2.0))
-            .children(entries.flat_map(|entry| {
-                [
-                    entry.flex_shrink_0().into_any_element(),
-                    gap(1.0).into_any_element(),
-                ]
-            }))
-            .child(usage.flex_shrink_0().mt_auto())
-    } else {
-        aside
-            .child(back.mb(spacing(2.0)))
-            .children(entries.map(|entry| entry.mb(spacing(1.0))))
-            .child(div().mt_auto())
-            .child(usage)
-    }
+    bar.child(back.flex_none()).children(entries)
 }
 
 fn click(
@@ -158,10 +111,9 @@ fn click(
 enum DockButtonLook {
     Plain,
     Active,
-    PullRequestLink,
 }
 
-/// `rounded-md p-2`, 활성이면 `bg-brand-subtle`. PR 링크는 `h-8 w-8 border border-tag-pr-text/30 bg-tag-pr-bg`
+/// 모든 탭은 스크롤 영역 전체 높이를 사용한다.
 fn dock_button(
     theme: &ThemeTokens,
     id: &'static str,
@@ -173,31 +125,23 @@ fn dock_button(
     let base = div()
         .id(id)
         .relative()
+        .flex_none()
         .flex()
         .items_center()
         .justify_center()
+        .h(px(37.0))
+        .px(spacing(2.0))
         .rounded(radius::MD)
         .cursor_pointer()
         .tooltip(text_tooltip(title))
         .child(qa_target_layer(QaTargetDescription {
-            // PR 링크는 TS에서 `<a href>`였다
-            role: match look {
-                DockButtonLook::PullRequestLink => "link",
-                _ => "button",
-            },
+            role: "button",
             name: label.to_string().into(),
             text: String::new().into(),
         }));
     match look {
-        DockButtonLook::Plain => base
-            .p(spacing(2.0))
-            .hover(move |style| style.bg(hover_background)),
-        DockButtonLook::Active => base.p(spacing(2.0)).bg(theme.brand.subtle),
-        DockButtonLook::PullRequestLink => base
-            .size(spacing(8.0))
-            .border_1()
-            .border_color(fade(theme.tag.pull_request.text, 0.3))
-            .bg(theme.tag.pull_request.background),
+        DockButtonLook::Plain => base.hover(move |style| style.bg(hover_background)),
+        DockButtonLook::Active => base.border_b_2().border_color(theme.brand.primary),
     }
 }
 
@@ -209,15 +153,10 @@ fn render_dock_entry(
     on_action: impl Fn(DockAction, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let label = resolve_task_detail_dock_label(|key| model.translator.translate(key), entry.id);
-    let look = match (entry.href.is_some(), entry.is_active) {
-        (true, _) => DockButtonLook::PullRequestLink,
-        (false, true) => DockButtonLook::Active,
-        (false, false) => DockButtonLook::Plain,
-    };
-    let color: Rgba = match look {
-        DockButtonLook::PullRequestLink => theme.tag.pull_request.text,
-        DockButtonLook::Active => theme.text.brand,
-        DockButtonLook::Plain => theme.text.muted,
+    let (look, color): (_, Rgba) = if entry.is_active {
+        (DockButtonLook::Active, theme.text.brand)
+    } else {
+        (DockButtonLook::Plain, theme.text.muted)
     };
     let content: AnyElement = match entry.is_busy {
         true => div()
@@ -232,7 +171,9 @@ fn render_dock_entry(
             on_action,
             DockAction::Activate(entry.shortcut_position),
         ))
+        .gap(px(5.0))
         .child(content)
+        .child(label)
 }
 
 fn dock_element_id(id: TaskDetailDockItemId) -> &'static str {
@@ -242,28 +183,10 @@ fn dock_element_id(id: TaskDetailDockItemId) -> &'static str {
         TaskDetailDockItemId::Chat => "dock-chat",
         TaskDetailDockItemId::PullRequest => "dock-pull-request",
         TaskDetailDockItemId::LiveSessions => "dock-live-sessions",
-        TaskDetailDockItemId::Vscode => "dock-vscode",
+        TaskDetailDockItemId::Terminal => "dock-terminal",
+        TaskDetailDockItemId::Changes => "dock-changes",
+        TaskDetailDockItemId::Usage => "dock-usage",
     }
-}
-
-fn render_usage_button(
-    theme: &ThemeTokens,
-    model: &DockModel<'_>,
-    title: String,
-    on_action: impl Fn(DockAction, &mut Window, &mut App) + 'static,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let label = model.translator.translate("aiUsage.title");
-    let (look, color) = match model.is_usage_active {
-        true => (DockButtonLook::Active, theme.text.brand),
-        false => (DockButtonLook::Plain, theme.text.muted),
-    };
-    dock_button(theme, "dock-usage", look, &label, title)
-        .on_click(click(on_action, DockAction::ToggleUsage))
-        .child(detail_icon(
-            DetailIcon::ChartHistogram,
-            color,
-            px(ICON_SIZE),
-        ))
 }
 
 /// 상태 패널 제목(`상태 변경 · Hooks 상태`). dock 라벨과 같은 문구다
@@ -303,19 +226,18 @@ mod tests {
             let entries =
                 LayoutState::default().dock_entries(true, self.pr_url, DockBusyState::default());
             let usage_clicks = self.usage_clicks.clone();
+            let usage_position = entries.last().unwrap().shortcut_position;
             let dock = render_dock(
                 &ThemeTokens::for_mode(ThemeMode::Dark),
                 &DockModel {
                     entries: &entries,
-                    is_usage_active: false,
                     bindings: &ShortcutBindings::defaults(),
                     platform: ShortcutPlatform::Mac,
                     translator: &Translator::new(Locale::En, "taskDetail"),
-                    layout: DockLayout::MacWindowed,
                     is_spinner_animated: false,
                 },
                 move |action, _, _| {
-                    if action == DockAction::ToggleUsage {
+                    if action == DockAction::Activate(usage_position) {
                         usage_clicks.set(usage_clicks.get() + 1);
                     }
                 },
@@ -332,15 +254,7 @@ mod tests {
                             .size_full()
                             .overflow_hidden()
                             .p(spacing(3.0))
-                            .child(dock)
-                            .child(
-                                div()
-                                    .ml(px(super::super::MAIN_LEFT_MARGIN))
-                                    .h_full()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col(),
-                            ),
+                            .child(dock),
                     ),
                 )
         }
@@ -375,7 +289,7 @@ mod tests {
         });
         let query = TargetQuery::Described(DescribedTarget {
             role: Some("button".into()),
-            name: Some(Translator::new(Locale::En, "taskDetail").translate("aiUsage.title")),
+            name: Some(Translator::new(Locale::En, "taskDetail").translate("dockTabs.usage")),
             exact: Some(true),
             ..Default::default()
         });
@@ -393,7 +307,7 @@ mod tests {
             target.clip_bounds,
             cx.debug_bounds("task-detail-dock")
         );
-        assert_eq!(target.bounds.size, size(px(33.0), px(33.0)));
+        assert!(target.bounds.size.height >= px(24.0));
         assert_eq!(
             target
                 .bounds

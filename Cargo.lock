@@ -4772,6 +4772,7 @@ name = "kanvibe-app"
 version = "1.6.0"
 dependencies = [
  "anyhow",
+ "form_urlencoded",
  "futures",
  "gpui-kit",
  "gpui-pre-apple",

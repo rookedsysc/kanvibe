@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../common/l10n/app_localizations.dart';
 import '../../ai_accounts/presentation/ai_accounts_screen.dart';
 import '../../board/presentation/board_screen.dart';
+import '../../board/presentation/widgets/board_navigation.dart';
 import '../../connection/presentation/desktop_connections_screen.dart';
 import '../../notifications/presentation/notification_settings_screen.dart';
 import '../../pane_layouts/presentation/pane_layouts_screen.dart';
@@ -122,6 +123,7 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
           ),
         ],
       ),
+      bottomNavigationBar: const BoardNavigation(settingsSelected: true),
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {

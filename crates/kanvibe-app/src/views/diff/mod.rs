@@ -189,7 +189,10 @@ impl TaskDiffView {
         }
         let (task_id, locale, source) =
             (self.task_id.clone(), self.locale(), Rc::clone(&self.source));
-        Some(cx.new(|cx| DiffPage::new(&task_id, locale, files, source, cx)))
+        let requested_file = form_urlencoded::parse(self.screen.route.search.as_bytes())
+            .find(|(key, _)| matches!(key.as_ref(), "file" | "filePath" | "path"))
+            .map(|(_, value)| value.into_owned());
+        Some(cx.new(|cx| DiffPage::new(&task_id, locale, files, source, requested_file, cx)))
     }
 
     fn retry(&mut self, cx: &mut Context<Self>) {

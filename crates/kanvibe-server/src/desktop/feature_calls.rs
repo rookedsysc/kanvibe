@@ -31,6 +31,42 @@ fn spread<T: Serialize>(value: T) -> BridgeResult<Map<String, Value>> {
 impl DesktopServices {
     pub(super) fn run_feature_call(&self, call: FeatureCall) -> BridgeResult<Map<String, Value>> {
         match call {
+            FeatureCall::TaskMemo { task_id } => {
+                let memo =
+                    kanvibe_db::repositories::task_memo::read(self.runtime.database(), &task_id)
+                        .map_err(|error| BridgeError::Internal(error.to_string()))?
+                        .ok_or_else(missing_task)?;
+                field("memo", memo)
+            }
+            FeatureCall::SaveTaskMemo { task_id, memo } => {
+                if !kanvibe_db::repositories::task_memo::save(
+                    self.runtime.database(),
+                    &task_id,
+                    &memo,
+                )
+                .map_err(|error| BridgeError::Internal(error.to_string()))?
+                {
+                    return Err(missing_task());
+                }
+                field("memo", memo)
+            }
+            FeatureCall::TaskHooks { task_id } => {
+                let hooks = self
+                    .runtime
+                    .project()
+                    .get_task_hooks_statuses(&task_id)
+                    .map_err(|err| BridgeError::Internal(err.message))?
+                    .ok_or_else(missing_task)?;
+                field(
+                    "hooks",
+                    serde_json::json!({
+                        "Claude": hooks.claude.is_installed(),
+                        "Codex": hooks.codex.is_installed(),
+                        "Gemini": hooks.gemini.is_installed(),
+                        "OpenCode": hooks.open_code.is_installed()
+                    }),
+                )
+            }
             FeatureCall::SearchTasks
             | FeatureCall::DoneTasks { .. }
             | FeatureCall::UpdateTaskDetails { .. }
@@ -180,5 +216,12 @@ impl DesktopServices {
             _ => unreachable!("기능 분류에서 설정 경로만 넘어온다"),
         };
         outcome.map_err(from_mobile)?
+    }
+}
+
+fn missing_task() -> BridgeError {
+    BridgeError::Feature {
+        status: 404,
+        message: "작업을 찾을 수 없습니다".into(),
     }
 }

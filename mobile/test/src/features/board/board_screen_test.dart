@@ -31,6 +31,31 @@ Map<String, dynamic> boardWith({
 };
 
 void main() {
+  testWidgets('휴대폰 목록 위에서 검색을 닫으면 같은 목록에 돌아온다', (tester) async {
+    const size = Size(320, 568);
+    await tester.binding.setSurfaceSize(size);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      wrapWithApp(
+        const BoardScreen(),
+        client: FakeDesktopClient(board: boardWith()),
+        size: size,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-list')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('전체 태스크 검색'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('할 일 하나'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-list')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final size in [const Size(320, 844), phoneSize, tabletSize]) {
     testWidgets('변경량이 있는 카드의 배지는 제목 옆에, PR은 오른쪽 아래에 둔다: $size', (tester) async {
       await tester.binding.setSurfaceSize(size);
@@ -288,6 +313,8 @@ void main() {
       find.descendant(of: appBar, matching: find.byTooltip('새로고침')),
       findsNothing,
     );
+    tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+    await tester.pumpAndSettle();
     expect(find.byTooltip('프로젝트 필터'), findsOneWidget);
     await tester.tap(find.byTooltip('보드 메뉴'));
     await tester.pumpAndSettle();
@@ -298,7 +325,7 @@ void main() {
     expect(client.boardCalls.length, greaterThan(previousCalls));
   });
 
-  testWidgets('폰에서는 상태가 세로 구획으로 쌓인다', (tester) async {
+  testWidgets('폰 리스트에서는 상태가 세로 구획으로 쌓인다', (tester) async {
     await tester.binding.setSurfaceSize(phoneSize);
     final client = FakeDesktopClient(board: boardWith());
 
@@ -307,6 +334,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byKey(const ValueKey('nav-list')));
+    await tester.pumpAndSettle();
     expect(find.byType(CustomScrollView), findsOneWidget);
     for (final label in ['Todo', 'Progress', 'Pending', 'Review', 'Done']) {
       expect(find.text(label), findsOneWidget, reason: '$label 구획 머리글이 보여야 한다');
@@ -369,7 +398,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('127.0.0.1'));
+    tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('데스크톱 연결'));
     await tester.pumpAndSettle();
 
     expect(find.byType(DesktopConnectionsScreen), findsOneWidget);
@@ -494,6 +525,9 @@ void main() {
 
       (board['tasks'] as Map<String, dynamic>)['todo'] =
           <Map<String, dynamic>>[];
+      tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       await tester.tap(find.byTooltip('보드 메뉴'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));

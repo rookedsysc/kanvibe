@@ -27,7 +27,7 @@ impl Migration {
 }
 
 /// TS `MIGRATIONS` 배열과 같은 순서. 이미 timestamp 오름차순이다
-pub static MIGRATIONS: [Migration; 17] = [
+pub static MIGRATIONS: [Migration; 18] = [
     Migration {
         name: "InitialSchema1770854400000",
         up: steps::initial_schema,
@@ -95,6 +95,10 @@ pub static MIGRATIONS: [Migration; 17] = [
     Migration {
         name: "AddTaskDiffStats1771900000000",
         up: steps::add_task_diff_stats,
+    },
+    Migration {
+        name: "AddTaskMemo1796256000000",
+        up: steps::add_task_memo,
     },
 ];
 

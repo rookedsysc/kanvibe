@@ -228,3 +228,12 @@ pub(crate) fn add_task_diff_stats(connection: &Connection) -> DatabaseResult<()>
     connection.execute(sql::CREATE_TASK_DIFF_STATS, [])?;
     Ok(())
 }
+
+pub(crate) fn add_task_memo(connection: &Connection) -> DatabaseResult<()> {
+    add_column_if_missing(
+        connection,
+        "kanban_tasks",
+        "memo",
+        "memo TEXT NOT NULL DEFAULT ''",
+    )
+}

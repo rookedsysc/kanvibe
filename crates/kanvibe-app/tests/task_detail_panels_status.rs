@@ -23,7 +23,7 @@ fn open_status_panel(cx: &mut TestAppContext) -> (Detail, String) {
         task.status = TaskStatus::Todo
     });
     let mut detail = open_detail(cx, &task.id);
-    detail.keys("ctrl-2");
+    detail.keys("ctrl-6");
     (detail, task.id)
 }
 
@@ -103,7 +103,7 @@ fn open_branch_task_status_panel(cx: &mut TestAppContext) -> (Detail, String) {
         task.branch_name = Some("feat/done".into());
     });
     let mut detail = open_detail(cx, &task.id);
-    detail.keys("ctrl-2");
+    detail.keys("ctrl-6");
     (detail, task.id)
 }
 
