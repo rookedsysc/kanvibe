@@ -158,7 +158,7 @@ impl ShortcutSettingsView {
         cx.notify();
     }
 
-    /// 이 창에서 재배정할 수 있는 키만 녹화한다. 고정 메뉴 키는 앱에 남긴다
+    /// 녹화 창에서 입력을 먼저 받아 고정 메뉴 키의 충돌도 표시한다.
     fn start_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let window_id = window.window_handle().window_id();
         begin_shortcut_capture(window_id, cx);
@@ -177,7 +177,10 @@ impl ShortcutSettingsView {
                         this.model.notice = Some(ShortcutNotice::Reserved);
                         this.model.draft = None;
                         cx.notify();
-                    } else if event.keystroke.key == "enter" && this.model.draft.is_some() {
+                    } else if event.keystroke.key == "enter"
+                        && event.keystroke.modifiers == gpui_kit::Modifiers::default()
+                        && this.model.draft.is_some()
+                    {
                         this.apply_recording(window, cx);
                     } else {
                         this.handle_recording_keystroke(event, cx);
