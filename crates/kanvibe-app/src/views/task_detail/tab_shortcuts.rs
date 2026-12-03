@@ -20,7 +20,9 @@ impl TaskDetailView {
             .is_some_and(|snapshot| snapshot.has_terminal())
             && self.layout.main_view == MainView::Terminal;
         if command == TerminalTabShortcutCommand::CloseTab && !is_terminal_visible {
-            window.remove_window();
+            if !self.embedded {
+                window.remove_window();
+            }
             return;
         }
         if !is_terminal_visible {

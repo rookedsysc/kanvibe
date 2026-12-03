@@ -1,4 +1,8 @@
 const appTranslations = <String, (String, String)>{
+  "작업 검색": ("Task search", "搜索任务"),
+  "작업 목록 접기 또는 펼치기": ("Toggle task list", "展开或收起任务列表"),
+  "표시할 작업이 없습니다.": ("No matching tasks.", "没有匹配的任务。"),
+  "작업, 브랜치, 프로젝트 검색": ("Search tasks, branches, projects", "搜索任务、分支和项目"),
   "5시간 사용량": ("5-hour usage", "5 小时用量"),
   "실행 중인 에이전트 세션이 없습니다.": ("No active agent sessions.", "暂无活跃的智能体会话。"),
   "에이전트 세션": ("Agent sessions", "智能体会话"),

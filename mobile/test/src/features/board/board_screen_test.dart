@@ -371,26 +371,31 @@ void main() {
 
   testWidgets('폰 리스트에서는 상태가 세로 구획으로 쌓인다', (tester) async {
     await tester.binding.setSurfaceSize(phoneSize);
-    final client = FakeDesktopClient(board: boardWith());
-
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = FakeDesktopClient(
+      board: boardWith(
+        progress: [
+          {
+            'id': 't2',
+            'title': '진행 작업',
+            'status': 'progress',
+            'projectId': 'p1',
+          },
+        ],
+      ),
+    );
     await tester.pumpWidget(
       wrapWithApp(const BoardScreen(), client: client, size: phoneSize),
     );
     await tester.pumpAndSettle();
-
     await tester.tap(find.byKey(const ValueKey('nav-list')));
     await tester.pumpAndSettle();
-    expect(find.byType(CustomScrollView), findsOneWidget);
-    for (final label in ['Todo', 'Progress', 'Pending', 'Review', 'Done']) {
-      expect(
-        find.descendant(
-          of: find.byType(CustomScrollView),
-          matching: find.text(label),
-        ),
-        findsOneWidget,
-        reason: '$label 구획 머리글이 보여야 한다',
-      );
-    }
+    final todo = tester.getTopLeft(find.byKey(const ValueKey('list-task-t1')));
+    final progress = tester.getTopLeft(
+      find.byKey(const ValueKey('list-task-t2')),
+    );
+    expect(progress.dx, todo.dx);
+    expect(progress.dy, greaterThan(todo.dy));
   });
 
   testWidgets('태블릿에서는 상태가 옆으로 늘어선 칸이 된다', (tester) async {

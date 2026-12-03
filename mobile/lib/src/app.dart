@@ -12,6 +12,8 @@ import 'features/settings/application/device_preferences_controller.dart';
 import 'features/settings/domain/device_preferences.dart';
 import 'common/providers.dart';
 import 'features/board/presentation/board_screen.dart';
+import 'features/board/presentation/widgets/board_navigation.dart';
+import 'features/task_detail/presentation/task_link_screen.dart';
 import 'features/connection/presentation/connection_screen.dart';
 import 'features/connection/presentation/desktop_connections_screen.dart';
 import 'features/notifications/application/mobile_notification_controller.dart';
@@ -104,6 +106,9 @@ class _KanvibeMobileAppState extends ConsumerState<KanvibeMobileApp>
         final navigator = _navigatorKey.currentState;
         if (navigator == null) return;
         navigator.popUntil((route) => route.isFirst);
+        ref
+            .read(boardDestinationProvider.notifier)
+            .select(BoardDestination.list);
         unawaited(
           navigator.push(
             MaterialPageRoute<void>(
@@ -112,6 +117,7 @@ class _KanvibeMobileAppState extends ConsumerState<KanvibeMobileApp>
                   '${destination.connection.id}/${destination.task.id}',
                 ),
                 task: destination.task,
+                returnToList: true,
               ),
             ),
           ),
@@ -153,6 +159,7 @@ class _KanvibeMobileAppState extends ConsumerState<KanvibeMobileApp>
 
     return MaterialApp(
       navigatorKey: _navigatorKey,
+      onGenerateRoute: taskLinkRoute,
       scaffoldMessengerKey: _messengerKey,
       title: 'kanvibe',
       debugShowCheckedModeBanner: false,

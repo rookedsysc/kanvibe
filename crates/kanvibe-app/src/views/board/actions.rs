@@ -28,6 +28,7 @@ impl BoardView {
     }
 
     pub(super) fn set_task_kind_filter(&mut self, filter: TaskKindFilter, cx: &mut Context<Self>) {
+        self.workspace.hidden_selection_id = self.workspace.selected_task_id.clone();
         self.filters.get_mut().task_kind = filter;
         self.sync_task_kind_query(filter, cx);
         cx.notify();

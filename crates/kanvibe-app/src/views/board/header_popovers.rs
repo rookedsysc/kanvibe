@@ -424,6 +424,7 @@ impl BoardView {
     }
 
     fn select_all_projects(&mut self, cx: &mut Context<Self>) {
+        self.workspace.hidden_selection_id = self.workspace.selected_task_id.clone();
         self.filters.get_mut().selected_project_ids = None;
         self.sync_project_filter_query(cx);
         cx.notify();
@@ -452,6 +453,7 @@ impl BoardView {
         } else {
             selected.push(project_id.to_string());
         }
+        self.workspace.hidden_selection_id = self.workspace.selected_task_id.clone();
         self.filters.get_mut().selected_project_ids =
             if !all.is_empty() && all.iter().all(|id| selected.contains(id)) {
                 None

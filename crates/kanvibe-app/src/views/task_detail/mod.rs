@@ -83,6 +83,7 @@ pub enum DetailLoad {
 }
 
 pub struct TaskDetailView {
+    embedded: bool,
     screen: ScreenContext,
     task_id: String,
     load: DetailLoad,
@@ -157,6 +158,25 @@ pub struct TaskDetailView {
 }
 
 impl TaskDetailView {
+    pub(crate) fn new_embedded(screen: ScreenContext, cx: &mut Context<Self>) -> Self {
+        let mut view = Self::new(screen, cx);
+        view.embedded = true;
+        view
+    }
+
+    pub(crate) fn active_tab(&self) -> &'static str {
+        match self.layout.visible_panel(true) {
+            Some(DetailPanel::Overview) => "overview",
+            Some(DetailPanel::Status) => "hooks",
+            Some(DetailPanel::LiveSessions) => "sessions",
+            Some(DetailPanel::Changes) => "changes",
+            Some(DetailPanel::Usage) => "usage",
+            Some(DetailPanel::PullRequest) => "pr",
+            None if self.layout.main_view == MainView::History => "history",
+            None => "terminal",
+        }
+    }
+
     pub fn new(screen: ScreenContext, cx: &mut Context<Self>) -> Self {
         let task_id = match &screen.route.route {
             crate::routes::AppRoute::TaskDetail { task_id } => task_id.clone(),
@@ -175,6 +195,7 @@ impl TaskDetailView {
                 "sessions" => Some(DockCommand::TogglePanel(DetailPanel::LiveSessions)),
                 "hooks" => Some(DockCommand::TogglePanel(DetailPanel::Status)),
                 "usage" => Some(DockCommand::TogglePanel(DetailPanel::Usage)),
+                "pr" => Some(DockCommand::TogglePanel(DetailPanel::PullRequest)),
                 _ => None,
             });
         let pane_route = pane_route::PaneRoute::from_query(&screen.route.search);
@@ -197,6 +218,7 @@ impl TaskDetailView {
             }),
         ];
         let mut view = Self {
+            embedded: false,
             screen,
             task_id,
             load: DetailLoad::Loading { is_delayed: false },
@@ -454,7 +476,9 @@ impl TaskDetailView {
                 cx.notify();
             }
             TerminalTabsEvent::WindowCloseRequested => {
-                if let Some(window_handle) = self.window_handle {
+                if self.embedded {
+                    self.refresh_tabs(cx);
+                } else if let Some(window_handle) = self.window_handle {
                     let _ = window_handle.update(cx, |_, window, _| window.remove_window());
                 }
             }
@@ -731,6 +755,7 @@ impl Render for TaskDetailView {
             .locale_shell(cx)
             .is_some_and(|shell| shell.read(cx).has_open_overlay(cx));
         if is_loaded
+            && !self.embedded
             && !has_shell_overlay
             && !has_pending_input
             && !self.focus_handle.contains_focused(window, cx)
@@ -870,6 +895,7 @@ impl TaskDetailView {
             .layout
             .dock_entries(true, snapshot.task.pr_url.as_deref(), self.busy);
         let model = DockModel {
+            show_back: !self.embedded,
             entries: &entries,
             bindings: &shortcut_state.bindings,
             platform: shortcut_state.platform,

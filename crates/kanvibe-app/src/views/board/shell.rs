@@ -370,6 +370,33 @@ impl BoardView {
                     .items_center()
                     .gap(px(8.))
                     .child(shell.translate(self.view_mode.setting_value()))
+                    .children(
+                        (matches!(self.screen.route.route, crate::routes::AppRoute::Board)
+                            && self.view_mode == BoardViewMode::Workspace
+                            && window.viewport_size().width
+                                >= px(super::workspace::LIST_SPLIT_WIDTH))
+                        .then(|| {
+                            div()
+                                .id("workspace-rail-toggle")
+                                .relative()
+                                .cursor_pointer()
+                                .size(px(24.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    svg()
+                                        .path("icons/panel-left.svg")
+                                        .size(px(14.))
+                                        .text_color(theme.text.secondary),
+                                )
+                                .child(qa_button_layer(&shell.translate("listRail"), ""))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.workspace.rail_folded = !this.workspace.rail_folded;
+                                    cx.notify();
+                                }))
+                        }),
+                    )
                     .children(context_icon)
                     .children(context_label.map(|text| {
                         div()

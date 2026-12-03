@@ -135,6 +135,7 @@
     "statusFilterLabel": "Task status",
     "allTasksLabel": "All tasks",
     "shell": {
+      "listRail": "Toggle task list",
       "kanban": "Kanban",
       "workspace": "List",
       "sessions": "Agent Sessions",

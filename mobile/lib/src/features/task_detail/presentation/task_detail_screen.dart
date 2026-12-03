@@ -62,6 +62,8 @@ class TaskDetailScreen extends ConsumerStatefulWidget {
   const TaskDetailScreen({
     required this.task,
     this.embedded = false,
+    this.returnToList = false,
+    this.onDockTabChanged,
     this.onTaskDeleted,
     this.initialWindowId,
     this.initialPaneId,
@@ -75,6 +77,8 @@ class TaskDetailScreen extends ConsumerStatefulWidget {
   final String? initialPaneId;
   final TaskDockTab initialTab;
   final bool embedded;
+  final bool returnToList;
+  final ValueChanged<TaskDockTab>? onDockTabChanged;
   final VoidCallback? onTaskDeleted;
 
   @override
@@ -653,9 +657,18 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     final content = Scaffold(
       bottomNavigationBar: widget.embedded ? null : const BoardNavigation(),
       appBar: AppBar(
-        automaticallyImplyLeading: !widget.embedded,
+        automaticallyImplyLeading: !widget.embedded && !widget.returnToList,
+        leading: widget.returnToList
+            ? TextButton.icon(
+                key: const ValueKey('back-to-task-list'),
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(Icons.arrow_back, size: 16),
+                label: Text(context.tr('리스트'), maxLines: 1),
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              )
+            : null,
         titleSpacing: AppSizes.p8,
-        leadingWidth: AppSizes.minTouchTarget,
+        leadingWidth: widget.returnToList ? 78 : AppSizes.minTouchTarget,
         title: TerminalChromeHeader(task: _task),
         actions: [
           Semantics(
@@ -706,11 +719,14 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                       selected: tab == active,
                       child: InkWell(
                         key: ValueKey('task-dock-${tab.name}'),
-                        onTap: () => setState(() {
-                          _tab = tab;
-                          if (tab == TaskDockTab.terminal)
-                            _visitedTerminal = true;
-                        }),
+                        onTap: () {
+                          setState(() {
+                            _tab = tab;
+                            if (tab == TaskDockTab.terminal)
+                              _visitedTerminal = true;
+                          });
+                          widget.onDockTabChanged?.call(tab);
+                        },
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             border: Border(

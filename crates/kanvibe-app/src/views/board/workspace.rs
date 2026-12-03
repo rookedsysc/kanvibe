@@ -1,13 +1,10 @@
-//! 워크스페이스 뷰(TS `TaskWorkspaceRoute` + `WorkspaceTaskList` + `WorkspaceTerminalPane`).
-//! 왼쪽에 상태 순서로 작업을 늘어놓고 검색·종류·프로젝트·상태 필터와 보드 정렬을 함께 적용한다. 오른쪽은 고른 작업의 터미널이다.
-//! 처음에는 세션이 있는 첫 작업을 고르고, 세션 없는 작업은 사용자가 고를 때만 자동 연결한다.
+//! 리스트의 상태 그룹과 선택을 관리한다. 넓은 창은 공통 작업 상세를 옆에 두고 좁은 창은 작업 화면을 연다.
 
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    AnyElement, AppContext, Context, Focusable, InteractiveElement, IntoElement, KeyDownEvent,
+    ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use kanvibe_domain::board_sort::BoardSortPreference;
 use kanvibe_domain::i18n::{Locale, Translator};
@@ -15,32 +12,24 @@ use kanvibe_domain::shortcuts::key_event::{
     KeyPhase, KeyTransition, ModifierState, ShortcutKeyEvent,
 };
 use kanvibe_domain::shortcuts::workspace_focus::WorkspaceListFocusTracker;
-use kanvibe_domain::task::{KanbanTask, SessionType, TASK_STATUS_ORDER, TaskStatus};
+use kanvibe_domain::task::{KanbanTask, TASK_STATUS_ORDER, TaskStatus};
 use kanvibe_services::kanban::TasksByStatus;
 
 use super::BoardView;
 use super::board_model::{ProjectCatalog, column, root_priorities};
 use super::column::{status_dot_color, status_label};
 use super::header::{HeaderLabels, qa_button_layer, qa_text_layer};
-use super::task_card::TaskCardInput;
 use super::task_filters::{
     BoardSortContext, TaskKindFilter, build_project_filter_set, matches_project_filter,
     matches_task_kind_filter, sort_tasks_for_board,
 };
-use crate::components::terminal_tabs::{
-    TerminalTabsController, TerminalTabsEvent, render_terminal_loader,
-};
-use crate::components::terminal_view::{TerminalPane, TerminalPaneEvent, TerminalTarget};
-use crate::components::{TailwindText, fade};
+use crate::components::TailwindText;
+use crate::routes::{AppRoute, LocalizedRoute};
 use crate::text_collation::LocaleCollator;
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
-use crate::views::window_controls::WINDOW_CONTROLS_WIDTH;
+use crate::views::{ScreenContext, task_detail::TaskDetailView};
 
-/// xterm 테마 배경(`Terminal.tsx` theme.background). 앱 테마 토큰이 아니라 터미널 고정색이다
-const XTERM_BACKGROUND: u32 = 0x0a0a0a;
-
-/// 워크스페이스 왼쪽 열 폭(`w-80`)
-const TASK_LIST_WIDTH: f32 = 320.0;
+pub(super) const LIST_SPLIT_WIDTH: f32 = 768.0;
 
 /// 세션이 붙은 작업인지
 pub(super) fn has_terminal_session(task: &KanbanTask) -> bool {
@@ -200,9 +189,7 @@ fn modifier_transitions(
 pub(super) struct WorkspaceState {
     pub selected_task_id: Option<String>,
     pub hidden_selection_id: Option<String>,
-    /// 세션 없는 작업을 고르면 연결을 시도한다. 그 작업 ID와 실패 사유
-    pub connecting_task_id: Option<String>,
-    pub connect_failure: Option<(String, String)>,
+    pub rail_folded: bool,
     /// 보드에 없는 고른 작업을 따로 읽기 시작한 ID. 보드를 다시 받기 전까지 같은 작업을 또 읽지 않는다
     pub outside_task_lookup_id: Option<String>,
 }
@@ -216,47 +203,6 @@ pub(super) struct WorkspaceListInputs {
     search: String,
     selected_task_id: Option<String>,
     hidden_selection_id: Option<String>,
-}
-
-/// 오른쪽 열에 붙은 터미널(TS `WorkspaceTerminalPane`의 `TerminalLoader`). 고른 작업이 바뀌면 이전 터미널과 탭 상태를 버려
-/// 연결을 닫고 탭 목록 조회를 멈춘다
-#[derive(Default)]
-pub(super) struct WorkspaceTerminal {
-    pane: Option<Entity<TerminalPane>>,
-    /// terminal 세션의 비활성 탭 터미널. 다시 고르면 같은 연결과 스크롤백을 보이려고 숨긴 채 둔다
-    hidden_panes: Vec<Entity<TerminalPane>>,
-    /// terminal 세션 작업의 탭 상태와 탭 바(TS `useTerminalTabs`·`TerminalTabBar`). 멀티플렉서 세션은 탭 없이 세션에 붙는다
-    tabs: Option<Entity<TerminalTabsController>>,
-    /// 탭마다 붙는 터미널이 SSH 원격 작업의 것인지
-    is_remote: bool,
-    _tabs_events: Vec<Subscription>,
-    /// 탭 터미널마다 하나씩 둔다. 숨긴 탭의 셸이 끝나도 탭 목록을 다시 읽어야 한다
-    _terminal_events: Vec<Subscription>,
-    _redraw: Option<Subscription>,
-}
-
-/// 오른쪽 열 머리에 탭 바를 보일지(TS `isTerminalSession && terminalTabs.tabs.length > 0`)
-fn should_show_workspace_tab_bar(task: &KanbanTask, tab_count: usize) -> bool {
-    task.session_type == Some(SessionType::Terminal) && tab_count > 0
-}
-
-/// 터미널 뷰가 붙을 대상. 활성 탭이 없으면 붙지 않는다(버려질 PTY를 만들지 않게)
-fn workspace_tab_target(
-    task_id: &str,
-    active_tab_id: Option<&str>,
-    is_remote: bool,
-) -> Option<TerminalTarget> {
-    active_tab_id.map(|tab_id| TerminalTarget {
-        task_id: task_id.to_string(),
-        tab_id: Some(tab_id.to_string()),
-        is_remote,
-    })
-}
-
-fn is_remote_task(task: &KanbanTask) -> bool {
-    task.ssh_host
-        .as_deref()
-        .is_some_and(|host| !host.is_empty())
 }
 
 impl BoardView {
@@ -391,17 +337,7 @@ impl BoardView {
     /// 작업을 고른다. 세션이 없으면 기본 세션 타입으로 연결을 시작한다
     pub(crate) fn select_workspace_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
         self.workspace.selected_task_id = Some(task_id.to_string());
-        self.workspace.connect_failure = None;
-        let Some(board) = self.board.as_ref() else {
-            return;
-        };
-        let Some(task) = super::board_model::find_task(&board.tasks, task_id).cloned() else {
-            self.load_selected_task_outside_board(cx);
-            return;
-        };
-        if !has_terminal_session(&task) && task.project_id.is_some() {
-            self.connect_workspace_task(task.id, board.default_session_type, cx);
-        }
+        self.load_selected_task_outside_board(cx);
         cx.notify();
     }
 
@@ -475,53 +411,6 @@ impl BoardView {
         cx.notify();
     }
 
-    fn connect_workspace_task(
-        &mut self,
-        task_id: String,
-        session_type: kanvibe_domain::task::SessionType,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(services) = self.services.clone() else {
-            return;
-        };
-        if self.workspace.connecting_task_id.as_deref() == Some(task_id.as_str()) {
-            return;
-        }
-        self.workspace.connecting_task_id = Some(task_id.clone());
-        let connect = services.connect_terminal_session(task_id.clone(), session_type, cx);
-        cx.spawn(async move |this, cx| {
-            let result = connect.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.workspace.connecting_task_id.as_deref() == Some(task_id.as_str()) {
-                    this.workspace.connecting_task_id = None;
-                }
-                match result {
-                    Ok(Some(connected)) => {
-                        if let Some(board) = this.board.get_mut().as_mut() {
-                            for status in TASK_STATUS_ORDER {
-                                if let Some(task) =
-                                    super::board_model::column_mut(&mut board.tasks, status)
-                                        .iter_mut()
-                                        .find(|task| task.id == connected.id)
-                                {
-                                    *task = connected.clone();
-                                }
-                            }
-                        }
-                    }
-                    Ok(None) => {
-                        this.workspace.connect_failure = Some((task_id.clone(), String::new()))
-                    }
-                    Err(failure) => {
-                        this.workspace.connect_failure = Some((task_id.clone(), failure.reason))
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     fn handle_workspace_list_key(
         &mut self,
         event: &KeyDownEvent,
@@ -552,9 +441,12 @@ impl BoardView {
             // Enter는 상세 경로 대신 오른쪽 터미널로 포커스를 넘긴다
             "enter" => {
                 if let Some(current) = current {
-                    self.select_workspace_task(&current, cx);
+                    if window.viewport_size().width < px(LIST_SPLIT_WIDTH) {
+                        self.activate_task_card(&current, false, window, cx);
+                    } else if let Some((_, detail)) = &self.workspace_detail {
+                        detail.read(cx).focus_handle(cx).focus(window, cx);
+                    }
                 }
-                self.focus_workspace_terminal(window, cx);
             }
             "space" => {
                 if let Some(current) = current {
@@ -588,8 +480,25 @@ impl BoardView {
         let theme = *cx.global::<ThemeTokens>();
         self.choose_initial_workspace_task();
         self.load_selected_task_outside_board(cx);
-        let list = self.render_workspace_list(&theme, window, cx);
-        let pane = self.render_workspace_terminal_pane(&theme, window, cx);
+        let wide = window.viewport_size().width >= px(LIST_SPLIT_WIDTH);
+        let listed = self.workspace_listed(cx);
+        let current = self.workspace.selected_task_id.as_deref();
+        let requested_outside = current.is_some_and(|id| {
+            self.workspace.outside_task_lookup_id.as_deref() == Some(id)
+                && self
+                    .board
+                    .as_ref()
+                    .is_some_and(|board| super::board_model::find_task(&board.tasks, id).is_none())
+        });
+        if !requested_outside && !listed.iter().any(|task| Some(task.id.as_str()) == current) {
+            self.workspace.selected_task_id = listed.first().map(|task| task.id.clone());
+        }
+        let list = (!wide || !self.workspace.rail_folded)
+            .then(|| self.render_workspace_list(&theme, window, cx));
+        let pane = wide.then(|| self.render_workspace_detail(&theme, cx));
+        if !wide {
+            self.workspace_detail = None;
+        }
         let overlays: Vec<AnyElement> = [
             self.render_workspace_refresh_banner(&theme, cx),
             self.render_board_dialogs(&theme, window, cx),
@@ -607,8 +516,8 @@ impl BoardView {
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, _| {
                 this.cancel_workspace_list_focus(event)
             }))
-            .child(list)
-            .child(pane)
+            .children(list)
+            .children(pane)
             .children(overlays)
     }
 
@@ -656,10 +565,41 @@ impl BoardView {
                 .into_iter()
                 .any(|status| !column(&board.tasks, status).is_empty())
         });
-        let cards: Vec<AnyElement> = listed
-            .iter()
-            .map(|task| self.render_workspace_card(theme, task, cx))
-            .collect();
+        let column_labels = Translator::new(self.locale(), "board.columns");
+        let mut groups = Vec::new();
+        for tasks in listed.chunk_by(|a, b| a.status == b.status) {
+            let status = tasks[0].status;
+            let color = status_dot_color(theme, status);
+            let label = status_label(&column_labels, status);
+            groups.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .mt(px(6.))
+                    .border_l_2()
+                    .border_color(color)
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .items_center()
+                            .px(px(8.))
+                            .py(px(4.))
+                            .text_color(theme.text.secondary)
+                            .text_scale(text_scale::XS)
+                            .child(div().size(px(7.)).rounded_full().bg(color))
+                            .child(label)
+                            .child(tasks.len().to_string()),
+                    )
+                    .children(
+                        tasks
+                            .iter()
+                            .map(|task| self.render_workspace_card(theme, task, cx)),
+                    )
+                    .into_any_element(),
+            );
+        }
         let empty = listed.is_empty().then(|| {
             div()
                 .relative()
@@ -683,11 +623,17 @@ impl BoardView {
         });
         let load_more = self.render_workspace_load_more(theme, &labels, cx);
         let filters = self.render_workspace_filters(theme, &labels, &header_labels, window, cx);
-        div()
-            .flex()
+        let rail = if window.viewport_size().width >= px(LIST_SPLIT_WIDTH) {
+            div().w(px(((f32::from(window.viewport_size().width)
+                - if self.sidebar_folded { 0. } else { 209. })
+                * 0.23)
+                .clamp(205., 270.)))
+        } else {
+            div().w_full()
+        };
+        rail.flex()
             .flex_col()
             .h_full()
-            .w(px(TASK_LIST_WIDTH))
             .flex_none()
             .border_r_1()
             .border_color(theme.border.default)
@@ -708,8 +654,7 @@ impl BoardView {
                             .p(px(6.0))
                             .flex()
                             .flex_col()
-                            .gap(px(6.0))
-                            .children(cards)
+                            .children(groups)
                             .children(empty)
                             .children(load_more),
                     )),
@@ -749,76 +694,22 @@ impl BoardView {
         let sort = self
             .render_sort_button(theme, header_labels, cx)
             .into_any_element();
-        let project_filter = self
-            .render_project_filter(theme, header_labels, true, cx)
-            .into_any_element();
-        let active_filter = self.filters.task_kind;
-        let segment: Vec<_> = TaskKindFilter::ORDER
-            .into_iter()
-            .map(|filter| {
-                let label = header_labels
-                    .board
-                    .translate(&format!("taskKindFilter.options.{}", filter.as_str()));
-                let is_active = filter == active_filter;
-                let button = div()
-                    .id(gpui_kit::SharedString::from(format!(
-                        "workspace-kind-{}",
-                        filter.as_str()
-                    )))
-                    .relative()
-                    .flex()
-                    .flex_1()
-                    .items_center()
-                    .justify_center()
-                    .rounded(radius::BASE)
-                    .text_scale(text_scale::XS)
-                    .css_weight(500)
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.workspace.hidden_selection_id =
-                            this.workspace.selected_task_id.clone();
-                        this.set_task_kind_filter(filter, cx)
-                    }))
-                    .child(label.clone())
-                    .child(qa_button_layer(&label, &label));
-                if is_active {
-                    button
-                        .bg(theme.brand.primary)
-                        .text_color(theme.text.inverse)
-                } else {
-                    button.text_color(theme.text.secondary)
-                }
-            })
-            .collect();
         div()
             .flex()
             .flex_col()
-            .gap(spacing(2.0))
+            .gap(px(6.))
+            .p(px(8.))
             .border_b_1()
             .border_color(theme.border.default)
-            .p(spacing(3.0))
             .child(search)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(spacing(2.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .h(spacing(8.0))
-                            .rounded(radius::MD)
-                            .border_1()
-                            .border_color(theme.border.default)
-                            .bg(theme.background.page)
-                            .p(px(2.0))
-                            .children(segment),
-                    )
+                    .justify_between()
+                    .child(self.render_status_picker(theme, cx))
                     .child(sort),
             )
-            .child(project_filter)
-            .child(self.render_status_picker(theme, cx))
     }
 
     fn render_status_picker(
@@ -970,62 +861,59 @@ impl BoardView {
         task: &KanbanTask,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(board) = self.board.as_ref() else {
-            return div().into_any_element();
-        };
-        let roots = root_priorities(&board.tasks, &board.catalog);
-        let unread = board.unread_count_by_task();
-        let display = task
+        let project = task
             .project_id
             .as_ref()
-            .and_then(|id| board.catalog.displays.get(id))
-            .cloned();
-        let diff_stats = board.diff_stats.get(&task.id).cloned();
-        let input = TaskCardInput {
-            task,
-            project: display.as_ref(),
-            unread_count: unread.get(&task.id).copied().unwrap_or(0),
-            root_priorities: &roots,
-            diff_stats: diff_stats.as_ref(),
-            deletion_state: None,
-            move_state: None,
-        };
-        let content = self.task_card_content(theme, &input);
-        let is_selected = self.workspace.selected_task_id.as_deref() == Some(task.id.as_str());
-        let is_base = task
-            .worktree_path
-            .as_deref()
-            .is_some_and(|path| !path.contains("__worktrees"));
-        let task_id = task.id.clone();
+            .and_then(|id| self.board.as_ref()?.catalog.displays.get(id));
+        let subtitle = project
+            .map(|p| p.name.as_str())
+            .into_iter()
+            .chain(task.branch_name.as_deref())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let selected = self.workspace.selected_task_id.as_deref() == Some(task.id.as_str());
+        let id = task.id.clone();
+        let title = task.title.clone();
         let hover = theme.background.page;
-        let card = div()
-            .id(gpui_kit::SharedString::from(format!(
-                "workspace-card-{}",
-                task.id
-            )))
+        let row = div()
+            .id(gpui_kit::SharedString::from(format!("workspace-card-{id}")))
             .relative()
+            .flex()
+            .flex_col()
             .w_full()
-            .rounded(radius::MD)
-            .px(px(10.0))
-            .py(spacing(2.0))
+            .min_w_0()
+            .px(px(9.))
+            .py(px(5.))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.select_workspace_task(&task_id, cx);
-                this.workspace_list_focus.focus(window, cx);
+                this.select_workspace_task(&id, cx);
+                if window.viewport_size().width < px(LIST_SPLIT_WIDTH) {
+                    this.activate_task_card(&id, false, window, cx);
+                } else {
+                    this.workspace_list_focus.focus(window, cx);
+                }
             }))
-            .children(content);
-        let card = if is_base { card.pr(spacing(8.0)) } else { card };
-        let card = if is_selected {
-            card.bg(theme.brand.subtle)
+            .child(
+                div()
+                    .relative()
+                    .text_scale(text_scale::SM)
+                    .child(title.clone())
+                    .child(qa_text_layer("text", &title)),
+            )
+            .children((!subtitle.is_empty()).then(|| {
+                div()
+                    .truncate()
+                    .text_color(theme.text.muted)
+                    .text_scale(text_scale::XS)
+                    .child(subtitle)
+            }));
+        if selected {
+            row.bg(theme.brand.subtle)
+                .child(qa_text_layer("current", &title))
+                .into_any_element()
         } else {
-            card.hover(move |style| style.bg(hover))
-        };
-        let card = if is_selected {
-            card.child(qa_text_layer("current", &task.title))
-        } else {
-            card
-        };
-        card.into_any_element()
+            row.hover(move |style| style.bg(hover)).into_any_element()
+        }
     }
 
     fn render_workspace_load_more(
@@ -1079,337 +967,69 @@ impl BoardView {
     }
 
     /// 고른 작업의 터미널. 같은 작업이면 붙은 터미널을 그대로 쓰고, 다른 작업이면 버리고 새로 붙는다.
-    /// terminal 세션은 탭 목록을 받은 뒤에 활성 탭으로 붙는다
-    fn sync_workspace_terminal(
-        &mut self,
-        task: &KanbanTask,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Entity<TerminalPane>> {
-        let attached_task_id = self
-            .workspace_terminal
-            .pane
-            .as_ref()
-            .map(|pane| pane.read(cx).target().task_id.clone());
-        let tabs_task_id = self
-            .workspace_terminal
-            .tabs
-            .as_ref()
-            .map(|tabs| tabs.read(cx).task_id().to_string());
-        let is_current_task = attached_task_id.as_deref() == Some(task.id.as_str())
-            || tabs_task_id.as_deref() == Some(task.id.as_str());
-        if is_current_task {
-            return self.workspace_terminal.pane.clone();
-        }
-        self.drop_workspace_terminal();
-        if task.session_type == Some(SessionType::Terminal) {
-            self.start_workspace_terminal_tabs(task, window, cx);
-            return None;
-        }
-        let target = TerminalTarget {
-            task_id: task.id.clone(),
-            tab_id: None,
-            is_remote: is_remote_task(task),
-        };
-        let pane = self.create_workspace_pane(target, cx);
-        self.show_workspace_pane(pane.clone(), cx);
-        Some(pane)
-    }
-
-    /// terminal 세션 작업의 탭 목록을 읽기 시작한다. terminal 세션 탭은 KanVibe만 바꾸므로 주기 조회는 없다
-    fn start_workspace_terminal_tabs(
-        &mut self,
-        task: &KanbanTask,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let locale = self.locale();
-        let task_id = task.id.clone();
-        let tabs = cx.new(|_| TerminalTabsController::new(task_id, locale));
-        self.workspace_terminal._tabs_events = vec![
-            cx.observe(&tabs, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&tabs, window, |this, _, event, window, cx| {
-                this.handle_workspace_tabs_event(*event, window, cx)
-            }),
-        ];
-        let is_remote = is_remote_task(task);
-        tabs.update(cx, |tabs, cx| tabs.start_polling(false, is_remote, cx));
-        self.workspace_terminal.is_remote = is_remote;
-        self.workspace_terminal.tabs = Some(tabs);
-    }
-
-    /// 탭 목록을 새로 읽으면 활성 탭의 터미널로 바꾸고, 이름 바꾸기가 끝나면 터미널로 포커스를 돌린다.
-    /// 마지막 탭을 닫아도 보드 창은 닫지 않고 목록만 다시 읽는다(TS 워크스페이스는 `shouldCloseWindow`를 쓰지 않았다)
-    fn handle_workspace_tabs_event(
-        &mut self,
-        event: TerminalTabsEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match event {
-            TerminalTabsEvent::TabsRead => self.sync_workspace_tab_pane(cx),
-            TerminalTabsEvent::RenameEnded => self.focus_workspace_terminal(window, cx),
-            TerminalTabsEvent::WindowCloseRequested => self.refresh_workspace_tabs(cx),
-        }
-    }
-
-    fn refresh_workspace_tabs(&mut self, cx: &mut Context<Self>) {
-        if let Some(tabs) = self.workspace_terminal.tabs.clone() {
-            tabs.update(cx, |tabs, cx| tabs.refresh(cx));
-        }
-    }
-
-    /// 터미널 뷰를 활성 탭에 맞추고, 목록에서 사라진 탭의 숨긴 터미널을 닫는다
-    fn sync_workspace_tab_pane(&mut self, cx: &mut Context<Self>) {
-        let Some(tabs) = self.workspace_terminal.tabs.clone() else {
-            return;
-        };
-        let tabs = tabs.read(cx);
-        let tab_ids: HashSet<String> = tabs.state().tabs.iter().map(|tab| tab.id.clone()).collect();
-        let active_tab_id = tabs.state().active_tab().map(|tab| tab.id.as_str());
-        let target = workspace_tab_target(
-            tabs.task_id(),
-            active_tab_id,
-            self.workspace_terminal.is_remote,
-        );
-        let Some(target) = target else {
-            self.workspace_terminal.pane = None;
-            self.workspace_terminal.hidden_panes.clear();
-            self.workspace_terminal._terminal_events.clear();
-            return;
-        };
-        let is_current = self
-            .workspace_terminal
-            .pane
-            .as_ref()
-            .is_some_and(|pane| pane.read(cx).target() == &target);
-        if !is_current {
-            self.switch_workspace_tab_pane(target, cx);
-        }
-        self.workspace_terminal.hidden_panes.retain(|pane| {
-            let tab_id = pane.read(cx).target().tab_id.as_deref();
-            tab_id.is_some_and(|tab_id| tab_ids.contains(tab_id))
-        });
-    }
-
-    /// 보이던 탭 터미널은 버리지 않고 숨긴다. 숨겨 둔 같은 탭이 있으면 그 연결을 다시 보인다
-    fn switch_workspace_tab_pane(&mut self, target: TerminalTarget, cx: &mut Context<Self>) {
-        if let Some(previous) = self.workspace_terminal.pane.take() {
-            previous.update(cx, |pane, cx| pane.set_hidden(true, cx));
-            self.workspace_terminal.hidden_panes.push(previous);
-        }
-        let hidden_panes = &mut self.workspace_terminal.hidden_panes;
-        let kept = hidden_panes
-            .iter()
-            .position(|pane| pane.read(cx).target() == &target)
-            .map(|index| hidden_panes.remove(index));
-        let pane = match kept {
-            Some(pane) => pane,
-            None => {
-                let pane = self.create_workspace_pane(target, cx);
-                self.subscribe_workspace_pane_events(&pane, cx);
-                pane
-            }
-        };
-        pane.update(cx, |pane, cx| pane.set_hidden(false, cx));
-        self.show_workspace_pane(pane, cx);
-    }
-
-    /// 탭 터미널이 붙거나 셸이 끝나 탭이 지워지면 탭 목록을 다시 읽는다(TS `useTerminalTabs`의 `onTerminalClose`)
-    fn subscribe_workspace_pane_events(
-        &mut self,
-        pane: &Entity<TerminalPane>,
-        cx: &mut Context<Self>,
-    ) {
-        let subscription = cx.subscribe(pane, |this, _, event, cx| match event {
-            TerminalPaneEvent::Connected | TerminalPaneEvent::Closed => {
-                this.refresh_workspace_tabs(cx)
-            }
-        });
-        self.workspace_terminal._terminal_events.push(subscription);
-    }
-
-    fn create_workspace_pane(
-        &mut self,
-        target: TerminalTarget,
-        cx: &mut Context<Self>,
-    ) -> Entity<TerminalPane> {
-        let translator = Translator::new(self.locale(), "taskDetail");
-        cx.new(|cx| TerminalPane::new(target, translator, cx))
-    }
-
-    fn show_workspace_pane(&mut self, pane: Entity<TerminalPane>, cx: &mut Context<Self>) {
-        self.workspace_terminal._redraw = Some(cx.observe(&pane, |_, _, cx| cx.notify()));
-        self.workspace_terminal.pane = Some(pane);
-    }
-
-    /// 오른쪽 터미널로 입력 포커스를 옮긴다. 붙은 터미널이 없으면 터미널 자리가 받는다
-    fn focus_workspace_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let terminal_focus = match &self.workspace_terminal.pane {
-            Some(pane) => pane.focus_handle(cx),
-            None => self.workspace_terminal_focus.clone(),
-        };
-        terminal_focus.focus(window, cx);
-    }
-
-    /// 터미널 자리가 보이고 창이 활성일 때만 탭 목록을 따라 읽는다. 창이 다시 앞으로 오면 밀린 변화를 한 번 읽는다
-    fn sync_workspace_tab_polling(&mut self, is_window_active: bool, cx: &mut Context<Self>) {
-        if let Some(tabs) = self.workspace_terminal.tabs.clone() {
-            tabs.update(cx, |tabs, cx| tabs.set_polling_active(is_window_active, cx));
-        }
-    }
-
-    /// 붙은 터미널과 탭 상태를 버린다. 터미널 뷰가 사라지며 연결을 닫고, 탭 상태가 사라지며 진행 중인 조회도 멈춘다
-    fn drop_workspace_terminal(&mut self) {
-        self.workspace_terminal = WorkspaceTerminal::default();
-    }
-
-    fn render_workspace_terminal_pane(
+    fn render_workspace_detail(
         &mut self,
         theme: &ThemeTokens,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let labels = Translator::new(self.locale(), "workspace");
-        let detail_labels = Translator::new(self.locale(), "taskDetail");
-        let selected = self.workspace.selected_task_id.as_ref().and_then(|id| {
+        let shell = div().flex_1().min_h_0().min_w_0().h_full();
+        let Some(task) = self.workspace.selected_task_id.as_ref().and_then(|id| {
             self.board
                 .as_ref()
                 .and_then(|board| super::board_model::find_task(&board.tasks, id))
-                .cloned()
-        });
-        let Some(task) = selected else {
-            self.drop_workspace_terminal();
-            let message = labels.translate("noTaskSelected");
-            return div()
+        }) else {
+            self.workspace_detail = None;
+            let message = Translator::new(self.locale(), "workspace").translate("noTaskSelected");
+            return shell
                 .flex()
-                .flex_1()
-                .min_w_0()
                 .items_center()
                 .justify_center()
-                .bg(theme.background.page)
+                .text_color(theme.text.muted)
                 .child(
                     div()
                         .relative()
-                        .text_scale(text_scale::SM)
-                        .text_color(theme.text.muted)
                         .child(message.clone())
                         .child(qa_text_layer("status", &message)),
                 )
                 .into_any_element();
         };
-        let project_name = task
-            .project_id
+        let id = task.id.clone();
+        if self
+            .workspace_detail
             .as_ref()
-            .and_then(|id| {
-                self.board
+            .is_none_or(|(old, _)| old != &id)
+        {
+            let tab = self
+                .workspace_detail
+                .as_ref()
+                .map(|(_, detail)| detail.read(cx).active_tab())
+                .unwrap_or("terminal");
+            let tab = if tab == "pr" && task.pr_url.as_deref().is_none_or(str::is_empty) {
+                "terminal"
+            } else {
+                tab
+            };
+            let screen = ScreenContext {
+                route: LocalizedRoute {
+                    locale: self.locale(),
+                    route: AppRoute::TaskDetail {
+                        task_id: id.clone(),
+                    },
+                    search: format!("tab={tab}"),
+                },
+                navigator: self.screen.navigator.clone(),
+            };
+            self.workspace_detail =
+                Some((id, cx.new(|cx| TaskDetailView::new_embedded(screen, cx))));
+        }
+        shell
+            .children(
+                self.workspace_detail
                     .as_ref()
-                    .and_then(|board| board.catalog.by_id.get(id))
-            })
-            .map(|project| project.name.clone());
-        let body: AnyElement = if has_terminal_session(&task) {
-            // 터미널 화면은 작업 상세와 같은 공용 터미널 뷰가 그린다. terminal 세션이 붙을 탭이 없으면 탭 목록 상태를 보인다
-            let pane = self.sync_workspace_terminal(&task, window, cx);
-            self.sync_workspace_tab_polling(window.is_window_active(), cx);
-            let tab_list_state = match (&pane, &self.workspace_terminal.tabs) {
-                (None, Some(tabs)) => Some(render_terminal_loader(tabs, theme, cx)),
-                _ => None,
-            };
-            div()
-                .flex()
-                .flex_1()
-                .min_h_0()
-                .bg(gpui_kit::rgb(XTERM_BACKGROUND))
-                .track_focus(&self.workspace_terminal_focus)
-                .children(pane)
-                .children(tab_list_state)
-                .into_any_element()
-        } else {
-            self.drop_workspace_terminal();
-            let message = match (&self.workspace.connect_failure, task.project_id.is_some()) {
-                (_, false) => detail_labels.translate("noTerminal"),
-                (Some((failed_id, reason)), true) if *failed_id == task.id => {
-                    if reason.is_empty() {
-                        detail_labels.translate("connectFailed")
-                    } else {
-                        reason.clone()
-                    }
-                }
-                _ => detail_labels.translate("connecting"),
-            };
-            div()
-                .flex()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .bg(theme.background.page)
-                .child(
-                    div()
-                        .relative()
-                        .text_scale(text_scale::SM)
-                        .text_color(theme.text.muted)
-                        .child(message.clone())
-                        .child(qa_text_layer("status", &message)),
-                )
-                .into_any_element()
-        };
-        let tab_bar =
-            self.workspace_terminal.tabs.clone().filter(|tabs| {
-                should_show_workspace_tab_bar(&task, tabs.read(cx).state().tabs.len())
-            });
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .bg(theme.terminal.background)
-            .child(
-                div()
-                    .flex()
-                    .h(spacing(10.0))
-                    .flex_none()
-                    .items_center()
-                    .gap(spacing(3.0))
-                    .border_b_1()
-                    .border_color(fade(gpui_kit::rgb(0xffffff), 0.1))
-                    .pl(spacing(3.0))
-                    .pr(workspace_header_right_padding())
-                    .text_color(theme.terminal.text)
-                    .child(render_workspace_task_heading(&task.title, project_name))
-                    .children(tab_bar),
+                    .map(|(_, detail)| detail.clone()),
             )
-            .child(body)
             .into_any_element()
     }
-}
-
-/// 머리 줄 오른쪽 여백(`px-3`). macOS가 아니면 창 오른쪽 위에 겹치는 창 조작 버튼 폭만큼 더 비워
-/// 탭 바 끝의 새 탭 버튼과 실패 안내가 그 아래에 가려지지 않게 한다
-fn workspace_header_right_padding() -> gpui_kit::Pixels {
-    let base_padding = spacing(3.0);
-    if cfg!(target_os = "macos") {
-        return base_padding;
-    }
-    base_padding + WINDOW_CONTROLS_WIDTH
-}
-
-/// `max-w-[45%] shrink-0 truncate text-sm`: 작업 제목 · 프로젝트 이름. 탭 바가 남은 폭을 쓰고, 넘치는 제목은 말줄임으로 자른다
-fn render_workspace_task_heading(title: &str, project_name: Option<String>) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_none()
-        .max_w(gpui_kit::relative(0.45))
-        .text_scale(text_scale::SM)
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .css_weight(500)
-                .child(title.to_string()),
-        )
-        .children(
-            project_name.map(|name| div().flex_none().opacity(0.6).child(format!(" · {name}"))),
-        )
 }
 
 trait LoadingStyle: Styled + Sized {
@@ -1698,34 +1318,5 @@ mod tests {
             initial_task_id(&board(&[(TaskStatus::Todo, task("no-session"))])),
             None
         );
-    }
-
-    #[test]
-    fn only_a_terminal_session_with_loaded_tabs_shows_the_tab_bar() {
-        let terminal_task = KanbanTask {
-            session_type: Some(SessionType::Terminal),
-            ..task("terminal")
-        };
-        let tmux_task = KanbanTask {
-            session_type: Some(SessionType::Tmux),
-            ..task("tmux")
-        };
-        assert!(!should_show_workspace_tab_bar(&terminal_task, 0));
-        assert!(should_show_workspace_tab_bar(&terminal_task, 2));
-        assert!(!should_show_workspace_tab_bar(&tmux_task, 2));
-    }
-
-    #[test]
-    fn the_terminal_follows_the_active_tab_and_waits_without_one() {
-        let target = workspace_tab_target("task-1", Some("t2"), true);
-        assert_eq!(
-            target,
-            Some(TerminalTarget {
-                task_id: "task-1".into(),
-                tab_id: Some("t2".into()),
-                is_remote: true,
-            })
-        );
-        assert_eq!(workspace_tab_target("task-1", None, false), None);
     }
 }

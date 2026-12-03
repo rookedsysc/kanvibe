@@ -25,6 +25,7 @@ import '../domain/board_view_options.dart';
 import '../domain/task_priority.dart';
 import 'task_quick_search_screen.dart';
 import 'widgets/board_sort_sheet.dart';
+import 'widgets/list_task_rail.dart';
 import 'widgets/board_status_filter.dart';
 import 'widgets/board_navigation.dart';
 import 'widgets/header_usage_indicators.dart';
@@ -67,10 +68,17 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
   String _findQuery = '';
   int _matchIndex = 0;
   String? _selectedTaskId;
-  BoardTask? _selectedTask;
+  final _listQuery = TextEditingController();
+  final _listScroll = ScrollController();
+  final _listRowFocus = FocusNode();
+  bool _railFolded = false;
+  TaskDockTab _listDockTab = TaskDockTab.terminal;
 
   @override
   void dispose() {
+    _listQuery.dispose();
+    _listScroll.dispose();
+    _listRowFocus.dispose();
     _findController.dispose();
     super.dispose();
   }
@@ -113,18 +121,28 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
     });
   }
 
-  void _openTask(BoardTask task) {
-    if (_isWorkspace &&
-        MediaQuery.sizeOf(context).width >= AppSizes.tabletBreakpoint) {
-      setState(() {
-        _selectedTaskId = task.id;
-        _selectedTask = task;
-      });
+  Future<void> _openTask(BoardTask task) async {
+    final list = _isWorkspace;
+    if (list) setState(() => _selectedTaskId = task.id);
+    if (list &&
+        MediaQuery.sizeOf(context).width >= AppSizes.tabletBreakpoint &&
+        (ref
+                .read(filteredBoardProvider)
+                .value
+                ?.allTasks
+                .any((visible) => visible.id == task.id) ??
+            false) &&
+        ListTaskRail.matches(task, _listQuery.text)) {
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => TaskDetailScreen(task: task)),
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TaskDetailScreen(task: task, returnToList: list),
+      ),
     );
+    if (mounted && list && _isWorkspace && _listRowFocus.canRequestFocus) {
+      _listRowFocus.requestFocus();
+    }
   }
 
   Future<void> _searchTasks() async {
@@ -168,47 +186,58 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
     );
   }
 
-  Widget _workspace(BoardSnapshot snapshot, String connectionId) {
-    final selected =
-        snapshot.allTasks
-            .where((task) => task.id == _selectedTaskId)
-            .firstOrNull ??
-        _selectedTask;
+  BoardTask? _listSelection(BoardSnapshot snapshot) {
+    final visible = snapshot.allTasks.where(
+      (task) => ListTaskRail.matches(task, _listQuery.text),
+    );
+    return visible.where((task) => task.id == _selectedTaskId).firstOrNull ??
+        visible.firstOrNull;
+  }
+
+  Widget _workspace(BoardSnapshot snapshot, String connectionId, bool wide) {
+    final selected = _listSelection(snapshot);
+    if (wide && selected?.id != _selectedTaskId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _isWorkspace)
+          setState(() => _selectedTaskId = selected?.id);
+      });
+    }
+    final rail = ListTaskRail(
+      snapshot: snapshot,
+      query: _listQuery,
+      scroll: _listScroll,
+      selectedId: selected?.id,
+      selectedFocus: _listRowFocus,
+      onSelect: _openTask,
+      onSearch: () => setState(() {}),
+    );
+    if (!wide) return rail;
+    final dockTab =
+        _listDockTab == TaskDockTab.pullRequest &&
+            (selected?.prUrl?.trim().isEmpty ?? true)
+        ? TaskDockTab.terminal
+        : _listDockTab;
     return Row(
       children: [
-        SizedBox(
-          width: 300,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(
-              AppSizes.p12,
-              AppSizes.p12,
-              AppSizes.p12,
-              AppSizes.minTouchTarget + AppSizes.p32,
-            ),
-            child: Column(
-              children: [
-                for (final task in snapshot.allTasks)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: AppSizes.p8),
-                    child: _card(task, snapshot),
-                  ),
-                const DonePaginationControl(),
-              ],
-            ),
+        if (!_railFolded) ...[
+          SizedBox(
+            width: (MediaQuery.sizeOf(context).width * .23)
+                .clamp(205, 270)
+                .toDouble(),
+            child: rail,
           ),
-        ),
-        VerticalDivider(width: 1, color: context.colors.borderDefault),
+          VerticalDivider(width: 1, color: context.colors.borderDefault),
+        ],
         Expanded(
           child: selected == null
-              ? Center(child: Text(context.tr('태스크를 선택해 주세요.')))
+              ? Center(child: Text(context.tr('표시할 작업이 없습니다.')))
               : TaskDetailScreen(
                   key: ValueKey('$connectionId/${selected.id}'),
                   task: selected,
                   embedded: true,
-                  onTaskDeleted: () => setState(() {
-                    _selectedTaskId = null;
-                    _selectedTask = null;
-                  }),
+                  initialTab: dockTab,
+                  onDockTabChanged: (tab) => _listDockTab = tab,
+                  onTaskDeleted: () => setState(() => _selectedTaskId = null),
                 ),
         ),
       ],
@@ -231,7 +260,8 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
       (previous, next) {
         if (previous != next) {
           _selectedTaskId = null;
-          _selectedTask = null;
+          _listQuery.clear();
+          _listDockTab = TaskDockTab.terminal;
           _findQuery = '';
           _findController.clear();
           _matchIndex = 0;
@@ -245,11 +275,44 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         actionsIconTheme: const IconThemeData(size: 18),
         titleSpacing: 0,
         leadingWidth: 40,
-        title: Text(
-          context.tr(destination.label),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.titleSmall,
+        title: LayoutBuilder(
+          builder: (context, titleSpace) => Row(
+            children: [
+              Flexible(
+                child: Text(
+                  context.tr(destination.label),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+              if (destination == BoardDestination.list &&
+                  titleSpace.maxWidth >= 120 &&
+                  MediaQuery.sizeOf(context).width >=
+                      AppSizes.tabletBreakpoint) ...[
+                IconButton(
+                  key: const ValueKey('list-rail-toggle'),
+                  tooltip: context.tr('작업 목록 접기 또는 펼치기'),
+                  isSelected: !_railFolded,
+                  onPressed: () => setState(() => _railFolded = !_railFolded),
+                  icon: const Icon(Icons.view_sidebar_outlined, size: 17),
+                ),
+                if (filteredBoard.value case final snapshot?)
+                  if (_listSelection(snapshot) case final selected?)
+                    Flexible(
+                      child: Text(
+                        [
+                          selected.projectName,
+                          selected.title,
+                        ].whereType<String>().join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
+                    ),
+              ],
+            ],
+          ),
         ),
         actions: [
           IconButton(
@@ -389,9 +452,9 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            if (destination != BoardDestination.sessions)
-              BoardStatusFilter(compact: _isWorkspace),
-            if (destination != BoardDestination.sessions)
+            if (destination == BoardDestination.kanban)
+              const BoardStatusFilter(),
+            if (destination == BoardDestination.kanban)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
                 child: Row(
@@ -513,15 +576,13 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                           ScaffoldMessenger.of(context),
                         ),
                         child: LayoutBuilder(
-                          builder: (context, constraints) =>
-                              _isWorkspace && isTabletLayout(constraints)
-                              ? _workspace(snapshot, connection?.id ?? '')
-                              : !_isWorkspace
-                              ? _KanbanBoard(
-                                  snapshot: snapshot,
-                                  cardBuilder: (task) => _card(task, snapshot),
+                          builder: (context, constraints) => _isWorkspace
+                              ? _workspace(
+                                  snapshot,
+                                  connection?.id ?? '',
+                                  isTabletLayout(constraints),
                                 )
-                              : _StatusListView(
+                              : _KanbanBoard(
                                   snapshot: snapshot,
                                   cardBuilder: (task) => _card(task, snapshot),
                                 ),
@@ -668,91 +729,6 @@ class _KanbanBoard extends StatelessWidget {
 }
 
 /// 폰 배치. 상태를 세로로 쌓고 머리글을 화면 위에 붙여 둔다
-class _StatusListView extends StatelessWidget {
-  const _StatusListView({required this.snapshot, required this.cardBuilder});
-  final BoardSnapshot snapshot;
-  final Widget Function(BoardTask) cardBuilder;
-  @override
-  Widget build(BuildContext context) => CustomScrollView(
-    slivers: [
-      if (snapshot.isEmpty)
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.all(AppSizes.p16),
-            child: Text(context.tr('아직 태스크가 없습니다.')),
-          ),
-        ),
-      for (final status in snapshot.tasksByStatus.keys) ...[
-        SliverPersistentHeader(
-          pinned: true,
-          delegate: _StatusHeaderDelegate(
-            status: status,
-            count: snapshot.tasksIn(status).length,
-          ),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSizes.p16,
-            AppSizes.p8,
-            AppSizes.p16,
-            AppSizes.p16,
-          ),
-          sliver: SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (snapshot.tasksIn(status).isEmpty) const _EmptyStatus(),
-                for (final task in snapshot.tasksIn(status))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: AppSizes.p8),
-                    child: cardBuilder(task),
-                  ),
-                if (status == TaskStatus.done) const DonePaginationControl(),
-              ],
-            ),
-          ),
-        ),
-      ],
-    ],
-  );
-}
-
-/// 폰에서 스크롤해도 지금 보고 있는 구획이 무엇인지 남게 한다
-class _StatusHeaderDelegate extends SliverPersistentHeaderDelegate {
-  const _StatusHeaderDelegate({required this.status, required this.count});
-
-  final TaskStatus status;
-  final int count;
-
-  static const _height = 40.0;
-
-  @override
-  double get minExtent => _height;
-
-  @override
-  double get maxExtent => _height;
-
-  @override
-  Widget build(
-    BuildContext context,
-    double shrinkOffset,
-    bool overlapsContent,
-  ) {
-    return Container(
-      height: _height,
-      color: context.colors.bgPage,
-      padding: const EdgeInsets.symmetric(horizontal: AppSizes.p16),
-      alignment: Alignment.centerLeft,
-      child: _StatusHeading(status: status, count: count),
-    );
-  }
-
-  @override
-  bool shouldRebuild(_StatusHeaderDelegate oldDelegate) =>
-      oldDelegate.status != status || oldDelegate.count != count;
-}
-
-/// 상태 이름과 개수. 색은 상태를 나타내는 유일한 수단이 아니라 이름 옆의 보조 표시다
 class _StatusHeading extends StatelessWidget {
   const _StatusHeading({required this.status, required this.count});
 
