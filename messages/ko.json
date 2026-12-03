@@ -453,6 +453,7 @@
   },
   "workspace": {
     "taskListLabel": "작업 목록",
+    "searchLabel": "작업 검색",
     "searchPlaceholder": "제목, 브랜치, 프로젝트 검색",
     "statusFilterLabel": "상태 필터",
     "noMatchingTasks": "조건에 맞는 작업이 없습니다",

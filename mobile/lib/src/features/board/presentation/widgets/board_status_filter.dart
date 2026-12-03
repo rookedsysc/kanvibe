@@ -43,22 +43,28 @@ class BoardStatusFilter extends ConsumerWidget {
               : BorderSide.none,
         ),
         textStyle: TextStyle(
-          fontSize: 12,
+          fontSize: 11,
+          letterSpacing: 0,
           fontWeight: active ? FontWeight.w600 : FontWeight.w400,
         ),
-        padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 4),
-        minimumSize: Size(compact ? 44 : 0, compact ? 44 : 34),
-        tapTargetSize: compact
-            ? MaterialTapTargetSize.padded
-            : MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 1),
+        minimumSize: Size(compact ? 172 : 0, 34),
+        maximumSize: Size(compact ? 172 : double.infinity, double.infinity),
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       );
       final text = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label),
+          if (status == null && active && !compact)
+            const Icon(Icons.check, size: 10),
+          Text(
+            label,
+            style: TextStyle(fontSize: compact ? 12 : 11, letterSpacing: 0),
+          ),
           if (rank > 0)
             Padding(
-              padding: const EdgeInsets.only(left: 3),
+              padding: const EdgeInsets.only(left: 2),
               child: Container(
                 constraints: const BoxConstraints(minWidth: 15, minHeight: 15),
                 alignment: Alignment.center,
@@ -100,8 +106,18 @@ class BoardStatusFilter extends ConsumerWidget {
     }
     if (compact) {
       return MenuAnchor(
+        alignmentOffset: const Offset(0, 4),
+        style: const MenuStyle(
+          padding: WidgetStatePropertyAll(EdgeInsets.all(5)),
+          minimumSize: WidgetStatePropertyAll(Size(182, 0)),
+          maximumSize: WidgetStatePropertyAll(Size(182, 320)),
+        ),
         menuChildren: choices,
         builder: (context, menu, _) => TextButton.icon(
+          style: TextButton.styleFrom(
+            minimumSize: const Size(100, 36),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
           onPressed: () => menu.isOpen ? menu.close() : menu.open(),
           icon: const Icon(Icons.filter_list),
           label: Text(context.tr('작업 상태')),
@@ -110,7 +126,6 @@ class BoardStatusFilter extends ConsumerWidget {
     }
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Row(children: choices),
     );
   }

@@ -452,6 +452,7 @@
   },
   "workspace": {
     "taskListLabel": "任务列表",
+    "searchLabel": "搜索任务",
     "searchPlaceholder": "搜索标题、分支、项目",
     "statusFilterLabel": "状态筛选",
     "noMatchingTasks": "没有符合条件的任务",

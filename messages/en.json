@@ -453,6 +453,7 @@
   },
   "workspace": {
     "taskListLabel": "Tasks",
+    "searchLabel": "Search tasks",
     "searchPlaceholder": "Search title, branch, project",
     "statusFilterLabel": "Status filter",
     "noMatchingTasks": "No tasks match these filters",

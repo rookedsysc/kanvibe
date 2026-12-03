@@ -269,6 +269,37 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         }
       },
     );
+    Widget sortButton(bool showLabel) => Semantics(
+      identifier: 'board-sort',
+      child: Tooltip(
+        message: context.tr('보드 정렬'),
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            minimumSize: Size(showLabel ? 62 : 39, showLabel ? 36 : 34),
+            padding: EdgeInsets.symmetric(horizontal: showLabel ? 7 : 0),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(5),
+            ),
+          ),
+          onPressed: connection == null
+              ? null
+              : () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  builder: (_) => const BoardSortSheet(),
+                ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.sort, size: 17),
+              if (showLabel) Text(context.tr('정렬')),
+            ],
+          ),
+        ),
+      ),
+    );
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 44,
@@ -357,6 +388,46 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                   },
                 ),
               const Divider(),
+              ListTile(
+                leading: const Icon(Icons.find_in_page_outlined),
+                title: Text(context.tr('현재 보드에서 찾기')),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  setState(() => _isFinding = !_isFinding);
+                },
+              ),
+              ListTile(
+                title: Text(context.tr('데스크톱 필터')),
+                trailing: const DesktopFilterButton(),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<BoardTaskKind>(
+                    isExpanded: true,
+                    value: ref.watch(boardTaskKindProvider),
+                    items: [
+                      for (final kind in BoardTaskKind.values)
+                        DropdownMenuItem(
+                          value: kind,
+                          child: Text(
+                            context.tr(switch (kind) {
+                              BoardTaskKind.all => '전체',
+                              BoardTaskKind.project => '프로젝트 본체',
+                              BoardTaskKind.task => '일반 태스크',
+                            }),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (kind) {
+                      if (kind != null) {
+                        ref.read(boardTaskKindProvider.notifier).select(kind);
+                      }
+                    },
+                  ),
+                ),
+              ),
               ListTile(
                 title: Text(context.tr('프로젝트 필터')),
                 trailing: const ProjectFilterButton(),
@@ -453,74 +524,20 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         child: Column(
           children: [
             if (destination == BoardDestination.kanban)
-              const BoardStatusFilter(),
-            if (destination == BoardDestination.kanban)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
+              Container(
+                constraints: const BoxConstraints(minHeight: 37),
+                padding: const EdgeInsets.only(left: 6, right: 21),
                 child: Row(
                   children: [
-                    Semantics(
-                      identifier: 'board-find',
-                      child: IconButton(
-                        tooltip: context.tr('현재 보드에서 찾기'),
-                        onPressed: () =>
-                            setState(() => _isFinding = !_isFinding),
-                        isSelected: _isFinding,
-                        icon: const Icon(Icons.find_in_page_outlined),
-                      ),
-                    ),
-                    Semantics(
-                      identifier: 'board-sort',
-                      child: IconButton(
-                        tooltip: context.tr('보드 정렬'),
-                        onPressed: connection == null
-                            ? null
-                            : () => showModalBottomSheet<void>(
-                                context: context,
-                                isScrollControlled: true,
-                                useSafeArea: true,
-                                builder: (_) => const BoardSortSheet(),
-                              ),
-                        icon: const Icon(Icons.sort),
-                      ),
-                    ),
-                    Expanded(
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<BoardTaskKind>(
-                          isExpanded: true,
-                          value: ref.watch(boardTaskKindProvider),
-                          items: [
-                            for (final kind in BoardTaskKind.values)
-                              DropdownMenuItem(
-                                value: kind,
-                                child: Text(
-                                  context.tr(switch (kind) {
-                                    BoardTaskKind.all => '전체',
-                                    BoardTaskKind.project => '프로젝트 본체',
-                                    BoardTaskKind.task => '일반 태스크',
-                                  }),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: (kind) {
-                            if (kind != null) {
-                              ref
-                                  .read(boardTaskKindProvider.notifier)
-                                  .select(kind);
-                            }
-                          },
-                        ),
-                      ),
-                    ),
-                    const DesktopFilterButton(),
+                    const Expanded(child: BoardStatusFilter()),
+                    sortButton(false),
                   ],
                 ),
               ),
             // 이전 카드를 보여 주는 동안 갱신이 실패했으면 그 사실을 숨기지 않는다
             if (board.hasError && board.hasValue)
               _BoardStaleNotice(onRetry: () => ref.invalidate(boardProvider)),
-            if (_isFinding)
+            if (_isFinding && !_isWorkspace)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
                 child: Row(

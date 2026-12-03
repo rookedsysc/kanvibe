@@ -698,9 +698,17 @@ impl BoardView {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .p(px(8.))
+            .px(px(9.))
+            .py(px(10.5))
             .border_b_1()
             .border_color(theme.border.default)
+            .child(
+                div()
+                    .h(px(18.))
+                    .text_scale(text_scale::XS)
+                    .text_color(theme.text.secondary)
+                    .child(labels.translate("searchLabel")),
+            )
             .child(search)
             .child(
                 div()
@@ -725,7 +733,7 @@ impl BoardView {
             .tab_index(0)
             .cursor_pointer()
             .rounded(radius::MD)
-            .h(px(28.))
+            .h(px(29.))
             .px(px(8.))
             .bg(theme.background.surface)
             .text_color(theme.text.primary)
@@ -739,6 +747,7 @@ impl BoardView {
                 gpui_kit::anchored().snap_to_window().child(
                     div()
                         .id("workspace-status-options")
+                        .mt(px(4.))
                         .track_focus(&self.popover_focus)
                         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                             if event.keystroke.key == "escape" {
@@ -750,7 +759,7 @@ impl BoardView {
                             cx.listener(|this, _, window, cx| this.close_popover(window, cx)),
                         )
                         .occlude()
-                        .w(px(210.))
+                        .w(px(184.))
                         .rounded(radius::MD)
                         .border_1()
                         .border_color(theme.border.default)
@@ -803,8 +812,8 @@ impl BoardView {
                     .items_center()
                     .gap(px(6.0))
                     .rounded(radius::MD)
-                    .h(px(28.0))
-                    .px(px(8.0))
+                    .h(px(if vertical { 34. } else { 28. }))
+                    .px(px(if vertical || is_active { 8. } else { 8.5 }))
                     .py(spacing(1.0))
                     .text_scale(text_scale::XS)
                     .css_weight(500)
@@ -818,6 +827,7 @@ impl BoardView {
                             .rounded(radius::FULL)
                             .bg(status_dot_color(theme, value))
                     }))
+                    .children((!vertical && status.is_none() && is_active).then_some("✓"))
                     .child(label.clone())
                     .children(rank.map(|position| {
                         div()
@@ -848,10 +858,10 @@ impl BoardView {
             if vertical {
                 list.flex_col()
             } else {
-                list.flex_wrap().px(px(20.))
+                list.flex_wrap()
             }
         }
-        .gap(spacing(1.0))
+        .gap(px(if vertical { 0. } else { 5. }))
         .children(statuses)
     }
 
