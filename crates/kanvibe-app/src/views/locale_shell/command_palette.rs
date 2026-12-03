@@ -48,6 +48,7 @@ pub(crate) fn shadow_2xl() -> [ShadowLayer; 1] {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaletteCommand {
     Sync,
+    Settings,
     Move(TaskStatus),
     View(BoardViewMode),
 }
@@ -98,6 +99,12 @@ pub fn palette_items(
         command: PaletteCommand::View(BoardViewMode::Workspace),
         label: "view workspace".into(),
         description: labels.translate("viewWorkspaceLabel"),
+        is_disabled: false,
+    });
+    items.push(PaletteItem {
+        command: PaletteCommand::Settings,
+        label: "settings".into(),
+        description: Translator::new(locale, "settings").translate("title"),
         is_disabled: false,
     });
     items
@@ -245,6 +252,12 @@ impl LocaleShell {
             .as_ref()
             .is_some_and(|state| state.active_task_status.is_some());
         match item.command {
+            PaletteCommand::Settings => {
+                let focus = self.return_focus.clone();
+                self.close_command_palette(window, cx);
+                let nav = self.navigator.clone();
+                cx.defer(move |cx| nav.open_settings(focus, cx));
+            }
             PaletteCommand::Sync => {
                 self.background_sync.update(cx, |sync, cx| sync.start(cx));
                 self.close_command_palette(window, cx);
@@ -502,9 +515,12 @@ mod tests {
     fn move_commands_appear_only_with_a_focused_card() {
         let without = palette_items(Locale::Ko, false, &[]);
         let labels: Vec<&str> = without.iter().map(|item| item.label.as_str()).collect();
-        assert_eq!(labels, ["sync", "view kanban", "view workspace"]);
+        assert_eq!(
+            labels,
+            ["sync", "view kanban", "view workspace", "settings"]
+        );
         let with = palette_items(Locale::Ko, false, &TASK_STATUS_ORDER);
-        assert_eq!(with.len(), 8);
+        assert_eq!(with.len(), 9);
         assert_eq!(with[1].label, "move todo");
         assert_eq!(with[1].description, "Todo 상태로 이동");
     }

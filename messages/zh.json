@@ -243,6 +243,10 @@
     "delete": "删除"
   },
   "settings": {
+    "registryCategory": "项目和桌面",
+    "returnLabel": "返回",
+    "generalCategory": "常规",
+    "commandCategory": "命令",
     "title": "设置",
     "pageDescription": "管理项目、外观、通知和任务创建默认值。",
     "appearanceSection": "外观",

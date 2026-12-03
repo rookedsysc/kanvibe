@@ -244,6 +244,10 @@
     "delete": "삭제"
   },
   "settings": {
+    "registryCategory": "프로젝트 및 데스크톱",
+    "returnLabel": "돌아가기",
+    "generalCategory": "일반",
+    "commandCategory": "명령",
     "title": "설정",
     "pageDescription": "프로젝트, 테마, 알림, 작업 생성 흐름을 관리합니다.",
     "appearanceSection": "외관",

@@ -206,6 +206,7 @@ pub struct BoardView {
     workspace_terminal_focus: FocusHandle,
     workspace_terminal: workspace::WorkspaceTerminal,
     is_registry_open: bool,
+    registry_returns_to_settings: bool,
     registry_search: Entity<BoardTextField>,
     registry_path: Entity<BoardTextField>,
     registry: registry_actions::RegistryState,
@@ -296,6 +297,7 @@ impl BoardView {
             workspace_terminal_focus: cx.focus_handle(),
             workspace_terminal: workspace::WorkspaceTerminal::default(),
             is_registry_open: false,
+            registry_returns_to_settings: false,
             registry_search,
             registry_path,
             registry: Default::default(),
@@ -778,6 +780,20 @@ impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.subscribe_text_fields(window, cx);
         self.claim_initial_focus(window, cx);
+        if query_value(&self.screen.route.search, "manageProjects") == Some("1") {
+            let remaining = self
+                .screen
+                .route
+                .search
+                .trim_start_matches('?')
+                .split('&')
+                .filter(|pair| pair.split('=').next() != Some("manageProjects"))
+                .collect::<Vec<_>>()
+                .join("&");
+            self.replace_board_search(remaining, cx);
+            self.registry_returns_to_settings = true;
+            self.open_project_registry(window, cx);
+        }
         self.restore_task_kind_session(window, cx);
         self.ensure_board_polls(window, cx);
         let theme = *cx.global::<ThemeTokens>();

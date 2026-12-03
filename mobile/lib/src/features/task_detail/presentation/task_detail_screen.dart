@@ -1,3 +1,5 @@
+import '../../settings/presentation/pc_settings_screen.dart';
+
 import 'dart:async';
 
 import '../../ai_sessions/presentation/live_ai_sessions_screen.dart';
@@ -534,6 +536,14 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     final surfaces = ref.watch(surfacesProvider(_task.id));
     final headerActions =
         <({String id, String label, IconData icon, VoidCallback? onPressed})>[
+          (
+            id: 'settings',
+            label: context.tr('설정'),
+            icon: Icons.settings_outlined,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const PcSettingsScreen()),
+            ),
+          ),
           (
             id: 'create-task-from-current',
             label: _isPreparingCreateTask ? '불러오는 중…' : '새 태스크',
