@@ -1,4 +1,5 @@
 const appTranslations = <String, (String, String)>{
+  "계정 연결": ("Connect account", "连接账号"),
   "최근 활동": ("Recent activity", "近期活动"),
   "작업 속성": ("Task properties", "任务属性"),
   "개요": ("Overview", "概览"),
