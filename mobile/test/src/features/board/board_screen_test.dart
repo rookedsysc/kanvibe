@@ -399,9 +399,9 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('설정 메뉴'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('데스크톱 연결'));
+    final connection = find.byKey(const ValueKey('settings-category-connections'));
+    await tester.ensureVisible(connection);
+    await tester.tap(connection);
     await tester.pumpAndSettle();
 
     expect(find.byType(DesktopConnectionsScreen), findsOneWidget);
