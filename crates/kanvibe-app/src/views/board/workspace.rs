@@ -918,6 +918,7 @@ impl BoardView {
                     this.workspace_list_focus.focus(window, cx);
                 }
             }))
+            .child(qa_text_layer("link", &title))
             .child(
                 div()
                     .relative()
