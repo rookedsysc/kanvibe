@@ -288,7 +288,10 @@ void main() {
     await tester.tap(find.byTooltip('AI 계정 관리'));
     await tester.pumpAndSettle();
     expect(find.byType(PcSettingsScreen), findsOneWidget);
-    expect(find.byKey(const ValueKey('nav-settings')), findsOneWidget);
+    for (final destination in ['kanban', 'list', 'sessions', 'settings']) {
+      expect(find.byKey(ValueKey('nav-$destination')), findsOneWidget);
+    }
+    expect(find.byKey(const ValueKey('nav-notifications')), findsNothing);
     final claude = find.byKey(const ValueKey('quota-provider-claude'));
     await tester.tap(find.descendant(of: claude, matching: find.text('계정 연결')));
     await tester.pumpAndSettle();

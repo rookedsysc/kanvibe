@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../common/l10n/app_localizations.dart';
 import '../../ai_accounts/presentation/ai_accounts_screen.dart';
+import '../../ai_accounts/presentation/widgets/usage_provider_card.dart';
 import '../../board/presentation/board_screen.dart';
 import '../../board/presentation/widgets/board_navigation.dart';
 import '../../board/presentation/widgets/header_usage_indicators.dart';
@@ -33,7 +34,7 @@ enum _Category {
     _Category.notifications => const NotificationSettingsScreen(),
     _Category.sync => const PcPreferencesPage(sync: true, embedded: true),
     _Category.connections => const DesktopConnectionsScreen(),
-    _Category.accounts => const AiAccountsScreen(),
+    _Category.accounts => const AiAccountsScreen(embedded: true),
     _Category.shortcuts => const _ShortcutProfiles(),
     _Category.layout => const PaneLayoutsScreen(),
   };
@@ -131,15 +132,7 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
         titleSpacing: 4,
         leadingWidth: 48,
         title: const Text('KanVibe', style: TextStyle(fontSize: 12)),
-        actions: [
-          IconButton(
-            tooltip: context.tr('커맨드 팔레트'),
-            icon: const Icon(Icons.search, size: 18),
-            onPressed: _commands,
-          ),
-          const NotificationCenterButton(),
-          const HeaderUsageIndicators(),
-        ],
+        actions: _phoneActions(context),
       ),
       body: SafeArea(
         top: false,
@@ -230,17 +223,37 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
     );
   }
 
+  List<Widget> _phoneActions(BuildContext context) => [
+    IconButton(
+      tooltip: context.tr('커맨드 팔레트'),
+      icon: const Icon(Icons.search, size: 18),
+      onPressed: _commands,
+    ),
+    const NotificationCenterButton(),
+    const HeaderUsageIndicators(),
+  ];
+
   void _openPhoneCategory(_Category category) {
     final navigator = phoneNavigator.currentState;
     if (navigator == null) return;
+    navigator.popUntil((route) => route.isFirst);
     navigator.push(_phoneCategoryRoute(category));
   }
 
   MaterialPageRoute<void> _phoneCategoryRoute(_Category category) =>
       MaterialPageRoute<void>(
         builder: (routeContext) => Scaffold(
+          drawer: category == _Category.accounts
+              ? const MobileProjectDrawer()
+              : null,
           appBar: AppBar(
-            automaticallyImplyLeading: false,
+            automaticallyImplyLeading: category == _Category.accounts,
+            backgroundColor: category == _Category.accounts
+                ? routeContext.quotaPage
+                : null,
+            actions: category == _Category.accounts
+                ? _phoneActions(routeContext)
+                : null,
             toolbarHeight: 44,
             titleSpacing: 6,
             title: TextButton.icon(
