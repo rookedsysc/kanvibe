@@ -84,6 +84,35 @@ void main() {
     expect(find.byType(TaskDetailScreen), findsNothing);
   });
 
+  testWidgets('앱이 종료된 상태에서 들어온 작업 링크의 리스트 복귀 버튼이 동작한다', (tester) async {
+    tester.platformDispatcher.defaultRouteNameTestValue =
+        'kanvibe://app/task/cold?windowId=w1&paneId=p2';
+    addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
+    final client = FakeDesktopClient(
+      tasksById: {
+        'cold': {'id': 'cold', 'title': '시작 작업', 'status': 'todo'},
+      },
+    );
+    await pumpApp(
+      tester,
+      client: client,
+      initialStore: FakeConnectionStore(initial: twoPcs),
+      size: const Size(320, 568),
+    );
+    final detail = tester.widget<TaskDetailScreen>(
+      find.byType(TaskDetailScreen),
+    );
+    expect(detail.task.id, 'cold');
+    expect(detail.initialPaneId, 'p2');
+    await tester.tap(
+      find
+          .descendant(of: find.byType(AppBar), matching: find.text('리스트'))
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(TaskDetailScreen), findsNothing);
+    expect(find.byKey(const ValueKey('list-task-query')), findsOneWidget);
+  });
   final boards = {
     pcA.host: {
       'tasks': {

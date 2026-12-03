@@ -675,7 +675,10 @@ void main() {
     }
     expect(find.text('고르지 않음'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextFormField).first, 'feat/child');
+    await tester.enterText(
+      find.byKey(const ValueKey('create-task-branch')),
+      'feat/child',
+    );
     await _submitCreation(tester);
 
     expect(client.createCalls.single, {
@@ -684,6 +687,7 @@ void main() {
       'baseBranch': 'feat/source',
       'description': '',
       'priority': null,
+      'status': 'todo',
     });
   });
 
@@ -881,14 +885,19 @@ void main() {
         ),
       );
       await _openCreation(tester);
-      await tester.enterText(find.byType(TextFormField).first, 'feat/child');
+      await tester.enterText(
+        find.byKey(const ValueKey('create-task-branch')),
+        'feat/child',
+      );
 
       await _submitCreation(tester);
 
       expect(find.text('브랜치 이름이 중복됩니다.'), findsOneWidget);
       expect(
         tester
-            .widget<TextFormField>(find.byType(TextFormField).first)
+            .widget<TextFormField>(
+              find.byKey(const ValueKey('create-task-branch')),
+            )
             .controller!
             .text,
         'feat/child',
@@ -901,7 +910,10 @@ void main() {
     testWidgets('성공하면 새 상세로 교체하고 옛 구독을 닫아 한 번 뒤로 가면 보드다', (tester) async {
       final client = await _pumpCreationDetail(tester);
       await _openCreation(tester);
-      await tester.enterText(find.byType(TextFormField).first, 'feat/child');
+      await tester.enterText(
+        find.byKey(const ValueKey('create-task-branch')),
+        'feat/child',
+      );
 
       await _submitCreation(tester);
 

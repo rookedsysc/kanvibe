@@ -15,14 +15,8 @@ class BoardStatusFilter extends ConsumerWidget {
     final selected = ref.watch(boardStatusesProvider);
     final controller = ref.read(boardStatusesProvider.notifier);
     final choices = <Widget>[];
-    String labelFor(TaskStatus? status) => context.tr(switch (status) {
-      null => compact ? '모든 상태' : '전체 작업',
-      TaskStatus.todo => '할 일',
-      TaskStatus.progress => '진행 중',
-      TaskStatus.pending => '대기 중',
-      TaskStatus.review => '검토 중',
-      TaskStatus.done => '완료',
-    });
+    String labelFor(TaskStatus? status) =>
+        context.tr(status?.labelKey ?? (compact ? '모든 상태' : '전체 작업'));
     for (final status in [null, ...TaskStatus.values]) {
       final rank = status == null ? 0 : selected.indexOf(status) + 1;
       final active = status == null ? selected.isEmpty : rank > 0;

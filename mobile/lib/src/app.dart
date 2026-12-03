@@ -153,7 +153,6 @@ class _KanvibeMobileAppState extends ConsumerState<KanvibeMobileApp>
 
   @override
   Widget build(BuildContext context) {
-    final connections = ref.watch(connectionControllerProvider);
     final preferences =
         ref.watch(devicePreferencesProvider).value?.preferences ??
         const DevicePreferences();
@@ -173,6 +172,13 @@ class _KanvibeMobileAppState extends ConsumerState<KanvibeMobileApp>
         child: child!,
       ),
       onGenerateRoute: taskLinkRoute,
+      onGenerateInitialRoutes: (name) => [
+        MaterialPageRoute<void>(
+          settings: const RouteSettings(name: '/'),
+          builder: (_) => const _ConnectionHome(),
+        ),
+        if (taskLinkRoute(RouteSettings(name: name)) case final link?) link,
+      ],
       scaffoldMessengerKey: _messengerKey,
       title: 'kanvibe',
       debugShowCheckedModeBanner: false,
@@ -191,16 +197,27 @@ class _KanvibeMobileAppState extends ConsumerState<KanvibeMobileApp>
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: connections.when(
-        loading: () =>
-            const Scaffold(body: Center(child: CircularProgressIndicator())),
-        error: (_, _) => const ConnectionScreen(),
-        data: (data) => data.connections.isEmpty
-            ? const ConnectionScreen()
-            : data.activeConnection == null
-            ? const DesktopConnectionsScreen()
-            : const BoardScreen(),
-      ),
+      home: const _ConnectionHome(),
     );
+  }
+}
+
+class _ConnectionHome extends ConsumerWidget {
+  const _ConnectionHome();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ref
+        .watch(connectionControllerProvider)
+        .when(
+          loading: () =>
+              const Scaffold(body: Center(child: CircularProgressIndicator())),
+          error: (_, _) => const ConnectionScreen(),
+          data: (data) => data.connections.isEmpty
+              ? const ConnectionScreen()
+              : data.activeConnection == null
+              ? const DesktopConnectionsScreen()
+              : const BoardScreen(),
+        );
   }
 }
