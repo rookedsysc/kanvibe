@@ -326,6 +326,10 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                 ),
               const Divider(),
               ListTile(
+                title: Text(context.tr('프로젝트 필터')),
+                trailing: const ProjectFilterButton(),
+              ),
+              ListTile(
                 leading: const Icon(Icons.find_in_page_outlined),
                 title: Text(context.tr('현재 보드에서 찾기')),
                 onTap: () {
@@ -364,10 +368,6 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                     },
                   ),
                 ),
-              ),
-              ListTile(
-                title: Text(context.tr('프로젝트 필터')),
-                trailing: const ProjectFilterButton(),
               ),
               ListTile(
                 title: Text(context.tr('데스크톱 연결')),
