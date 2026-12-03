@@ -1,4 +1,5 @@
 const appTranslations = <String, (String, String)>{
+  "모든 상태": ("All statuses", "所有状态"),
   "데스크톱 필터": ("Desktop filter", "桌面筛选"),
   "이름, 브랜치 또는 프로젝트": ("Name, branch, or project", "名称、分支或项目"),
   "작업 검색": ("Search tasks", "搜索任务"),

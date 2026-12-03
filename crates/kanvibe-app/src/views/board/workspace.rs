@@ -20,7 +20,7 @@ use kanvibe_services::kanban::TasksByStatus;
 
 use super::BoardView;
 use super::board_model::{ProjectCatalog, column, root_priorities};
-use super::column::{status_dot_color, status_label};
+use super::column::status_label;
 use super::header::{HeaderLabels, qa_button_layer, qa_text_layer};
 use super::task_card::TaskCardInput;
 use super::task_filters::{
@@ -835,6 +835,21 @@ impl BoardView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let label = Translator::new(self.locale(), "board").translate("statusFilterLabel");
+        let selected = &self.filters.statuses;
+        let summary = match selected.first() {
+            Some(first) => {
+                let first = status_label(
+                    &Translator::new(self.locale(), "board.filterStatus"),
+                    *first,
+                );
+                if selected.len() == 1 {
+                    first
+                } else {
+                    format!("{first} +{}", selected.len() - 1)
+                }
+            }
+            None => Translator::new(self.locale(), "board").translate("allStatusesLabel"),
+        };
         let open = self.open_popover == Some(super::HeaderPopover::StatusFilter);
         let button = div()
             .id("workspace-status-picker")
@@ -849,8 +864,8 @@ impl BoardView {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.toggle_popover(super::HeaderPopover::StatusFilter, window, cx)
             }))
-            .child(label.clone())
-            .child(qa_button_layer(&label, &label));
+            .child(summary.clone())
+            .child(qa_button_layer(&label, &summary));
         let panel = open.then(|| {
             gpui_kit::deferred(
                 gpui_kit::anchored().snap_to_window().child(
@@ -906,7 +921,11 @@ impl BoardView {
                 let label = status
                     .map(|s| status_label(&column_labels, s))
                     .unwrap_or_else(|| {
-                        Translator::new(self.locale(), "board").translate("allTasksLabel")
+                        Translator::new(self.locale(), "board").translate(if vertical {
+                            "allStatusesLabel"
+                        } else {
+                            "allTasksLabel"
+                        })
                     });
                 let is_active =
                     rank.is_some() || (status.is_none() && self.filters.statuses.is_empty());
@@ -930,14 +949,10 @@ impl BoardView {
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.toggle_board_status(status, cx)),
                     )
-                    .children(status.filter(|_| vertical).map(|value| {
-                        div()
-                            .size(spacing(2.0))
-                            .rounded(radius::FULL)
-                            .bg(status_dot_color(theme, value))
-                    }))
                     .children((!vertical && status.is_none() && is_active).then_some("✓"))
                     .child(label.clone())
+                    .children(vertical.then(|| div().flex_1()))
+                    .children((vertical && status.is_none() && is_active).then_some("✓"))
                     .children(rank.map(|position| {
                         div()
                             .flex()

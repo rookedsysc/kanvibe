@@ -133,6 +133,7 @@
       "done": "Done"
     },
     "statusFilterLabel": "Task status",
+    "allStatusesLabel": "All statuses",
     "allTasksLabel": "All tasks",
     "shell": {
       "kanban": "Kanban",
