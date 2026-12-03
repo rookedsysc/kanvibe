@@ -875,6 +875,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                 ],
               ),
             ),
+            if (!widget.embedded) const Divider(height: 1, thickness: 1),
           ],
         ),
       ),
