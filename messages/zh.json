@@ -134,6 +134,8 @@
     "statusFilterLabel": "任务状态",
     "allTasksLabel": "全部任务",
     "shell": {
+      "showList": "展开任务列表",
+      "hideList": "收起任务列表",
       "listRail": "折叠或展开任务列表",
       "kanban": "看板",
       "workspace": "列表",
