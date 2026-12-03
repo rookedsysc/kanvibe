@@ -1,4 +1,7 @@
 const appTranslations = <String, (String, String)>{
+  "데스크톱 필터": ("Desktop filter", "桌面筛选"),
+  "이름, 브랜치 또는 프로젝트": ("Name, branch, or project", "名称、分支或项目"),
+  "작업 검색": ("Search tasks", "搜索任务"),
   "5시간 사용량": ("5-hour usage", "5 小时用量"),
   "실행 중인 에이전트 세션이 없습니다.": ("No active agent sessions.", "暂无活跃的智能体会话。"),
   "에이전트 세션": ("Agent sessions", "智能体会话"),

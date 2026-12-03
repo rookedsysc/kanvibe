@@ -488,7 +488,9 @@ void main() {
       wrapWithApp(const BoardScreen(), client: client, size: phoneSize),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('현재 보드에서 찾기'));
+    tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('현재 보드에서 찾기'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'unique-needle');
     await tester.pumpAndSettle();

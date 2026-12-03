@@ -352,7 +352,6 @@ impl super::BoardView {
             .flex_col()
             .bg(page_color)
             .child(header)
-            .child(self.render_status_filter(&theme, cx))
             .child(
                 div()
                     .px(px(12.))
