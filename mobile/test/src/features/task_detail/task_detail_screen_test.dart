@@ -379,8 +379,15 @@ void main() {
     for (final width in [320.0, 390.0, 767.0, 768.0, 1024.0]) {
       testWidgets('$width 폭에서 태스크 액션은 메뉴 하나로 표시한다', (tester) async {
         await pumpDetail(tester, size: Size(width, 844), task: taskWithPr);
-        final appBar = tester.widget<AppBar>(find.byType(AppBar));
-        expect(appBar.actions!.length, 1);
+        final appBar = find.byType(AppBar);
+        expect(
+          find.descendant(of: appBar, matching: find.byTooltip('태스크 메뉴')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: appBar, matching: find.byTooltip('전체 태스크 검색')),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
         expect(
           find.bySemanticsIdentifier('create-task-from-current'),
@@ -944,13 +951,7 @@ void main() {
           expect(bounds.height, greaterThanOrEqualTo(48));
           expect(bounds.left, greaterThanOrEqualTo(0));
           expect(bounds.right, lessThanOrEqualTo(size.width));
-          expect(
-            find.descendant(
-              of: find.byType(AppBar),
-              matching: find.byType(TerminalChromeHeader),
-            ),
-            findsOneWidget,
-          );
+          expect(find.byType(TerminalChromeHeader), findsOneWidget);
           await _showTaskActions(tester);
           expect(find.byTooltip('PR 열기'), findsOneWidget);
           expect(tester.takeException(), isNull);
@@ -1397,14 +1398,14 @@ void main() {
     testWidgets('넓은 화면에서 프로젝트와 브랜치를 표시하고 작업은 메뉴에서 고른다', (tester) async {
       await pumpDetail(tester, size: tabletSize);
 
-      final appBar = find.byType(AppBar);
-      for (final target in [
-        find.text('kanvibe-repo'),
-        find.text('feat/kanvibe-mobile'),
-        find.byTooltip('태스크 메뉴'),
-      ]) {
-        expect(find.descendant(of: appBar, matching: target), findsOneWidget);
+      final header = find.byType(TerminalChromeHeader);
+      for (final label in ['kanvibe-repo', 'feat/kanvibe-mobile']) {
+        expect(
+          find.descendant(of: header, matching: find.text(label)),
+          findsOneWidget,
+        );
       }
+      expect(find.byTooltip('태스크 메뉴'), findsOneWidget);
       await _showTaskActions(tester);
       expect(
         find.bySemanticsIdentifier('create-task-from-current'),
