@@ -480,6 +480,7 @@ fn usage_carries_hashed_identity_and_public_fields_only() {
     *lock(&fixture.usage.snapshot) = Some(AiUsageSnapshot {
         fetched_at: "2026-11-13T00:00:00Z".to_string(),
         accounts: vec![AiUsageAccountResult {
+            remaining_reset_passes: None,
             provider: AiUsageProvider::Claude,
             account_id: "/fixture/.claude-work".to_string(),
             label: "work".to_string(),

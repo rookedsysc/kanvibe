@@ -150,6 +150,13 @@ fn render_window_group(
 }
 
 /// 계정 하나의 사용량. 같은 기간의 모델별 창은 그 기간 한도 아래 들여 세운다
+pub fn reset_pass_text(usage: &Translator, count: Option<u64>) -> String {
+    match count {
+        Some(count) => usage.translate_with("resetPassCount", &[("count", &count.to_string())]),
+        None => usage.translate("resetPassUnknown"),
+    }
+}
+
 pub fn render_account_usage(
     theme: &ThemeTokens,
     usage: &Translator,
@@ -162,6 +169,11 @@ pub fn render_account_usage(
         .collect();
     let has_windows = !rows.is_empty();
     div()
+        .child(
+            div()
+                .text_scale(text_scale::XS)
+                .child(reset_pass_text(usage, result.remaining_reset_passes)),
+        )
         .children(has_windows.then(|| div().flex().flex_col().gap(spacing(2.0)).children(rows)))
         .children(result.reason.map(|reason| {
             let carried = (has_windows)

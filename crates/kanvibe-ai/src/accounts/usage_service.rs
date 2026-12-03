@@ -122,6 +122,7 @@ fn with_last_known_windows(
             .plan_name
             .clone()
             .or_else(|| cached_account.plan_name.clone()),
+        remaining_reset_passes: cached_account.remaining_reset_passes,
         windows: live_windows,
         fetched_at: cached_account.fetched_at.clone(),
         ..account
@@ -176,16 +177,19 @@ impl AiUsageService {
         let registrations = get_ai_account_registrations(self.store.as_ref())?;
         let aggregated = self.aggregator.aggregate(&registrations);
         let snapshot = carry_last_known_usage(aggregated, self.get_cached_ai_usage_snapshot()?);
+        Ok(Arc::new(snapshot))
+    }
+
+    fn persist_snapshot(&self, snapshot: &AiUsageSnapshot) {
         // 캐시는 다음 조회를 빠르게 보여 주기 위한 편의값이라 저장 실패로 조회까지 실패시키지 않는다
         if let Err(error) = self.store.set_app_setting(
             AI_USAGE_SNAPSHOT_CACHE_KEY,
-            &to_cacheable_snapshot(&snapshot),
+            &to_cacheable_snapshot(snapshot),
         ) {
             (self.warn)(&format!(
                 "[ai-usage] 사용량 스냅샷을 캐시에 저장하지 못했습니다: {error}"
             ));
         }
-        Ok(Arc::new(snapshot))
     }
 
     /// 시계가 뒤로 돌아가 조회 시각이 미래가 된 결과는 얼마나 묵었는지 알 수 없으므로 신선하다고 보지 않는다
@@ -227,14 +231,15 @@ impl AiUsageService {
             .shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Ok(snapshot) = &outcome {
-            shared.recent = Some(snapshot.clone());
-        }
         if shared
             .in_flight
             .as_ref()
             .is_some_and(|in_flight| Arc::ptr_eq(in_flight, &request))
         {
+            if let Ok(snapshot) = &outcome {
+                self.persist_snapshot(snapshot);
+                shared.recent = Some(snapshot.clone());
+            }
             shared.in_flight = None;
         }
         drop(shared);

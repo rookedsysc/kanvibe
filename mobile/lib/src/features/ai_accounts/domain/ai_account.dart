@@ -14,10 +14,12 @@ class AiAccount {
     required this.label,
     required this.isLoggedIn,
     required this.isRemovable,
+    this.usageAccountIds = const [],
     this.accountName,
     this.planName,
   });
   final String accountId;
+  final List<String> usageAccountIds;
   final AiAccountProvider provider;
   final String? accountName;
   final String label;

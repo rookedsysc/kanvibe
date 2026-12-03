@@ -352,6 +352,12 @@ fn render_account(context: &UsageCardContext<'_>, result: &AiUsageAccountResult)
     let groups = group_windows_by_period(&result.windows);
     div()
         .children(render_account_identity(context.theme, result))
+        .child(div().text_scale(text_scale::XS).child(
+            crate::views::ai_accounts::usage_block::reset_pass_text(
+                context.usage,
+                result.remaining_reset_passes,
+            ),
+        ))
         .children((!groups.is_empty()).then(|| {
             div().flex().flex_col().gap(spacing(2.0)).children(
                 groups
@@ -433,6 +439,7 @@ mod tests {
         plan_name: Option<&str>,
     ) -> AiUsageAccountResult {
         AiUsageAccountResult {
+            remaining_reset_passes: None,
             provider,
             account_id: label.to_string(),
             label: label.to_string(),

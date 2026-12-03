@@ -942,6 +942,7 @@ const appTranslations = <String, (String, String)>{
     "Could not fetch usage. Please try again.",
     "无法查询用量，请重试。",
   ),
+  "5시간 한도": ("5-hour limit", "5 小时限额"),
   "세션 한도": ("Session limit", "会话限额"),
   "월간 한도": ("Monthly limit", "每月限额"),
   "잠시 요청이 제한되었습니다. 잠시 뒤 새로고침해 주세요.": (
@@ -1093,6 +1094,9 @@ const appTranslations = <String, (String, String)>{
     "Check the diagram source and dimensions.",
     "请检查图表源代码和尺寸。",
   ),
+  "잔여 리셋권 · 미제공": ("Reset passes · Unreported", "剩余重置次数 · 未提供"),
+  "잔여 리셋권 · {count}개": ("Reset passes · {count}", "剩余重置次数 · {count}"),
+  "계정 사용량 미제공": ("Account usage unavailable", "未提供账户用量"),
 };
 
 final englishTranslations = appTranslations.map(

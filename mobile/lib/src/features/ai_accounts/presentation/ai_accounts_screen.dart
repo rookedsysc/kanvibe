@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import 'widgets/usage_account_card.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/constants/app_sizes.dart';
@@ -81,6 +84,11 @@ class AiAccountsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accounts = ref.watch(aiAccountsProvider);
+    final hasConnectedAccount =
+        accounts.value?.any((account) => account.isLoggedIn) ?? false;
+    final samples = hasConnectedAccount
+        ? ref.watch(aiUsageProvider).value?.accounts
+        : null;
     final action = ref.watch(aiAccountActionsProvider);
     final connection = ref
         .watch(connectionControllerProvider)
@@ -195,6 +203,24 @@ class AiAccountsScreen extends ConsumerWidget {
                                     Chip(label: Text(account.planName!)),
                                 ],
                               ),
+                              if (account.isLoggedIn)
+                                if (samples
+                                        ?.where(
+                                          (sample) =>
+                                              sample.provider ==
+                                                  account.provider.name &&
+                                              account.usageAccountIds.contains(
+                                                sample.accountId,
+                                              ),
+                                        )
+                                        .firstOrNull
+                                    case final sample?)
+                                  UsageAccountCard(
+                                    account: sample,
+                                    inline: true,
+                                  )
+                                else
+                                  Text(context.tr('계정 사용량 미제공')),
                               Wrap(
                                 spacing: AppSizes.p12,
                                 children: [

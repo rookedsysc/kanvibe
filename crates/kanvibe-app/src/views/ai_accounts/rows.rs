@@ -27,7 +27,12 @@ impl AiAccountsView {
         account: &AiAccountSummary,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let usage = self.model.usage.usage_for(account).cloned();
+        let usage = self
+            .model
+            .usage
+            .usage_for(account)
+            .filter(|_| account.is_logged_in)
+            .cloned();
         let now_ms = cx.global::<AppServices>().clock.now_ms();
         let usage_translator = Translator::new(self.screen.route.locale, "taskDetail.aiUsage");
         let summary = self.render_account_summary(theme, account, cx);

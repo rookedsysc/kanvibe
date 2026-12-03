@@ -40,6 +40,57 @@ void main() {
     expect(find.text('계정 삭제'), findsNothing);
     expect(find.text('로그인 필요'), findsOneWidget);
   });
+  testWidgets('같은 provider의 연결 계정 두 개는 각자의 리셋권과 사용량을 표시한다', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = AiStreamClient((request) async {
+      if (request.url.path.endsWith('/usage'))
+        return aiResponse({
+          'success': true,
+          'usage': {
+            'accounts': [
+              for (final n in [2, 0])
+                {
+                  'accountId': 'usage-$n',
+                  'provider': 'claude',
+                  'label': 'account-$n',
+                  'status': 'ok',
+                  'remainingResetPasses': n,
+                  'windows': [
+                    {'kind': 'session', 'usedPercent': (n + 1) * 10},
+                  ],
+                },
+            ],
+          },
+        });
+      return aiResponse({
+        'success': true,
+        'accounts': [
+          for (final n in [0, 2])
+            {
+              ...fixtureAccount(),
+              'accountId': 'manage-$n',
+              'label': 'account-$n',
+              'isLoggedIn': true,
+              'usageAccountIds': ['usage-$n'],
+            },
+        ],
+      });
+    });
+    await mountAi(tester, const AiAccountsScreen(), client);
+    await tester.pumpAndSettle();
+    for (final n in [0, 2]) {
+      final row = find.ancestor(
+        of: find.text('account-$n'),
+        matching: find.byType(Card),
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('잔여 리셋권 · ${n}개')),
+        findsOneWidget,
+      );
+    }
+  });
+
   testWidgets('계정 오류를 재시도하고 빈 결과를 구분한다', (tester) async {
     var fail = true;
     final client = AiStreamClient(

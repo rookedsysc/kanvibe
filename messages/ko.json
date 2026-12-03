@@ -758,6 +758,8 @@
       }
     },
     "aiUsage": {
+      "resetPassCount": "잔여 리셋권 · {count}개",
+      "resetPassUnknown": "잔여 리셋권 · 미제공",
       "title": "AI 사용량",
       "refresh": "새로고침",
       "loading": "사용량을 불러오는 중",

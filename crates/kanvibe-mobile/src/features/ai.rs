@@ -48,6 +48,7 @@ pub struct MobileAi {
 #[serde(rename_all = "camelCase")]
 pub struct MobileAiAccount {
     pub account_id: String,
+    pub usage_account_ids: [String; 2],
     pub provider: AiUsageProvider,
     pub account_name: Option<String>,
     pub label: String,
@@ -80,6 +81,7 @@ pub struct MobileAiUsageWindow {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MobileAiUsageAccount {
+    pub remaining_reset_passes: Option<u64>,
     pub provider: AiUsageProvider,
     pub account_id: String,
     pub label: String,
@@ -239,6 +241,10 @@ impl MobileAi {
             .into_iter()
             .map(|account| MobileAiAccount {
                 account_id: summary_handle(&account),
+                usage_account_ids: [
+                    account_handle(account.provider.id(), &account.account_id),
+                    account_handle(account.provider.id(), &account.cached_account_id),
+                ],
                 provider: account.provider,
                 account_name: account.account_name,
                 label: account.label,
@@ -302,6 +308,7 @@ impl MobileAi {
             .accounts
             .into_iter()
             .map(|account| MobileAiUsageAccount {
+                remaining_reset_passes: account.remaining_reset_passes,
                 account_id: account_handle(account.provider.id(), &account.account_id),
                 provider: account.provider,
                 label: account.label,

@@ -726,6 +726,8 @@
       }
     },
     "aiUsage": {
+      "resetPassCount": "剩余重置次数 · {count}",
+      "resetPassUnknown": "剩余重置次数 · 未提供",
       "title": "AI 用量",
       "refresh": "刷新",
       "loading": "正在加载用量",

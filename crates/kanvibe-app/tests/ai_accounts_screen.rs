@@ -185,6 +185,7 @@ fn account(
 
 fn usage_result(account_id: &str, reason: Option<AiUsageFailureReason>) -> AiUsageAccountResult {
     AiUsageAccountResult {
+        remaining_reset_passes: None,
         provider: AiUsageProvider::Claude,
         account_id: account_id.into(),
         label: "work".into(),

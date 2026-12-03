@@ -432,8 +432,15 @@ impl AiAccountsView {
 
     /// `min-h-screen bg-bg-page p-6`, 본문 `mx-auto max-w-2xl space-y-8`
     fn render_page(&self, theme: &ThemeTokens, cx: &mut Context<Self>) -> Div {
+        let selected_provider = self.screen.route.search.split('&').find_map(|part| {
+            part.strip_prefix("provider=")
+                .and_then(AiUsageProvider::parse)
+        });
         let mut provider_cards = Vec::new();
-        for provider in AiUsageProvider::ALL {
+        for provider in AiUsageProvider::ALL
+            .into_iter()
+            .filter(|provider| selected_provider.is_none_or(|selected| selected == *provider))
+        {
             provider_cards.push(self.render_provider_card(theme, provider, cx));
         }
         let usage_section = div()

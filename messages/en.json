@@ -758,6 +758,8 @@
       }
     },
     "aiUsage": {
+      "resetPassCount": "Reset passes · {count}",
+      "resetPassUnknown": "Reset passes · Unreported",
       "title": "AI usage",
       "refresh": "Refresh",
       "loading": "Loading usage",

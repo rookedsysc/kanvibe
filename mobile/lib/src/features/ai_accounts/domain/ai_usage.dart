@@ -21,6 +21,7 @@ class AiUsageAccount {
     required this.windows,
     this.planName,
     this.reason,
+    this.remainingResetPasses,
   });
   final String accountId;
   final String provider;
@@ -28,6 +29,7 @@ class AiUsageAccount {
   final String status;
   final String? planName;
   final String? reason;
+  final int? remainingResetPasses;
   final DateTime? fetchedAt;
   final List<AiUsageWindow> windows;
 }

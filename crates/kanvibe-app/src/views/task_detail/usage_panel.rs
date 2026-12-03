@@ -373,6 +373,7 @@ mod tests {
         AiUsageSnapshot {
             fetched_at: "2026-08-10T06:00:00.000Z".into(),
             accounts: vec![AiUsageAccountResult {
+                remaining_reset_passes: None,
                 provider: AiUsageProvider::Claude,
                 account_id: "account".into(),
                 label: "me@example.com".into(),
