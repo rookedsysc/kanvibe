@@ -41,10 +41,13 @@ int compareSessions(
   SessionSortValues right,
   List<SessionSortKey> keys,
 ) {
-  for (final key
-      in keys.isEmpty
-          ? const [(field: SessionSortField.lastActivityAt, descending: true)]
-          : keys) {
+  final hasActivity = keys.any(
+    (key) => key.field == SessionSortField.lastActivityAt,
+  );
+  final effectiveKeys = hasActivity
+      ? keys
+      : [...keys, (field: SessionSortField.lastActivityAt, descending: true)];
+  for (final key in effectiveKeys) {
     final int cmp;
     switch (key.field) {
       case SessionSortField.lastActivityAt:

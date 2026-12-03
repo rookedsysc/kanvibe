@@ -25,6 +25,49 @@ Map<String, dynamic> live() => {
   },
 };
 void main() {
+  testWidgets('같은 에이전트에서는 최근 활동을 보조 기준으로 사용한다', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({
+      'kanvibe_session_sort_v1': '[{"field":"agent","direction":"asc"}]',
+    });
+    final result = live();
+    final sessions = (result['liveSessions'] as Map)['sessions'] as List;
+    final older = sessions.single as Map<String, Object>;
+    sessions
+      ..clear()
+      ..addAll(<Map<String, Object>>[
+        {
+          ...older,
+          'currentTask': 'Alpha',
+          'lastActiveAt': '2026-11-13T00:00:00Z',
+        },
+        {
+          ...older,
+          'sessionId': 's2',
+          'currentTask': 'Zulu',
+          'lastActiveAt': '2026-11-13T00:01:00Z',
+        },
+      ]);
+    final client = AiStreamClient((_) async => aiResponse(result));
+    await mountAi(tester, const LiveAiSessionsScreen(taskId: 'task-1'), client);
+    await tester.pumpAndSettle();
+
+    double rowPosition(String title) => tester.getTopLeft(find.text(title)).dy;
+    expect(rowPosition('Zulu'), lessThan(rowPosition('Alpha')));
+
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('세션 정렬'));
+    await tap(find.byTooltip('정렬 기준 추가'));
+    await tap(find.text('최근 활동'));
+    await tap(find.byTooltip('최근 활동 정렬 방향'));
+    await tap(find.text('오래된 순'));
+    await tap(find.text('적용'));
+    expect(rowPosition('Alpha'), lessThan(rowPosition('Zulu')));
+  });
+
   testWidgets('세션 정렬은 최근 활동과 세션 상태 방향을 적용한다', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     final client = AiStreamClient((_) async => aiResponse(live()));

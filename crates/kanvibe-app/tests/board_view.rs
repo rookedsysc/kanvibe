@@ -1683,6 +1683,54 @@ fn sort_trigger_shows_the_number_of_chosen_fields(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn sort_menus_keep_the_dialog_in_place_and_escape_closes_the_menu_first(cx: &mut TestAppContext) {
+    let (mut board, database, _dir) = seeded_board(cx, false);
+    board.click(role_name("button", "정렬"));
+    let dialog = role_name("dialog", "작업 정렬");
+    let apply = role_name("button", "적용");
+    let add = role_name("button", "＋ 기준 추가");
+    let priority = role_name("option", "우선순위");
+    let dialog_bounds = board.find(dialog.clone()).unwrap();
+    let apply_bounds = board.find(apply.clone()).unwrap();
+
+    board.click(add.clone());
+    assert!(board.find(priority.clone()).is_some());
+    assert_eq!(board.find(dialog.clone()), Some(dialog_bounds));
+    assert_eq!(board.find(apply.clone()), Some(apply_bounds));
+    board.keys("escape");
+    assert!(board.find(priority.clone()).is_none());
+    assert_eq!(board.find(dialog.clone()), Some(dialog_bounds));
+
+    board.click(add);
+    board.click(priority);
+    let direction = role_name("button", "우선순위 높은 순, 눌러서 방향 바꾸기");
+    let descending = role_name("option", "낮은 순");
+    let dialog_bounds = board.find(dialog.clone()).unwrap();
+    let apply_bounds = board.find(apply.clone()).unwrap();
+    board.click(direction.clone());
+    assert!(board.find(descending.clone()).is_some());
+    assert_eq!(board.find(dialog.clone()), Some(dialog_bounds));
+    assert_eq!(board.find(apply.clone()), Some(apply_bounds));
+    board.keys("escape");
+    assert!(board.find(descending.clone()).is_none());
+    assert_eq!(board.find(dialog), Some(dialog_bounds));
+
+    board.click(direction);
+    board.click(descending);
+    board.click(apply);
+    let stored = kanvibe_db::repositories::app_settings::find_app_setting(
+        &database.connection(),
+        "board_sort_preference",
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        stored.value,
+        r#"{"keys":[{"field":"priority","direction":"desc"}]}"#
+    );
+}
+
+#[gpui::test]
 fn clear_removes_all_chosen_fields(cx: &mut TestAppContext) {
     let (mut board, database, _dir) = seeded_board(cx, false);
     board.click(role_name("button", "정렬"));
