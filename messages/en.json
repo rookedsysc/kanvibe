@@ -853,6 +853,7 @@
     "closeTerminalTab": "Close {name} tab",
     "renameTerminalTab": "Rename tab",
     "liveSessions": {
+      "graphCounts": "{sessions} agent sessions · {children} subagents",
       "terminalOutput": "Terminal output",
       "all": "All",
       "unknown": "State unavailable",

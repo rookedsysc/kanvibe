@@ -23,6 +23,7 @@ const appTranslations = <String, (String, String)>{
   "에이전트 세션": ("Agent sessions", "智能体会话"),
   "리스트": ("List", "列表"),
   "칸반": ("Kanban", "看板"),
+  "에이전트 세션 {sessions}개 · 서브에이전트 {children}개": ("{sessions} agent sessions · {children} subagents", "智能体会话 {sessions} 个 · 子智能体 {children} 个"),
   "사용자": ("User", "用户"),
   "답변": ("Assistant", "助手"),
   "도구": ("Tool", "工具"),
