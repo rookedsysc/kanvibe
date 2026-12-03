@@ -372,6 +372,8 @@ class FakeDesktopClient implements DesktopClient {
     String? description,
     String? priority,
     String? sessionType,
+    String? status,
+    String? title,
   }) async {
     createCalls.add({
       'projectId': projectId,
@@ -380,6 +382,8 @@ class FakeDesktopClient implements DesktopClient {
       'description': description,
       'priority': priority,
       'sessionType': ?sessionType,
+      'status': ?status,
+      'title': ?title,
     });
 
     if (createError != null) {
