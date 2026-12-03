@@ -314,6 +314,8 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 44,
+        backgroundColor: context.shellSide,
+        shape: Border(bottom: BorderSide(color: context.shellEdge, width: 1)),
         actionsIconTheme: const IconThemeData(size: 18),
         titleSpacing: 0,
         leadingWidth: 40,
@@ -360,7 +362,16 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
               onPressed: board.value == null
                   ? null
                   : () => _createTask(context, board.requireValue),
-              icon: const Icon(Icons.add, size: 20),
+              icon: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: const Color(0xff4569ca),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(Icons.add, size: 18, color: Colors.white),
+              ),
             ),
         ],
       ),

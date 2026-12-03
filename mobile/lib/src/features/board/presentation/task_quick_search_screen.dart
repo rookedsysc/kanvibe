@@ -98,7 +98,7 @@ class _TaskQuickSearchScreenState extends ConsumerState<TaskQuickSearchScreen> {
                     child: Text(
                       context.tr('빠른 검색'),
                       style: const TextStyle(
-                        fontSize: 18,
+                        fontSize: 16,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -110,23 +110,47 @@ class _TaskQuickSearchScreenState extends ConsumerState<TaskQuickSearchScreen> {
           ),
           Divider(height: 1, color: context.shellEdge),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 7),
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 26),
             child: Semantics(
               identifier: 'task-search-query',
               child: SizedBox(
                 height: 42,
-                child: TextField(
-                  controller: _queryController,
-                  autofocus: false,
-                  style: const TextStyle(fontSize: 13),
-                  decoration: InputDecoration(
-                    hintText: context.tr('작업 이름, 프로젝트 또는 브랜치'),
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                    prefixIconConstraints: const BoxConstraints(minWidth: 34),
-                    prefixIcon: const Icon(Icons.search, size: 16),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: context.shellEdge),
                   ),
-                  onChanged: (value) => setState(() => _query = value),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.search, size: 16, color: context.shellMuted),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _queryController,
+                            style: const TextStyle(fontSize: 13),
+                            decoration: InputDecoration(
+                              hintText: context.tr('작업 이름, 프로젝트 또는 브랜치'),
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 8,
+                              ),
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                            ),
+                            onChanged: (value) =>
+                                setState(() => _query = value),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -166,7 +190,7 @@ class _TaskQuickSearchScreenState extends ConsumerState<TaskQuickSearchScreen> {
                   return Center(child: Text(context.tr('검색 결과가 없습니다.')));
                 }
                 return ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
                   itemCount: matches.length,
                   separatorBuilder: (_, _) =>
                       Divider(height: 1, color: context.shellEdge),
@@ -176,9 +200,10 @@ class _TaskQuickSearchScreenState extends ConsumerState<TaskQuickSearchScreen> {
                       key: ValueKey('search-${task.id}'),
                       onTap: _openingTaskId == null ? () => _open(task) : null,
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 44),
+                        constraints: const BoxConstraints(minHeight: 52),
                         child: Row(
                           children: [
+                            const SizedBox(width: 10),
                             const Icon(Icons.view_kanban_outlined, size: 16),
                             const SizedBox(width: 8),
                             Expanded(
