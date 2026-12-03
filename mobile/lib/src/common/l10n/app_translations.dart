@@ -57,6 +57,7 @@ const appTranslations = <String, (String, String)>{
   "키 선택": ("Choose a key", "选择按键"),
   "시스템이 사용하는 조합입니다.": ("Reserved by the system", "系统保留组合键"),
   "이미 사용 중": ("Already in use", "已被使用"),
+  "모든 상태": ("All statuses", "所有状态"),
   "기기 설정": ("Device settings", "设备设置"),
   "화면 테마": ("Appearance", "外观"),
   "시스템 설정 따르기": ("Use system setting", "跟随系统"),

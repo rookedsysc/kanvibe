@@ -27,6 +27,9 @@ final shortcutTriggerKeys = <String, LogicalKeyboardKey>{
   for (var i = 0; i < 26; i++)
     String.fromCharCode(65 + i): LogicalKeyboardKey(97 + i),
   for (var i = 0; i < 10; i++) '$i': LogicalKeyboardKey(48 + i),
+  '[': LogicalKeyboardKey.bracketLeft,
+  ']': LogicalKeyboardKey.bracketRight,
+  '/': LogicalKeyboardKey.slash,
   'ArrowLeft': LogicalKeyboardKey.arrowLeft,
   'ArrowRight': LogicalKeyboardKey.arrowRight,
   'ArrowUp': LogicalKeyboardKey.arrowUp,
@@ -58,9 +61,20 @@ String? normalizeAppChord(String value) {
 }
 
 bool isReservedAppChord(String chord, TargetPlatform platform) =>
-    {'Mod+Q', 'Mod+R', 'Mod+W', 'Mod+Tab', 'Alt+F4'}.contains(chord) ||
-    usesCommandKey(platform) &&
-        {'Mod+Shift+3', 'Mod+Shift+4', 'Mod+Shift+5'}.contains(chord);
+    switch (platform) {
+      TargetPlatform.macOS || TargetPlatform.iOS => {
+        'Mod+Tab',
+        'Mod+Space',
+        'Mod+Q',
+        'Mod+Shift+3',
+        'Mod+Shift+4',
+        'Mod+Shift+5',
+      }.contains(chord),
+      TargetPlatform.windows ||
+      TargetPlatform.linux => {'Alt+Tab', 'Alt+F4'}.contains(chord),
+      TargetPlatform.android => chord == 'Alt+Tab',
+      TargetPlatform.fuchsia => false,
+    };
 
 String formatAppChord(String chord, TargetPlatform platform) =>
     chord.replaceFirst('Mod', usesCommandKey(platform) ? '⌘' : 'Ctrl');

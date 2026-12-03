@@ -16,6 +16,9 @@ void main() {
     expect(linux.control, isTrue);
     expect(isReservedAppChord('Mod+Shift+4', TargetPlatform.macOS), isTrue);
     expect(isReservedAppChord('Mod+Shift+4', TargetPlatform.linux), isFalse);
+    expect(isReservedAppChord('Alt+Tab', TargetPlatform.android), isTrue);
+    expect(isReservedAppChord('Mod+R', TargetPlatform.android), isFalse);
+    expect(normalizeAppChord('Mod+/'), 'Mod+/');
   });
   test('화면이 다른 단축키는 공존하고 전역 충돌은 거부한다', () async {
     final container = ProviderContainer();
