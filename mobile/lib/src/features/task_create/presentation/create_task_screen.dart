@@ -194,83 +194,86 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
   Widget build(BuildContext context) {
     if (widget.asDialog) {
       final theme = Theme.of(context);
-      final media = MediaQuery.of(context);
-      final viewportHeight = media.size.height - media.viewPadding.vertical;
       final border = OutlineInputBorder(
         borderRadius: BorderRadius.circular(5),
         borderSide: BorderSide(color: context.shellEdge),
       );
-      return Dialog(
-        backgroundColor: context.shellPanel,
-        surfaceTintColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 17, vertical: 16),
-        constraints: BoxConstraints(
-          maxWidth: 356,
-          maxHeight: (viewportHeight * .85).clamp(0, 658).toDouble(),
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(11),
-          side: BorderSide(color: context.shellEdge),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Theme(
-          data: theme.copyWith(
-            inputDecorationTheme: theme.inputDecorationTheme.copyWith(
-              isDense: true,
-              filled: true,
-              fillColor: context.shellSide,
-              constraints: const BoxConstraints(minHeight: 42),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 10,
-              ),
-              border: border,
-              enabledBorder: border,
-              focusedBorder: border.copyWith(
-                borderSide: BorderSide(color: context.shellAccent, width: 2),
+      return LayoutBuilder(
+        builder: (context, viewport) => Dialog(
+          backgroundColor: context.shellPanel,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 17,
+            vertical: 16,
+          ),
+          constraints: BoxConstraints(
+            maxWidth: 356,
+            maxHeight: (viewport.maxHeight * .85).clamp(0, 658).toDouble(),
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(11),
+            side: BorderSide(color: context.shellEdge),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Theme(
+            data: theme.copyWith(
+              inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+                isDense: true,
+                filled: true,
+                fillColor: context.shellSide,
+                constraints: const BoxConstraints(minHeight: 42),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 10,
+                ),
+                border: border,
+                enabledBorder: border,
+                focusedBorder: border.copyWith(
+                  borderSide: BorderSide(color: context.shellAccent, width: 2),
+                ),
               ),
             ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 17,
-                  vertical: 13,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        context.tr('작업 만들기'),
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 17,
+                    vertical: 13,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          context.tr('작업 만들기'),
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                    IconButton(
-                      constraints: const BoxConstraints.tightFor(
-                        width: 44,
-                        height: 44,
+                      IconButton(
+                        constraints: const BoxConstraints.tightFor(
+                          width: 44,
+                          height: 44,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: context.tr('닫기'),
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close, size: 18),
                       ),
-                      visualDensity: VisualDensity.compact,
-                      tooltip: context.tr('닫기'),
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close, size: 18),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const Divider(height: 1),
-              Flexible(
-                child: widget.projects.isEmpty
-                    ? const _NoProjectGuide()
-                    : _buildForm(context),
-              ),
-            ],
+                const Divider(height: 1),
+                Flexible(
+                  child: widget.projects.isEmpty
+                      ? const _NoProjectGuide()
+                      : _buildForm(context),
+                ),
+              ],
+            ),
           ),
         ),
       );
