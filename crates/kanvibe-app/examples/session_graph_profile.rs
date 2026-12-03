@@ -30,7 +30,6 @@ struct Samples {
     layouts: usize,
     updates: usize,
     keys: usize,
-    centered: usize,
     error: (f32, f32),
 }
 fn rss() -> Option<u64> {
@@ -49,6 +48,22 @@ fn percentile(v: &[u64], q: f64) -> Option<u64> {
     v.sort_unstable();
     v.get(((v.len().saturating_sub(1) as f64) * q).ceil() as usize)
         .copied()
+}
+/// Subtract the warm-up before reporting GPUI's own draw and presentation histograms.
+macro_rules! duration_quantiles {
+    ($after:expr, $before:expr) => {{
+        let mut histogram = $after;
+        histogram.subtract(&$before).expect("monotonic frame histogram");
+        if histogram.is_empty() {
+            json!({"samples": 0})
+        } else {
+            json!({
+                "samples": histogram.len(),
+                "p95us": histogram.value_at_quantile(0.95) / 1000,
+                "p99us": histogram.value_at_quantile(0.99) / 1000
+            })
+        }
+    }};
 }
 fn frame_loop(samples: Rc<RefCell<Samples>>, seconds: u64, window: &mut Window) {
     window.on_next_frame(move |window, _| {
@@ -91,54 +106,100 @@ impl Replay {
         let navigate = driver != "output";
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(3)).await;
-            let samples=Rc::new(RefCell::new(Samples::default()));
-            let begin=Instant::now();
-            samples.borrow_mut().start=Some(begin);
-            this.update_in(cx,|_,window,_|frame_loop(samples.clone(),active,window)).unwrap();
-            println!("KANVIBE_GRAPH {}",json!({"phase":"start","driver":driver,"indexedNodes":1000,"availableFeeds":900,"activeSeconds":active,"retentionSeconds":retention}));
-            let keys=["home","right","right","down","down","end","up"];
-            let mut reported=false;
-            let mut tick=0usize;
-            while begin.elapsed()<Duration::from_secs(active+retention){
-                let deadline=begin+Duration::from_millis((tick as u64+1)*50);
-                cx.background_executor().timer(deadline.saturating_duration_since(Instant::now())).await;
+            let samples = Rc::new(RefCell::new(Samples::default()));
+            let before = cx.update(|window, _| window.frame_duration_snapshot()).unwrap();
+            let begin = Instant::now();
+            samples.borrow_mut().start = Some(begin);
+            this.update_in(cx, |_, window, _| frame_loop(samples.clone(), active, window))
+                .unwrap();
+            println!("KANVIBE_GRAPH {}", json!({
+                "phase": "start", "driver": driver, "indexedNodes": 1000, "availableFeeds": 900,
+                "activeSeconds": active, "retentionSeconds": retention
+            }));
+            let keys = ["home", "right", "right", "down", "down", "end", "up"];
+            let mut reported = false;
+            let mut tick = 0usize;
+            while begin.elapsed() < Duration::from_secs(active + retention) {
+                let deadline = begin + Duration::from_millis((tick as u64 + 1) * 50);
+                cx.background_executor()
+                    .timer(deadline.saturating_duration_since(Instant::now())).await;
                 feeds.tick(tick);
-                let entity=this.update(cx, |root, _| root.graph.clone().unwrap()).unwrap();
+                let entity = this.update(cx, |root, _| root.graph.clone().unwrap()).unwrap();
                 cx.update(|window, cx| {
-                    samples.borrow_mut().updates+=10;
-                    if navigate && tick.is_multiple_of(4) {
-                        let input=Instant::now();
-                        entity.read(cx).profile_start_input(input);
-                        window.dispatch_keystroke(Keystroke::parse(keys[tick/4%keys.len()]).unwrap(),cx);
-                        samples.borrow_mut().keys+=1;
-                    }
-                    if let Some((x,y,latency)) = entity.read(cx).profile_take_focus()
-                        && begin.elapsed().as_secs()<active {
+                    samples.borrow_mut().updates += 10;
+                    if let Some((dx, dy, latency)) = entity.read(cx).profile_take_focus()
+                        && begin.elapsed().as_secs() < active
+                    {
                         let mut sample = samples.borrow_mut();
-                        sample.centered += 1;
-                        sample.error = (sample.error.0.max(x), sample.error.1.max(y));
+                        sample.error = (sample.error.0.max(dx), sample.error.1.max(dy));
                         sample.input.push(latency);
                     }
-                    if navigate && tick%10==9{entity.update(cx,|g,cx|g.profile_pan_zoom(tick/10,cx));}
-                    if tick.is_multiple_of(20){let (nodes,layouts,bytes)=entity.read(cx).profile_sample(cx);let mut s=samples.borrow_mut();s.nodes=s.nodes.max(nodes);s.subscriptions=s.subscriptions.max(feeds.active());s.bytes=s.bytes.max(bytes);s.layouts=layouts;s.rss.extend(rss());}
+                    if navigate && tick.is_multiple_of(4) {
+                        entity.read(cx).profile_start_input(Instant::now());
+                        let key = Keystroke::parse(keys[tick / 4 % keys.len()]).unwrap();
+                        window.dispatch_keystroke(key, cx);
+                        samples.borrow_mut().keys += 1;
+                    }
+                    if navigate && tick % 10 == 9 {
+                        entity.update(cx, |graph, cx| graph.profile_pan_zoom(tick / 10, cx));
+                    }
+                    if tick.is_multiple_of(20) {
+                        let (nodes, layouts, bytes) = entity.read(cx).profile_sample(cx);
+                        let mut sample = samples.borrow_mut();
+                        sample.nodes = sample.nodes.max(nodes);
+                        sample.subscriptions = sample.subscriptions.max(feeds.active());
+                        sample.bytes = sample.bytes.max(bytes);
+                        sample.layouts = layouts;
+                        sample.rss.extend(rss());
+                    }
                 }).unwrap();
-                if !reported && begin.elapsed().as_secs()>=active{
-                    let mut s=samples.borrow_mut();
-                    println!("KANVIBE_GRAPH {}",json!({"phase":"active","frames":s.frames.len(),"frameP95us":percentile(&s.frames,0.95),"frameP99us":percentile(&s.frames,0.99),"keys":s.keys,"inputSamples":s.input.len(),"inputP95us":percentile(&s.input,0.95),"inputP99us":percentile(&s.input,0.99),"maxCenterError":s.error,"updates":s.updates,"maxMountedNodes":s.nodes,"maxSubscriptions":s.subscriptions,"maxPreviewBytes":s.bytes,"layoutPasses":s.layouts}));
-                    s.rss.clear();reported=true;
+                if !reported && begin.elapsed().as_secs() >= active {
+                    let after = cx.update(|window, _| window.frame_duration_snapshot()).unwrap();
+                    let durations = json!({
+                        "draw": duration_quantiles!(after.draw_duration_histogram, before.draw_duration_histogram),
+                        "dirtyToPresent": duration_quantiles!(after.dirty_to_present_histogram, before.dirty_to_present_histogram),
+                        "presentInterval": duration_quantiles!(after.present_interval_histogram, before.present_interval_histogram),
+                        "detectedRefreshMicros": after.by_refresh_interval.iter()
+                            .map(|r| r.refresh_interval.map(|d| d.as_micros())).collect::<Vec<_>>()
+                    });
+                    let mut sample = samples.borrow_mut();
+                    println!("KANVIBE_GRAPH {}", json!({
+                        "phase": "active", "framework": durations, "frames": sample.frames.len(),
+                        "frameP95us": percentile(&sample.frames, 0.95),
+                        "frameP99us": percentile(&sample.frames, 0.99),
+                        "keys": sample.keys, "inputSamples": sample.input.len(),
+                        "inputP95us": percentile(&sample.input, 0.95),
+                        "inputP99us": percentile(&sample.input, 0.99),
+                        "maxCenterError": sample.error, "updates": sample.updates,
+                        "maxMountedNodes": sample.nodes, "maxSubscriptions": sample.subscriptions,
+                        "maxPreviewBytes": sample.bytes, "layoutPasses": sample.layouts
+                    }));
+                    sample.rss.clear();
+                    reported = true;
                 }
-                tick+=1;
+                tick += 1;
             }
-            this.update(cx,|root,cx|{root.graph=None;cx.notify();}).unwrap();
+            this.update(cx, |root, cx| { root.graph = None; cx.notify(); }).unwrap();
             cx.background_executor().timer(Duration::from_secs(1)).await;
-            let closed=feeds.active();
-            this.update_in(cx,|root,window,cx|{root.graph=Some(cx.new(|cx|SessionGraph::profile_graph(feeds.clone(),window,cx)));cx.notify();}).unwrap();
+            let closed = feeds.active();
+            let closed_rss = rss();
+            this.update_in(cx, |root, window, cx| {
+                root.graph = Some(cx.new(|cx| SessionGraph::profile_graph(feeds.clone(), window, cx)));
+                cx.notify();
+            }).unwrap();
             cx.background_executor().timer(Duration::from_secs(1)).await;
-            let reopened=feeds.active();
-            this.update(cx,|root,cx|{root.graph=None;cx.notify();}).unwrap();
+            let reopened = feeds.active();
+            let reopened_rss = rss();
+            this.update(cx, |root, cx| { root.graph = None; cx.notify(); }).unwrap();
             cx.background_executor().timer(Duration::from_secs(1)).await;
-            println!("KANVIBE_GRAPH {}",json!({"phase":"retention","rssBytes":samples.borrow().rss,"closedSubscriptions":closed,"reopenedSubscriptions":reopened,"finalSubscriptions":feeds.active()}));
-            cx.update(|_,cx|cx.quit()).unwrap();
+            println!("KANVIBE_GRAPH {}", json!({
+                "phase": "retention", "rssBytes": samples.borrow().rss,
+                "closedSubscriptions": closed, "reopenedSubscriptions": reopened,
+                "finalSubscriptions": feeds.active(), "rssAfterCloseBytes": closed_rss,
+                "rssAfterReopenBytes": reopened_rss, "rssAfterFinalCloseBytes": rss(),
+                "peakMountedNodes": samples.borrow().nodes, "peakPreviewBytes": samples.borrow().bytes
+            }));
+            cx.update(|_, cx| cx.quit()).unwrap();
         }).detach();
         Self { graph: Some(graph) }
     }

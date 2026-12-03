@@ -14,7 +14,7 @@ path = "src/main.rs"
 # 배포 바이너리(TS `app.isPackaged`). 패키지 스크립트(packaging/linux/build-linux.sh, packaging/macos/build-macos.sh)만
 # 켠다. 켜야 설치된 앱의 데이터 디렉터리(`<appData>/KanVibe`)와 hook 포트 9736을 쓴다(desktop_process.rs `AppBuild`)
 packaged = []
-session-graph-profile = []
+session-graph-profile = ["gpui-kit/profiler"]
 
 [[example]]
 name = "session_graph_profile"

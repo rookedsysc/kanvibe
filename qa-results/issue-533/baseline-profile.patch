@@ -1,0 +1,624 @@
+--- a/crates/kanvibe-app/Cargo.toml
++++ b/crates/kanvibe-app/Cargo.toml
+@@ -14,6 +14,11 @@
+ # 배포 바이너리(TS `app.isPackaged`). 패키지 스크립트(packaging/linux/build-linux.sh, packaging/macos/build-macos.sh)만
+ # 켠다. 켜야 설치된 앱의 데이터 디렉터리(`<appData>/KanVibe`)와 hook 포트 9736을 쓴다(desktop_process.rs `AppBuild`)
+ packaged = []
++session-graph-profile = ["gpui-kit/profiler"]
++
++[[example]]
++name = "session_graph_profile"
++required-features = ["session-graph-profile"]
+ 
+ [dependencies]
+ # gpui-kit 0.11.0은 gpui-pre =0.3.14(zed@f126950 스냅샷)와 gpui-component 0.11.0을 함께 고정한다(계획 AD-2)
+--- /dev/null
++++ b/crates/kanvibe-app/examples/session_graph_profile.rs
+@@ -0,0 +1,226 @@
++//! Run with --release --features session-graph-profile. Reports frame cadence at GPUI's
++//! window boundary and key dispatch to the first following frame with the focused card centered.
++use gpui_kit::{
++    AppContext, Context, Entity, IntoElement, Keystroke, ParentElement, Render, Styled, Window,
++    WindowBounds, WindowOptions, div, px, size,
++};
++use kanvibe_app::{
++    assets::KanvibeAssets,
++    components::session_graph::{SessionGraph, profile::Feeds},
++    theme::{ThemeMode, ThemeTokens},
++};
++use serde_json::json;
++use std::{
++    cell::RefCell,
++    rc::Rc,
++    sync::Arc,
++    time::{Duration, Instant},
++};
++
++#[derive(Default)]
++struct Samples {
++    start: Option<Instant>,
++    previous: Option<Instant>,
++    frames: Vec<u64>,
++    input: Vec<u64>,
++    rss: Vec<u64>,
++    nodes: usize,
++    subscriptions: usize,
++    bytes: usize,
++    layouts: usize,
++    updates: usize,
++    keys: usize,
++    error: (f32, f32),
++}
++fn rss() -> Option<u64> {
++    std::fs::read_to_string("/proc/self/status")
++        .ok()?
++        .lines()
++        .find(|line| line.starts_with("VmRSS:"))?
++        .split_whitespace()
++        .nth(1)?
++        .parse::<u64>()
++        .ok()
++        .map(|kb| kb * 1024)
++}
++fn percentile(v: &[u64], q: f64) -> Option<u64> {
++    let mut v = v.to_vec();
++    v.sort_unstable();
++    v.get(((v.len().saturating_sub(1) as f64) * q).ceil() as usize)
++        .copied()
++}
++/// Subtract the warm-up before reporting GPUI's own draw and presentation histograms.
++macro_rules! duration_quantiles {
++    ($after:expr, $before:expr) => {{
++        let mut histogram = $after;
++        histogram.subtract(&$before).expect("monotonic frame histogram");
++        if histogram.is_empty() {
++            json!({"samples": 0})
++        } else {
++            json!({
++                "samples": histogram.len(),
++                "p95us": histogram.value_at_quantile(0.95) / 1000,
++                "p99us": histogram.value_at_quantile(0.99) / 1000
++            })
++        }
++    }};
++}
++fn frame_loop(samples: Rc<RefCell<Samples>>, seconds: u64, window: &mut Window) {
++    window.on_next_frame(move |window, _| {
++        let now = Instant::now();
++        {
++            let mut s = samples.borrow_mut();
++            if s.start
++                .is_none_or(|start| start.elapsed().as_secs() >= seconds)
++            {
++                return;
++            }
++            if let Some(last) = s.previous.replace(now) {
++                s.frames.push(now.duration_since(last).as_micros() as u64);
++            }
++        }
++        frame_loop(samples, seconds, window);
++    });
++}
++struct Replay {
++    graph: Option<Entity<SessionGraph>>,
++}
++impl Render for Replay {
++    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++        div().size_full().children(self.graph.clone())
++    }
++}
++impl Replay {
++    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
++        let feeds = Arc::new(Feeds::default());
++        let graph = cx.new(|cx| SessionGraph::profile_graph(feeds.clone(), window, cx));
++        let active = std::env::var("GRAPH_ACTIVE_SECONDS")
++            .ok()
++            .and_then(|v| v.parse::<u64>().ok())
++            .unwrap_or(60);
++        let retention = std::env::var("GRAPH_RETENTION_SECONDS")
++            .ok()
++            .and_then(|v| v.parse::<u64>().ok())
++            .unwrap_or(300);
++        let driver = std::env::var("GRAPH_DRIVER").unwrap_or_else(|_| "keyboard".into());
++        let navigate = driver != "output";
++        cx.spawn_in(window, async move |this, cx| {
++            cx.background_executor().timer(Duration::from_secs(3)).await;
++            let samples = Rc::new(RefCell::new(Samples::default()));
++            let before = cx.update(|window, _| window.frame_duration_snapshot()).unwrap();
++            let begin = Instant::now();
++            samples.borrow_mut().start = Some(begin);
++            this.update_in(cx, |_, window, _| frame_loop(samples.clone(), active, window))
++                .unwrap();
++            println!("KANVIBE_GRAPH {}", json!({
++                "phase": "start", "driver": driver, "indexedNodes": 1000, "availableFeeds": 900,
++                "activeSeconds": active, "retentionSeconds": retention
++            }));
++            let keys = ["home", "right", "right", "down", "down", "end", "up"];
++            let mut reported = false;
++            let mut tick = 0usize;
++            while begin.elapsed() < Duration::from_secs(active + retention) {
++                let deadline = begin + Duration::from_millis((tick as u64 + 1) * 50);
++                cx.background_executor()
++                    .timer(deadline.saturating_duration_since(Instant::now())).await;
++                feeds.tick(tick);
++                let entity = this.update(cx, |root, _| root.graph.clone().unwrap()).unwrap();
++                cx.update(|window, cx| {
++                    samples.borrow_mut().updates += 10;
++                    if let Some((dx, dy, latency)) = entity.read(cx).profile_take_focus()
++                        && begin.elapsed().as_secs() < active
++                    {
++                        let mut sample = samples.borrow_mut();
++                        sample.error = (sample.error.0.max(dx), sample.error.1.max(dy));
++                        sample.input.push(latency);
++                    }
++                    if navigate && tick.is_multiple_of(4) {
++                        entity.read(cx).profile_start_input(Instant::now());
++                        let key = Keystroke::parse(keys[tick / 4 % keys.len()]).unwrap();
++                        window.dispatch_keystroke(key, cx);
++                        samples.borrow_mut().keys += 1;
++                    }
++                    if navigate && tick % 10 == 9 {
++                        entity.update(cx, |graph, cx| graph.profile_pan_zoom(tick / 10, cx));
++                    }
++                    if tick.is_multiple_of(20) {
++                        let (nodes, layouts, bytes) = entity.read(cx).profile_sample(cx);
++                        let mut sample = samples.borrow_mut();
++                        sample.nodes = sample.nodes.max(nodes);
++                        sample.subscriptions = sample.subscriptions.max(feeds.active());
++                        sample.bytes = sample.bytes.max(bytes);
++                        sample.layouts = layouts;
++                        sample.rss.extend(rss());
++                    }
++                }).unwrap();
++                if !reported && begin.elapsed().as_secs() >= active {
++                    let after = cx.update(|window, _| window.frame_duration_snapshot()).unwrap();
++                    let durations = json!({
++                        "draw": duration_quantiles!(after.draw_duration_histogram, before.draw_duration_histogram),
++                        "dirtyToPresent": duration_quantiles!(after.dirty_to_present_histogram, before.dirty_to_present_histogram),
++                        "presentInterval": duration_quantiles!(after.present_interval_histogram, before.present_interval_histogram),
++                        "detectedRefreshMicros": after.by_refresh_interval.iter()
++                            .map(|r| r.refresh_interval.map(|d| d.as_micros())).collect::<Vec<_>>()
++                    });
++                    let mut sample = samples.borrow_mut();
++                    println!("KANVIBE_GRAPH {}", json!({
++                        "phase": "active", "framework": durations, "frames": sample.frames.len(),
++                        "frameP95us": percentile(&sample.frames, 0.95),
++                        "frameP99us": percentile(&sample.frames, 0.99),
++                        "keys": sample.keys, "inputSamples": sample.input.len(),
++                        "inputP95us": percentile(&sample.input, 0.95),
++                        "inputP99us": percentile(&sample.input, 0.99),
++                        "maxCenterError": sample.error, "updates": sample.updates,
++                        "maxMountedNodes": sample.nodes, "maxSubscriptions": sample.subscriptions,
++                        "maxPreviewBytes": sample.bytes, "layoutPasses": sample.layouts
++                    }));
++                    sample.rss.clear();
++                    reported = true;
++                }
++                tick += 1;
++            }
++            this.update(cx, |root, cx| { root.graph = None; cx.notify(); }).unwrap();
++            cx.background_executor().timer(Duration::from_secs(1)).await;
++            let closed = feeds.active();
++            let closed_rss = rss();
++            this.update_in(cx, |root, window, cx| {
++                root.graph = Some(cx.new(|cx| SessionGraph::profile_graph(feeds.clone(), window, cx)));
++                cx.notify();
++            }).unwrap();
++            cx.background_executor().timer(Duration::from_secs(1)).await;
++            let reopened = feeds.active();
++            let reopened_rss = rss();
++            this.update(cx, |root, cx| { root.graph = None; cx.notify(); }).unwrap();
++            cx.background_executor().timer(Duration::from_secs(1)).await;
++            println!("KANVIBE_GRAPH {}", json!({
++                "phase": "retention", "rssBytes": samples.borrow().rss,
++                "closedSubscriptions": closed, "reopenedSubscriptions": reopened,
++                "finalSubscriptions": feeds.active(), "rssAfterCloseBytes": closed_rss,
++                "rssAfterReopenBytes": reopened_rss, "rssAfterFinalCloseBytes": rss(),
++                "peakMountedNodes": samples.borrow().nodes, "peakPreviewBytes": samples.borrow().bytes
++            }));
++            cx.update(|_, cx| cx.quit()).unwrap();
++        }).detach();
++        Self { graph: Some(graph) }
++    }
++}
++
++fn main() {
++    gpui_kit::application()
++        .with_assets(KanvibeAssets::new())
++        .run(|cx| {
++            gpui_kit::init(cx);
++            cx.set_global(ThemeTokens::for_mode(ThemeMode::Dark));
++            let bounds = WindowBounds::centered(None, size(px(1440.), px(900.)), cx);
++            gpui_kit::open_window(
++                WindowOptions {
++                    window_bounds: Some(bounds),
++                    ..Default::default()
++                },
++                cx,
++                |window, cx| cx.new(|cx| Replay::new(window, cx)),
++            )
++            .unwrap();
++            cx.activate(true);
++        });
++}
+--- a/crates/kanvibe-app/src/components/session_graph/mod.rs
++++ b/crates/kanvibe-app/src/components/session_graph/mod.rs
+@@ -1,5 +1,7 @@
+ mod layout;
+ mod preview;
++#[cfg(feature="session-graph-profile")]
++pub mod profile;
+ 
+ use std::cell::Cell;
+ use std::collections::{HashMap, HashSet};
+@@ -24,7 +26,7 @@
+ use kanvibe_runtime::DesktopRuntime;
+ use kanvibe_services::project::session_graph::{SessionGraphBinding, SessionGraphSnapshot};
+ use layout::{Box2, Layout, Node, NodeId};
+-use preview::{BranchUpdate, PanePreview};
++use preview::{BranchUpdate, PanePreview,PreviewSource};
+ 
+ #[derive(Clone)]
+ pub struct OpenSessionPane {
+@@ -53,6 +55,9 @@
+ pub struct SessionGraph {
+     locale: Locale,
+     runtime: Option<Arc<DesktopRuntime>>,
++    preview_source:Option<PreviewSource>,
++    #[cfg(feature="session-graph-profile")]
++    profile_counts:(usize,usize),
+     source: SessionGraphSnapshot,
+     ready: bool,
+     error: bool,
+@@ -177,6 +182,9 @@
+             sort_keys,
+             _sort_subscription: sort_subscription,
+             locale,
++            preview_source:runtime.clone().map(PreviewSource::Desktop),
++            #[cfg(feature="session-graph-profile")]
++            profile_counts:(0,0),
+             runtime,
+             source: Default::default(),
+             ready: false,
+@@ -225,12 +233,12 @@
+         binding: &SessionGraphBinding,
+         cx: &mut Context<Self>,
+     ) -> Option<Entity<PanePreview>> {
+-        let runtime = self.runtime.clone()?;
++        let source = self.preview_source.clone()?;
+         let key = node.id.clone();
+         let zoom = self.zoom;
+         let (entity, _) = self.previews.entry(key.clone()).or_insert_with(|| {
+             let preview =
+-                cx.new(|cx| PanePreview::new(binding.clone(), self.locale, runtime, zoom, cx));
++                cx.new(|cx| PanePreview::new(binding.clone(), self.locale, source, zoom, cx));
+             let sub = cx.subscribe(&preview, move |this, _, branch: &BranchUpdate, cx| {
+                 let changed = this.branches.get(&key).is_none_or(|previous| {
+                     previous.launch != branch.launch
+@@ -453,6 +461,7 @@
+         let labels = Translator::new(self.locale, "taskDetail");
+         let origin = self.origin.clone();
+         let view = cx.entity().downgrade();
++        #[cfg(feature="session-graph-profile")] let geometry_changed=self.layout.is_none();
+         let layout = self.scene();
+         let z = self.zoom;
+         let (dx, dy) = self.offset;
+@@ -493,6 +502,7 @@
+             }
+         }
+         self.previews.retain(|k, _| mounted.contains(k));
++        #[cfg(feature="session-graph-profile")]{self.profile_counts.0=mounted.len();self.profile_counts.1+=usize::from(geometry_changed);}
+         let overlay = canvas(
+             move |bounds, window, cx| {
+                 let size = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+--- a/crates/kanvibe-app/src/components/session_graph/preview.rs
++++ b/crates/kanvibe-app/src/components/session_graph/preview.rs
+@@ -19,7 +19,7 @@
+ use kanvibe_runtime::DesktopRuntime;
+ use kanvibe_services::project::session_graph::SessionGraphBinding;
+ use kanvibe_terminal::pane_chat::subscription::{
+-    PaneChatSubscriberOwner, PaneChatSubscriptionRequest,
++    PaneChatPushSender, PaneChatSubscriberOwner, PaneChatSubscriptionRequest,
+ };
+ 
+ use crate::theme::ThemeTokens;
+@@ -176,10 +176,50 @@
+     pub activity: Option<PaneChatAgentActivity>,
+ }
+ 
++#[derive(Clone)]
++pub(super) enum PreviewSource {
++    Desktop(Arc<DesktopRuntime>),
++    #[cfg(feature = "session-graph-profile")]
++    Fixture(Arc<super::profile::Feeds>),
++}
++
++impl PreviewSource {
++    fn runtime(&self) -> Option<&Arc<DesktopRuntime>> {
++        match self {
++            Self::Desktop(runtime) => Some(runtime),
++            #[cfg(feature = "session-graph-profile")]
++            Self::Fixture(_) => None,
++        }
++    }
++    fn subscribe(
++        &self,
++        owner: PaneChatSubscriberOwner,
++        request: PaneChatSubscriptionRequest,
++        listener: PaneChatPushSender,
++    ) {
++        match self {
++            Self::Desktop(runtime) => {
++                runtime
++                    .pane_chat()
++                    .set_pane_chat_subscriptions(owner, &[request], listener);
++            }
++            #[cfg(feature = "session-graph-profile")]
++            Self::Fixture(feeds) => feeds.subscribe(owner, request.target.pane_id, listener),
++        }
++    }
++    fn unsubscribe(&self, owner: PaneChatSubscriberOwner) {
++        match self {
++            Self::Desktop(runtime) => runtime.pane_chat().clear_pane_chat_subscriptions(owner),
++            #[cfg(feature = "session-graph-profile")]
++            Self::Fixture(feeds) => feeds.unsubscribe(owner),
++        }
++    }
++}
++
+ pub(super) struct PanePreview {
+     binding: SessionGraphBinding,
+     locale: Locale,
+-    runtime: Arc<DesktopRuntime>,
++    source: PreviewSource,
+     owner: PaneChatSubscriberOwner,
+     tail: Tail,
+     zoom: f32,
+@@ -194,9 +234,7 @@
+ 
+ impl Drop for PanePreview {
+     fn drop(&mut self) {
+-        self.runtime
+-            .pane_chat()
+-            .clear_pane_chat_subscriptions(self.owner);
++        self.source.unsubscribe(self.owner);
+     }
+ }
+ 
+@@ -204,14 +242,14 @@
+     pub fn new(
+         binding: SessionGraphBinding,
+         locale: Locale,
+-        runtime: Arc<DesktopRuntime>,
++        source: PreviewSource,
+         zoom: f32,
+         cx: &mut Context<Self>,
+     ) -> Self {
+         let mut this = Self {
+             binding,
+             locale,
+-            runtime,
++            source,
+             zoom,
+             owner: PaneChatSubscriberOwner(NEXT_GRAPH_OWNER.fetch_add(1, Ordering::Relaxed)),
+             tail: Tail::default(),
+@@ -221,7 +259,28 @@
+             children: Task::ready(()),
+             graph: None,
+         };
+-        this.load_snapshot(cx);
++        match &this.source {
++            PreviewSource::Desktop(_) => this.load_snapshot(cx),
++            #[cfg(feature = "session-graph-profile")]
++            PreviewSource::Fixture(feeds) => {
++                let pane = this.binding.pane.pane_id.as_deref().expect("profile pane");
++                let seq = feeds.sequence(pane);
++                this.tail = Tail {
++                    launch: Some(format!("launch-{pane}")),
++                    epoch: Some(pane.to_string()),
++                    activity: Some(PaneChatAgentActivity::Working),
++                    screen: format!("command output {seq}"),
++                    ..Default::default()
++                };
++                this.subscribe(
++                    Some(PaneChatCursor {
++                        epoch: pane.to_string(),
++                        seq,
++                    }),
++                    cx,
++                );
++            }
++        }
+         this
+     }
+     pub fn zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
+@@ -230,6 +289,10 @@
+             cx.notify();
+         }
+     }
++    #[cfg(feature = "session-graph-profile")]
++    pub fn retained_bytes(&self) -> usize {
++        self.tail.screen.len() + self.tail.rows.values().map(String::len).sum::<usize>()
++    }
+     pub fn binding(&self) -> &SessionGraphBinding {
+         &self.binding
+     }
+@@ -245,7 +308,9 @@
+             return;
+         }
+         self.refreshing = true;
+-        let runtime = self.runtime.clone();
++        let Some(runtime) = self.source.runtime().cloned() else {
++            return;
++        };
+         let binding = self.binding.clone();
+         let read = cx.background_spawn(async move {
+             let snap = runtime
+@@ -284,9 +349,9 @@
+         let output = mailbox.clone();
+         let sender = Mutex::new(sender);
+         let provider = self.binding.pane.provider;
+-        self.runtime.pane_chat().set_pane_chat_subscriptions(
++        self.source.subscribe(
+             self.owner,
+-            &[PaneChatSubscriptionRequest {
++            PaneChatSubscriptionRequest {
+                 target: PaneChatSubscriptionTarget {
+                     task_id: self.binding.task_id.clone(),
+                     pane_id,
+@@ -294,7 +359,7 @@
+                     should_include_screen: true,
+                 },
+                 cursor,
+-            }],
++            },
+             Arc::new(move |event| {
+                 output.lock().expect("graph preview").apply(event, provider);
+                 let _ = sender.lock().expect("graph signal").try_send(());
+@@ -351,7 +416,9 @@
+             if self.tail.launch.is_some()
+                 && let Some(session) = self.tail.session.clone()
+             {
+-                let runtime = self.runtime.clone();
++                let Some(runtime) = self.source.runtime().cloned() else {
++                    return;
++                };
+                 let binding = self.binding.clone();
+                 let launch = self.tail.launch.clone();
+                 self.children = cx.spawn(async move |view, cx| {
+--- /dev/null
++++ b/crates/kanvibe-app/src/components/session_graph/profile.rs
+@@ -0,0 +1,133 @@
++//! Feed boundary and counters for the opt-in native session graph profiler.
++use std::{
++    collections::{BTreeSet, HashMap},
++    sync::{Arc, Mutex},
++};
++
++use super::{SessionGraph, preview::PreviewSource};
++use gpui_kit::{Context, Window};
++use kanvibe_ai::{
++    pane_chat::{snapshot::PaneChatPushEvent, timeline::PaneChatTimelineRow},
++    types::{AggregatedAiMessage, AiMessageRole},
++};
++use kanvibe_domain::i18n::Locale;
++use kanvibe_services::project::session_graph::SessionGraphSnapshot;
++use kanvibe_terminal::pane_chat::subscription::{PaneChatPushSender, PaneChatSubscriberOwner};
++use serde_json::json;
++
++type Listeners = HashMap<PaneChatSubscriberOwner, (usize, PaneChatPushSender)>;
++
++pub struct Feeds {
++    listeners: Mutex<Listeners>,
++    sequences: Mutex<Vec<u64>>,
++}
++impl Default for Feeds {
++    fn default() -> Self {
++        Self {
++            listeners: Default::default(),
++            sequences: Mutex::new(vec![0; 900]),
++        }
++    }
++}
++impl Feeds {
++    pub(super) fn sequence(&self, pane: &str) -> u64 {
++        self.sequences.lock().unwrap()[pane[1..].parse::<usize>().unwrap()]
++    }
++    pub(super) fn subscribe(
++        &self,
++        owner: PaneChatSubscriberOwner,
++        pane: String,
++        send: PaneChatPushSender,
++    ) {
++        self.listeners
++            .lock()
++            .unwrap()
++            .insert(owner, (pane[1..].parse().unwrap(), send));
++    }
++    pub(super) fn unsubscribe(&self, owner: PaneChatSubscriberOwner) {
++        self.listeners.lock().unwrap().remove(&owner);
++    }
++    pub fn active(&self) -> usize {
++        self.listeners.lock().unwrap().len()
++    }
++    /// Ten sources advance at 20 Hz, even when a subset is outside the viewport.
++    pub fn tick(&self, n: usize) {
++        let listeners = self.listeners.lock().unwrap();
++        let mut targets: BTreeSet<_> = listeners
++            .values()
++            .map(|(i, _)| *i)
++            .collect::<BTreeSet<_>>()
++            .into_iter()
++            .take(10)
++            .collect();
++        for i in 0..10 {
++            if targets.len() == 10 {
++                break;
++            }
++            targets.insert((10 * (n / 20) + i) % 900);
++        }
++        let mut seq = self.sequences.lock().unwrap();
++        for i in targets {
++            seq[i] += 1;
++            let pane = format!("%{i}");
++            let event = PaneChatPushEvent::Rows {
++                task_id: format!("t{}", i / 10),
++                pane_id: pane.clone(),
++                epoch: pane,
++                rows: vec![PaneChatTimelineRow {
++                    seq: seq[i],
++                    message: AggregatedAiMessage::plain(
++                        AiMessageRole::Assistant,
++                        None,
++                        &format!("updated sample {}", seq[i]),
++                    ),
++                }],
++            };
++            for (_, sink) in listeners.values().filter(|(target, _)| *target == i) {
++                sink(event.clone());
++            }
++        }
++    }
++}
++
++fn fixture() -> SessionGraphSnapshot {
++    let projects=(0..10).map(|p|json!({"id":format!("p{p}"),"name":format!("Project {p}"),"repoPath":format!("/fixture/p{p}"),"defaultBranch":"main","isWorktree":false,"createdAt":""})).collect::<Vec<_>>();
++    let tasks=(0..90).map(|t|json!({"id":format!("t{t}"),"title":format!("Task {t}"),"projectId":format!("p{}",t/9),"status":"progress","createdAt":"","updatedAt":""})).collect::<Vec<_>>();
++    let bindings=(0..900).map(|i|json!({"taskId":format!("t{}",i/10),"projectId":format!("p{}",i/90),"pane":{"provider":"codex","paneId":format!("%{i}"),"sessionName":format!("t{}",i/10),"windowId":format!("@{}",i/2),"windowName":format!("Codex {i}"),"worktreePath":format!("/fixture/{}",i/10)}})).collect::<Vec<_>>();
++    serde_json::from_value(json!({"projects":projects,"tasks":tasks,"bindings":bindings}))
++        .expect("profile fixture")
++}
++
++impl SessionGraph {
++    pub fn profile_graph(source: Arc<Feeds>, window: &mut Window, cx: &mut Context<Self>) -> Self {
++        let mut graph = Self::new(Locale::Ko, window, cx);
++        graph.preview_source = Some(PreviewSource::Fixture(source));
++        graph.source = fixture();
++        graph.ready = true;
++        graph.focus.focus(window, cx);
++        graph
++    }
++    pub fn profile_sample(&self, cx: &gpui_kit::App) -> (usize, usize, usize) {
++        (
++            self.profile_counts.0,
++            self.profile_counts.1,
++            self.previews
++                .values()
++                .map(|(p, _)| p.read(cx).retained_bytes())
++                .sum(),
++        )
++    }
++    pub fn profile_pan_zoom(&mut self, tick: usize, cx: &mut Context<Self>) {
++        let d = if tick.is_multiple_of(2) { 1. } else { -1. };
++
++        self.offset.0 += 5. * d;
++        self.offset.1 += 3. * d;
++        self.scale_at(
++            self.zoom * (1. + d * 0.04),
++            (self.view_size.0 / 2., self.view_size.1 / 2.),
++        );
++        cx.notify();
++    }
++    pub fn profile_start_input(&self, _: std::time::Instant) {}
++    pub fn profile_take_focus(&self) -> Option<(f32, f32, u64)> { None }
++}
