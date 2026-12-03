@@ -1,0 +1,111 @@
+{
+  "originalInputSource": "com.apple.keylayout.US",
+  "permissions": "eventPosting=true capture=true accessibility=true",
+  "tests": [
+    {
+      "route": "board",
+      "source": "com.apple.keylayout.US",
+      "status": "closed",
+      "activeInputSource": "com.apple.keylayout.US",
+      "windowMenu": {
+        "status": "inspected",
+        "value": "W, 1"
+      },
+      "menuScreenCapture": true,
+      "secondWindowCapture": true,
+      "multiWindowStatus": "preserved original window",
+      "beforeWindowIDs": [
+        "23"
+      ],
+      "beforeCapture": true,
+      "afterWindowIDs": [],
+      "terminalPanesPreserved": true
+    },
+    {
+      "route": "terminal",
+      "source": "com.apple.keylayout.US",
+      "status": "closed",
+      "activeInputSource": "com.apple.keylayout.US",
+      "windowMenu": {
+        "status": "inspected",
+        "value": "W, 1"
+      },
+      "beforeWindowIDs": [
+        "38"
+      ],
+      "beforeCapture": true,
+      "afterWindowIDs": [],
+      "terminalPanesPreserved": true
+    },
+    {
+      "route": "board",
+      "source": "com.apple.inputmethod.Korean.2SetKorean",
+      "status": "closed",
+      "activeInputSource": "com.apple.inputmethod.Korean.2SetKorean",
+      "windowMenu": {
+        "status": "inspected",
+        "value": "W, 1"
+      },
+      "menuScreenCapture": true,
+      "secondWindowCapture": true,
+      "multiWindowStatus": "preserved original window",
+      "beforeWindowIDs": [
+        "46"
+      ],
+      "beforeCapture": true,
+      "afterWindowIDs": [],
+      "terminalPanesPreserved": true
+    },
+    {
+      "route": "terminal",
+      "source": "com.apple.inputmethod.Korean.2SetKorean",
+      "status": "closed",
+      "activeInputSource": "com.apple.inputmethod.Korean.2SetKorean",
+      "windowMenu": {
+        "status": "inspected",
+        "value": "W, 1"
+      },
+      "beforeWindowIDs": [
+        "58"
+      ],
+      "beforeCapture": true,
+      "afterWindowIDs": [],
+      "terminalPanesPreserved": true
+    }
+  ],
+  "returnBinding": {
+    "status": "passed",
+    "initial": {
+      "sameItem": true,
+      "modifiers": 2,
+      "glyph": 11,
+      "codes": [
+        13
+      ]
+    },
+    "recording": {
+      "codes": [],
+      "modifiers": 8,
+      "glyph": -1,
+      "sameItem": true
+    },
+    "recordingCapture": true,
+    "restored": {
+      "sameItem": true,
+      "modifiers": 2,
+      "glyph": 11,
+      "codes": [
+        13
+      ]
+    },
+    "beforeWindowIDs": [
+      "72",
+      "65"
+    ],
+    "beforeCapture": true,
+    "afterWindowIDs": [
+      "65"
+    ],
+    "afterCapture": true
+  }
+}
