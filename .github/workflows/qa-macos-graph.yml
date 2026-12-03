@@ -1,0 +1,37 @@
+name: QA macOS native session graph
+on:
+  push:
+    branches: [qa-build/issue-533-macos-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: qa-macos-session-graph-533
+  cancel-in-progress: true
+jobs:
+  measure:
+    runs-on: macos-15
+    timeout-minutes: 100
+    env:
+      CARGO_BUILD_JOBS: 3
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify measured product and toolchain
+        run: |
+          git diff --exit-code badc8c5c965c370cc1c54f9ecab1a482e76d0835 HEAD -- crates Cargo.toml Cargo.lock packaging
+          rustup update stable --no-self-update
+          rustup default stable
+      - name: Build the existing release benchmark
+        run: cargo build --locked --release -p kanvibe-app --features session-graph-profile --example session_graph_profile
+      - name: Run 60 seconds of concurrent output and navigation, then a five-minute retention test
+        run: python3 qa/mac-graph-native/measure.py
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: macos-graph-native
+          path: ${{ runner.temp }}/graph-evidence/
+          retention-days: 5
