@@ -17,7 +17,7 @@ use kanvibe_services::kanban::TasksByStatus;
 
 use super::BoardView;
 use super::board_model::{ProjectCatalog, column, root_priorities};
-use super::column::status_label;
+use super::column::{status_dot_color, status_label};
 use super::header::{HeaderLabels, qa_button_layer, qa_text_layer};
 use super::task_filters::{
     BoardSortContext, TaskKindFilter, build_project_filter_set, matches_project_filter,
