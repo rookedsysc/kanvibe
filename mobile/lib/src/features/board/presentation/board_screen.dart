@@ -265,6 +265,9 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
   Widget build(BuildContext context) {
     final board = ref.watch(boardProvider);
     final destination = ref.watch(boardDestinationProvider);
+    final compactList =
+        destination == BoardDestination.list &&
+        MediaQuery.sizeOf(context).width < AppSizes.tabletBreakpoint;
     final paneCount = ref.watch(runningAiPanesProvider).value?.length;
     final filteredBoard = ref.watch(filteredBoardProvider);
     final connection = ref
@@ -384,24 +387,26 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
           ),
           const NotificationCenterButton(),
           const HeaderUsageIndicators(),
-          TextButton.icon(
-            onPressed: () => ref
-                .read(boardDestinationProvider.notifier)
-                .select(BoardDestination.sessions),
-            icon: const Icon(Icons.monitor_heart_outlined, size: 15),
-            label: Text(paneCount?.toString() ?? '—'),
-            style: TextButton.styleFrom(
-              minimumSize: const Size(40, 40),
-              padding: EdgeInsets.zero,
+          if (!compactList)
+            TextButton.icon(
+              onPressed: () => ref
+                  .read(boardDestinationProvider.notifier)
+                  .select(BoardDestination.sessions),
+              icon: const Icon(Icons.monitor_heart_outlined, size: 15),
+              label: Text(paneCount?.toString() ?? '—'),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(40, 40),
+                padding: EdgeInsets.zero,
+              ),
             ),
-          ),
-          IconButton(
-            tooltip: context.tr('새 태스크'),
-            onPressed: board.value == null
-                ? null
-                : () => _createTask(context, board.requireValue),
-            icon: const Icon(Icons.add, size: 20),
-          ),
+          if (!compactList)
+            IconButton(
+              tooltip: context.tr('새 태스크'),
+              onPressed: board.value == null
+                  ? null
+                  : () => _createTask(context, board.requireValue),
+              icon: const Icon(Icons.add, size: 20),
+            ),
         ],
       ),
       drawer: Drawer(

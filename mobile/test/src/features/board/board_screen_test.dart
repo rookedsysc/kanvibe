@@ -155,6 +155,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('nav-list')));
     await tester.pumpAndSettle();
+    final listTitle = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text('리스트'),
+    );
+    expect(tester.getSize(listTitle).width, greaterThanOrEqualTo(40));
+    expect(find.byTooltip('새 태스크'), findsNothing);
     await tester.tap(find.byTooltip('전체 태스크 검색'));
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsOneWidget);
