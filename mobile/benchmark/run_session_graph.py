@@ -13,6 +13,14 @@ MARKER = "KANVIBE_GRAPH "
 KEYS = [122, 22, 22, 20, 20, 123, 19]  # Home, right ×2, down ×2, End, up.
 
 
+def missing_focus_measurement(row):
+    if row["phase"] == "start" and row.get("keyboardTarget") is not True:
+        return "The candidate graph did not acquire a keyboard target."
+    if row["phase"] == "active" and not row.get("focusSamples", 0):
+        return "No key was matched to a visible focus frame in the candidate."
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
@@ -21,6 +29,10 @@ def main():
     parser.add_argument("--active-seconds", type=int, default=60)
     parser.add_argument("--retention-seconds", type=int, default=300)
     parser.add_argument("--driver", choices=["android", "output"], default="android")
+    parser.add_argument(
+        "--baseline-without-keyboard-navigation", action="store_true",
+        help="Allow recording a historical baseline that cannot display keyboard focus.",
+    )
     args = parser.parse_args()
     if args.active_seconds < 1 or args.retention_seconds < 0:
         parser.error("Use a positive active duration and a nonnegative retention duration.")
@@ -70,6 +82,14 @@ def main():
         except (OSError, subprocess.SubprocessError) as error:
             input_errors.append(str(error))
 
+    def save(rows, status, reason=None):
+        result = {"device": device, "options": options, "status": status,
+                  "keysSent": len(keys_sent), "phases": rows}
+        if reason:
+            result["reason"] = reason
+        args.output.write_text(json.dumps(result, indent=2) + "\n")
+
+    require_focus = args.driver == "android" and not args.baseline_without_keyboard_navigation
     worker = None
     started = False
     expected_rss = None
@@ -80,6 +100,11 @@ def main():
             rows = [json.loads(line.split(MARKER, 1)[1]) for line in log.splitlines()
                     if MARKER in line]
             for row in rows:
+                if require_focus and (reason := missing_focus_measurement(row)):
+                    stop.set()
+                    save(rows, "unmeasured", reason)
+                    adb("shell", "am", "force-stop", PACKAGE)
+                    raise RuntimeError(f"{reason} Diagnostic saved to {args.output}")
                 if row["phase"] == "start" and not started:
                     if any(row.get(key) != value for key, value in options.items()):
                         raise RuntimeError(f"Profile configuration did not apply: {row}")
@@ -94,9 +119,7 @@ def main():
             if expected_rss is not None and expected_rss == received_rss:
                 if input_errors:
                     raise RuntimeError(input_errors[0])
-                args.output.write_text(json.dumps({"device": device, "options": options,
-                                                   "keysSent": len(keys_sent), "phases": rows},
-                                                  indent=2) + "\n")
+                save(rows, "complete")
                 return
             time.sleep(0.5)
         raise TimeoutError("The profile did not report all phases and RSS samples.")

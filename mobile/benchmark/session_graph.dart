@@ -222,12 +222,13 @@ class _Replay {
 
   Iterable<Element> get elements => tree(WidgetsBinding.instance.rootElement!);
   FocusNode? graphFocus() {
-    return elements
-        .map((e) => e.widget)
-        .whereType<Focus>()
-        .where((w) => w.child is InteractiveViewer && w.onKeyEvent != null)
-        .firstOrNull
-        ?.focusNode;
+    final viewport = elements
+        .where((e) => e.widget is InteractiveViewer)
+        .firstOrNull;
+    if (viewport == null) return null;
+    // Follow Flutter's actual focus ancestry. Debug labels are stripped in profile builds.
+    final node = Focus.maybeOf(viewport, createDependency: false);
+    return node?.onKeyEvent == null ? null : node;
   }
 
   void sendKey(LogicalKeyboardKey logical, PhysicalKeyboardKey physical) {

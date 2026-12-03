@@ -58,7 +58,7 @@ python3 benchmark/run_session_graph.py --serial emulator-5582 \
   --apk build/app/outputs/flutter-apk/app-profile.apk --output candidate.json
 ```
 
-`--driver output`은 키·포인터 주입을 끈다. Rust는 앱 패키지의 opt-in 예제를 사용한다.
+키보드 후보 실행은 시작할 때 그래프 포커스 대상을 확인하며 활성 구간에서 키→래스터 매칭을 요구한다. 실패하면 원본 진단을 `status: unmeasured`로 저장하고 0이 아닌 코드로 종료한다. 키 탐색 도입 전 기준으로 비교할 때만 `--baseline-without-keyboard-navigation`을 추가한다. `--driver output`은 키·포인터 주입을 끈다. Rust는 앱 패키지의 opt-in 예제를 사용한다.
 
 ```sh
 cargo run --release -p kanvibe-app --features session-graph-profile \
