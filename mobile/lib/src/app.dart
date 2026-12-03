@@ -197,7 +197,7 @@ class _KanvibeMobileAppState extends ConsumerState<KanvibeMobileApp>
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: const _ConnectionHome(),
+      routes: {'/': (_) => const _ConnectionHome()},
     );
   }
 }

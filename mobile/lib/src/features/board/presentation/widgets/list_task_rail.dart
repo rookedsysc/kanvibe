@@ -84,8 +84,12 @@ class ListTaskRail extends StatelessWidget {
               const SizedBox(height: 6),
               Row(
                 children: [
-                  const BoardStatusFilter(compact: true),
-                  const Spacer(),
+                  const Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: BoardStatusFilter(compact: true),
+                    ),
+                  ),
                   sortButton,
                 ],
               ),
