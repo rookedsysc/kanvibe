@@ -81,7 +81,7 @@ void main() {
     expect(find.text('Review'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('nav-list')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('작업 상태'));
+    await tester.tap(find.byKey(const ValueKey('status-picker-trigger')));
     await tester.pumpAndSettle();
     expect(
       tester.getRect(find.byKey(const ValueKey('status-filter-todo'))),
