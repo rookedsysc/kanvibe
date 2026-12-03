@@ -1,3 +1,5 @@
+import 'package:kanvibe_mobile/src/features/board/presentation/task_quick_search_screen.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -50,6 +52,11 @@ void main() {
     expect(find.byType(Dialog), findsOneWidget);
     expect(find.text('빠른 검색'), findsOneWidget);
     expect(tester.testTextInput.isVisible, isFalse);
+    final searchDialog = find.byType(TaskQuickSearchScreen);
+    expect(
+      tester.getSize(searchDialog).height,
+      closeTo(178.5 + size.height * .53, 1),
+    );
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);

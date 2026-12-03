@@ -132,10 +132,13 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
     final task = await showDialog<BoardTask>(
       context: context,
       requestFocus: false,
-      builder: (_) => const ShellDialog(
-        maxWidth: 620,
-        maxHeight: 626,
-        child: TaskQuickSearchScreen(),
+      builder: (_) => LayoutBuilder(
+        builder: (context, viewport) => ShellDialog(
+          maxWidth: 620,
+          // Keep header and search field legible while the results use 53% of the usable viewport.
+          maxHeight: 178.5 + viewport.maxHeight * .53,
+          child: const TaskQuickSearchScreen(),
+        ),
       ),
     );
     if (mounted && task != null) _openTask(task);
