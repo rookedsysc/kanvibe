@@ -88,8 +88,9 @@ class BoardSnapshot {
 
   BoardSnapshot filterByProjectIds(Set<String>? selectedIds) {
     if (selectedIds == null) return this;
-    if (selectedIds.isEmpty)
+    if (selectedIds.isEmpty) {
       return withTasks({for (final status in tasksByStatus.keys) status: []});
+    }
     final selectedProjects = creatableProjects
         .where((project) => selectedIds.contains(project.id))
         .toList();
