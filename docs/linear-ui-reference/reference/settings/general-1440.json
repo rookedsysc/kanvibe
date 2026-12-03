@@ -1,0 +1,11 @@
+{
+  "title": "General preferences",
+  "selector": ".settingsLayout",
+  "route": "#settings/general",
+  "box": {
+    "x": 209,
+    "y": 42,
+    "width": 1231,
+    "height": 858
+  }
+}

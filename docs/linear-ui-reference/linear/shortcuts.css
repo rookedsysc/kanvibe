@@ -1,0 +1,145 @@
+.keySettings {
+  max-width: 820px;
+}
+.keyTools,
+.keyLinks,
+.keyActions,
+.keyRecord,
+.keyRow,
+.shortcutChoices {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.keyTools {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.keyTools .searchbox {
+  flex: 1 1 190px;
+  min-width: 0;
+  margin: 0;
+}
+.keyHelp,
+.keyContext small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.keyLinks {
+  flex-wrap: wrap;
+  margin: 12px 0 22px;
+}
+.keyGroup {
+  margin: 0 0 22px;
+}
+.keyGroup h2 {
+  margin: 0;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--edge);
+  font-size: 13px;
+  color: var(--second);
+}
+.keyRow {
+  min-height: 45px;
+  justify-content: space-between;
+  padding: 6px 2px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.keyRecord,
+.keyUndo {
+  min-height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 3px 7px;
+  color: var(--second);
+  background: var(--card);
+}
+.keyRecord:hover,
+.keyUndo:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.keyRecord kbd,
+.keyContext kbd {
+  white-space: normal;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.keyRecord kbd {
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  font: 12px var(--mono);
+}
+.keyActions {
+  flex-shrink: 0;
+}
+.keyContext small {
+  display: block;
+}
+.keyRecorder {
+  text-align: center;
+}
+.keyCaptured {
+  display: block;
+  margin: 20px auto 14px;
+  font: 600 21px var(--mono);
+  color: var(--accent);
+}
+.keyNotice {
+  min-height: 22px;
+  color: var(--orange);
+}
+.shortcutChoices {
+  align-items: stretch;
+  flex-direction: column;
+}
+#keyBoardRows {
+  max-height: 48dvh;
+  overflow: auto;
+}
+#keyBoardRows button {
+  width: 100%;
+  justify-content: space-between;
+}
+@media (max-width:480px) {
+  .keyRow {
+    font-size: 12px;
+  }
+  .keyActions {
+    gap: 3px;
+  }
+  .keyContext kbd {
+    max-width: 48%;
+  }
+  .keyRecord {
+    gap: 4px;
+  }
+}
+.keyTouch {
+  text-align: left;
+  border-top: 1px solid var(--border);
+  padding: 12px 0;
+  margin: 12px 0;
+}
+.keyTouch summary {
+  cursor: pointer;
+  color: var(--second);
+}
+.touchModifiers,
+.touchKey {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 10px 0;
+}
+.touchModifiers label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.shortcutChoices [aria-pressed="true"] {
+  color: var(--accent); border-color: var(--accent); background: var(--tint);
+}

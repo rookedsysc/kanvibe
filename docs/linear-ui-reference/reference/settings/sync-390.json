@@ -1,0 +1,11 @@
+{
+  "title": "Sync review",
+  "selector": ".content",
+  "route": "#sync-review",
+  "box": {
+    "x": 0,
+    "y": 117.390625,
+    "width": 390,
+    "height": 470
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "title": "Desktop connections",
+  "selector": ".content",
+  "route": "#desktops",
+  "box": {
+    "x": 0,
+    "y": 117.390625,
+    "width": 390,
+    "height": 291.59375
+  }
+}

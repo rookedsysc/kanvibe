@@ -1,0 +1,11 @@
+{
+  "title": "Editable overview and memo",
+  "selector": ".taskMemo",
+  "route": "#task/128/overview",
+  "box": {
+    "x": 239,
+    "y": 290.390625,
+    "width": 683.390625,
+    "height": 195.46875
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "title": "Task cards and columns",
+  "selector": ".kanbanCard",
+  "route": "#board",
+  "box": {
+    "x": 13,
+    "y": 139,
+    "width": 171,
+    "height": 214.25
+  }
+}

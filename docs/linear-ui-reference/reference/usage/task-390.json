@@ -1,0 +1,11 @@
+{
+  "title": "Usage inside the task dock",
+  "selector": ".provider-usage",
+  "route": "#task/128/usage",
+  "box": {
+    "x": 12,
+    "y": 124,
+    "width": 366,
+    "height": 451
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "title": "Account connection entry",
+  "selector": ".content",
+  "route": "#login/Claude",
+  "box": {
+    "x": 209,
+    "y": 136.140625,
+    "width": 950,
+    "height": 212.5
+  }
+}

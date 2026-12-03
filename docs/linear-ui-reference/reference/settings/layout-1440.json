@@ -1,0 +1,11 @@
+{
+  "title": "Pane layout editor",
+  "selector": ".layoutPreview",
+  "route": "#settings/layout",
+  "box": {
+    "x": 427,
+    "y": 267,
+    "width": 918,
+    "height": 70
+  }
+}

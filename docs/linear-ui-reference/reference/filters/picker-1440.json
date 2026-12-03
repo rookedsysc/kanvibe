@@ -1,0 +1,11 @@
+{
+  "title": "Status multiselect",
+  "selector": "[data-filter-value]",
+  "route": "#workspace/128/terminal",
+  "box": {
+    "x": 223,
+    "y": 152.5,
+    "width": 174,
+    "height": 34
+  }
+}

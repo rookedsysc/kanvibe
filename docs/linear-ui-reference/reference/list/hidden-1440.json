@@ -1,0 +1,11 @@
+{
+  "title": "Desktop folded rail and mobile task detail",
+  "selector": ".worklistToggle",
+  "route": "#workspace/128/overview",
+  "box": {
+    "x": 298,
+    "y": 6.5,
+    "width": 28,
+    "height": 28
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "title": "Subagent preview",
+  "selector": ".sbChild",
+  "route": "#sessions",
+  "box": {
+    "x": 680.140625,
+    "y": 423.5546875,
+    "width": 288.71875,
+    "height": 107.390625
+  }
+}

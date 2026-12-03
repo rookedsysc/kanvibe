@@ -1,0 +1,11 @@
+{
+  "title": "Expanded tool result",
+  "selector": ".lc-tool",
+  "route": "#task/128/terminal",
+  "box": {
+    "x": 22,
+    "y": 477.234375,
+    "width": 352,
+    "height": 296.265625
+  }
+}

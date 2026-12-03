@@ -1,0 +1,11 @@
+{
+  "title": "Create a task",
+  "selector": "#dialog",
+  "route": "#board",
+  "box": {
+    "x": 17,
+    "y": 93.25,
+    "width": 356,
+    "height": 657.5
+  }
+}

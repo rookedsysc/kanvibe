@@ -1,0 +1,11 @@
+{
+  "title": "Task-scoped hierarchy",
+  "selector": ".sessionBoard",
+  "route": "#task/128/sessions",
+  "box": {
+    "x": 239,
+    "y": 106,
+    "width": 1171,
+    "height": 744
+  }
+}

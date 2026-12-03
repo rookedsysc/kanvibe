@@ -1,0 +1,11 @@
+{
+  "title": "Two sort criteria",
+  "selector": "#dialog",
+  "route": "#board",
+  "box": {
+    "x": 17,
+    "y": 231,
+    "width": 356,
+    "height": 382
+  }
+}

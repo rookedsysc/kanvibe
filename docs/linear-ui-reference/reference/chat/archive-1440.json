@@ -1,0 +1,11 @@
+{
+  "title": "Historical transcript",
+  "selector": ".historyTranscript",
+  "route": "#task/128/history/s1",
+  "box": {
+    "x": 324.5,
+    "y": 273.5,
+    "width": 1000,
+    "height": 573.984375
+  }
+}

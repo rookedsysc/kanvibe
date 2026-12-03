@@ -1,0 +1,11 @@
+{
+  "title": "Pane conversation",
+  "selector": ".lc-thread",
+  "route": "#task/128/terminal",
+  "box": {
+    "x": 0,
+    "y": 191,
+    "width": 320,
+    "height": 228
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "title": "Selected statuses in order",
+  "selector": ".scopeTabs",
+  "route": "#board",
+  "box": {
+    "x": 6,
+    "y": 45.5,
+    "width": 296.625,
+    "height": 34
+  }
+}

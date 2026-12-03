@@ -1,0 +1,11 @@
+{
+  "title": "Live pane layout",
+  "selector": "[data-pane-desk]",
+  "route": "#task/128/terminal",
+  "box": {
+    "x": 213,
+    "y": 83,
+    "width": 1223,
+    "height": 814
+  }
+}

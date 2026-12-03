@@ -1,0 +1,11 @@
+{
+  "title": "Desktop split and mobile task list",
+  "selector": ".terminalSplit",
+  "route": "#workspace/128/terminal",
+  "box": {
+    "x": 209,
+    "y": 42,
+    "width": 1231,
+    "height": 883
+  }
+}

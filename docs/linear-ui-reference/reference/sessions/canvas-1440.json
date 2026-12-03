@@ -1,0 +1,11 @@
+{
+  "title": "Global hierarchy",
+  "selector": ".sbCanvas",
+  "route": "#sessions",
+  "box": {
+    "x": 224,
+    "y": 111.5,
+    "width": 1201,
+    "height": 731.5
+  }
+}

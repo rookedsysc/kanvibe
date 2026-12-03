@@ -1,0 +1,11 @@
+{
+  "title": "Keyboard focus on a centered session",
+  "selector": ".sbPane",
+  "route": "#sessions",
+  "box": {
+    "x": 650.0703125,
+    "y": 294.3046875,
+    "width": 348.859375,
+    "height": 365.890625
+  }
+}

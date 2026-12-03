@@ -1,0 +1,11 @@
+{
+  "title": "Changed files and patch",
+  "selector": ".editor",
+  "route": "#task/128/diff",
+  "box": {
+    "x": 239,
+    "y": 106,
+    "width": 1171,
+    "height": 271
+  }
+}

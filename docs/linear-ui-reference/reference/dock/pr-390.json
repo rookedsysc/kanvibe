@@ -1,0 +1,11 @@
+{
+  "title": "Pull request",
+  "selector": ".taskSurface",
+  "route": "#task/126/pr",
+  "box": {
+    "x": 0,
+    "y": 110,
+    "width": 390,
+    "height": 255.28125
+  }
+}

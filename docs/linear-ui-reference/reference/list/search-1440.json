@@ -1,0 +1,11 @@
+{
+  "title": "Filtered task rail",
+  "selector": "#workRows",
+  "route": "#workspace/128/overview",
+  "box": {
+    "x": 209,
+    "y": 153.5,
+    "width": 269,
+    "height": 85
+  }
+}

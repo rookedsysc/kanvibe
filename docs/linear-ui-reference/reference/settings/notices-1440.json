@@ -1,0 +1,11 @@
+{
+  "title": "Notification preferences",
+  "selector": ".settingsGroup",
+  "route": "#settings/notifications",
+  "box": {
+    "x": 426,
+    "y": 95,
+    "width": 920,
+    "height": 369
+  }
+}

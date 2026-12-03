@@ -1,0 +1,11 @@
+{
+  "title": "Pair a device",
+  "selector": "[data-form=pair]",
+  "route": "#connection",
+  "box": {
+    "x": 14,
+    "y": 135.390625,
+    "width": 362,
+    "height": 240
+  }
+}

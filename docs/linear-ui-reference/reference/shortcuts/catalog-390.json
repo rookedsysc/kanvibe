@@ -1,0 +1,11 @@
+{
+  "title": "Shortcut catalog",
+  "selector": ".keySettings",
+  "route": "#settings/shortcuts",
+  "box": {
+    "x": 14,
+    "y": 135.5,
+    "width": 362,
+    "height": 2738.5
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "title": "Hook status",
+  "selector": ".taskSurface",
+  "route": "#task/128/hooks",
+  "box": {
+    "x": 209,
+    "y": 79,
+    "width": 1231,
+    "height": 277
+  }
+}

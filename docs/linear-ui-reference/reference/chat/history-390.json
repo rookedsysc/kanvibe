@@ -1,0 +1,11 @@
+{
+  "title": "History session picker",
+  "selector": ".linearHistory",
+  "route": "#task/128/history",
+  "box": {
+    "x": 12,
+    "y": 124,
+    "width": 366,
+    "height": 336.5
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "title": "Record a shortcut",
+  "selector": ".keyRecorder",
+  "route": "#settings/shortcuts",
+  "box": {
+    "x": 18,
+    "y": 308.75,
+    "width": 354,
+    "height": 297.5
+  }
+}

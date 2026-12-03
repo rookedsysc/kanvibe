@@ -1,0 +1,11 @@
+{
+  "title": "Board header",
+  "selector": ".topbar",
+  "route": "#board",
+  "box": {
+    "x": 209,
+    "y": 0,
+    "width": 1231,
+    "height": 42
+  }
+}

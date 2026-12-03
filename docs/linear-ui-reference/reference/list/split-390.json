@@ -1,0 +1,11 @@
+{
+  "title": "Desktop split and mobile task list",
+  "selector": "#workRows",
+  "route": "#workspace",
+  "box": {
+    "x": 0,
+    "y": 171,
+    "width": 390,
+    "height": 620
+  }
+}

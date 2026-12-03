@@ -1,0 +1,11 @@
+{
+  "title": "Registered project row actions",
+  "selector": ".projectActions",
+  "route": "#projects",
+  "box": {
+    "x": 126.125,
+    "y": 232.6875,
+    "width": 98,
+    "height": 42
+  }
+}

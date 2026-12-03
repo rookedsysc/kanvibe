@@ -1,0 +1,11 @@
+{
+  "title": "Desktop folded rail and mobile task detail",
+  "selector": "[data-pane-desk]",
+  "route": "#workspace/128/terminal",
+  "box": {
+    "x": 0,
+    "y": 110,
+    "width": 320,
+    "height": 405
+  }
+}

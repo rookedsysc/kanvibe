@@ -1,0 +1,11 @@
+{
+  "title": "Command palette entry",
+  "selector": "#commandRows",
+  "route": "#commands",
+  "box": {
+    "x": 239,
+    "y": 218.640625,
+    "width": 890,
+    "height": 384
+  }
+}

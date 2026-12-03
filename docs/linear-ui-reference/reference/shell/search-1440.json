@@ -1,0 +1,11 @@
+{
+  "title": "Quick search overlay",
+  "selector": "#dialog",
+  "route": "#board",
+  "box": {
+    "x": 485,
+    "y": 129.25,
+    "width": 470,
+    "height": 641.5
+  }
+}

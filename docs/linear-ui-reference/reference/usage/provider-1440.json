@@ -1,0 +1,11 @@
+{
+  "title": "Provider-specific usage",
+  "selector": ".provider-usage",
+  "route": "#usage/Codex",
+  "box": {
+    "x": 239,
+    "y": 163.140625,
+    "width": 890,
+    "height": 262
+  }
+}

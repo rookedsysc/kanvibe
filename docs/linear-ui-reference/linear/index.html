@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko" data-type="software">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta
+      name="description"
+      content="KanVibe의 칸반, 리스트, 에이전트 세션과 설정을 탐색합니다."
+    />
+    <meta name="page-type" content="software" />
+    <meta name="site-kind" content="software" />
+    <meta name="theme-color" content="#151619" />
+    <title>칸반 · KanVibe</title>
+    <link rel="icon" href="favicon.ico" />
+    <link rel="stylesheet" href="app.css?v=e0bf451275" />
+    <link rel="stylesheet" href="history.css" />
+    <link rel="stylesheet" href="session-board.css?v=fd05ffb8be" />
+    <link rel="stylesheet" href="../shared/controls.css">
+    <link rel="stylesheet" href="../shared/pane-desk.css">
+    <link rel="stylesheet" href="../shared/provider-usage.css">
+    <script defer src="../shared/provider-usage.js"></script>
+    <script defer src="../shared/vendor/marked.js"></script>
+    <script defer src="../shared/vendor/purify.js"></script>
+    <script defer src="../shared/message-format.js"></script>
+    <script defer src="../shared/pane-desk.js"></script>
+    <link rel="stylesheet" href="shortcuts.css">
+    <script defer src="../shared/ordered-filter.js"></script>
+    <script defer src="../shared/board-sort.js"></script>
+    <script defer src="../shared/select-menu.js"></script>
+    <script defer src="model.js?v=794a246218"></script>
+    <script defer src="session-canvas.js"></script>
+    <script defer src="live-sessions.js?v=7365315b31"></script>
+    <script defer src="workspace.js?v=f3711f8dd8"></script>
+    <script defer src="chat.js"></script>
+    <script defer src="history.js"></script>
+    <script defer src="preferences.js?v=b25c88b821"></script>
+    <script defer src="tools.js?v=1ed7eaa9e9"></script>
+    <script defer src="shortcuts.js?v=e43df92207"></script>
+    <script defer src="app.js?v=ba92b36533"></script>
+  </head>
+  <body data-preview="linear">
+    <a
+      class="skip"
+      href="#main"
+      onclick="event.preventDefault();document.getElementById('main').focus()"
+      >본문으로 이동</a
+    >
+    <div id="app"></div>
+    <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+    <div role="status" id="toast"></div>
+  </body>
+</html>

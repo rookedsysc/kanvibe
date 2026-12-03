@@ -1,0 +1,11 @@
+{
+  "title": "Select desktop then find repository",
+  "selector": "[data-form=project]",
+  "route": "#projects",
+  "box": {
+    "x": 18,
+    "y": 157.5,
+    "width": 354,
+    "height": 600
+  }
+}

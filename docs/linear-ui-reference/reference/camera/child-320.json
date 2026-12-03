@@ -1,0 +1,11 @@
+{
+  "title": "Keyboard focus on a centered subagent",
+  "selector": ".sbChild",
+  "route": "#sessions",
+  "box": {
+    "x": 51,
+    "y": 234.5546875,
+    "width": 218,
+    "height": 107.390625
+  }
+}

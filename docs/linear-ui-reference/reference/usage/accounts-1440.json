@@ -1,0 +1,11 @@
+{
+  "title": "Accounts with inline usage",
+  "selector": ".provider-usage",
+  "route": "#settings/accounts",
+  "box": {
+    "x": 426,
+    "y": 95,
+    "width": 920,
+    "height": 324
+  }
+}
