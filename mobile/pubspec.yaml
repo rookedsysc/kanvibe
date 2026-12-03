@@ -40,6 +40,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/kanvibe-logo.png
+    - assets/providers/
     - assets/fonts/NerdFontsSymbolsOnly-LICENSE.txt
   fonts:
     - family: JetBrainsMono

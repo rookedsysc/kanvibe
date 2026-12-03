@@ -21,7 +21,33 @@ impl BoardView {
             cx,
             "aiUsage.getCachedAiUsageSnapshot",
             "[]".into(),
-            move || backend.get_cached_ai_usage_snapshot(),
+            move || {
+                let identities = backend.list_ai_accounts()?;
+                let mut cached = backend.get_cached_ai_usage_snapshot()?;
+                if let Some(snapshot) = &mut cached {
+                    snapshot.accounts.retain(|sample| {
+                        let mut matches = identities
+                            .iter()
+                            .filter(|a| a.is_logged_in && a.provider == sample.provider);
+                        let Some(first) = matches.next() else {
+                            return false;
+                        };
+                        let identity = if let Some(second) = matches.next() {
+                            std::iter::once(first)
+                                .chain(std::iter::once(second))
+                                .chain(matches)
+                                .find(|a| a.account_name.is_none())
+                        } else {
+                            Some(first)
+                        };
+                        identity.is_some_and(|a| {
+                            sample.account_id == a.account_id
+                                || sample.account_id == a.cached_account_id
+                        })
+                    });
+                }
+                Ok(cached)
+            },
         );
         cx.spawn(async move |this, cx| {
             if let Ok(Some(snapshot)) = request.await {
