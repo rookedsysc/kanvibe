@@ -1,11 +1,16 @@
 //! macOS 표준 앱 메뉴. 시스템 단축키는 앱의 사용자 지정 단축키와 별도로 등록한다.
 
 use gpui_kit::{
-    Action, App, AppContext, Context, Global, IntoElement, KeyBinding, Keystroke, Menu, MenuItem,
-    ParentElement, Pixels, Render, Size, Styled, Window, WindowBounds, WindowOptions, actions, div,
-    px, size,
+    Action, App, AppContext, AsKeystroke, Context, Global, IntoElement, KeyBinding, Keystroke,
+    Menu, MenuItem, ParentElement, Pixels, Render, Size, Styled, Window, WindowBounds,
+    WindowOptions, actions, div, px, size,
 };
 use kanvibe_domain::platform::ShortcutPlatform;
+use kanvibe_domain::shortcuts::bindings::{ShortcutBindings, ShortcutCommandId};
+use kanvibe_domain::shortcuts::key_event::is_blocked_shortcut_event;
+use kanvibe_domain::shortcuts::notation::{ShortcutModifier, ShortcutParts};
+
+use crate::shortcuts::{ShortcutState, shortcut_event_from_keystroke};
 
 use crate::theme::{ThemeTokens, spacing, text_scale};
 
@@ -71,6 +76,77 @@ fn install_macos_app_menu(cx: &mut App) {
     ];
     cx.bind_keys(bindings.iter().cloned());
     cx.set_global(MacosMenuBindings(bindings));
+    refresh_macos_menu(cx);
+}
+
+// AppKit copies the key equivalent from the keymap when GPUI installs the menu.
+// Use the effective preference and release it while a shortcut is being recorded.
+fn close_window_binding(cx: &App) -> Option<KeyBinding> {
+    let state = cx.try_global::<ShortcutState>();
+    if state.is_some_and(|state| !state.capturing_windows.is_empty()) {
+        return None;
+    }
+    let defaults = ShortcutBindings::defaults();
+    let bindings = state.map_or(&defaults, |state| &state.bindings);
+    let command = ShortcutCommandId::TerminalWindowClose;
+    let parts = ShortcutParts::parse(bindings.shortcut(command));
+    let mut keys = parts
+        .modifiers
+        .iter()
+        .map(|modifier| match modifier {
+            ShortcutModifier::Mod | ShortcutModifier::Meta => "cmd",
+            ShortcutModifier::Ctrl => "ctrl",
+            ShortcutModifier::Alt => "alt",
+            ShortcutModifier::Shift => "shift",
+        })
+        .collect::<Vec<_>>();
+    let key = parts.key.to_lowercase();
+    keys.push(match key.as_str() {
+        "arrowup" => "up",
+        "arrowdown" => "down",
+        "arrowleft" => "left",
+        "arrowright" => "right",
+        "" => return None,
+        key => key,
+    });
+    let chord = keys.join("-");
+    let binding = KeyBinding::load(&chord, Box::new(CloseWindow), None, false, None, cx).ok()?;
+    let [key] = binding.keystrokes() else {
+        return None;
+    };
+    let stroke = key.as_keystroke();
+    let event = shortcut_event_from_keystroke(stroke);
+    if fixed_shortcut_action(stroke, cx).is_some()
+        || is_blocked_shortcut_event(&event, ShortcutPlatform::Mac)
+        || bindings.find_command_for_event(&event, ShortcutPlatform::Mac) != Some(command)
+    {
+        return None;
+    }
+    Some(binding)
+}
+
+pub(super) fn refresh_macos_menu(cx: &mut App) {
+    if !cx.has_global::<MacosMenuBindings>() {
+        return;
+    }
+    let close = close_window_binding(cx);
+    let keymap = cx.key_bindings();
+    let current = keymap.borrow();
+    let previous = current.bindings_for_action(&CloseWindow).next();
+    if previous.map(KeyBinding::keystrokes) != close.as_ref().map(KeyBinding::keystrokes) {
+        // GPUI exposes keymap replacement through clear/bind. Keep every unrelated
+        // binding in its original order, including terminal and editor bindings.
+        let kept: Vec<_> = current
+            .bindings()
+            .filter(|binding| !binding.action().partial_eq(&CloseWindow))
+            .cloned()
+            .collect();
+        drop(current);
+        cx.clear_key_bindings();
+        cx.bind_keys(kept.into_iter().chain(close));
+    } else {
+        drop(current);
+    }
     cx.set_menus([
         Menu::new("KanVibe").items([
             MenuItem::action(ABOUT_TITLE, About),

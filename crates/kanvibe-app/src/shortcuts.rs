@@ -99,20 +99,26 @@ impl Global for ShortcutState {}
 
 /// 단축키 설정 화면이 녹화를 시작할 때 부른다
 pub fn begin_shortcut_capture(window_id: WindowId, cx: &mut App) {
-    if cx.has_global::<ShortcutState>() {
-        cx.global_mut::<ShortcutState>()
+    if cx.has_global::<ShortcutState>()
+        && cx
+            .global_mut::<ShortcutState>()
             .capturing_windows
-            .insert(window_id);
+            .insert(window_id)
+    {
+        crate::app_menu::refresh_macos_menu(cx);
     }
 }
 
 /// 녹화를 끝내거나, 녹화하던 창이 닫히거나 다른 경로로 바뀔 때 부른다.
 /// 표시가 남으면 그 창은 앱 단축키 가로채기를 통째로 잃는다
 pub fn end_shortcut_capture(window_id: WindowId, cx: &mut App) {
-    if cx.has_global::<ShortcutState>() {
-        cx.global_mut::<ShortcutState>()
+    if cx.has_global::<ShortcutState>()
+        && cx
+            .global_mut::<ShortcutState>()
             .capturing_windows
-            .remove(&window_id);
+            .remove(&window_id)
+    {
+        crate::app_menu::refresh_macos_menu(cx);
     }
 }
 
@@ -121,6 +127,7 @@ pub fn reload_shortcut_bindings(cx: &mut App) {
     let bindings = cx.global::<AppServices>().shortcut_bindings();
     if cx.has_global::<ShortcutState>() {
         cx.global_mut::<ShortcutState>().bindings = bindings;
+        crate::app_menu::refresh_macos_menu(cx);
     }
     cx.refresh_windows();
 }

@@ -70,6 +70,7 @@ fn macos_menu_and_keyboard_expose_the_same_actions(cx: &mut TestAppContext) {
             ("KanVibe", "Hide KanVibe", "cmd-h", &HideApp),
             ("KanVibe", "Hide Others", "cmd-alt-h", &HideOtherApps),
             ("Window", "Minimize", "cmd-m", &MinimizeWindow),
+            ("Window", "Close Window", "cmd-shift-w", &CloseWindow),
         ] {
             assert!(cx.is_action_available(action), "{name} has no handler");
             assert!(
@@ -86,6 +87,37 @@ fn macos_menu_and_keyboard_expose_the_same_actions(cx: &mut TestAppContext) {
                 "{name} has no {keys} key binding",
             );
         }
+    });
+}
+
+#[gpui::test]
+fn close_menu_follows_reassignment_and_yields_to_shortcut_recording(cx: &mut TestAppContext) {
+    cx.update(|cx| init_with_macos_menu(None, cx));
+    let board = cx.add_window(|window, cx| AppWindow::new("/ko", window, cx));
+    let id = AnyWindowHandle::from(board).window_id();
+    cx.update(|cx| {
+        let shortcut = |cx: &App| {
+            cx.key_bindings()
+                .borrow()
+                .bindings_for_action(&CloseWindow)
+                .map(|binding| binding.keystrokes()[0].as_keystroke().clone())
+                .collect::<Vec<_>>()
+        };
+        let reassigned = Keystroke::parse("cmd-alt-k").unwrap();
+        cx.global_mut::<ShortcutState>()
+            .bindings
+            .set_shortcut(ShortcutCommandId::TerminalWindowClose, "Mod+Alt+K");
+        refresh_macos_menu(cx);
+        assert_eq!(shortcut(cx).as_slice(), std::slice::from_ref(&reassigned));
+        crate::shortcuts::begin_shortcut_capture(id, cx);
+        assert!(shortcut(cx).is_empty());
+        assert!(menu_action(cx, "Window", "Close Window").partial_eq(&CloseWindow));
+        crate::shortcuts::end_shortcut_capture(id, cx);
+        assert_eq!(shortcut(cx), [reassigned]);
+        assert!(
+            fixed_shortcut_action(&Keystroke::parse("cmd-q").unwrap(), cx)
+                .is_some_and(|action| action.partial_eq(&Quit))
+        );
     });
 }
 

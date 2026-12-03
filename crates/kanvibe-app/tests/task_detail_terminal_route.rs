@@ -965,6 +965,42 @@ fn entering_the_detail_focuses_the_terminal_input(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn mac_window_close_reaches_the_window_from_a_focused_terminal(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let database = init_app(cx, dir.path().to_owned());
+    cx.update(|cx| cx.global_mut::<ShortcutState>().platform = ShortcutPlatform::Mac);
+    let task = task(&database, "window close", |_| {});
+    let path = format!("/ko/task/{}", task.id);
+    let board = cx.add_window(|window, cx| AppWindow::new("/ko", window, cx));
+    for keys in ["cmd-shift-w", "cmd-shift-ㅈ", "cmd-ㅉ"] {
+        let handle = cx.add_window(|window, cx| AppWindow::new(&path, window, cx));
+        let mut visual = VisualTestContext::from_window(handle.into(), cx);
+        visual.run_until_parked();
+        let detail = handle
+            .read_with(&visual, |app, _| {
+                app.screen().clone().downcast::<TaskDetailView>().unwrap()
+            })
+            .unwrap();
+        assert!(
+            visual.update(|window, cx| {
+                let parent = detail.read(cx).focus_handle(cx);
+                window
+                    .focused(cx)
+                    .is_some_and(|focus| focus != parent && parent.contains(&focus, window))
+            }),
+            "the terminal must have focus before {keys}"
+        );
+        visual.simulate_keystrokes(keys);
+        visual.run_until_parked();
+        assert!(
+            handle.read_with(&visual, |_, _| ()).is_err(),
+            "{keys} must close the focused detail window"
+        );
+        assert!(board.read_with(&visual, |_, _| ()).is_ok());
+    }
+}
+
+#[gpui::test]
 fn shell_search_overlays_keep_focus_across_task_detail_renders(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let database = init_app(cx, dir.path().to_path_buf());
