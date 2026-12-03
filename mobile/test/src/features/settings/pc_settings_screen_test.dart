@@ -44,6 +44,88 @@ class _PcSettingsClient extends AiStreamClient {
 }
 
 void main() {
+  testWidgets(
+    '390px settings index opens a category and preserves sync and Vim preferences',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      var enabled = false;
+      var minutes = 10;
+      var vim = false;
+      final client = _PcSettingsClient((request) async {
+        if (request.url.path.endsWith('change-targets')) {
+          return aiResponse({
+            'success': true,
+            'targets': {'taskCount': 0, 'liveSessionCount': 0, 'sshHosts': []},
+          });
+        }
+        if (request.method == 'PATCH') {
+          final body = jsonDecode(request.body) as Map;
+          if (body['backgroundSync'] case final Map sync) {
+            enabled = sync['isEnabled'] as bool;
+            minutes = (sync['intervalMs'] as int) ~/ 60000;
+          }
+          if (body['isVimModeEnabled'] case final bool value) vim = value;
+        }
+        final result = pcSettings(enabled: enabled, minutes: minutes);
+        (result['settings'] as Map)['isVimModeEnabled'] = vim;
+        return aiResponse(result);
+      });
+      await mountAi(tester, const PcSettingsScreen(), client);
+      await tester.pumpAndSettle();
+      expect(find.text('환경설정'), findsOneWidget);
+      expect(find.text('연결 및 계정'), findsOneWidget);
+      expect(find.text('기기 설정'), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('모바일 연결')).dy,
+        lessThan(tester.getTopLeft(find.text('AI 계정')).dy),
+      );
+      Future<void> open(String id) async {
+        await tester.tap(find.byKey(ValueKey('settings-category-$id')));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> back() async {
+        await tester.tap(find.byKey(const ValueKey('settings-index-back')));
+        await tester.pumpAndSettle();
+      }
+
+      await open('sync');
+      final field = find.byType(TextFormField);
+      expect(tester.widget<TextFormField>(field).enabled, isFalse);
+      expect(tester.widget<TextFormField>(field).controller!.text, '10');
+      expect(find.text('지금 동기화'), findsOneWidget);
+      await tester.tap(find.text('자동 동기화'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextFormField>(field).enabled, isTrue);
+      await tester.enterText(field, '1441');
+      await tester.pump();
+      expect(find.text('1분에서 1440분 사이로 입력해 주세요.'), findsOneWidget);
+      await tester.enterText(field, '1440');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(minutes, 1440);
+      await tester.tap(find.text('자동 동기화'));
+      await tester.pumpAndSettle();
+      await back();
+      await open('sync');
+      expect(tester.widget<TextFormField>(field).enabled, isFalse);
+      expect(tester.widget<TextFormField>(field).controller!.text, '1440');
+      await back();
+      await open('general');
+      final toggle = find.byKey(const ValueKey('settings-vim-toggle'));
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(vim, isTrue);
+      await back();
+      await open('general');
+      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    },
+  );
+
   testWidgets('초기 설정 대기와 조회 실패 재시도를 표시한다', (tester) async {
     final pending = Completer<http.Response>();
     var first = true;

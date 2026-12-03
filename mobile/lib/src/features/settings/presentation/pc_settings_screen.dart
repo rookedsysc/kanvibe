@@ -9,18 +9,16 @@ import '../../notifications/presentation/notification_settings_screen.dart';
 import '../../pane_layouts/presentation/pane_layouts_screen.dart';
 import '../../task_create/domain/session_type.dart';
 import '../../task_detail/presentation/widgets/terminal_shortcut_settings_page.dart';
-import 'device_preferences_screen.dart';
 import 'pc_preferences_page.dart';
 
 enum _Category {
   general('일반', Icons.tune),
   notifications('알림', Icons.notifications_outlined),
   sync('동기화', Icons.sync),
-  connections('데스크톱 연결', Icons.devices),
+  connections('모바일 연결', Icons.devices),
   accounts('AI 계정', Icons.account_circle_outlined),
-  shortcuts('단축키', Icons.keyboard_outlined),
-  layout('Pane 레이아웃', Icons.space_dashboard_outlined),
-  device('기기 설정', Icons.phone_android);
+  shortcuts('터미널 콤보', Icons.keyboard_outlined),
+  layout('Pane 레이아웃', Icons.space_dashboard_outlined);
 
   const _Category(this.label, this.icon);
   final String label;
@@ -34,7 +32,6 @@ enum _Category {
     _Category.accounts => const AiAccountsScreen(),
     _Category.shortcuts => const _ShortcutProfiles(),
     _Category.layout => const PaneLayoutsScreen(),
-    _Category.device => const DevicePreferencesScreen(),
   };
 }
 
@@ -46,6 +43,7 @@ class PcSettingsScreen extends StatefulWidget {
 
 class _PcSettingsScreenState extends State<PcSettingsScreen> {
   _Category selected = _Category.general;
+  final phoneNavigator = GlobalKey<NavigatorState>();
   final navigators = {
     for (final category in _Category.values)
       category: GlobalKey<NavigatorState>(),
@@ -56,7 +54,12 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
       context: context,
       delegate: _SettingsCommands(context.tr('커맨드 팔레트')),
     );
-    if (mounted && category != null) setState(() => selected = category);
+    if (!mounted || category == null) return;
+    if (phoneNavigator.currentState != null) {
+      _openPhoneCategory(category);
+    } else {
+      setState(() => selected = category);
+    }
   }
 
   void _leave() {
@@ -70,7 +73,7 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
     }
   }
 
-  Widget _navigation(bool wide) {
+  Widget _navigation() {
     final colors = Theme.of(context).colorScheme;
     final buttons = [
       for (final category in _Category.values)
@@ -79,7 +82,7 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
           child: TextButton.icon(
             key: ValueKey('settings-category-${category.name}'),
             style: TextButton.styleFrom(
-              minimumSize: Size(0, wide ? 38 : 42),
+              minimumSize: const Size(0, 38),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               backgroundColor: selected == category
                   ? colors.primaryContainer.withValues(alpha: .36)
@@ -96,25 +99,23 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
           ),
         ),
     ];
-    return wide
-        ? SizedBox(width: 200, child: ListView(children: buttons))
-        : SizedBox(
-            height: 42,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              children: buttons,
-            ),
-          );
+    return SizedBox(width: 200, child: ListView(children: buttons));
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _phoneIndex(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    const groups = [
+      ('환경설정', [_Category.general, _Category.notifications, _Category.sync]),
+      ('연결 및 계정', [_Category.connections, _Category.accounts]),
+      ('터미널', [_Category.shortcuts, _Category.layout]),
+    ];
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 44,
+        titleSpacing: 4,
         leading: BackButton(onPressed: _leave),
-        title: Text(context.tr('설정')),
+        title: const Text('KanVibe', style: TextStyle(fontSize: 13)),
         actions: [
           IconButton(
             tooltip: context.tr('커맨드 팔레트'),
@@ -123,40 +124,172 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: const BoardNavigation(settingsSelected: true),
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final navigator = navigators[selected]!;
-            final body = Expanded(
-              child: NavigatorPopHandler<void>(
-                key: ValueKey(selected),
-                onPopWithResult: (_) => navigator.currentState?.pop(),
-                child: Navigator(
-                  key: navigator,
-                  onGenerateRoute: (_) =>
-                      MaterialPageRoute<void>(builder: (_) => selected.page()),
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
+          children: [
+            Text(
+              context.tr('설정'),
+              style: const TextStyle(
+                fontSize: 26,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 26),
+            for (final (heading, categories) in groups) ...[
+              Padding(
+                padding: const EdgeInsets.only(left: 2, bottom: 8),
+                child: Text(
+                  context.tr(heading),
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.45,
+                    color: colors.onSurfaceVariant,
+                  ),
                 ),
               ),
-            );
-            return constraints.maxWidth >= 762
-                ? Row(
-                    children: [
-                      _navigation(true),
-                      const VerticalDivider(width: 1),
-                      body,
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: theme.cardColor,
+                  border: Border.all(color: colors.outlineVariant),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Column(
+                  children: [
+                    for (final category in categories) ...[
+                      if (category != categories.first)
+                        const Divider(height: 1, thickness: 1),
+                      InkWell(
+                        key: ValueKey('settings-category-${category.name}'),
+                        onTap: () => _openPhoneCategory(category),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 53),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 13,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 26,
+                                  child: Icon(
+                                    category.icon,
+                                    size: 18,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    context.tr(category.label),
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right,
+                                  size: 18,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
-                  )
-                : Column(
-                    children: [
-                      _navigation(false),
-                      const Divider(height: 1),
-                      body,
-                    ],
-                  );
-          },
+                  ],
+                ),
+              ),
+              const SizedBox(height: 23),
+            ],
+          ],
         ),
       ),
+    );
+  }
+
+  void _openPhoneCategory(_Category category) {
+    final navigator = phoneNavigator.currentState;
+    if (navigator == null) return;
+    navigator.push(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => Scaffold(
+          appBar: AppBar(
+            automaticallyImplyLeading: false,
+            toolbarHeight: 44,
+            titleSpacing: 6,
+            title: TextButton.icon(
+              key: const ValueKey('settings-index-back'),
+              icon: const Icon(Icons.arrow_back_ios_new, size: 16),
+              label: Text(routeContext.tr('설정')),
+              onPressed: () => Navigator.of(routeContext).pop(),
+            ),
+          ),
+          body: _categoryNavigator(category),
+        ),
+      ),
+    );
+  }
+
+  Widget _categoryNavigator(_Category category) {
+    final navigator = navigators[category]!;
+    return NavigatorPopHandler<void>(
+      key: ValueKey(category),
+      onPopWithResult: (_) => navigator.currentState?.pop(),
+      child: Navigator(
+        key: navigator,
+        onGenerateRoute: (_) =>
+            MaterialPageRoute<void>(builder: (_) => category.page()),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth > 760;
+        return Scaffold(
+          appBar: wide
+              ? AppBar(
+                  toolbarHeight: 44,
+                  leading: BackButton(onPressed: _leave),
+                  title: Text(context.tr('설정')),
+                  actions: [
+                    IconButton(
+                      tooltip: context.tr('커맨드 팔레트'),
+                      icon: const Icon(Icons.search),
+                      onPressed: _commands,
+                    ),
+                  ],
+                )
+              : null,
+          bottomNavigationBar: const BoardNavigation(settingsSelected: true),
+          body: wide
+              ? SafeArea(
+                  child: Row(
+                    children: [
+                      _navigation(),
+                      const VerticalDivider(width: 1),
+                      Expanded(child: _categoryNavigator(selected)),
+                    ],
+                  ),
+                )
+              : NavigatorPopHandler<void>(
+                  onPopWithResult: (_) => phoneNavigator.currentState?.pop(),
+                  child: Navigator(
+                    key: phoneNavigator,
+                    onGenerateRoute: (_) =>
+                        MaterialPageRoute<void>(builder: _phoneIndex),
+                  ),
+                ),
+        );
+      },
     );
   }
 }

@@ -153,13 +153,32 @@ class _PcPreferencesPageState extends ConsumerState<PcPreferencesPage> {
                                         },
                                 ),
                               ),
+                            if (!widget.sync)
+                              SwitchListTile.adaptive(
+                                key: const ValueKey('settings-vim-toggle'),
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(context.tr('Vim 키 바인딩 켜기')),
+                                subtitle: Text(
+                                  context.tr(
+                                    '칸반에서 H·J·K·L로 이동하고 /로 작업을 검색합니다.',
+                                  ),
+                                ),
+                                value: value.settings.isVimModeEnabled ?? false,
+                                onChanged:
+                                    busy ||
+                                        value.settings.isVimModeEnabled == null
+                                    ? null
+                                    : (enabled) => ref
+                                          .read(pcSettingsProvider.notifier)
+                                          .save(isVimModeEnabled: enabled),
+                              ),
                             if (widget.sync) ...[
                               const SizedBox(height: AppSizes.p16),
                               Semantics(
                                 identifier: 'pc-background-sync',
                                 child: SwitchListTile.adaptive(
                                   contentPadding: EdgeInsets.zero,
-                                  title: Text(context.tr('백그라운드 동기화')),
+                                  title: Text(context.tr('자동 동기화')),
                                   value: value.settings.isSyncEnabled,
                                   onChanged: busy
                                       ? null
@@ -174,11 +193,15 @@ class _PcPreferencesPageState extends ConsumerState<PcPreferencesPage> {
                                   identifier: 'pc-sync-interval',
                                   child: TextFormField(
                                     controller: _interval,
-                                    enabled: !busy,
+                                    enabled:
+                                        !busy && value.settings.isSyncEnabled,
                                     keyboardType: TextInputType.number,
+                                    autovalidateMode:
+                                        AutovalidateMode.onUserInteraction,
+                                    onFieldSubmitted: (_) => _saveInterval(),
                                     decoration: InputDecoration(
-                                      labelText: context.tr('동기화 주기 (분)'),
-                                      helperText: context.tr('1분에서 1440분 사이'),
+                                      labelText: context.tr('동기화 간격(분)'),
+                                      helperText: context.tr('1~1,440분'),
                                     ),
                                     onChanged: (_) =>
                                         setState(() => _dirty = true),
@@ -197,7 +220,10 @@ class _PcPreferencesPageState extends ConsumerState<PcPreferencesPage> {
                               ),
                               const SizedBox(height: AppSizes.p12),
                               FilledButton(
-                                onPressed: busy || !_dirty
+                                onPressed:
+                                    busy ||
+                                        !value.settings.isSyncEnabled ||
+                                        !_dirty
                                     ? null
                                     : _saveInterval,
                                 child: Text(

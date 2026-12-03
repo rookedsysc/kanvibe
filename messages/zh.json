@@ -345,6 +345,7 @@
     "backgroundSyncEnabledDescription": "定期在后台同步项目 worktree 和 PR 状态。",
     "backgroundSyncInterval": "同步间隔",
     "backgroundSyncIntervalDescription": "后台同步的执行间隔。（1–1440 分钟）",
+    "backgroundSyncIntervalError": "请输入 1 到 1,440 之间的整数。",
     "backgroundSyncIntervalUnit": "分钟",
     "keyboardSection": "键盘",
     "vimModeEnabled": "Vim 风格看板控制",

@@ -346,6 +346,7 @@
     "backgroundSyncEnabledDescription": "Periodically sync project worktrees and PR status in the background.",
     "backgroundSyncInterval": "Sync interval",
     "backgroundSyncIntervalDescription": "How often to run background sync. (1–1440 min)",
+    "backgroundSyncIntervalError": "Enter a whole number from 1 to 1,440.",
     "backgroundSyncIntervalUnit": "min",
     "keyboardSection": "Keyboard",
     "vimModeEnabled": "Vim-style board controls",

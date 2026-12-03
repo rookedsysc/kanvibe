@@ -395,7 +395,13 @@ fn render_content(
             settings.translate("paneLayoutLink"),
             "/pane-layout",
         )),
-        "keyboard" => section(theme).child(render_keyboard(view, theme, &settings, cx)),
+        "keyboard" => section(theme).child(link_section(
+            view,
+            theme,
+            "settings-shortcuts",
+            settings.translate("shortcutsLink"),
+            "/settings/shortcuts",
+        )),
         "connections" => section(theme).child(link_section(
             view,
             theme,
@@ -419,6 +425,7 @@ fn render_content(
         _ => section(theme)
             .child(render_appearance(view, theme, &settings, cx))
             .child(render_creation(view, theme, &settings, cx))
+            .child(render_vim_setting(view, theme, &settings, cx))
             .child(render_pane_chat_setting(view, theme, &settings, cx)),
     };
     let title = SECTION_NAV
@@ -902,6 +909,18 @@ fn render_background_sync(
         ))
         .child(toggle)
         .child(dimmed_unless(interval, is_enabled))
+        .children(
+            (is_enabled
+                && super::form::parse_sync_interval_minutes(&loaded.form.interval_input).is_none())
+            .then(|| {
+                let message = settings.translate("backgroundSyncIntervalError");
+                div()
+                    .text_scale(text_scale::SM)
+                    .text_color(theme.text.muted)
+                    .child(message.clone())
+                    .child(crate::qa::targets::qa_text_layer("status", &message))
+            }),
+        )
         .child(
             div()
                 .flex()
@@ -927,7 +946,15 @@ fn render_interval_input(
     _: &mut Window,
     cx: &mut Context<SettingsView>,
 ) -> impl IntoElement {
-    let field = themed_text_field(&loaded.interval_input, theme, theme.text.primary, cx);
+    let field = if is_enabled {
+        themed_text_field(&loaded.interval_input, theme, theme.text.primary, cx).into_any_element()
+    } else {
+        div()
+            .child(super::format_sync_interval_minutes(
+                loaded.form.values.background_sync.interval_ms,
+            ))
+            .into_any_element()
+    };
     let input = div()
         .w(px(80.0))
         .px(spacing(2.0))
@@ -957,7 +984,7 @@ fn render_interval_input(
         )
 }
 
-fn render_keyboard(
+fn render_vim_setting(
     view: &SettingsView,
     theme: &ThemeTokens,
     settings: &Translator,
@@ -977,12 +1004,7 @@ fn render_keyboard(
             this.save_setting(SettingChange::VimModeEnabled(!is_enabled), cx)
         }),
     );
-    let navigator = view.screen.navigator.clone();
     div()
-        .child(section_heading(
-            theme,
-            settings.translate("keyboardSection"),
-        ))
         .child(toggle_row(
             setting_label(
                 theme,
@@ -993,10 +1015,4 @@ fn render_keyboard(
             SWITCH_HEIGHT,
         ))
         .children(render_save_failure(view, theme, SettingKey::VimMode, cx))
-        .child(div().mt(spacing(4.0)).child(navigation_row(
-            theme,
-            "settings-shortcuts",
-            settings.translate("shortcutsLink"),
-            move |_, _, cx| navigator.navigate("/settings/shortcuts", cx),
-        )))
 }

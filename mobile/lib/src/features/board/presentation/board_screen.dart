@@ -18,7 +18,6 @@ import '../../../common/constants/app_sizes.dart';
 import '../../../common/constants/app_theme.dart';
 import '../../../common/providers.dart';
 import '../../../common/l10n/app_localizations.dart';
-import '../../settings/presentation/device_preferences_screen.dart';
 import '../application/board_sort_controller.dart';
 import '../application/board_pagination_controller.dart';
 import '../domain/board_view_options.dart';
@@ -331,13 +330,6 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                       Navigator.of(context)
                           .push(MaterialPageRoute<void>(builder: (_) => page));
                     }
-                    if (action == 'preferences') {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const DevicePreferencesScreen(),
-                        ),
-                      );
-                    }
                     if (action == 'register' && connection != null) {
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
@@ -372,10 +364,6 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                     PopupMenuItem(
                       value: 'refresh',
                       child: Text(context.tr('새로고침')),
-                    ),
-                    PopupMenuItem(
-                      value: 'preferences',
-                      child: Text(context.tr('기기 설정')),
                     ),
                   ],
                 ),
