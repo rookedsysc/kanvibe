@@ -16,6 +16,7 @@ pub mod popover;
 pub mod scroll_area;
 pub mod segmented_control;
 pub(crate) mod session_dependency_prompt;
+pub mod session_sort_picker;
 pub mod spinner;
 pub mod terminal_tabs;
 pub mod terminal_view;

@@ -1,5 +1,6 @@
 {
   "common": {
+    "apply": "Apply",
     "cancel": "Cancel",
     "delete": "Delete",
     "create": "Create",
@@ -108,7 +109,31 @@
     "notificationOpenFailed": "Could not open the notification: {reason}",
     "notificationMarkReadFailed": "Could not mark as read: {reason}"
   },
+  "sessionSort": {
+    "label": "Sort sessions",
+    "lastActivityAt": "Last activity",
+    "title": "Title",
+    "project": "Project",
+    "agent": "Agent",
+    "status": "State",
+    "ascending": "Ascending",
+    "descending": "Descending",
+    "moveUp": "Move up",
+    "remove": "Remove",
+    "reset": "Reset",
+    "saveFailure": "Could not save the session sort."
+  },
   "board": {
+    "noProjectsSelected": "No projects selected",
+    "filterStatus": {
+      "todo": "To do",
+      "progress": "In progress",
+      "pending": "Pending",
+      "review": "In review",
+      "done": "Done"
+    },
+    "statusFilterLabel": "Task status",
+    "allTasksLabel": "All tasks",
     "shell": {
       "kanban": "Kanban",
       "workspace": "List",
@@ -137,6 +162,7 @@
       }
     },
     "sort": {
+      "moveUp": "Move criterion up",
       "label": "Sort",
       "hint": "Cards are sorted in the order you pick the criteria. You can stack several.",
       "fieldListLabel": "Sort criteria",
@@ -444,6 +470,7 @@
   },
   "workspace": {
     "taskListLabel": "Tasks",
+    "searchLabel": "Search tasks",
     "searchPlaceholder": "Search title, branch, project",
     "statusFilterLabel": "Status filter",
     "noMatchingTasks": "No tasks match these filters",

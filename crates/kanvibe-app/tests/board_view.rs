@@ -1602,7 +1602,7 @@ fn desktop_filter_supports_several_hosts_and_resetting_to_all(cx: &mut TestAppCo
 fn changing_desktops_drops_project_selections_from_other_desktops(cx: &mut TestAppContext) {
     let (mut board, _database) = host_board(cx);
     board.click_text("전체 프로젝트");
-    board.click(role_name("option", "local-app"));
+    board.click(role_name("option", "remote-app"));
     board.keys("escape");
     assert!(board.has_text("로컬 작업") && !board.has_text("원격 작업"));
     board.click(role_name("button", "데스크톱 필터"));
@@ -1616,7 +1616,7 @@ fn changing_desktops_drops_project_selections_from_other_desktops(cx: &mut TestA
 fn the_project_filter_survives_leaving_and_returning_to_the_board(cx: &mut TestAppContext) {
     let (mut board, _database) = host_board(cx);
     board.click_text("전체 프로젝트");
-    board.click(role_name("option", "local-app"));
+    board.click(role_name("option", "remote-app"));
     board.keys("escape");
     assert!(board.current_path().contains("projects="));
 
@@ -1657,17 +1657,16 @@ fn an_unknown_project_in_the_query_is_dropped_from_the_filter(cx: &mut TestAppCo
 
 #[gpui::test]
 fn up_to_two_selected_projects_show_as_chips(cx: &mut TestAppContext) {
-    let (mut board, _database) = host_board(cx);
+    let mut board = many_projects_board(cx, 3);
     board.click_text("전체 프로젝트");
-    board.click(role_name("option", "local-app"));
-    board.click(role_name("option", "remote-app"));
+    board.click(role_name("option", "project-02"));
     board.keys("escape");
     assert!(!board.has_text("전체 프로젝트"));
     let view = board.view.clone();
     let (chips, hidden_count) = board
         .cx
         .update(|_, cx| view.read(cx).selected_project_chips());
-    assert_eq!(chips, ["local-app", "remote-app"]);
+    assert_eq!(chips, ["project-00", "project-01"]);
     assert_eq!(hidden_count, 0);
 }
 
@@ -1677,6 +1676,7 @@ fn sort_trigger_shows_the_number_of_chosen_fields(cx: &mut TestAppContext) {
     board.click(role_name("button", "정렬"));
     board.click(role_name("option", "우선순위"));
     board.click(role_name("option", "제목"));
+    board.click(role_name("button", "적용"));
     assert!(board.has_text("2"));
 }
 
@@ -1685,7 +1685,10 @@ fn clear_removes_all_chosen_fields(cx: &mut TestAppContext) {
     let (mut board, database, _dir) = seeded_board(cx, false);
     board.click(role_name("button", "정렬"));
     board.click(role_name("option", "우선순위"));
+    board.click(role_name("button", "적용"));
+    board.click(role_name("button", "정렬"));
     board.click(role_name("button", "정렬 해제"));
+    board.click(role_name("button", "적용"));
     let stored = kanvibe_db::repositories::app_settings::find_app_setting(
         &database.connection(),
         "board_sort_preference",
@@ -1698,10 +1701,34 @@ fn clear_removes_all_chosen_fields(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn cancelling_an_edited_sort_preserves_the_last_applied_order(cx: &mut TestAppContext) {
+    let (mut board, database, _dir) = seeded_board(cx, false);
+    board.click(role_name("button", "정렬"));
+    board.click(role_name("option", "우선순위"));
+    board.click(role_name("option", "제목"));
+    board.click(role_name("button", "기준을 위로 이동"));
+    board.click(role_name("button", "적용"));
+    board.click(role_name("button", "정렬"));
+    board.click(role_name("button", "정렬 해제"));
+    board.click(role_name("button", "취소"));
+    let stored = kanvibe_db::repositories::app_settings::find_app_setting(
+        &database.connection(),
+        "board_sort_preference",
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        stored.value,
+        r#"{"keys":[{"field":"title","direction":"asc"},{"field":"priority","direction":"asc"}]}"#
+    );
+}
+
+#[gpui::test]
 fn turning_on_priority_sort_saves_the_preference(cx: &mut TestAppContext) {
     let (mut board, database, _dir) = seeded_board(cx, false);
     board.click(role_name("button", "정렬"));
     board.click(role_name("option", "우선순위"));
+    board.click(role_name("button", "적용"));
     let stored = kanvibe_db::repositories::app_settings::find_app_setting(
         &database.connection(),
         "board_sort_preference",
@@ -1723,6 +1750,7 @@ fn a_hanging_sort_save_does_not_hold_the_sort_change(cx: &mut TestAppContext) {
     board.click(role_name("button", "정렬"));
     board.click(role_name("option", "우선순위"));
     board.click(role_name("option", "제목"));
+    board.click(role_name("button", "적용"));
     assert!(board.has_text("2"));
     let stored = kanvibe_db::repositories::app_settings::find_app_setting(
         &database.connection(),
@@ -2436,6 +2464,7 @@ fn clear_does_nothing_without_chosen_fields(cx: &mut TestAppContext) {
     let (mut board, database, _dir) = seeded_board(cx, false);
     board.click(role_name("button", "정렬"));
     board.click(role_name("button", "정렬 해제"));
+    board.click(role_name("button", "적용"));
     let stored = kanvibe_db::repositories::app_settings::find_app_setting(
         &database.connection(),
         "board_sort_preference",
@@ -5029,11 +5058,9 @@ fn is_option_visible(board: &mut Board, name: &str) -> bool {
 
 #[gpui::test]
 fn three_or_more_selected_projects_show_two_chips_and_a_count(cx: &mut TestAppContext) {
-    let mut board = many_projects_board(cx, 5);
+    let mut board = many_projects_board(cx, 6);
     board.click_text("전체 프로젝트");
-    for index in 0..5 {
-        board.click(role_name("option", &format!("project-{index:02}")));
-    }
+    board.click(role_name("option", "project-00"));
     board.keys("escape");
     assert!(board.has_text("+3"));
     let view = board.view.clone();
@@ -5049,7 +5076,7 @@ fn multi_select_keyboard_highlight_scrolls_into_view(cx: &mut TestAppContext) {
     let mut board = many_projects_board(cx, 20);
     board.click_text("전체 프로젝트");
     assert!(!is_option_visible(&mut board, "project-15"));
-    for _ in 0..15 {
+    for _ in 0..16 {
         board.keys("down");
     }
     assert!(is_option_visible(&mut board, "project-15"));

@@ -40,7 +40,7 @@ use crate::views::window_controls::WINDOW_CONTROLS_WIDTH;
 const XTERM_BACKGROUND: u32 = 0x0a0a0a;
 
 /// 워크스페이스 왼쪽 열 폭(`w-80`)
-const TASK_LIST_WIDTH: f32 = 320.0;
+const TASK_LIST_WIDTH: f32 = 270.0;
 
 /// 세션이 붙은 작업인지
 pub(super) fn has_terminal_session(task: &KanbanTask) -> bool {
@@ -59,9 +59,9 @@ pub(super) fn initial_task_id(tasks: &TasksByStatus) -> Option<String> {
 /// 목록 거르기 조건
 pub(super) struct WorkspaceListQuery<'a> {
     pub search: &'a str,
-    pub statuses: &'a HashSet<TaskStatus>,
+    pub statuses: &'a [TaskStatus],
     pub task_kind: TaskKindFilter,
-    pub selected_project_ids: &'a [String],
+    pub selected_project_ids: Option<&'a [String]>,
     pub sort_preference: &'a BoardSortPreference,
     pub collator: &'a LocaleCollator,
     pub selected_task_id: Option<&'a str>,
@@ -102,9 +102,14 @@ pub(super) fn workspace_listed_tasks(
         project_names: &catalog.names,
         collator: query.collator,
     };
-    let filtered: Vec<KanbanTask> = TASK_STATUS_ORDER
-        .into_iter()
-        .filter(|status| query.statuses.is_empty() || query.statuses.contains(status))
+    let status_order = if query.statuses.is_empty() {
+        &TASK_STATUS_ORDER[..]
+    } else {
+        query.statuses
+    };
+    let filtered: Vec<KanbanTask> = status_order
+        .iter()
+        .copied()
         .flat_map(|status| {
             let matching: Vec<KanbanTask> = column(tasks, status)
                 .iter()
@@ -195,7 +200,6 @@ fn modifier_transitions(
 pub(super) struct WorkspaceState {
     pub selected_task_id: Option<String>,
     pub hidden_selection_id: Option<String>,
-    pub statuses: HashSet<TaskStatus>,
     /// 세션 없는 작업을 고르면 연결을 시도한다. 그 작업 ID와 실패 사유
     pub connecting_task_id: Option<String>,
     pub connect_failure: Option<(String, String)>,
@@ -210,7 +214,6 @@ pub(super) struct WorkspaceListInputs {
     filters_revision: u64,
     locale: Locale,
     search: String,
-    statuses: HashSet<TaskStatus>,
     selected_task_id: Option<String>,
     hidden_selection_id: Option<String>,
 }
@@ -264,7 +267,6 @@ impl BoardView {
             filters_revision: self.filters.revision(),
             locale: self.locale(),
             search: self.workspace_search.read(cx).text().to_string(),
-            statuses: self.workspace.statuses.clone(),
             selected_task_id: self.workspace.selected_task_id.clone(),
             hidden_selection_id: self.workspace.hidden_selection_id.clone(),
         };
@@ -275,9 +277,9 @@ impl BoardView {
             let collator = LocaleCollator::for_locale(self.locale());
             let query = WorkspaceListQuery {
                 search: self.workspace_search.read(cx).text(),
-                statuses: &self.workspace.statuses,
+                statuses: &self.filters.statuses,
                 task_kind: self.filters.task_kind,
-                selected_project_ids: &self.filters.selected_project_ids,
+                selected_project_ids: self.filters.selected_project_ids.as_deref(),
                 sort_preference: &board.sort_preference,
                 collator: &collator,
                 selected_task_id: self.workspace.selected_task_id.as_deref(),
@@ -564,11 +566,17 @@ impl BoardView {
         cx.stop_propagation();
     }
 
-    fn toggle_workspace_status(&mut self, status: TaskStatus, cx: &mut Context<Self>) {
+    pub(super) fn toggle_board_status(
+        &mut self,
+        status: Option<TaskStatus>,
+        cx: &mut Context<Self>,
+    ) {
         self.workspace.hidden_selection_id = self.workspace.selected_task_id.clone();
-        if !self.workspace.statuses.remove(&status) {
-            self.workspace.statuses.insert(status);
+        match status {
+            Some(status) => self.filters.get_mut().toggle_status(status),
+            None => self.filters.get_mut().statuses.clear(),
         }
+        self.remember_status_filter(cx);
         cx.notify();
     }
 
@@ -782,37 +790,168 @@ impl BoardView {
                 }
             })
             .collect();
-        let column_labels = Translator::new(self.locale(), "board.columns");
-        let statuses: Vec<_> = TASK_STATUS_ORDER
-            .into_iter()
+        let search_label = labels.translate("searchLabel");
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .border_b_1()
+            .border_color(theme.border.default)
+            .px(px(9.))
+            .py(px(10.5))
+            .child(
+                div()
+                    .h(px(18.))
+                    .text_scale(text_scale::XS)
+                    .text_color(theme.text.secondary)
+                    .child(search_label),
+            )
+            .child(search)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(div().flex_1().child(self.render_status_picker(theme, cx)))
+                    .child(sort),
+            )
+            .child(
+                div()
+                    .flex()
+                    .h(spacing(8.0))
+                    .rounded(radius::MD)
+                    .border_1()
+                    .border_color(theme.border.default)
+                    .bg(theme.background.page)
+                    .p(px(2.0))
+                    .children(segment),
+            )
+            .child(project_filter)
+    }
+
+    fn render_status_picker(
+        &self,
+        theme: &ThemeTokens,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let label = Translator::new(self.locale(), "board").translate("statusFilterLabel");
+        let open = self.open_popover == Some(super::HeaderPopover::StatusFilter);
+        let button = div()
+            .id("workspace-status-picker")
+            .relative()
+            .tab_index(0)
+            .cursor_pointer()
+            .rounded(radius::MD)
+            .h(px(29.))
+            .px(px(8.))
+            .bg(theme.background.surface)
+            .text_color(theme.text.primary)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.toggle_popover(super::HeaderPopover::StatusFilter, window, cx)
+            }))
+            .child(label.clone())
+            .child(qa_button_layer(&label, &label));
+        let panel = open.then(|| {
+            gpui_kit::deferred(
+                gpui_kit::anchored().snap_to_window().child(
+                    div()
+                        .id("workspace-status-options")
+                        .mt(px(4.))
+                        .track_focus(&self.popover_focus)
+                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                            if event.keystroke.key == "escape" {
+                                this.close_popover(window, cx);
+                                cx.stop_propagation();
+                            }
+                        }))
+                        .on_mouse_down_out(
+                            cx.listener(|this, _, window, cx| this.close_popover(window, cx)),
+                        )
+                        .occlude()
+                        .w(px(184.))
+                        .rounded(radius::MD)
+                        .border_1()
+                        .border_color(theme.border.default)
+                        .bg(theme.background.surface)
+                        .p(px(4.))
+                        .child(self.status_choices(theme, true, cx)),
+                ),
+            )
+            .with_priority(2)
+        });
+        div().relative().child(button).children(panel)
+    }
+
+    pub(super) fn render_status_filter(
+        &self,
+        theme: &ThemeTokens,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        self.status_choices(theme, false, cx)
+    }
+
+    fn status_choices(
+        &self,
+        theme: &ThemeTokens,
+        vertical: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let column_labels = Translator::new(self.locale(), "board.filterStatus");
+        let statuses = std::iter::once(None)
+            .chain(TASK_STATUS_ORDER.into_iter().map(Some))
             .map(|status| {
-                let label = status_label(&column_labels, status);
-                let is_active = self.workspace.statuses.contains(&status);
+                let rank = status
+                    .and_then(|value| self.filters.statuses.iter().position(|s| *s == value))
+                    .map(|i| i + 1);
+                let label = status
+                    .map(|s| status_label(&column_labels, s))
+                    .unwrap_or_else(|| {
+                        Translator::new(self.locale(), "board").translate("allTasksLabel")
+                    });
+                let is_active =
+                    rank.is_some() || (status.is_none() && self.filters.statuses.is_empty());
                 let chip = div()
                     .id(gpui_kit::SharedString::from(format!(
                         "workspace-status-{}",
-                        status.as_str()
+                        status.map(|s| s.as_str()).unwrap_or("all")
                     )))
+                    .tab_index(0)
                     .relative()
                     .flex()
                     .items_center()
                     .gap(px(6.0))
-                    .rounded(radius::FULL)
-                    .px(px(10.0))
+                    .rounded(radius::MD)
+                    .h(px(if vertical { 34. } else { 28. }))
+                    .px(px(if vertical || is_active { 8. } else { 8.5 }))
                     .py(spacing(1.0))
                     .text_scale(text_scale::XS)
                     .css_weight(500)
                     .cursor_pointer()
                     .on_click(
-                        cx.listener(move |this, _, _, cx| this.toggle_workspace_status(status, cx)),
+                        cx.listener(move |this, _, _, cx| this.toggle_board_status(status, cx)),
                     )
-                    .child(
+                    .children(status.filter(|_| vertical).map(|value| {
                         div()
                             .size(spacing(2.0))
                             .rounded(radius::FULL)
-                            .bg(status_dot_color(theme, status)),
-                    )
+                            .bg(status_dot_color(theme, value))
+                    }))
+                    .children((!vertical && status.is_none() && is_active).then_some("✓"))
                     .child(label.clone())
+                    .children(rank.map(|position| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .min_w(px(15.))
+                            .h(px(16.))
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(theme.border.default)
+                            .bg(theme.background.page)
+                            .text_scale(text_scale::PX_11)
+                            .child(position.to_string())
+                    }))
                     .child(qa_button_layer(&label, &label));
                 if is_active {
                     chip.bg(theme.brand.subtle)
@@ -822,43 +961,17 @@ impl BoardView {
                 } else {
                     chip.text_color(theme.text.secondary)
                 }
-            })
-            .collect();
-        div()
-            .flex()
-            .flex_col()
-            .gap(spacing(2.0))
-            .border_b_1()
-            .border_color(theme.border.default)
-            .p(spacing(3.0))
-            .child(search)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(spacing(2.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .h(spacing(8.0))
-                            .rounded(radius::MD)
-                            .border_1()
-                            .border_color(theme.border.default)
-                            .bg(theme.background.page)
-                            .p(px(2.0))
-                            .children(segment),
-                    )
-                    .child(sort),
-            )
-            .child(project_filter)
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(spacing(1.0))
-                    .children(statuses),
-            )
+            });
+        {
+            let list = div().flex();
+            if vertical {
+                list.flex_col()
+            } else {
+                list.flex_wrap()
+            }
+        }
+        .gap(px(if vertical { 0. } else { 5. }))
+        .children(statuses)
     }
 
     fn render_workspace_card(
@@ -1341,14 +1454,14 @@ mod tests {
         catalog: &ProjectCatalog,
         edit: impl FnOnce(&mut WorkspaceListQuery),
     ) -> Vec<String> {
-        let statuses = HashSet::new();
+        let statuses = vec![];
         let preference = BoardSortPreference::default();
         let collator = LocaleCollator::for_locale(kanvibe_domain::i18n::Locale::Ko);
         let mut query = WorkspaceListQuery {
             search: "",
             statuses: &statuses,
             task_kind: TaskKindFilter::All,
-            selected_project_ids: &[],
+            selected_project_ids: None,
             sort_preference: &preference,
             collator: &collator,
             selected_task_id: None,
@@ -1411,7 +1524,7 @@ mod tests {
     #[test]
     fn status_chips_combine_and_toggle() {
         let (tasks, catalog) = sample();
-        let statuses = HashSet::from([TaskStatus::Todo, TaskStatus::Done]);
+        let statuses = [TaskStatus::Done, TaskStatus::Todo];
         let ids = {
             let preference = BoardSortPreference::default();
             let collator = LocaleCollator::for_locale(kanvibe_domain::i18n::Locale::Ko);
@@ -1419,7 +1532,7 @@ mod tests {
                 search: "",
                 statuses: &statuses,
                 task_kind: TaskKindFilter::All,
-                selected_project_ids: &[],
+                selected_project_ids: None,
                 sort_preference: &preference,
                 collator: &collator,
                 selected_task_id: None,
@@ -1430,21 +1543,21 @@ mod tests {
                 .map(|task| task.id)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(ids, ["todo", "done"]);
+        assert_eq!(ids, ["done", "todo"]);
     }
 
     #[test]
     fn project_filter_follows_the_kanban_rules() {
         let (tasks, catalog) = sample();
         let selected = ["demo".to_string()];
-        let statuses = HashSet::new();
+        let statuses = vec![];
         let preference = BoardSortPreference::default();
         let collator = LocaleCollator::for_locale(kanvibe_domain::i18n::Locale::Ko);
         let query = WorkspaceListQuery {
             search: "",
             statuses: &statuses,
             task_kind: TaskKindFilter::All,
-            selected_project_ids: &selected,
+            selected_project_ids: Some(&selected),
             sort_preference: &preference,
             collator: &collator,
             selected_task_id: None,
@@ -1501,13 +1614,13 @@ mod tests {
                 direction: BoardSortDirection::Asc,
             }],
         };
-        let statuses = HashSet::new();
+        let statuses = vec![];
         let collator = LocaleCollator::for_locale(kanvibe_domain::i18n::Locale::Ko);
         let query = WorkspaceListQuery {
             search: "",
             statuses: &statuses,
             task_kind: TaskKindFilter::All,
-            selected_project_ids: &[],
+            selected_project_ids: None,
             sort_preference: &preference,
             collator: &collator,
             selected_task_id: None,
@@ -1529,14 +1642,14 @@ mod tests {
     #[test]
     fn arrow_selection_follows_the_listed_order_and_stops_at_the_edges() {
         let (tasks, catalog) = sample();
-        let statuses = HashSet::new();
+        let statuses = vec![];
         let preference = BoardSortPreference::default();
         let collator = LocaleCollator::for_locale(kanvibe_domain::i18n::Locale::Ko);
         let query = WorkspaceListQuery {
             search: "",
             statuses: &statuses,
             task_kind: TaskKindFilter::All,
-            selected_project_ids: &[],
+            selected_project_ids: None,
             sort_preference: &preference,
             collator: &collator,
             selected_task_id: None,

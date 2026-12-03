@@ -31,6 +31,50 @@ Map<String, dynamic> boardWith({
 };
 
 void main() {
+  testWidgets('상태 선택 순위와 렌더된 그룹 순서는 다시 추가한 순서를 따른다', (tester) async {
+    await tester.binding.setSurfaceSize(phoneSize);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = FakeDesktopClient(
+      board: boardWith(
+        progress: [
+          {
+            'id': 't2',
+            'title': '진행 중 작업',
+            'status': 'progress',
+            'projectId': 'p1',
+          },
+        ],
+      ),
+    );
+    await tester.pumpWidget(
+      wrapWithApp(const BoardScreen(), client: client, size: phoneSize),
+    );
+    await tester.pumpAndSettle();
+    Future<void> toggle(String value) async {
+      await tester.tap(find.byKey(ValueKey('status-filter-$value')));
+      await tester.pumpAndSettle();
+    }
+
+    await toggle('todo');
+    await toggle('progress');
+    expect(find.bySemanticsLabel('할 일 1'), findsOneWidget);
+    expect(find.bySemanticsLabel('진행 중 2'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Todo')).dx,
+      lessThan(tester.getTopLeft(find.text('Progress')).dx),
+    );
+    await toggle('todo');
+    await toggle('todo');
+    expect(find.bySemanticsLabel('진행 중 1'), findsOneWidget);
+    expect(find.bySemanticsLabel('할 일 2'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Progress')).dx,
+      lessThan(tester.getTopLeft(find.text('Todo')).dx),
+    );
+    await toggle('all');
+    expect(find.text('Review'), findsOneWidget);
+  });
+
   testWidgets('휴대폰 목록 위에서 검색을 닫으면 같은 목록에 돌아온다', (tester) async {
     const size = Size(320, 568);
     await tester.binding.setSurfaceSize(size);
@@ -338,7 +382,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(CustomScrollView), findsOneWidget);
     for (final label in ['Todo', 'Progress', 'Pending', 'Review', 'Done']) {
-      expect(find.text(label), findsOneWidget, reason: '$label 구획 머리글이 보여야 한다');
+      expect(
+        find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.text(label),
+        ),
+        findsOneWidget,
+        reason: '$label 구획 머리글이 보여야 한다',
+      );
     }
   });
 
@@ -356,8 +407,8 @@ void main() {
       findsNothing,
       reason: '칸반은 구획 목록을 쓰지 않는다',
     );
-    final todo = tester.getTopLeft(find.text('Todo'));
-    final progress = tester.getTopLeft(find.text('Progress'));
+    final todo = tester.getTopLeft(find.text('Todo').last);
+    final progress = tester.getTopLeft(find.text('Progress').last);
     expect(progress.dx, greaterThan(todo.dx));
     expect(progress.dy, todo.dy, reason: '상태 칸 머리글은 같은 행에 있다');
   });

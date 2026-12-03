@@ -151,6 +151,7 @@ pub(crate) struct OpenContextMenu {
 /// 헤더에서 열린 팝오버
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HeaderPopover {
+    StatusFilter,
     ProjectFilter,
     DesktopFilter,
     Sort,
@@ -181,6 +182,7 @@ pub struct BoardView {
     pending_done_move: Option<(String, TaskStatus)>,
     is_done_dont_ask_checked: bool,
     open_popover: Option<HeaderPopover>,
+    sort_draft: Option<BoardSortPreference>,
     popover_highlight: usize,
     /// 프로젝트 필터 목록 스크롤(키보드로 고른 항목을 보이게 굴린다)
     project_options_scroll: ScrollHandle,
@@ -291,6 +293,7 @@ impl BoardView {
             pending_done_move: None,
             is_done_dont_ask_checked: false,
             open_popover: None,
+            sort_draft: None,
             popover_highlight: 0,
             project_options_scroll: ScrollHandle::new(),
             is_popover_keyboard_navigated: false,
