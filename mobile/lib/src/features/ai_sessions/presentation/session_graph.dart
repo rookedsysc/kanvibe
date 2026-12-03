@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../common/l10n/app_localizations.dart';
+import '../../../common/constants/app_colors.dart';
 import '../../../common/providers.dart';
 import '../../../common/network/desktop_client.dart';
 import '../../board/domain/board_task.dart';
@@ -22,6 +23,7 @@ import '../domain/session_sort.dart';
 import 'session_sort_picker.dart';
 import 'widgets/ai_polling.dart';
 import 'widgets/graph_transcript_preview.dart';
+import 'widgets/session_grid.dart';
 
 typedef OpenSessionPane = void Function(
   BoardTask task,
@@ -653,97 +655,174 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                       return Focus(
                         focusNode: _graphFocus,
                         onKeyEvent: _key,
-                        child: InteractiveViewer.builder(
-                          key: const ValueKey("session-graph-viewport"),
-                          onInteractionStart: (_) {
-                            _centered = false;
-                          },
-                          transformationController: _camera,
-                          minScale: .25,
-                          maxScale: 2.5,
-                          boundaryMargin: const EdgeInsets.all(double.infinity),
-                          builder: (context, viewport) {
-                            final seen = Rect.fromLTRB(
-                              viewport.point0.x,
-                              viewport.point0.y,
-                              viewport.point2.x,
-                              viewport.point2.y,
-                            ).inflate(60);
-                            return SizedBox(
-                              width: math.max(
-                                extent.dx + 12,
-                                constraints.maxWidth,
-                              ),
-                              height: math.max(
-                                extent.dy + 12,
-                                constraints.maxHeight,
-                              ),
-                              child: Stack(
-                                children: [
-                                  Positioned.fromRect(
-                                    rect: seen,
-                                    child: RepaintBoundary(
-                                      child: CustomPaint(
-                                        painter: _Wires(
-                                          edgeIndex,
-                                          seen,
-                                          Theme.of(context).dividerColor,
+                        child: SessionGrid(
+                          camera: _camera,
+                          child: InteractiveViewer.builder(
+                            key: const ValueKey("session-graph-viewport"),
+                            onInteractionStart: (_) {
+                              _centered = false;
+                            },
+                            transformationController: _camera,
+                            minScale: .25,
+                            maxScale: 2.5,
+                            boundaryMargin: const EdgeInsets.all(
+                              double.infinity,
+                            ),
+                            builder: (context, viewport) {
+                              final seen = Rect.fromLTRB(
+                                viewport.point0.x,
+                                viewport.point0.y,
+                                viewport.point2.x,
+                                viewport.point2.y,
+                              ).inflate(60);
+                              return SizedBox(
+                                width: math.max(
+                                  extent.dx + 12,
+                                  constraints.maxWidth,
+                                ),
+                                height: math.max(
+                                  extent.dy + 12,
+                                  constraints.maxHeight,
+                                ),
+                                child: Stack(
+                                  children: [
+                                    Positioned.fromRect(
+                                      rect: seen,
+                                      child: RepaintBoundary(
+                                        child: CustomPaint(
+                                          painter: _Wires(
+                                            edgeIndex,
+                                            seen,
+                                            Theme.of(context).dividerColor,
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  for (final node in cardIndex.candidates(seen))
-                                    if (node.box.overlaps(seen))
-                                      Positioned.fromRect(
-                                        key: ValueKey(node.id),
-                                        rect: node.box,
-                                        child: RepaintBoundary(
-                                          child: ValueListenableBuilder<_NodeId?>(
-                                            valueListenable: _selected,
-                                            builder: (context, id, _) {
-                                              final selected = id == node.id;
-                                              return Semantics(
-                                                container: true,
-                                                focusable: true,
-                                                focused: selected,
-                                                label: node.title,
-                                                expanded: node.children.isEmpty
-                                                    ? null
-                                                    : !_collapsed.contains(
-                                                        node.id,
-                                                      ),
-                                                child: Material(
-                                                  color: Theme.of(context)
-                                                      .colorScheme
-                                                      .surface,
-                                                  shape: RoundedRectangleBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          6,
+                                    for (final node in cardIndex.candidates(
+                                      seen,
+                                    ))
+                                      if (node.box.overlaps(seen))
+                                        Positioned.fromRect(
+                                          key: ValueKey(node.id),
+                                          rect: node.box,
+                                          child: RepaintBoundary(
+                                            child: ValueListenableBuilder<_NodeId?>(
+                                              valueListenable: _selected,
+                                              builder: (context, id, _) {
+                                                final selected = id == node.id;
+                                                return Semantics(
+                                                  container: true,
+                                                  focusable: true,
+                                                  focused: selected,
+                                                  label: node.title,
+                                                  expanded:
+                                                      node.children.isEmpty
+                                                      ? null
+                                                      : !_collapsed.contains(
+                                                          node.id,
                                                         ),
-                                                    side: BorderSide(
-                                                      width: selected ? 2 : 1,
-                                                      color: selected
-                                                          ? Theme.of(context)
-                                                                .colorScheme
-                                                                .primary
-                                                          : Theme.of(context)
-                                                                .dividerColor,
+                                                  child: Material(
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .surface,
+                                                    shape: RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            6,
+                                                          ),
+                                                      side: BorderSide(
+                                                        width: selected ? 2 : 1,
+                                                        color: selected
+                                                            ? Theme.of(context)
+                                                                  .colorScheme
+                                                                  .primary
+                                                            : Theme.of(context)
+                                                                  .dividerColor,
+                                                      ),
                                                     ),
-                                                  ),
-                                                  clipBehavior: Clip.antiAlias,
-                                                  child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .stretch,
-                                                    children: [
-                                                      InkWell(
-                                                        onTap:
-                                                            node
-                                                                .children
-                                                                .isEmpty
-                                                            ? null
-                                                            : () => setState(() {
+                                                    clipBehavior:
+                                                        Clip.antiAlias,
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .stretch,
+                                                      children: [
+                                                        if (node.pane == null)
+                                                          InkWell(
+                                                            onTap:
+                                                                node
+                                                                    .children
+                                                                    .isEmpty
+                                                                ? null
+                                                                : () => setState(() {
+                                                                    if (!_collapsed
+                                                                        .remove(
+                                                                          node.id,
+                                                                        )) {
+                                                                      _collapsed
+                                                                          .add(
+                                                                            node.id,
+                                                                          );
+                                                                    }
+                                                                  }),
+                                                            child: Padding(
+                                                              padding:
+                                                                  const EdgeInsets.all(
+                                                                    8,
+                                                                  ),
+                                                              child: Row(
+                                                                children: [
+                                                                  if (node
+                                                                          .id
+                                                                          .$1 ==
+                                                                      'project')
+                                                                    TaskProjectIcon(
+                                                                      dataUrl: node
+                                                                          .projectIcon,
+                                                                    )
+                                                                  else
+                                                                    Icon(
+                                                                      node.icon,
+                                                                      size: 16,
+                                                                    ),
+                                                                  const SizedBox(
+                                                                    width: 5,
+                                                                  ),
+                                                                  Expanded(
+                                                                    child: Text(
+                                                                      node.title,
+                                                                      maxLines:
+                                                                          2,
+                                                                      overflow:
+                                                                          TextOverflow
+                                                                              .ellipsis,
+                                                                    ),
+                                                                  ),
+                                                                  if (node
+                                                                      .children
+                                                                      .isNotEmpty)
+                                                                    Text(
+                                                                      '${_collapsed.contains(node.id) ? "▸" : "▾"} ${node.children.length}',
+                                                                    ),
+                                                                ],
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        if (node.pane
+                                                            case final pane?)
+                                                          Expanded(
+                                                            child: _PanePreview(
+                                                              binding: pane,
+                                                              childrenCount:
+                                                                  node
+                                                                      .children
+                                                                      .length,
+                                                              collapsed:
+                                                                  _collapsed
+                                                                      .contains(
+                                                                        node.id,
+                                                                      ),
+                                                              onToggle: () => setState(() {
                                                                 if (!_collapsed
                                                                     .remove(
                                                                       node.id,
@@ -754,140 +833,91 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                                       );
                                                                 }
                                                               }),
-                                                        child: Padding(
-                                                          padding:
-                                                              const EdgeInsets.all(
-                                                                8,
-                                                              ),
-                                                          child: Row(
-                                                            children: [
-                                                              if (node.id.$1 ==
-                                                                  'project')
-                                                                TaskProjectIcon(
-                                                                  dataUrl: node
-                                                                      .projectIcon,
-                                                                )
-                                                              else if (node.pane
-                                                                  case final pane?)
-                                                                _ProviderIcon(
-                                                                  provider: pane
-                                                                      .provider,
-                                                                )
-                                                              else
-                                                                Icon(
-                                                                  node.icon,
-                                                                  size: 16,
-                                                                ),
-                                                              const SizedBox(
-                                                                width: 5,
-                                                              ),
-                                                              Expanded(
-                                                                child: Text(
-                                                                  node.title,
-                                                                  maxLines: 2,
-                                                                  overflow:
-                                                                      TextOverflow
-                                                                          .ellipsis,
-                                                                ),
-                                                              ),
-                                                              if (node
-                                                                  .children
-                                                                  .isNotEmpty)
-                                                                Text(
-                                                                  '${_collapsed.contains(node.id) ? "▸" : "▾"} ${node.children.length}',
-                                                                ),
-                                                            ],
-                                                          ),
-                                                        ),
-                                                      ),
-                                                      if (node.pane
-                                                          case final pane?)
-                                                        Expanded(
-                                                          child: _PanePreview(
-                                                            binding: pane,
-                                                            onOpen: widget
-                                                                .onOpenPane,
-                                                            onActivity: (time) {
-                                                              if (_latestActivity[pane
-                                                                      .key] !=
-                                                                  time) {
-                                                                _latestActivity[pane
-                                                                        .key] =
-                                                                    time;
-                                                                _recentTimeChanged =
-                                                                    true;
-                                                              }
-                                                            },
-                                                            onTree: (tree) =>
-                                                                _receiveTree(
-                                                                  pane,
-                                                                  tree,
-                                                                ),
-                                                          ),
-                                                        ),
-                                                      if (node.child
-                                                          case final child?)
-                                                        Padding(
-                                                          padding:
-                                                              const EdgeInsets.symmetric(
-                                                                horizontal: 8,
-                                                              ),
-                                                          child: Text(
-                                                            [
-                                                              child.agentType,
-                                                              child.skill,
-                                                              child.endedAt ==
-                                                                      null
-                                                                  ? context.tr(
-                                                                      '실행 중',
-                                                                    )
-                                                                  : context.tr(
-                                                                      '완료',
-                                                                    ),
-                                                            ].nonNulls.join(
-                                                              ' · ',
+                                                              onOpen: widget
+                                                                  .onOpenPane,
+                                                              onActivity: (time) {
+                                                                if (_latestActivity[pane
+                                                                        .key] !=
+                                                                    time) {
+                                                                  _latestActivity[pane
+                                                                          .key] =
+                                                                      time;
+                                                                  _recentTimeChanged =
+                                                                      true;
+                                                                }
+                                                              },
+                                                              onTree: (tree) =>
+                                                                  _receiveTree(
+                                                                    pane,
+                                                                    tree,
+                                                                  ),
                                                             ),
-                                                            maxLines: 2,
                                                           ),
-                                                        ),
-                                                      if (node.child
-                                                          case final child?)
-                                                        Expanded(
-                                                          child: ListView(
+                                                        if (node.child
+                                                            case final child?)
+                                                          Padding(
                                                             padding:
                                                                 const EdgeInsets.symmetric(
                                                                   horizontal: 8,
                                                                 ),
-                                                            children: [
-                                                              if (child
-                                                                  .preview
-                                                                  .isEmpty)
-                                                                Text(
-                                                                  context.tr(
-                                                                    '출력을 확인할 수 없습니다.',
-                                                                  ),
-                                                                ),
-                                                              for (final row
-                                                                  in child
-                                                                      .preview)
-                                                                GraphMessagePreview(
-                                                                  row,
-                                                                ),
-                                                            ],
+                                                            child: Text(
+                                                              [
+                                                                child.agentType,
+                                                                child.skill,
+                                                                child.endedAt ==
+                                                                        null
+                                                                    ? context.tr(
+                                                                        '실행 중',
+                                                                      )
+                                                                    : context.tr(
+                                                                        '완료',
+                                                                      ),
+                                                              ].nonNulls.join(
+                                                                ' · ',
+                                                              ),
+                                                              maxLines: 2,
+                                                            ),
                                                           ),
-                                                        ),
-                                                    ],
+                                                        if (node.child
+                                                            case final child?)
+                                                          Expanded(
+                                                            child: ListView(
+                                                              padding:
+                                                                  const EdgeInsets.symmetric(
+                                                                    horizontal:
+                                                                        8,
+                                                                  ),
+                                                              children: [
+                                                                if (child
+                                                                    .preview
+                                                                    .isEmpty)
+                                                                  Text(
+                                                                    context.tr(
+                                                                      '출력을 확인할 수 없습니다.',
+                                                                    ),
+                                                                  ),
+                                                                for (final row
+                                                                    in child
+                                                                        .preview)
+                                                                  GraphMessagePreview(
+                                                                    row,
+                                                                  ),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                      ],
+                                                    ),
                                                   ),
-                                                ),
-                                              );
-                                            },
+                                                );
+                                              },
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                ],
-                              ),
-                            );
-                          },
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
                         ),
                       );
                     },
@@ -996,11 +1026,17 @@ class _Wires extends CustomPainter {
 class _PanePreview extends ConsumerStatefulWidget {
   const _PanePreview({
     required this.binding,
+    required this.childrenCount,
+    required this.collapsed,
+    required this.onToggle,
     required this.onOpen,
     required this.onTree,
     required this.onActivity,
   });
   final SessionPaneBinding binding;
+  final int childrenCount;
+  final bool collapsed;
+  final VoidCallback onToggle;
   final OpenSessionPane onOpen;
   final ValueChanged<_ChildTree> onTree;
   final ValueChanged<DateTime?> onActivity;
@@ -1131,22 +1167,100 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primary
-                    .withValues(alpha: .10),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                child: Text(
-                  status,
-                  style: Theme.of(context).textTheme.labelSmall,
+          Tooltip(
+            message: context.tr('터미널 열기'),
+            child: InkWell(
+              onTap: verified?.targetToken == null
+                  ? null
+                  : () => _openGraphPane(
+                      context,
+                      ref,
+                      binding,
+                      verified!.targetToken!,
+                      onOpen,
+                    ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 40),
+                child: Row(
+                  children: [
+                    _ProviderIcon(provider: binding.provider),
+                    const SizedBox(width: 6),
+                    Text(
+                      switch (binding.provider) {
+                        'claude' => 'Claude',
+                        'codex' => 'Codex',
+                        'gemini' => 'Gemini',
+                        'opencode' => 'OpenCode',
+                        _ => binding.provider,
+                      },
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).scaffoldBackgroundColor,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
+                          ),
+                          child: Text(
+                            status,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: switch (verified?.agentActivity) {
+                                PaneChatAgentActivity.working =>
+                                  AppColors.statusDone,
+                                PaneChatAgentActivity.idle =>
+                                  AppColors.statusProgress,
+                                _ => Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    const Icon(Icons.open_in_new, size: 15),
+                  ],
                 ),
               ),
             ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${binding.windowId} · ${binding.paneId}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ),
+              if (widget.childrenCount > 0)
+                InkWell(
+                  onTap: widget.onToggle,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    child: Text(
+                      '${widget.collapsed ? '▸' : '▾'} ${widget.childrenCount}',
+                    ),
+                  ),
+                ),
+            ],
           ),
           Expanded(
             child: ListView(
@@ -1165,19 +1279,6 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
                 ),
               ],
             ),
-          ),
-          TextButton.icon(
-            onPressed: verified?.targetToken == null
-                ? null
-                : () => _openGraphPane(
-                    context,
-                    ref,
-                    binding,
-                    verified!.targetToken!,
-                    onOpen,
-                  ),
-            icon: const Icon(Icons.terminal, size: 14),
-            label: Text(context.tr('터미널 열기')),
           ),
         ],
       ),

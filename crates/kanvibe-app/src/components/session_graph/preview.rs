@@ -457,11 +457,6 @@ impl Render for PanePreview {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<ThemeTokens>();
         let labels = Translator::new(self.locale, "taskDetail");
-        let status = match self.tail.activity {
-            Some(PaneChatAgentActivity::Working) => labels.translate("liveSessions.running"),
-            Some(PaneChatAgentActivity::Idle) => labels.translate("liveSessions.idle"),
-            _ => labels.translate("liveSessions.unknown"),
-        };
         let empty = labels.translate("liveSessions.noPreview");
         let z = self.zoom;
         let history = Translator::new(self.locale, "taskDetail");
@@ -502,7 +497,6 @@ impl Render for PanePreview {
             .text_size(px(11. * self.zoom))
             .text_color(theme.text.secondary)
             .gap(px(3. * z))
-            .child(div().text_color(theme.text.brand).child(status))
             .children(rows)
             .child(
                 div()
