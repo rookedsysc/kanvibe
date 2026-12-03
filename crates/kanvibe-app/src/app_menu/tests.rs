@@ -108,7 +108,7 @@ fn close_menu_follows_reassignment_and_yields_to_shortcut_recording(cx: &mut Tes
             .bindings
             .set_shortcut(ShortcutCommandId::TerminalWindowClose, "Mod+Alt+K");
         refresh_macos_menu(cx);
-        assert_eq!(shortcut(cx), [reassigned.clone()]);
+        assert_eq!(shortcut(cx).as_slice(), std::slice::from_ref(&reassigned));
         crate::shortcuts::begin_shortcut_capture(id, cx);
         assert!(shortcut(cx).is_empty());
         assert!(menu_action(cx, "Window", "Close Window").partial_eq(&CloseWindow));
