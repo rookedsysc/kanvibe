@@ -413,8 +413,9 @@ impl PanePreview {
         }
         if scope_changed || topology_changed {
             self.children = Task::ready(());
-            let provider = self.binding.pane.provider;
-            if let Some(session) = self.tail.session.clone() {
+            if self.tail.launch.is_some()
+                && let Some(session) = self.tail.session.clone()
+            {
                 let Some(runtime) = self.source.runtime().cloned() else {
                     return;
                 };
