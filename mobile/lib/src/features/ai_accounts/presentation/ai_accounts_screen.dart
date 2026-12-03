@@ -160,12 +160,13 @@ class AiAccountsScreen extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
-                        Expanded(
-                          child: Text(
-                            context.tr('AI 계정'),
-                            style: Theme.of(context).textTheme.titleMedium,
+                        if (embedded)
+                          Expanded(
+                            child: Text(
+                              context.tr('AI 계정'),
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
                           ),
-                        ),
                         Flexible(
                           child: Text(
                             connection?.displayName ?? context.tr('연결된 PC'),
