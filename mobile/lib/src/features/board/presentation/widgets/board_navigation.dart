@@ -27,7 +27,9 @@ final boardDestinationProvider =
     );
 
 class BoardNavigation extends ConsumerWidget {
-  const BoardNavigation({super.key});
+  const BoardNavigation({this.notificationsInHeader = false, super.key});
+
+  final bool notificationsInHeader;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final current = ref.watch(boardDestinationProvider);
@@ -81,12 +83,13 @@ class BoardNavigation extends ConsumerWidget {
                   },
                   selected: mode == current,
                 ),
-              item(
-                'notifications',
-                '알림',
-                Icons.notifications_none,
-                () => showNotificationCenter(context),
-              ),
+              if (!notificationsInHeader)
+                item(
+                  'notifications',
+                  '알림',
+                  Icons.notifications_none,
+                  () => showNotificationCenter(context),
+                ),
               item(
                 'settings',
                 '설정',

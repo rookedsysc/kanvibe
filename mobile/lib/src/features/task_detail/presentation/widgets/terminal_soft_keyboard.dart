@@ -29,6 +29,7 @@ class TerminalSoftKeyboard extends StatefulWidget {
     this.sessionType = SessionType.terminal,
     this.onSessionAction,
     this.isBusy = false,
+    this.commandFocusNode,
     super.key,
   });
 
@@ -38,6 +39,7 @@ class TerminalSoftKeyboard extends StatefulWidget {
   final SessionType sessionType;
   final ValueChanged<String>? onSessionAction;
   final bool isBusy;
+  final FocusNode? commandFocusNode;
 
   @override
   State<TerminalSoftKeyboard> createState() => _TerminalSoftKeyboardState();
@@ -48,7 +50,7 @@ class _TerminalSoftKeyboardState extends State<TerminalSoftKeyboard>
     implements DeltaTextInputClient {
   bool _ctrlPressed = false;
   bool _altPressed = false;
-  bool _isShortcutBarVisible = true;
+  late bool _isShortcutBarVisible = widget.commandFocusNode == null;
   TextInputConnection? _connection;
   TextEditingValue _buffer = _emptyBuffer;
 
@@ -237,7 +239,7 @@ class _TerminalSoftKeyboardState extends State<TerminalSoftKeyboard>
                 },
                 child: widget.child,
               ),
-              if (!_isShortcutBarVisible)
+              if (!_isShortcutBarVisible && widget.commandFocusNode == null)
                 Positioned(
                   right: 8,
                   bottom: 8,
@@ -268,6 +270,67 @@ class _TerminalSoftKeyboardState extends State<TerminalSoftKeyboard>
             onShortcut: _pressShortcut,
             onCollapse: _collapseShortcutBar,
             isBusy: widget.isBusy,
+          )
+        else if (widget.commandFocusNode case final focusNode?)
+          Container(
+            key: const ValueKey('terminal-input'),
+            decoration: const BoxDecoration(
+              color: AppColors.terminalBg,
+              border: Border(top: BorderSide(color: AppColors.borderStrong)),
+            ),
+            height: 40,
+            child: Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    onTap: () {
+                      focusNode.requestFocus();
+                      _requestKeyboard();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.chevron_right,
+                            size: 18,
+                            color: AppColors.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              context.tr('명령 입력'),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: context.tr('단축키 바 펼치기'),
+                  onPressed: () => setState(() => _isShortcutBarVisible = true),
+                  icon: const Icon(
+                    Icons.keyboard_outlined,
+                    size: 16,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                IconButton(
+                  tooltip: context.tr('Enter'),
+                  onPressed: () => _pressModifiedKey(xterm.TerminalKey.enter),
+                  icon: const Icon(
+                    Icons.arrow_upward,
+                    size: 15,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
       ],
     ),

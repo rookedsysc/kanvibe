@@ -1,62 +1,95 @@
 import 'package:flutter/material.dart';
 
-import '../../../../common/constants/project_colors.dart';
-import '../../../../common/constants/app_sizes.dart';
+import '../../../../common/constants/app_colors.dart';
+import '../../../../common/l10n/app_localizations.dart';
 import '../../../board/domain/board_task.dart';
+import '../../../board/presentation/widgets/task_project_icon.dart';
 
 class TerminalChromeHeader extends StatelessWidget {
-  const TerminalChromeHeader({required this.task, super.key});
+  const TerminalChromeHeader({required this.task, this.boardLabel, super.key});
 
   final BoardTask task;
+  final String? boardLabel;
 
   @override
   Widget build(BuildContext context) {
-    final projectName = task.projectName;
-    final branch = task.branchName ?? task.title;
-    return Row(
-      children: [
-        if (projectName != null) ...[
-          Flexible(
-            flex: 2,
-            child: Tooltip(
-              message: projectName,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSizes.p8,
-                  vertical: AppSizes.p4,
-                ),
-                decoration: BoxDecoration(
-                  color: projectColor(projectName, task.projectColor),
-                  borderRadius: BorderRadius.circular(AppSizes.radiusSm),
-                ),
-                child: Text(
-                  projectName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: projectTextColor(
-                      projectColor(projectName, task.projectColor),
+    final label = boardLabel;
+    final project = task.projectName;
+    final style = TextStyle(fontSize: 12, color: context.colors.textSecondary);
+    return DefaultTextStyle(
+      style: style,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      child: Row(
+        children: [
+          if (label != null) ...[
+            Tooltip(
+              message: MaterialLocalizations.of(context).backButtonTooltip,
+              child: InkWell(
+                onTap: Navigator.canPop(context)
+                    ? () => Navigator.maybePop(context)
+                    : null,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.view_kanban_outlined,
+                      size: 14,
+                      color: style.color,
                     ),
+                    const SizedBox(width: 5),
+                    Text(context.tr(label)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+          if (project != null) ...[
+            Flexible(
+              child: Tooltip(
+                message: project,
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 100),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: context.colors.bgSurface,
+                    border: Border.all(color: context.colors.borderDefault),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox.square(
+                        dimension: 14,
+                        child: FittedBox(
+                          child: TaskProjectIcon(
+                            dataUrl: task.projectIconDataUrl,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(child: Text(project)),
+                    ],
                   ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: AppSizes.p8),
-        ],
-        Expanded(
-          flex: 3,
-          child: Tooltip(
-            message: branch,
-            child: Text(
-              branch,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.titleMedium,
+            const SizedBox(width: 6),
+          ],
+          Expanded(
+            flex: 2,
+            child: Tooltip(
+              message: task.branchName ?? task.title,
+              child: Text(
+                label == null ? task.branchName ?? task.title : task.title,
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

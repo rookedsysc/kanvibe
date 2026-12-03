@@ -307,10 +307,19 @@ impl TaskDetailView {
             info_row(theme, self.translator.translate("sshHost"), host)
         }));
         rows = rows.child(self.render_dates(theme, task));
+        let heading = self.translator.translate("taskProperties");
         card(theme)
             .p(spacing(5.0))
             .child(
-                visible_text(self.translator.translate("taskProperties"), text_scale::XS)
+                div()
+                    .relative()
+                    .child(heading.clone())
+                    .child(qa_target_layer(QaTargetDescription {
+                        role: "heading",
+                        name: heading.clone().into(),
+                        text: heading.into(),
+                    }))
+                    .text_scale(text_scale::XS)
                     .mb(spacing(4.0))
                     .css_weight(600)
                     .text_color(theme.text.muted),
@@ -467,7 +476,11 @@ impl TaskDetailView {
     }
 
     /// `TaskDiffSummary`: 접어 둔 집계와 diff 화면 링크, 추가·삭제 비율 막대, 펼치면 파일 목록
-    fn render_diff_summary(&self, theme: &ThemeTokens, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_diff_summary(
+        &self,
+        theme: &ThemeTokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let summary = &self.editors.diff_summary;
         let stats = summarize_diff_files(&summary.files);
         let has_changes = stats.file_count > 0;
