@@ -505,10 +505,28 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                 ? Center(
                     child: graph.isLoading && !graph.hasValue
                         ? const CircularProgressIndicator()
-                        : Text(
-                            graph.hasError
-                                ? context.tr('불러오지 못했습니다.')
-                                : context.tr('실행 중인 AI 세션이 없습니다.'),
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                graph.hasError
+                                    ? context.tr('불러오지 못했습니다.')
+                                    : context.tr('실행 중인 AI 세션이 없습니다.'),
+                              ),
+                              if (_filter != null)
+                                TextButton(
+                                  autofocus: _selected.value != null,
+                                  onPressed: () {
+                                    setState(() => _filter = null);
+                                    WidgetsBinding.instance
+                                        .addPostFrameCallback((_) {
+                                          if (mounted)
+                                            _graphFocus.requestFocus();
+                                        });
+                                  },
+                                  child: Text(context.tr('전체')),
+                                ),
+                            ],
                           ),
                   )
                 : LayoutBuilder(
