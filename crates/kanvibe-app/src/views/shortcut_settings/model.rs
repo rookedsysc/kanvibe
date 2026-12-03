@@ -115,6 +115,29 @@ impl ShortcutSettingsModel {
         if is_shortcut_modifier_key(&event.key) {
             return RecordingKeyOutcome::Continue;
         }
+        self.validate_chord(command_id, event)
+    }
+
+    pub fn update_typed_chord(&mut self, text: &str) {
+        let Some(command_id) = self.recording else {
+            return;
+        };
+        if let Some(event) =
+            kanvibe_domain::shortcuts::notation::parse_typed_shortcut(text, self.platform)
+            && event.key != "Escape"
+        {
+            self.validate_chord(command_id, &event);
+        } else {
+            self.draft = None;
+            self.notice = Some(ShortcutNotice::Unsupported);
+        }
+    }
+
+    fn validate_chord(
+        &mut self,
+        command_id: ShortcutCommandId,
+        event: &ShortcutKeyEvent,
+    ) -> RecordingKeyOutcome {
         self.draft = None;
         if kanvibe_domain::shortcuts::key_event::is_reserved_recording_event(event, self.platform) {
             self.notice = Some(ShortcutNotice::Reserved);

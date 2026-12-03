@@ -395,7 +395,7 @@ fn render_content(
             settings.translate("paneLayoutLink"),
             "/pane-layout",
         )),
-        "keyboard" => section(theme).child(render_keyboard(view, theme, &settings, cx)),
+        "keyboard" => section(theme).child(render_keyboard(view, theme, &settings)),
         "connections" => section(theme).child(link_section(
             view,
             theme,
@@ -419,7 +419,8 @@ fn render_content(
         _ => section(theme)
             .child(render_appearance(view, theme, &settings, cx))
             .child(render_creation(view, theme, &settings, cx))
-            .child(render_pane_chat_setting(view, theme, &settings, cx)),
+            .child(render_pane_chat_setting(view, theme, &settings, cx))
+            .child(render_vim_setting(view, theme, &settings, cx)),
     };
     let title = SECTION_NAV
         .into_iter()
@@ -957,7 +958,22 @@ fn render_interval_input(
         )
 }
 
-fn render_keyboard(
+fn render_keyboard(view: &SettingsView, theme: &ThemeTokens, settings: &Translator) -> Div {
+    let navigator = view.screen.navigator.clone();
+    div()
+        .child(section_heading(
+            theme,
+            settings.translate("keyboardSection"),
+        ))
+        .child(navigation_row(
+            theme,
+            "settings-shortcuts",
+            settings.translate("shortcutsLink"),
+            move |_, _, cx| navigator.navigate("/settings/shortcuts", cx),
+        ))
+}
+
+fn render_vim_setting(
     view: &SettingsView,
     theme: &ThemeTokens,
     settings: &Translator,
@@ -977,12 +993,7 @@ fn render_keyboard(
             this.save_setting(SettingChange::VimModeEnabled(!is_enabled), cx)
         }),
     );
-    let navigator = view.screen.navigator.clone();
     div()
-        .child(section_heading(
-            theme,
-            settings.translate("keyboardSection"),
-        ))
         .child(toggle_row(
             setting_label(
                 theme,
@@ -993,10 +1004,4 @@ fn render_keyboard(
             SWITCH_HEIGHT,
         ))
         .children(render_save_failure(view, theme, SettingKey::VimMode, cx))
-        .child(div().mt(spacing(4.0)).child(navigation_row(
-            theme,
-            "settings-shortcuts",
-            settings.translate("shortcutsLink"),
-            move |_, _, cx| navigator.navigate("/settings/shortcuts", cx),
-        )))
 }

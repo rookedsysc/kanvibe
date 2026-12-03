@@ -10,7 +10,6 @@ import '../../pane_layouts/presentation/pane_layouts_screen.dart';
 import '../../task_create/domain/session_type.dart';
 import '../../task_detail/presentation/widgets/terminal_shortcut_settings_page.dart';
 import 'device_preferences_screen.dart';
-import 'app_shortcut_settings_page.dart';
 import 'pc_preferences_page.dart';
 
 enum _Category {
@@ -19,7 +18,7 @@ enum _Category {
   sync('동기화', Icons.sync),
   connections('데스크톱 연결', Icons.devices),
   accounts('AI 계정', Icons.account_circle_outlined),
-  shortcuts('단축키', Icons.keyboard_outlined),
+  shortcuts('터미널 콤보', Icons.keyboard_outlined),
   layout('Pane 레이아웃', Icons.space_dashboard_outlined),
   device('기기 설정', Icons.phone_android);
 
@@ -33,8 +32,9 @@ enum _Category {
     _Category.sync => const PcPreferencesPage(sync: true, embedded: true),
     _Category.connections => const DesktopConnectionsScreen(),
     _Category.accounts => const AiAccountsScreen(),
-    _Category.shortcuts => AppShortcutSettingsPage(
-      terminalProfilesBuilder: (_) => const _ShortcutProfiles(),
+    _Category.shortcuts => const TerminalShortcutSettingsPage(
+      sessionType: SessionType.tmux,
+      fromSettings: true,
     ),
     _Category.layout => const PaneLayoutsScreen(),
     _Category.device => const DevicePreferencesScreen(),
@@ -198,31 +198,5 @@ class _SettingsCommands extends SearchDelegate<_Category?> {
             onTap: () => close(context, category),
           ),
     ],
-  );
-}
-
-class _ShortcutProfiles extends StatelessWidget {
-  const _ShortcutProfiles();
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(toolbarHeight: 44, title: Text(context.tr('단축키'))),
-    body: SafeArea(
-      child: ListView(
-        children: [
-          for (final type in SessionType.values)
-            ListTile(
-              title: Text(type.wireValue),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) =>
-                      TerminalShortcutSettingsPage(sessionType: type),
-                ),
-              ),
-            ),
-        ],
-      ),
-    ),
   );
 }

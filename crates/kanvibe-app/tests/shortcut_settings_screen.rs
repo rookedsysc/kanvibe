@@ -95,7 +95,8 @@ fn recorded_combination_becomes_the_commands_new_shortcut(cx: &mut TestAppContex
     let _data_dir = init_app_with_database(cx);
     let (view, cx) = open_shortcuts(cx);
     view.update_in(cx, |view, window, cx| {
-        view.toggle_recording(ShortcutCommandId::TaskDetailDock4, window, cx)
+        view.toggle_recording(ShortcutCommandId::TaskDetailDock4, window, cx);
+        view.start_capture(window, cx)
     });
     cx.simulate_keystrokes("ctrl-shift-k");
     assert!(stored_bindings(cx).is_none());
@@ -134,7 +135,8 @@ fn a_save_from_another_window_updates_this_screen_and_survives_its_next_save(
     assert_eq!(shown, "Mod+Shift+K");
 
     view.update_in(cx, |view, window, cx| {
-        view.toggle_recording(ShortcutCommandId::TerminalToggleChat, window, cx)
+        view.toggle_recording(ShortcutCommandId::TerminalToggleChat, window, cx);
+        view.start_capture(window, cx)
     });
     cx.simulate_keystrokes("ctrl-alt-j");
     cx.simulate_keystrokes("enter");
@@ -152,7 +154,8 @@ fn recorded_pane_toggle_is_normalized_and_every_window_reloads_it(cx: &mut TestA
     let _data_dir = init_app_with_database(cx);
     let (view, cx) = open_shortcuts(cx);
     view.update_in(cx, |view, window, cx| {
-        view.toggle_recording(ShortcutCommandId::TerminalToggleChat, window, cx)
+        view.toggle_recording(ShortcutCommandId::TerminalToggleChat, window, cx);
+        view.start_capture(window, cx)
     });
     cx.simulate_keystrokes("ctrl-alt-j");
     cx.simulate_keystrokes("enter");
@@ -181,6 +184,29 @@ fn taken_combination_is_not_saved_and_names_the_other_command() {
         .find(|definition| definition.id == ShortcutCommandId::TaskSearch)
         .unwrap();
     assert_eq!(describe_command(conflict, Locale::Ko), "작업 빠른 검색");
+}
+
+#[test]
+fn typed_chords_use_the_same_conflict_and_normalization_rules() {
+    let mut model = loaded_model();
+    model.toggle_recording(ShortcutCommandId::TaskDetailDock4);
+    model.update_typed_chord("Ctrl + Shift + O");
+    assert_eq!(model.draft, None);
+    assert_eq!(
+        model.notice,
+        Some(ShortcutNotice::Conflict(ShortcutCommandId::TaskSearch))
+    );
+    model.update_typed_chord("Ctrl+Shift+K");
+    assert_eq!(model.draft.as_deref(), Some("Mod+Shift+K"));
+    assert_eq!(model.notice, None);
+
+    let mut mac = ShortcutSettingsModel::new(ShortcutPlatform::Mac);
+    mac.finish_load(Ok(ShortcutBindings::defaults()));
+    mac.toggle_recording(ShortcutCommandId::TerminalToggleChat);
+    mac.update_typed_chord("⌘⌥J");
+    assert_eq!(mac.draft.as_deref(), Some("Mod+Alt+J"));
+    mac.update_typed_chord("⌘H");
+    assert_eq!(mac.notice, Some(ShortcutNotice::Reserved));
 }
 
 #[test]

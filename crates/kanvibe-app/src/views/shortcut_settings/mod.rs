@@ -45,6 +45,8 @@ pub struct ShortcutSettingsView {
     scroll_handle: ScrollHandle,
     search: Option<Entity<InputState>>,
     search_events: Option<Subscription>,
+    chord_input: Option<Entity<InputState>>,
+    chord_events: Option<Subscription>,
     confirm_reset: bool,
     return_focus: Option<FocusHandle>,
     modal_focus: FocusHandle,
@@ -67,6 +69,8 @@ impl ShortcutSettingsView {
             search: None,
             search_events: None,
             confirm_reset: false,
+            chord_input: None,
+            chord_events: None,
             return_focus: None,
             modal_focus: cx.focus_handle(),
             capturing_window: None,
@@ -150,19 +154,45 @@ impl ShortcutSettingsView {
         self.model.toggle_recording(command_id);
         if self.model.recording.is_some() {
             self.return_focus = window.focused(cx);
-            self.modal_focus.focus(window, cx);
-            self.start_capture(window, cx);
+            let chord = self.model.bindings.shortcut(command_id);
+            let display = format_shortcut_for_display(chord, self.model.platform);
+            let input = cx.new(|cx| InputState::new(window, cx).default_value(display));
+            self.chord_events =
+                Some(
+                    cx.subscribe_in(&input, window, |view, input, event, window, cx| {
+                        use gpui_kit::base::input::InputEvent;
+                        match event {
+                            InputEvent::Change => {
+                                view.model.update_typed_chord(&input.read(cx).value());
+                                cx.notify();
+                            }
+                            InputEvent::PressEnter { .. } => view.apply_recording(window, cx),
+                            _ => {}
+                        }
+                    }),
+                );
+            self.model.draft = Some(chord.to_owned());
+            input.update(cx, |state, cx| {
+                state.focus(window, cx);
+                state.select_all(window, cx);
+            });
+            self.chord_input = Some(input);
+            let id = window.window_handle().window_id();
+            begin_shortcut_capture(id, cx);
+            self.capturing_window = Some(id);
         } else {
-            self.stop_capture(cx);
+            self.dismiss_dialog(window, cx);
         }
         cx.notify();
     }
 
     /// 녹화 창에서 입력을 먼저 받아 고정 메뉴 키의 충돌도 표시한다.
-    fn start_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn start_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let window_id = window.window_handle().window_id();
-        begin_shortcut_capture(window_id, cx);
-        self.capturing_window = Some(window_id);
+        self.model.draft = None;
+        self.model.notice = None;
+        self.modal_focus.focus(window, cx);
+        cx.notify();
         let view = cx.entity().downgrade();
         self._recording_keys = Some(cx.intercept_keystrokes(
             move |event: &KeystrokeEvent, window, cx| {
@@ -184,6 +214,17 @@ impl ShortcutSettingsView {
                         this.apply_recording(window, cx);
                     } else {
                         this.handle_recording_keystroke(event, cx);
+                        if let Some(draft) = &this.model.draft
+                            && let Some(input) = &this.chord_input
+                        {
+                            let display = format_shortcut_for_display(draft, this.model.platform);
+                            input.update(cx, |state, cx| {
+                                state.set_value(display, window, cx);
+                                state.focus(window, cx);
+                                state.select_all(window, cx);
+                            });
+                            this._recording_keys = None;
+                        }
                         if this.model.recording.is_none() {
                             this.restore_focus(window, cx);
                         }
@@ -195,6 +236,8 @@ impl ShortcutSettingsView {
 
     fn stop_capture(&mut self, cx: &mut App) {
         self._recording_keys = None;
+        self.chord_events = None;
+        self.chord_input = None;
         if let Some(window_id) = self.capturing_window.take() {
             end_shortcut_capture(window_id, cx);
         }
@@ -311,7 +354,7 @@ impl Render for ShortcutSettingsView {
                     .py(px(10.))
                     .text_scale(text_scale::XS)
                     .text_color(theme.text.muted)
-                    .child(settings.translate("shortcuts.recordHint")),
+                    .child(settings.translate("shortcuts.catalogHint")),
             )
             .children(
                 self.model
@@ -521,14 +564,52 @@ impl ShortcutSettingsView {
                 }),
             )
             .child(dialog_title(theme, title))
-            .children((!reset).then(|| {
-                visible_text(
-                    self.model
-                        .draft
-                        .as_deref()
-                        .map(|s| format_shortcut_for_display(s, self.model.platform))
-                        .unwrap_or_else(|| settings.translate("shortcuts.recordHint")),
-                )
+            .children(self.chord_input.as_ref().filter(|_| !reset).map(|input| {
+                let listen = settings.translate(if self._recording_keys.is_some() {
+                    "shortcuts.recording"
+                } else {
+                    "shortcuts.listen"
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(visible_text(settings.translate("shortcuts.typeChord")))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .border_1()
+                                    .border_color(theme.border.strong)
+                                    .rounded(radius::MD)
+                                    .px(px(8.))
+                                    .py(px(5.))
+                                    .child(Input::new(input)),
+                            )
+                            .child(shortcut_button(
+                                pressable(
+                                    "shortcut-listen",
+                                    "button",
+                                    listen.clone(),
+                                    listen.clone(),
+                                )
+                                .child(listen),
+                                theme,
+                                false,
+                                cx.listener(|this, _, window, cx| this.start_capture(window, cx)),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_scale(text_scale::XS)
+                            .text_color(theme.text.muted)
+                            .child(settings.translate("shortcuts.recordHint")),
+                    )
             }))
             .children(self.render_notice(theme))
             .child(buttons);

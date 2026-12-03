@@ -578,7 +578,7 @@ void main() {
   }
 
   Future<void> typeKeys(WidgetTester tester, String text) async {
-    final field = find.widgetWithText(TextField, '입력 키');
+    final field = find.widgetWithText(TextField, '일반 키');
     await tester.dragUntilVisible(
       field,
       find.byType(ListView),
@@ -588,8 +588,36 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  String? previewLabel(WidgetTester tester) => tester
+      .widget<Semantics>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              widget.properties.identifier == 'combo-preview',
+        ),
+      )
+      .properties
+      .label;
+
+  Finder editorScrollable() => find
+      .descendant(
+        of: find.byType(TerminalShortcutComboEditor),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+
   Future<void> tapKey(WidgetTester tester, String id) async {
     final chip = find.byKey(ValueKey(id));
+    if (id.startsWith('combo-special-f') && chip.evaluate().isEmpty) {
+      final functions = find.text('기능 키 F1–F12');
+      await tester.scrollUntilVisible(
+        functions,
+        200,
+        scrollable: editorScrollable(),
+      );
+      await tester.tap(functions);
+      await tester.pumpAndSettle();
+    }
     await tester.ensureVisible(chip);
     await tester.pumpAndSettle();
     await tester.tap(chip);
@@ -608,9 +636,10 @@ void main() {
       await typeKeys(tester, 'abb');
       await tester.drag(find.byType(ListView), const Offset(0, 2000));
       await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('Ctrl+Shift+↑+F5+a+b'), findsOneWidget);
+      expect(previewLabel(tester), 'Ctrl+Shift+↑+F5+a+b');
       await tapKey(tester, 'combo-special-f5');
-      await tester.tap(find.text('저장'));
+      await tester.ensureVisible(find.text('적용'));
+      await tester.tap(find.text('적용'));
       await tester.pumpAndSettle();
       final chord = results.single!.chord!;
       expect(chord.keys, ['up', 'a', 'b']);
@@ -623,23 +652,23 @@ void main() {
     tester,
   ) async {
     final results = await openEditor(tester);
-    await tester.tap(find.text('저장'));
+    await tester.tap(find.text('적용'));
     await tester.pump();
     expect(find.text('콤보 이름을 입력해 주세요.'), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, '콤보 이름'), 'One');
-    await tester.tap(find.text('저장'));
+    await tester.tap(find.text('적용'));
     await tester.pump();
     expect(find.text('함께 누를 키를 하나 이상 골라 주세요.'), findsOneWidget);
     await tapKey(tester, 'combo-modifier-ctrl');
     await typeKeys(tester, '한');
-    await tester.tap(find.text('저장'));
+    await tester.tap(find.text('적용'));
     await tester.pump();
     expect(find.textContaining('영문이나 기호만'), findsOneWidget);
     expect(results, isEmpty);
     await typeKeys(tester, '');
     await tapKey(tester, 'combo-modifier-ctrl');
     await tapKey(tester, 'combo-special-enter');
-    await tester.tap(find.text('저장'));
+    await tester.tap(find.text('적용'));
     await tester.pumpAndSettle();
     expect(results.single!.chord!.label, 'Enter');
   });
@@ -656,8 +685,8 @@ void main() {
       ),
     );
     expect(find.text('콤보 편집'), findsOneWidget);
-    expect(find.bySemanticsLabel('Alt+Esc+x'), findsOneWidget);
-    await tester.tap(find.text('저장'));
+    expect(previewLabel(tester), 'Alt+Esc+x');
+    await tester.tap(find.text('적용'));
     await tester.pumpAndSettle();
     expect(results.single!.id, 'combo-edit');
     expect(results.single!.chord!.keys, ['escape', 'x']);
@@ -687,22 +716,23 @@ void main() {
     await _pumpBar(tester);
     final addButton = find.descendant(
       of: find.byType(TerminalShortcutSettingsPage),
-      matching: find.widgetWithText(TextButton, '콤보 추가'),
+      matching: find.widgetWithText(OutlinedButton, '콤보 추가'),
     );
     Future<void> addCombo(String name) async {
       await tapInSettings(tester, addButton);
       await tester.enterText(find.widgetWithText(TextField, '콤보 이름'), name);
       await tapKey(tester, 'combo-modifier-ctrl');
       await typeKeys(tester, 'b');
-      await tester.tap(find.text('저장'));
+      await tester.ensureVisible(find.text('적용'));
+      await tester.tap(find.text('적용'));
       await tester.pumpAndSettle();
     }
 
     await tester.tap(find.byTooltip('tmux 단축키 설정'));
     await tester.pumpAndSettle();
-    expect(find.text('tmux 단축키'), findsOneWidget);
+    expect(find.text('터미널 콤보'), findsOneWidget);
     await addCombo('Cancelled');
-    await tester.tap(find.byTooltip('닫기'));
+    await tester.tap(find.byType(CloseButton));
     await tester.pumpAndSettle();
     expect(
       (await TerminalShortcutStore().read())[SessionType.tmux]!.combos,
@@ -711,7 +741,8 @@ void main() {
     await tester.tap(find.byTooltip('tmux 단축키 설정'));
     await tester.pumpAndSettle();
     await addCombo('Saved');
-    await tester.tap(find.text('적용'));
+    await tester.ensureVisible(find.text('설정 저장'));
+    await tester.tap(find.text('설정 저장'));
     await tester.pumpAndSettle();
     expect(find.byType(TerminalShortcutSettingsPage), findsNothing);
     expect(find.widgetWithText(TextButton, 'Saved'), findsOneWidget);
@@ -727,25 +758,31 @@ void main() {
     Future<void> openMenu(String label) async {
       await tester.tap(find.byTooltip('tmux 단축키 설정'));
       await tester.pumpAndSettle();
-      await tapInSettings(tester, find.byTooltip('$label 콤보 동작'));
+      await tapInSettings(tester, find.widgetWithText(ListTile, label));
     }
 
     await openMenu('Saved');
-    await tester.tap(find.text('콤보 편집'));
-    await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, '콤보 이름'), 'Edited');
     await typeKeys(tester, 'pn');
-    await tester.tap(find.text('저장'));
-    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('적용'));
     await tester.tap(find.text('적용'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('설정 저장'));
+    await tester.tap(find.text('설정 저장'));
     await tester.pumpAndSettle();
     final edited =
         (await TerminalShortcutStore().read())[SessionType.tmux]!.combos.single;
     expect(edited.chord!.label, 'Ctrl+p+n');
     await openMenu('Edited');
+    await tester.scrollUntilVisible(
+      find.text('콤보 삭제'),
+      200,
+      scrollable: editorScrollable(),
+    );
     await tester.tap(find.text('콤보 삭제'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('적용'));
+    await tester.ensureVisible(find.text('설정 저장'));
+    await tester.tap(find.text('설정 저장'));
     await tester.pumpAndSettle();
     expect(
       (await TerminalShortcutStore().read())[SessionType.tmux]!.combos,
@@ -772,25 +809,22 @@ void main() {
     await _pumpBar(tester, session: SessionType.zellij);
     await tester.tap(find.byTooltip('zellij 단축키 설정'));
     await tester.pumpAndSettle();
-    final tmuxSource = find.widgetWithText(ListTile, 'tmux 설정');
-    await tester.scrollUntilVisible(
-      tmuxSource,
-      200,
-      scrollable: settingsScrollable(),
-    );
-    expect(find.text('바에 띄운 기본 세팅 0개 · 콤보 2개'), findsOneWidget);
-    // 설정이 빈 가져오기 후보는 terminal과 herdr 둘이다
-    expect(find.text('바에 띄운 단축키가 없어요'), findsNWidgets(2));
-    await tapInSettings(tester, tmuxSource);
+    final tmuxSource = find.widgetWithText(ListTile, 'tmux');
+    final import = find.text('다른 세션 설정 가져오기');
+    await tapInSettings(tester, import);
+    await tester.tap(tmuxSource);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('합치기'));
     await tester.pumpAndSettle();
     expect(find.text('tmux 설정에서 1개를 가져왔어요'), findsOneWidget);
+    await tapInSettings(tester, import);
     await tester.tap(tmuxSource);
     await tester.pumpAndSettle();
     await tester.tap(find.text('합치기'));
     await tester.pumpAndSettle();
     expect(find.text('가져올 새 단축키가 없어요'), findsOneWidget);
-    await tester.tap(find.text('적용'));
+    await tester.ensureVisible(find.text('설정 저장'));
+    await tester.tap(find.text('설정 저장'));
     await tester.pumpAndSettle();
     final profiles = await TerminalShortcutStore().read();
     final zellij = profiles[SessionType.zellij]!;
@@ -825,11 +859,14 @@ void main() {
       await _pumpBar(tester);
       await tester.tap(find.byTooltip('tmux 단축키 설정'));
       await tester.pumpAndSettle();
-      await tapInSettings(tester, find.widgetWithText(ListTile, 'zellij 설정'));
+      await tapInSettings(tester, find.text('다른 세션 설정 가져오기'));
+      await tester.tap(find.widgetWithText(ListTile, 'zellij'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('덮어쓰기'));
       await tester.pumpAndSettle();
       expect(find.text('zellij 설정으로 덮어썼어요'), findsOneWidget);
-      await tester.tap(find.text('적용'));
+      await tester.ensureVisible(find.text('설정 저장'));
+      await tester.tap(find.text('설정 저장'));
       await tester.pumpAndSettle();
       final tmux = (await TerminalShortcutStore().read())[SessionType.tmux]!;
       expect(tmux.combos.map((combo) => combo.label), ['Pane']);
@@ -852,22 +889,15 @@ void main() {
       final settings = find.byType(TerminalShortcutSettingsPage);
       Finder inSettings(Finder finder) =>
           find.descendant(of: settings, matching: finder);
-      expect(inSettings(find.text('기본')), findsWidgets);
-      expect(inSettings(find.text('콤보')), findsOneWidget);
-      expect(
-        tester
-            .widget<TextButton>(find.widgetWithText(TextButton, '기본값 복원'))
-            .onPressed,
-        isNull,
+      await tapInSettings(tester, find.text('표시할 키와 순서'));
+      final remove = find.descendant(
+        of: find.byKey(const ValueKey('input-bar-split-right')),
+        matching: find.byTooltip('삭제'),
       );
-      expect(inSettings(find.text('좌우 분할')), findsNWidgets(2));
-      await tester.tap(find.byTooltip('좌우 분할 기본 세팅 동작'));
-      await tester.pumpAndSettle();
-      expect(find.text('콤보 편집'), findsNothing);
-      await tester.tap(find.text('기본 세팅 삭제'));
-      await tester.pumpAndSettle();
+      await tapInSettings(tester, remove);
       expect(inSettings(find.text('좌우 분할')), findsNothing);
-      await tester.tap(find.text('적용'));
+      await tester.ensureVisible(find.text('설정 저장'));
+      await tester.tap(find.text('설정 저장'));
       await tester.pumpAndSettle();
       var tmux = (await TerminalShortcutStore().read())[SessionType.tmux]!;
       expect(tmux.removedDefaultIds, ['split-right']);
@@ -876,12 +906,14 @@ void main() {
 
       await tester.tap(find.byTooltip('tmux 단축키 설정'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('기본값 복원'));
+      await tapInSettings(tester, find.text('표시할 키와 순서'));
+      await tapInSettings(tester, find.text('기본값 복원'));
       await tester.pumpAndSettle();
       expect(find.text('지운 기본 세팅 1개가 다시 생겨요. 내 콤보는 그대로예요.'), findsOneWidget);
       await tester.tap(find.text('복원'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('적용'));
+      await tester.ensureVisible(find.text('설정 저장'));
+      await tester.tap(find.text('설정 저장'));
       await tester.pumpAndSettle();
       tmux = (await TerminalShortcutStore().read())[SessionType.tmux]!;
       expect(tmux.removedDefaultIds, isEmpty);
@@ -900,6 +932,7 @@ void main() {
     await _pumpBar(tester, session: SessionType.terminal);
     await tester.tap(find.byTooltip('terminal 단축키 설정'));
     await tester.pumpAndSettle();
+    await tapInSettings(tester, find.text('표시할 키와 순서'));
     final settings = find.byType(TerminalShortcutSettingsPage);
     expect(
       find.descendant(of: settings, matching: find.text('Esc')),
