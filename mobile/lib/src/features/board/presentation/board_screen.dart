@@ -132,10 +132,13 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
     final task = await showDialog<BoardTask>(
       context: context,
       requestFocus: false,
-      builder: (_) => const ShellDialog(
-        maxWidth: 620,
-        maxHeight: 626,
-        child: TaskQuickSearchScreen(),
+      builder: (_) => LayoutBuilder(
+        builder: (context, viewport) => ShellDialog(
+          maxWidth: 620,
+          // Keep header and search field legible while the results use 53% of the usable viewport.
+          maxHeight: 178.5 + viewport.maxHeight * .53,
+          child: const TaskQuickSearchScreen(),
+        ),
       ),
     );
     if (mounted && task != null) _openTask(task);
@@ -248,8 +251,11 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         leadingWidth: 40,
         title: Row(
           children: [
-            Icon(destination.icon, size: 16),
-            const SizedBox(width: 6),
+            if (destination != BoardDestination.kanban ||
+                MediaQuery.sizeOf(context).width > 760) ...[
+              Icon(destination.icon, size: 16),
+              const SizedBox(width: 6),
+            ],
             Flexible(
               child: Text(
                 context.tr(destination.label),
@@ -283,6 +289,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
           if (destination == BoardDestination.kanban ||
               MediaQuery.sizeOf(context).width > 760)
             IconButton(
+              padding: const EdgeInsets.all(4),
               tooltip: context.tr('새 태스크'),
               onPressed: board.value == null
                   ? null
