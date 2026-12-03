@@ -1,4 +1,5 @@
 const appTranslations = <String, (String, String)>{
+  "목록으로": ("Back to list", "返回列表"),
   "작업 검색": ("Task search", "搜索任务"),
   "작업 목록 접기 또는 펼치기": ("Toggle task list", "展开或收起任务列表"),
   "표시할 작업이 없습니다.": ("No matching tasks.", "没有匹配的任务。"),
@@ -389,6 +390,12 @@ const appTranslations = <String, (String, String)>{
   ),
   "단축키 바 미리보기": ("Shortcut bar preview", "快捷栏预览"),
   "단축키 바 접기": ("Collapse shortcut bar", "收起快捷栏"),
+  "훅 상태": ("Hook status", "钩子状态"),
+  "세션 훅": ("Session hooks", "会话钩子"),
+  "작업 메모": ("Task memo", "任务备忘"),
+  "메모 저장": ("Save memo", "保存备忘"),
+  "이 작업에 남길 메모": ("Write a note for this task", "为此任务写下备忘"),
+  "명령 입력": ("Command input", "输入命令"),
   "단축키 바 펼치기": ("Expand shortcut bar", "展开快捷栏"),
   "단축키 바 표시": ("Show shortcut bar", "显示快捷栏"),
   "단축키 바가 숨겨져요": ("The shortcut bar is hidden", "快捷栏已隐藏"),
