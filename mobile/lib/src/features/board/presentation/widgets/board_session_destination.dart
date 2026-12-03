@@ -30,8 +30,9 @@ class BoardSessionDestination extends ConsumerWidget {
             final visible = panes.where(
               (pane) => tasksByPath.containsKey(pane.worktreePath),
             );
-            if (visible.isEmpty)
+            if (visible.isEmpty) {
               return Center(child: Text(context.tr('실행 중인 에이전트 세션이 없습니다.')));
+            }
             return ListView(
               children: [
                 for (final pane in visible)
