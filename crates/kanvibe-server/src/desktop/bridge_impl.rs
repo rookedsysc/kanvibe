@@ -324,6 +324,15 @@ impl MobileBridge for DesktopServices {
         crate::diagram::render_mobile_diagram(self.runtime.diagram_renderer().as_ref(), body)
     }
 
+    fn get_session_graph(&self) -> BridgeResult<Value> {
+        let snapshot = self
+            .runtime
+            .project()
+            .session_graph()
+            .map_err(|error| BridgeError::Internal(error.to_string()))?;
+        to_json(snapshot)
+    }
+
     fn get_mobile_running_agent_panes(&self) -> BridgeResult<Value> {
         to_json(self.ai.get_mobile_running_agent_panes())
     }

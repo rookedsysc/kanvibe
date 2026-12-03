@@ -40,6 +40,10 @@ fn ai_failure_response(error: &BridgeError) -> HttpResponse {
 }
 
 async fn dispatch_ai_request(mobile: &mut MobileRequest<'_>) -> RouteResult {
+    if mobile.is(Method::GET, "/api/mobile/ai/session-graph") {
+        let graph = mobile.bridge(|bridge| bridge.get_session_graph()).await?;
+        return Ok(Some(success_with("graph", graph)));
+    }
     if mobile.is(Method::GET, "/api/mobile/ai/running-panes") {
         let panes = mobile
             .bridge(|bridge| bridge.get_mobile_running_agent_panes())

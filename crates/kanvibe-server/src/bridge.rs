@@ -338,6 +338,7 @@ pub trait MobileBridge: MobileDeviceAccess {
     /// `{imageBase64, width, height, mimeType, naturalWidth?}`
     fn render_mobile_diagram(&self, body: &Value) -> BridgeResult<Map<String, Value>>;
 
+    fn get_session_graph(&self) -> BridgeResult<Value>;
     fn get_mobile_running_agent_panes(&self) -> BridgeResult<Value>;
     fn get_mobile_live_ai_sessions(&self, task_id: &str) -> BridgeResult<Value>;
     fn get_mobile_agent_call_graph(

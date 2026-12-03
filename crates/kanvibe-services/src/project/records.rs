@@ -27,7 +27,7 @@ pub(super) fn task_by_id(database: &Database, task_id: &str) -> ServiceResult<Op
     )?)
 }
 
-fn all_tasks(database: &Database) -> ServiceResult<Vec<KanbanTask>> {
+pub(super) fn all_tasks(database: &Database) -> ServiceResult<Vec<KanbanTask>> {
     Ok(list_tasks(&database.connection())?)
 }
 

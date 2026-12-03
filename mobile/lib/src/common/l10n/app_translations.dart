@@ -1,4 +1,8 @@
 const appTranslations = <String, (String, String)>{
+  "출력을 확인할 수 없습니다.": ("Output unavailable", "暂无终端输出"),
+  "상태를 확인할 수 없습니다.": ("State unavailable", "状态未知"),
+  "실행 중인 AI 세션이 없습니다.": ("No live AI sessions.", "暂无在线 AI 会话。"),
+  "불러오지 못했습니다.": ("Could not load sessions.", "无法加载会话。"),
   "기기 설정": ("Device settings", "设备设置"),
   "화면 테마": ("Appearance", "外观"),
   "시스템 설정 따르기": ("Use system setting", "跟随系统"),
@@ -34,6 +38,8 @@ const appTranslations = <String, (String, String)>{
   "합치기": ("Merge", "合并"),
   "기본": ("Default", "默认"),
   "검색": ("Search", "搜索"),
+  "그래프 맞춤": ("Fit graph", "适应画布"),
+  "축소": ("Zoom out", "缩小"),
   "전체": ("All", "全部"),
   "다시 시도": ("Retry", "重试"),
   "다시 연결": ("Reconnect", "重新连接"),

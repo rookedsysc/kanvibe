@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import '../../ai_sessions/presentation/live_ai_sessions_screen.dart';
+import '../../ai_sessions/presentation/session_graph.dart';
 import '../../diff/presentation/diff_screen.dart';
 import 'widgets/pane_terminal_view.dart';
 import 'widgets/terminal_management_sheet.dart';
@@ -556,26 +556,34 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
             icon: Icons.smart_toy_outlined,
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => LiveAiSessionsScreen(
-                  taskId: _task.id,
-                  onSelectWindow: (windowId) {
-                    final panes =
-                        ref
-                            .read(surfacesProvider(_task.id))
-                            .value
-                            ?.surfaces
-                            .allPanes ??
-                        [];
-                    final pane = panes
-                        .where((pane) => pane.tabId == windowId)
-                        .firstOrNull;
-                    if (pane != null) {
-                      setState(() => _selectedPaneId = pane.id);
-                      Navigator.of(context).pop();
-                    } else {
-                      _showNotice(context.tr('해당 터미널 탭을 찾지 못했습니다.'));
-                    }
-                  },
+                builder: (_) => Scaffold(
+                  appBar: AppBar(title: Text(context.tr('실행 중 AI 세션'))),
+                  body: SafeArea(
+                    child: AgentSessionGraph(
+                      tasks: [_task],
+                      onOpenPane: (task, windowId, paneId) {
+                        final panes =
+                            ref
+                                .read(surfacesProvider(_task.id))
+                                .value
+                                ?.surfaces
+                                .allPanes ??
+                            [];
+                        final pane = panes
+                            .where(
+                              (pane) =>
+                                  pane.tabId == windowId && pane.id == paneId,
+                            )
+                            .firstOrNull;
+                        if (pane != null) {
+                          setState(() => _selectedPaneId = pane.id);
+                          Navigator.of(context).pop();
+                        } else {
+                          _showNotice(context.tr('해당 터미널 탭을 찾지 못했습니다.'));
+                        }
+                      },
+                    ),
+                  ),
                 ),
               ),
             ),

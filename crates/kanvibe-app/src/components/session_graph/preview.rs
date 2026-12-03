@@ -1,0 +1,364 @@
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use futures::StreamExt;
+use futures::channel::mpsc;
+use gpui_kit::{
+    AppContext, Context, EventEmitter, IntoElement, ParentElement, Render, Styled, Task, Window,
+    div, px,
+};
+use kanvibe_ai::pane_chat::snapshot::{
+    PaneChatAgentActivity, PaneChatPushEvent, PaneChatSnapshot, PaneChatSubscriptionDetail,
+    PaneChatSubscriptionTarget,
+};
+use kanvibe_ai::pane_chat::timeline::PaneChatCursor;
+use kanvibe_ai::types::{AgentCallGraph, AggregatedAiMessage};
+use kanvibe_domain::i18n::{Locale, Translator};
+use kanvibe_runtime::DesktopRuntime;
+use kanvibe_services::project::session_graph::SessionGraphBinding;
+use kanvibe_terminal::pane_chat::subscription::{
+    PaneChatSubscriberOwner, PaneChatSubscriptionRequest,
+};
+
+use crate::theme::ThemeTokens;
+
+// Socket IDs start at one. Native consumers use the upper half of the owner namespace.
+static NEXT_GRAPH_OWNER: AtomicU64 = AtomicU64::new(1 << 63);
+const MESSAGE_LIMIT: usize = 3;
+const MESSAGE_CHARS: usize = 180;
+const SCREEN_CHARS: usize = 600;
+const SCREEN_LINES: usize = 5;
+
+#[derive(Default, Clone, PartialEq, Eq)]
+struct Tail {
+    rows: BTreeMap<u64, String>,
+    screen: String,
+    activity: Option<PaneChatAgentActivity>,
+    launch: Option<String>,
+    session: Option<String>,
+    epoch: Option<String>,
+    needs_snapshot: bool,
+}
+
+fn bounded_message(message: &AggregatedAiMessage) -> String {
+    let role = message
+        .tool_name
+        .clone()
+        .unwrap_or_else(|| format!("{:?}", message.role));
+    format!(
+        "{role} · {}",
+        message.text.chars().take(MESSAGE_CHARS).collect::<String>()
+    )
+}
+
+fn screen_tail(screen: &str) -> String {
+    let chars: Vec<_> = screen.trim_end().chars().rev().take(SCREEN_CHARS).collect();
+    let text: String = chars.into_iter().rev().collect();
+    let lines = text.lines().rev().take(SCREEN_LINES).collect::<Vec<_>>();
+    lines.into_iter().rev().collect::<Vec<_>>().join("\n")
+}
+
+impl Tail {
+    fn snapshot(snapshot: PaneChatSnapshot) -> Self {
+        let last_seq = snapshot.transcript.seq.unwrap_or(MESSAGE_LIMIT as u64);
+        let rows = snapshot
+            .transcript
+            .messages
+            .iter()
+            .take(MESSAGE_LIMIT)
+            .enumerate()
+            .map(|(i, m)| (last_seq.saturating_sub(i as u64), bounded_message(m)))
+            .collect();
+        Self {
+            rows,
+            screen: screen_tail(&snapshot.screen),
+            activity: Some(snapshot.agent_activity),
+            launch: snapshot.target_token,
+            session: snapshot.transcript.session_id,
+            epoch: snapshot.transcript.epoch,
+            needs_snapshot: false,
+        }
+    }
+
+    fn apply(&mut self, event: PaneChatPushEvent) {
+        match event {
+            PaneChatPushEvent::Replaced { .. } => {
+                self.rows.clear();
+                self.screen.clear();
+                self.session = None;
+                self.launch = None;
+                self.activity = None;
+                self.needs_snapshot = true;
+            }
+            PaneChatPushEvent::Rows { epoch, rows, .. } => {
+                if self.epoch.as_ref() != Some(&epoch) {
+                    self.rows.clear();
+                    self.epoch = Some(epoch);
+                }
+                for row in rows {
+                    self.rows.insert(row.seq, bounded_message(&row.message));
+                    if self.rows.len() > MESSAGE_LIMIT {
+                        self.rows.pop_first();
+                    }
+                }
+            }
+            PaneChatPushEvent::State { state, .. } => {
+                if let Some(launch) = state.target_token
+                    && self.launch != launch
+                {
+                    self.launch = launch;
+                    self.session = None;
+                    self.rows.clear();
+                    self.screen.clear();
+                    self.needs_snapshot = true;
+                }
+                if let Some(activity) = state.agent_activity {
+                    self.activity = Some(activity);
+                }
+                if let Some(screen) = state.screen {
+                    self.screen = screen_tail(&screen);
+                }
+                if let Some(transcript) = state.transcript {
+                    self.session = transcript.session_id;
+                }
+                if matches!(state.provider, Some(None)) {
+                    *self = Self::default();
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub(super) struct BranchUpdate {
+    pub launch: Option<String>,
+    pub graph: Option<AgentCallGraph>,
+    pub activity: Option<PaneChatAgentActivity>,
+}
+
+pub(super) struct PanePreview {
+    binding: SessionGraphBinding,
+    locale: Locale,
+    runtime: Arc<DesktopRuntime>,
+    owner: PaneChatSubscriberOwner,
+    tail: Tail,
+    zoom: f32,
+    refreshing: bool,
+    load: Task<()>,
+    feed: Task<()>,
+    children: Task<()>,
+    graph: Option<AgentCallGraph>,
+}
+
+impl EventEmitter<BranchUpdate> for PanePreview {}
+
+impl Drop for PanePreview {
+    fn drop(&mut self) {
+        self.runtime
+            .pane_chat()
+            .clear_pane_chat_subscriptions(self.owner);
+    }
+}
+
+impl PanePreview {
+    pub fn new(
+        binding: SessionGraphBinding,
+        locale: Locale,
+        runtime: Arc<DesktopRuntime>,
+        zoom: f32,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut this = Self {
+            binding,
+            locale,
+            runtime,
+            zoom,
+            owner: PaneChatSubscriberOwner(NEXT_GRAPH_OWNER.fetch_add(1, Ordering::Relaxed)),
+            tail: Tail::default(),
+            refreshing: false,
+            load: Task::ready(()),
+            feed: Task::ready(()),
+            children: Task::ready(()),
+            graph: None,
+        };
+        this.load_snapshot(cx);
+        this
+    }
+    pub fn zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
+        if self.zoom != zoom {
+            self.zoom = zoom;
+            cx.notify();
+        }
+    }
+    pub fn launch(&self) -> Option<&str> {
+        self.tail.launch.as_deref()
+    }
+
+    fn load_snapshot(&mut self, cx: &mut Context<Self>) {
+        if self.refreshing {
+            return;
+        }
+        self.refreshing = true;
+        let runtime = self.runtime.clone();
+        let binding = self.binding.clone();
+        let read = cx.background_spawn(async move {
+            let snap = runtime
+                .pane_chat()
+                .get_sequenced_pane_chat_snapshot(
+                    &binding.task_id,
+                    binding.pane.pane_id.as_deref(),
+                    true,
+                )
+                .ok()?;
+            (snap.pane_id == binding.pane.pane_id && snap.provider == Some(binding.pane.provider))
+                .then_some(snap)
+        });
+        self.load = cx.spawn(async move |view, cx| {
+            let snapshot = read.await;
+            let _ = view.update(cx, |this, cx| {
+                this.refreshing = false;
+                let cursor = snapshot.as_ref().and_then(|s| {
+                    Some(PaneChatCursor {
+                        epoch: s.transcript.epoch.clone()?,
+                        seq: s.transcript.seq?,
+                    })
+                });
+                this.update_tail(snapshot.map(Tail::snapshot).unwrap_or_default(), cx);
+                this.subscribe(cursor, cx);
+            });
+        });
+    }
+
+    fn subscribe(&mut self, cursor: Option<PaneChatCursor>, cx: &mut Context<Self>) {
+        let Some(pane_id) = self.binding.pane.pane_id.clone() else {
+            return;
+        };
+        let (sender, mut receive) = mpsc::channel::<()>(1);
+        let mailbox = Arc::new(Mutex::new(self.tail.clone()));
+        let output = mailbox.clone();
+        let sender = Mutex::new(sender);
+        self.runtime.pane_chat().set_pane_chat_subscriptions(
+            self.owner,
+            &[PaneChatSubscriptionRequest {
+                target: PaneChatSubscriptionTarget {
+                    task_id: self.binding.task_id.clone(),
+                    pane_id,
+                    detail: PaneChatSubscriptionDetail::Chat,
+                    should_include_screen: true,
+                },
+                cursor,
+            }],
+            Arc::new(move |event| {
+                output.lock().expect("graph preview").apply(event);
+                let _ = sender.lock().expect("graph signal").try_send(());
+            }),
+        );
+        self.feed = cx.spawn(async move |view, cx| {
+            while receive.next().await.is_some() {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                let tail = mailbox.lock().expect("graph preview").clone();
+                if view
+                    .update(cx, |this, cx| {
+                        let reload = tail.needs_snapshot;
+                        this.update_tail(tail, cx);
+                        if reload {
+                            this.load_snapshot(cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+    }
+
+    fn emit_branch(&self, cx: &mut Context<Self>) {
+        cx.emit(BranchUpdate {
+            launch: self.tail.launch.clone(),
+            graph: self.graph.clone(),
+            activity: self.tail.activity,
+        });
+    }
+
+    fn update_tail(&mut self, next: Tail, cx: &mut Context<Self>) {
+        if self.tail == next {
+            return;
+        }
+        let scope_changed = (self.tail.launch.as_ref(), self.tail.session.as_ref())
+            != (next.launch.as_ref(), next.session.as_ref());
+        let status_changed = self.tail.activity != next.activity;
+        self.tail = next;
+        if scope_changed {
+            self.graph = None;
+        }
+        if scope_changed || status_changed {
+            self.emit_branch(cx);
+        }
+        if scope_changed {
+            self.children = Task::ready(());
+            if let Some(session) = self.tail.session.clone() {
+                let runtime = self.runtime.clone();
+                let binding = self.binding.clone();
+                let launch = self.tail.launch.clone();
+                let graph = cx.background_spawn(async move {
+                    runtime
+                        .project()
+                        .get_task_agent_call_graph(
+                            &binding.task_id,
+                            binding.pane.provider,
+                            &session,
+                        )
+                        .ok()
+                        .flatten()
+                });
+                self.children = cx.spawn(async move |view, cx| {
+                    let graph = graph.await;
+                    let _ = view.update(cx, |this, cx| {
+                        if this.tail.launch == launch {
+                            this.graph = graph;
+                            this.emit_branch(cx);
+                        }
+                    });
+                });
+            }
+        }
+        cx.notify();
+    }
+}
+
+impl Render for PanePreview {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.global::<ThemeTokens>();
+        let labels = Translator::new(self.locale, "taskDetail");
+        let status = match self.tail.activity {
+            Some(PaneChatAgentActivity::Working) => labels.translate("liveSessions.running"),
+            Some(PaneChatAgentActivity::Idle) => labels.translate("liveSessions.idle"),
+            _ => labels.translate("liveSessions.unknown"),
+        };
+        let empty = labels.translate("liveSessions.noPreview");
+        div()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .w_full()
+            .text_size(px(11. * self.zoom))
+            .text_color(theme.text.secondary)
+            .child(status)
+            .children(self.tail.rows.values().cloned().map(|s| div().child(s)))
+            .child(
+                div()
+                    .mt(px(4. * self.zoom))
+                    .bg(theme.background.page)
+                    .child(if self.tail.screen.is_empty() {
+                        empty
+                    } else {
+                        self.tail.screen.clone()
+                    }),
+            )
+    }
+}

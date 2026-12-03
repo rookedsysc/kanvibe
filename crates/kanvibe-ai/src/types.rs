@@ -269,6 +269,11 @@ pub struct AgentCallGraph {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunningAgentPane {
+    /// A terminal window may contain several independent AI processes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_host: Option<String>,
     pub provider: AiSessionProvider,
     pub worktree_path: String,
     pub session_name: String,

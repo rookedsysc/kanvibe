@@ -152,7 +152,7 @@ fn collects_running_agents_even_when_another_session_fails() {
         }
         if command.contains("'agent' 'list'") {
             let agents = json!([
-                { "agent": "codex", "tab_id": "w1:t1", "cwd": "/old", "foreground_cwd": "/work" },
+                { "agent": "codex", "pane_id": "w1:t1:p3", "tab_id": "w1:t1", "cwd": "/old", "foreground_cwd": "/work" },
                 { "agent": null, "cwd": "/work" },
             ]);
             return Some(Ok(result(json!({ "agents": agents }))));
@@ -165,6 +165,8 @@ fn collects_running_agents_even_when_another_session_fails() {
     assert_eq!(
         panes,
         vec![RunningAgentPane {
+            pane_id: Some("w1:t1:p3".into()),
+            ssh_host: None,
             provider: AiSessionProvider::Codex,
             worktree_path: "/work".into(),
             session_name: "feature".into(),

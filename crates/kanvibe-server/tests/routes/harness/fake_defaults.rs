@@ -122,6 +122,7 @@ fn task_default(name: &str) -> Option<Value> {
 
 fn ai_default(name: &str, args: &Value) -> Option<Value> {
     Some(match name {
+        "get_session_graph" => json!({"projects": [], "tasks": [], "bindings": []}),
         "get_mobile_running_agent_panes" => json!([]),
         "get_mobile_live_ai_sessions" => json!({ "taskId": args, "sessions": [] }),
         "list_mobile_ai_accounts" => json!([{ "accountId": ACCOUNT_ID, "provider": "claude" }]),

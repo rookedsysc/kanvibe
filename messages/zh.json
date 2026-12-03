@@ -703,6 +703,13 @@
     "closeTerminalTab": "关闭 {name} 标签页",
     "renameTerminalTab": "重命名标签页",
     "liveSessions": {
+      "all": "全部",
+      "unknown": "状态未知",
+      "noPreview": "暂无预览",
+      "openPane": "打开终端窗格",
+      "unavailable": "无法加载会话",
+      "loading": "正在加载会话…",
+      "fit": "适应画布",
       "title": "运行中的会话",
       "empty": "没有正在运行的 AI 会话。",
       "running": "运行中",

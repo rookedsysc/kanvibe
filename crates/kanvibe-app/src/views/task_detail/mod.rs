@@ -3,7 +3,7 @@
 //! 왼쪽 dock, dock 옆 360px 패널(작업 정보·상태·실행 중 세션·사용량), 메인 영역(터미널 또는 AI 대화 기록)으로 이뤄진다.
 //! dock·탭·사용량 단축키는 앱 키 가로채기가 터미널보다 먼저 이 화면의 동작으로 보낸다(`shortcuts.rs`).
 
-mod ai_provider_icon;
+pub(crate) mod ai_provider_icon;
 mod auto_connect;
 mod call_graph;
 mod chat_history;

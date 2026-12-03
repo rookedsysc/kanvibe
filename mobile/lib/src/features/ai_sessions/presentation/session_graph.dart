@@ -1,0 +1,645 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+
+import '../../../common/l10n/app_localizations.dart';
+import '../../../common/providers.dart';
+import '../../../common/network/desktop_client.dart';
+import '../../board/domain/board_task.dart';
+import '../../board/presentation/widgets/task_project_icon.dart';
+import '../../chat_history/domain/chat_history.dart';
+import '../../pane_chat/application/pane_chat_controller.dart';
+import '../../pane_chat/domain/pane_chat.dart';
+import '../application/ai_sessions_controller.dart';
+import '../domain/agent_call_graph.dart';
+import '../domain/session_graph.dart';
+import 'widgets/ai_polling.dart';
+
+typedef OpenSessionPane = void Function(
+  BoardTask task,
+  String windowId,
+  String paneId,
+);
+
+/// Both the global destination and task dock render this canvas. Callers provide
+/// the current task/project selection; discovery resolves pane ownership once.
+class AgentSessionGraph extends ConsumerStatefulWidget {
+  const AgentSessionGraph({
+    required this.tasks,
+    required this.onOpenPane,
+    super.key,
+  });
+  final List<BoardTask> tasks;
+  final OpenSessionPane onOpenPane;
+  @override
+  ConsumerState<AgentSessionGraph> createState() => _AgentSessionGraphState();
+}
+
+typedef _BindingKey = (String, String, String);
+typedef _ChildTree = ({
+  String? launch,
+  String? session,
+  List<AgentCallNode> nodes,
+  PaneChatAgentActivity? activity,
+});
+typedef _NodeId = (String, String, String, String);
+
+class _GraphNode {
+  _GraphNode(
+    this.id,
+    this.title,
+    this.icon, {
+    this.pane,
+    this.projectIcon,
+    this.child,
+    this.parent,
+  });
+  final _NodeId id;
+  final String title;
+  final IconData icon;
+  final String? projectIcon;
+  final SessionPaneBinding? pane;
+  final AgentCallNode? child;
+  final _GraphNode? parent;
+  final List<_GraphNode> children = [];
+  Rect box = Rect.zero;
+}
+
+class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
+  final _camera = TransformationController();
+  PaneChatAgentActivity? _filter;
+  Size _view = Size.zero;
+  Size _extent = Size.zero;
+
+  void _zoom(double? factor) {
+    if (_view.isEmpty || _extent.isEmpty) return;
+    final previous = _camera.value;
+    final current = previous.getMaxScaleOnAxis();
+    final scale = factor == null
+        ? math
+              .min(_view.width / _extent.width, _view.height / _extent.height)
+              .clamp(.25, 2.5)
+        : (current * factor).clamp(.25, 2.5);
+    final center = _view.center(Offset.zero);
+    final world = factor == null
+        ? _extent.center(Offset.zero)
+        : _camera.toScene(center);
+    _camera.value = Matrix4.translationValues(
+      center.dx - world.dx * scale,
+      center.dy - world.dy * scale,
+      0,
+    )..scaleByDouble(scale, scale, 1, 1);
+  }
+
+  final _collapsed = <_NodeId>{};
+  final _trees = <_BindingKey, _ChildTree>{};
+
+  @override
+  void dispose() {
+    _camera.dispose();
+    super.dispose();
+  }
+
+  List<_GraphNode> _buildForest(List<SessionPaneBinding> panes) {
+    final projects = <String, _GraphNode>{};
+    final tasks = <String, _GraphNode>{};
+    for (final pane in panes) {
+      final task = pane.task;
+      final projectId = task.projectId!;
+      final project = projects.putIfAbsent(
+        projectId,
+        () => _GraphNode(
+          ('project', projectId, '', ''),
+          task.projectName ?? projectId,
+          Icons.folder_outlined,
+          projectIcon: task.projectIconDataUrl,
+        ),
+      );
+      final taskNode = tasks.putIfAbsent(task.id, () {
+        final node = _GraphNode(
+          ('task', task.id, '', ''),
+          task.title,
+          Icons.task_alt,
+          parent: project,
+        );
+        project.children.add(node);
+        return node;
+      });
+      final tree = _trees[pane.key];
+      final paneNode = _GraphNode(
+        ('pane', task.id, pane.paneId, pane.provider),
+        pane.provider,
+        Icons.terminal,
+        pane: pane,
+        parent: taskNode,
+      );
+      taskNode.children.add(paneNode);
+      final seen = <String>{};
+      void append(_GraphNode parent, List<AgentCallNode> children) {
+        for (final child in children) {
+          if (!seen.add(child.id)) continue;
+          final id = (
+            'child',
+            task.id,
+            pane.paneId,
+            '${tree?.launch}/${tree?.session}/${child.id}',
+          );
+          final node = _GraphNode(
+            id,
+            child.task ?? child.agentType ?? child.id,
+            Icons.subdirectory_arrow_right,
+            child: child,
+            parent: parent,
+          );
+          parent.children.add(node);
+          append(node, child.children);
+        }
+      }
+
+      append(paneNode, tree?.nodes ?? const []);
+    }
+    return projects.values.toList();
+  }
+
+  void _receiveTree(SessionPaneBinding binding, _ChildTree tree) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _trees[binding.key] == tree) return;
+      setState(() => _trees[binding.key] = tree);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final graph = ref.watch(sessionGraphProvider);
+    final ids = widget.tasks.map((t) => t.id).toSet();
+    final all = graph.value?.bindings ?? const <SessionPaneBinding>[];
+    final bindings = all.where((b) => ids.contains(b.task.id)).toList();
+    final liveKeys = all.map((b) => b.key).toSet();
+    _trees.removeWhere((key, _) => !liveKeys.contains(key));
+    List<SessionPaneBinding> matching(PaneChatAgentActivity? status) =>
+        status == null
+        ? bindings
+        : bindings.where((b) => _trees[b.key]?.activity == status).toList();
+    final roots = _buildForest(matching(_filter));
+    return AiPolling(
+      interval: const Duration(seconds: 5),
+      onRefresh: () {
+        if (!ref.read(sessionGraphProvider).isLoading) {
+          ref.invalidate(sessionGraphProvider);
+        }
+      },
+      child: Column(
+        children: [
+          SizedBox(
+            height: 42,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final (state, label) in [
+                  (null, '전체'),
+                  (PaneChatAgentActivity.working, '실행 중'),
+                  (PaneChatAgentActivity.idle, '대기 중'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      showCheckmark: false,
+                      label: Text(
+                        '${context.tr(label)} ${matching(state).length}',
+                      ),
+                      selected: _filter == state,
+                      onSelected: (_) => setState(() => _filter = state),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: roots.isEmpty
+                ? Center(
+                    child: graph.isLoading && !graph.hasValue
+                        ? const CircularProgressIndicator()
+                        : Text(
+                            graph.hasError
+                                ? context.tr('불러오지 못했습니다.')
+                                : context.tr('실행 중인 AI 세션이 없습니다.'),
+                          ),
+                  )
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      final nodes = <_GraphNode>[];
+                      final widths = [
+                        (.14 * constraints.maxWidth).clamp(130.0, 180.0),
+                        (.2 * constraints.maxWidth).clamp(168.0, 240.0),
+                        (.29 * constraints.maxWidth).clamp(244.0, 350.0),
+                        (.24 * constraints.maxWidth).clamp(218.0, 300.0),
+                      ];
+                      final gap = (.026 * constraints.maxWidth).clamp(
+                        20.0,
+                        34.0,
+                      );
+                      var extent = Offset.zero;
+                      double layout(
+                        _GraphNode node,
+                        double x,
+                        double y,
+                        int depth,
+                      ) {
+                        final width = widths[math.min(3, depth)];
+                        final height = node.pane != null
+                            ? (width <= 244 ? 420.0 : 366.0)
+                            : (node.child != null ? 108.0 : 68.0);
+                        node.box = Rect.fromLTWH(x, y, width, height);
+                        nodes.add(node);
+                        extent = Offset(
+                          math.max(extent.dx, node.box.right),
+                          math.max(extent.dy, node.box.bottom),
+                        );
+                        var bottom = y;
+                        if (!_collapsed.contains(node.id)) {
+                          for (final child in node.children) {
+                            bottom =
+                                layout(
+                                  child,
+                                  x + width + gap,
+                                  bottom,
+                                  depth + 1,
+                                ) +
+                                10;
+                          }
+                        }
+                        return math.max(y + height, bottom - 10);
+                      }
+
+                      var y = 12.0;
+                      for (final root in roots) {
+                        y = layout(root, 12, y, 0) + 18;
+                      }
+                      _view = constraints.biggest;
+                      _extent = Size(extent.dx + 12, extent.dy + 12);
+                      return InteractiveViewer.builder(
+                        transformationController: _camera,
+                        minScale: .25,
+                        maxScale: 2.5,
+                        boundaryMargin: const EdgeInsets.all(double.infinity),
+                        builder: (context, viewport) {
+                          final seen = Rect.fromLTRB(
+                            viewport.point0.x,
+                            viewport.point0.y,
+                            viewport.point2.x,
+                            viewport.point2.y,
+                          ).inflate(60);
+                          return SizedBox(
+                            width: math.max(
+                              extent.dx + 12,
+                              constraints.maxWidth,
+                            ),
+                            height: math.max(
+                              extent.dy + 12,
+                              constraints.maxHeight,
+                            ),
+                            child: Stack(
+                              children: [
+                                Positioned.fill(
+                                  child: CustomPaint(
+                                    painter: _Wires(
+                                      nodes,
+                                      seen,
+                                      Theme.of(context).dividerColor,
+                                    ),
+                                  ),
+                                ),
+                                for (final node in nodes)
+                                  if (node.box.overlaps(seen))
+                                    Positioned.fromRect(
+                                      key: ValueKey(node.id),
+                                      rect: node.box,
+                                      child: Material(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .surface,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                          side: BorderSide(
+                                            color: Theme.of(context)
+                                                .dividerColor,
+                                          ),
+                                        ),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            InkWell(
+                                              onTap: node.children.isEmpty
+                                                  ? null
+                                                  : () => setState(() {
+                                                      if (!_collapsed.remove(
+                                                        node.id,
+                                                      )) {
+                                                        _collapsed.add(node.id);
+                                                      }
+                                                    }),
+                                              child: Padding(
+                                                padding: const EdgeInsets.all(
+                                                  8,
+                                                ),
+                                                child: Row(
+                                                  children: [
+                                                    if (node.id.$1 == 'project')
+                                                      TaskProjectIcon(
+                                                        dataUrl:
+                                                            node.projectIcon,
+                                                      )
+                                                    else if (node.pane
+                                                        case final pane?)
+                                                      _ProviderIcon(
+                                                        provider: pane.provider,
+                                                      )
+                                                    else
+                                                      Icon(node.icon, size: 16),
+                                                    const SizedBox(width: 5),
+                                                    Expanded(
+                                                      child: Text(
+                                                        node.title,
+                                                        maxLines: 2,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                      ),
+                                                    ),
+                                                    if (node
+                                                        .children
+                                                        .isNotEmpty)
+                                                      Text(
+                                                        '${_collapsed.contains(node.id) ? "▸" : "▾"} ${node.children.length}',
+                                                      ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                            if (node.pane case final pane?)
+                                              Expanded(
+                                                child: _PanePreview(
+                                                  binding: pane,
+                                                  onOpen: widget.onOpenPane,
+                                                  onTree: (tree) =>
+                                                      _receiveTree(pane, tree),
+                                                ),
+                                              ),
+                                            if (node.child case final child?)
+                                              Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                    ),
+                                                child: Text(
+                                                  [
+                                                    child.agentType,
+                                                    child.skill,
+                                                    child.endedAt == null
+                                                        ? context.tr('실행 중')
+                                                        : context.tr('완료'),
+                                                  ].nonNulls.join(' · '),
+                                                  maxLines: 2,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                              ],
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+          ),
+          SizedBox(
+            height: 42,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                IconButton(
+                  tooltip: context.tr('축소'),
+                  icon: const Icon(Icons.remove, size: 18),
+                  onPressed: () => _zoom(.8),
+                ),
+                ListenableBuilder(
+                  listenable: _camera,
+                  builder: (_, _) => Text(
+                    '${(_camera.value.getMaxScaleOnAxis() * 100).round()}%',
+                  ),
+                ),
+                IconButton(
+                  tooltip: context.tr('확대'),
+                  icon: const Icon(Icons.add, size: 18),
+                  onPressed: () => _zoom(1.25),
+                ),
+                IconButton(
+                  tooltip: context.tr('그래프 맞춤'),
+                  icon: const Icon(Icons.fit_screen_outlined, size: 18),
+                  onPressed: () => _zoom(null),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProviderIcon extends StatelessWidget {
+  const _ProviderIcon({required this.provider});
+  final String provider;
+  @override
+  Widget build(BuildContext context) {
+    final name = switch (provider) {
+      'claude' || 'codex' || 'gemini' => '$provider-color',
+      'opencode' => 'opencode',
+      _ => null,
+    };
+    return name == null
+        ? const Icon(Icons.terminal, size: 16)
+        : SvgPicture.asset(
+            'assets/providers/$name.svg',
+            width: 16,
+            height: 16,
+            semanticsLabel: provider,
+          );
+  }
+}
+
+class _Wires extends CustomPainter {
+  _Wires(this.nodes, this.viewport, this.color);
+  final List<_GraphNode> nodes;
+  final Rect viewport;
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pen = Paint()
+      ..color = color
+      ..strokeWidth = 1
+      ..style = PaintingStyle.stroke;
+    for (final node in nodes) {
+      final parent = node.parent;
+      if (parent == null) continue;
+      final a = parent.box.topRight + const Offset(0, 22),
+          b = node.box.topLeft + const Offset(0, 22);
+      if (!Rect.fromPoints(a, b).inflate(1).overlaps(viewport)) continue;
+      final mid = (a.dx + b.dx) / 2;
+      canvas.drawPath(
+        Path()
+          ..moveTo(a.dx, a.dy)
+          ..lineTo(mid, a.dy)
+          ..lineTo(mid, b.dy)
+          ..lineTo(b.dx, b.dy),
+        pen,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Wires old) =>
+      old.nodes != nodes || old.viewport != viewport || old.color != color;
+}
+
+class _PanePreview extends ConsumerWidget {
+  const _PanePreview({
+    required this.binding,
+    required this.onOpen,
+    required this.onTree,
+  });
+  final SessionPaneBinding binding;
+  final OpenSessionPane onOpen;
+  final ValueChanged<_ChildTree> onTree;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final target = (taskId: binding.task.id, paneId: binding.paneId);
+    final chat = ref.watch(paneChatProvider(target)).value?.snapshot;
+    final verified =
+        chat?.paneId == binding.paneId && chat?.provider == binding.provider
+        ? chat
+        : null;
+    if (verified != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          ref.read(paneChatProvider(target).notifier).setWantsScreen(true);
+        }
+      });
+    }
+    final session = verified?.transcript.sessionId;
+    final nodes = session == null
+        ? const <AgentCallNode>[]
+        : ref
+                  .watch(
+                    agentCallGraphProvider((
+                      taskId: binding.task.id,
+                      provider: binding.provider,
+                      sessionId: session,
+                    )),
+                  )
+                  .value
+                  ?.roots ??
+              const <AgentCallNode>[];
+    if (chat != null) {
+      onTree((
+        launch: verified?.targetToken,
+        session: session,
+        nodes: nodes,
+        activity: verified?.agentActivity,
+      ));
+    }
+    final status = switch (verified?.agentActivity) {
+      PaneChatAgentActivity.working => context.tr('실행 중'),
+      PaneChatAgentActivity.idle => context.tr('대기 중'),
+      _ => context.tr('상태를 확인할 수 없습니다.'),
+    };
+    final fullScreen = verified?.screen.trimRight() ?? '';
+    final screen = fullScreen.substring(math.max(0, fullScreen.length - 1024));
+    final messages = verified?.transcript.messages.take(3).toList().reversed;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(status, style: Theme.of(context).textTheme.labelSmall),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              children: [
+                for (final message in messages ?? const <ChatMessage>[])
+                  Text(
+                    '${message.toolName ?? message.role} · ${message.text}',
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                SelectableText(
+                  screen.isEmpty
+                      ? context.tr('출력을 확인할 수 없습니다.')
+                      : screen
+                            .split('\n')
+                            .reversed
+                            .take(5)
+                            .toList()
+                            .reversed
+                            .join('\n'),
+                  maxLines: 5,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          TextButton.icon(
+            onPressed: verified?.targetToken == null
+                ? null
+                : () async {
+                    final connection = ref
+                        .read(connectionControllerProvider)
+                        .value
+                        ?.activeConnection;
+                    if (connection == null) return;
+                    try {
+                      final fresh = await ref
+                          .read(desktopClientProvider)
+                          .fetchPaneChat(
+                            connection,
+                            target,
+                            includeScreen: false,
+                          );
+                      if (!context.mounted) return;
+                      final active = ref
+                          .read(connectionControllerProvider)
+                          .value
+                          ?.activeConnection;
+                      if (active?.id == connection.id &&
+                          active?.token == connection.token &&
+                          fresh.targetToken == verified!.targetToken &&
+                          fresh.paneId == binding.paneId &&
+                          fresh.provider == binding.provider) {
+                        onOpen(binding.task, binding.windowId, binding.paneId);
+                        return;
+                      }
+                    } on DesktopRequestException {
+                      if (!context.mounted) return;
+                    }
+                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                      SnackBar(
+                        content: Text(context.tr('해당 터미널 탭을 찾지 못했습니다.')),
+                      ),
+                    );
+                  },
+            icon: const Icon(Icons.terminal, size: 14),
+            label: Text(context.tr('터미널 열기')),
+          ),
+        ],
+      ),
+    );
+  }
+}

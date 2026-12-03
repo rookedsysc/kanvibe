@@ -1,0 +1,584 @@
+mod layout;
+mod preview;
+
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::polled_value::{PollingSubscription, start_polling};
+use crate::services::AppServices;
+use crate::theme::ThemeTokens;
+use crate::views::task_detail::{ai_provider_icon::ai_provider_icon, project_icon::data_url_image};
+use gpui_kit::StatefulInteractiveElement;
+use gpui_kit::{
+    AnyElement, AppContext, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
+    IntoElement, MouseButton, MouseMoveEvent, ParentElement, PathBuilder, Point, Render,
+    ScrollEvent, Styled, Subscription, Task, Window, canvas, div, img, px,
+};
+use kanvibe_ai::pane_chat::snapshot::PaneChatAgentActivity;
+use kanvibe_domain::i18n::{Locale, Translator};
+use kanvibe_runtime::DesktopRuntime;
+use kanvibe_services::project::session_graph::{SessionGraphBinding, SessionGraphSnapshot};
+use layout::{Box2, Layout, Node, NodeId};
+use preview::{BranchUpdate, PanePreview};
+
+#[derive(Clone)]
+pub struct OpenSessionPane {
+    pub task_id: String,
+    pub window_id: String,
+    pub pane_id: String,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum SessionFilter {
+    All,
+    Running,
+    Waiting,
+}
+
+impl SessionFilter {
+    fn includes(self, status: Option<PaneChatAgentActivity>) -> bool {
+        match self {
+            Self::All => true,
+            Self::Running => status == Some(PaneChatAgentActivity::Working),
+            Self::Waiting => status == Some(PaneChatAgentActivity::Idle),
+        }
+    }
+}
+
+pub struct SessionGraph {
+    locale: Locale,
+    runtime: Option<Arc<DesktopRuntime>>,
+    source: SessionGraphSnapshot,
+    ready: bool,
+    error: bool,
+    scope: Option<HashSet<String>>,
+    collapsed: HashSet<NodeId>,
+    filter: SessionFilter,
+    branches: HashMap<NodeId, BranchUpdate>,
+    layout: Option<Rc<Layout>>,
+    view_size: (f32, f32),
+    origin: Rc<Cell<(f32, f32)>>,
+    zoom: f32,
+    offset: (f32, f32),
+    drag: Option<(f32, f32)>,
+    focus: FocusHandle,
+    previews: HashMap<NodeId, (Entity<PanePreview>, Subscription)>,
+    _poll: Option<PollingSubscription<Result<SessionGraphSnapshot, String>>>,
+    open: Task<()>,
+}
+impl EventEmitter<OpenSessionPane> for SessionGraph {}
+impl SessionGraph {
+    pub fn new(locale: Locale, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let runtime = cx
+            .try_global::<AppServices>()
+            .and_then(|s| s.runtime().cloned());
+        let poll = runtime.clone().map(|runtime| {
+            start_polling(
+                Duration::from_secs(5),
+                move |cx| {
+                    let runtime = runtime.clone();
+                    cx.background_spawn(async move {
+                        Ok::<_, ()>(runtime.project().session_graph().map_err(|e| e.message))
+                    })
+                },
+                |this: &mut Self, result, cx| {
+                    this.ready = true;
+                    match result {
+                        Ok(source) => {
+                            let changed = this.source != source;
+                            if changed {
+                                let keys = source
+                                    .bindings
+                                    .iter()
+                                    .filter_map(|b| {
+                                        Some(NodeId::Pane(
+                                            b.task_id.clone(),
+                                            b.pane.pane_id.clone()?,
+                                        ))
+                                    })
+                                    .collect::<HashSet<_>>();
+                                this.branches.retain(|k, _| keys.contains(k));
+                                this.source = source;
+                                this.layout = None;
+                            }
+                            if changed || this.error || this.source.bindings.is_empty() {
+                                cx.notify();
+                            }
+                            this.error = false;
+                        }
+                        Err(_) => {
+                            this.error = true;
+                            cx.notify();
+                        }
+                    }
+                },
+                window,
+                cx,
+            )
+        });
+        Self {
+            locale,
+            runtime,
+            source: Default::default(),
+            ready: false,
+            error: false,
+            scope: None,
+            collapsed: HashSet::new(),
+            filter: SessionFilter::All,
+            branches: HashMap::new(),
+            layout: None,
+            view_size: (0., 0.),
+            origin: Rc::default(),
+            zoom: 1.,
+            offset: (0., 0.),
+            drag: None,
+            focus: cx.focus_handle(),
+            previews: HashMap::new(),
+            _poll: poll,
+            open: Task::ready(()),
+        }
+    }
+    pub fn set_scope(&mut self, scope: Option<HashSet<String>>, cx: &mut Context<Self>) {
+        if self.scope != scope {
+            self.scope = scope;
+            self.layout = None;
+            cx.notify();
+        }
+    }
+    fn scene(&mut self) -> Rc<Layout> {
+        self.layout
+            .get_or_insert_with(|| {
+                Rc::new(Layout::build(
+                    &self.source,
+                    self.scope.as_ref(),
+                    &self.branches,
+                    &self.collapsed,
+                    self.filter,
+                    self.view_size.0,
+                ))
+            })
+            .clone()
+    }
+    fn preview(
+        &mut self,
+        node: &Node,
+        binding: &SessionGraphBinding,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<PanePreview>> {
+        let runtime = self.runtime.clone()?;
+        let key = node.id.clone();
+        let zoom = self.zoom;
+        let (entity, _) = self.previews.entry(key.clone()).or_insert_with(|| {
+            let preview =
+                cx.new(|cx| PanePreview::new(binding.clone(), self.locale, runtime, zoom, cx));
+            let sub = cx.subscribe(&preview, move |this, _, branch: &BranchUpdate, cx| {
+                let changed = this.branches.get(&key).is_none_or(|previous| {
+                    previous.launch != branch.launch
+                        || previous.graph != branch.graph
+                        || this.filter != SessionFilter::All && previous.activity != branch.activity
+                });
+                this.branches.insert(key.clone(), branch.clone());
+                if changed {
+                    this.layout = None;
+                }
+                cx.notify();
+            });
+            (preview, sub)
+        });
+        entity.update(cx, |view, cx| view.zoom(zoom, cx));
+        Some(entity.clone())
+    }
+    fn activate(&mut self, key: &NodeId, binding: SessionGraphBinding, cx: &mut Context<Self>) {
+        let (Some(runtime), Some(pane_id)) = (self.runtime.clone(), binding.pane.pane_id.clone())
+        else {
+            return;
+        };
+        let Some(launch) = self
+            .previews
+            .get(key)
+            .and_then(|(p, _)| p.read(cx).launch().map(str::to_owned))
+        else {
+            return;
+        };
+        let event = OpenSessionPane {
+            task_id: binding.task_id.clone(),
+            window_id: binding.pane.window_id.clone(),
+            pane_id: pane_id.clone(),
+        };
+        let read = cx.background_spawn(async move {
+            let chat = runtime.pane_chat();
+            let snapshot = chat
+                .get_sequenced_pane_chat_snapshot(&binding.task_id, Some(&pane_id), false)
+                .ok()?;
+            if snapshot.provider != Some(binding.pane.provider)
+                || snapshot.pane_id.as_deref() != Some(&pane_id)
+                || snapshot.target_token.as_ref() != Some(&launch)
+            {
+                return None;
+            }
+            chat.service()
+                .focus_pane_chat_terminal(&binding.task_id, &pane_id)
+                .ok()?;
+            Some(event)
+        });
+        self.open = cx.spawn(async move |this, cx| {
+            let event = read.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(event) = event {
+                    cx.emit(event)
+                } else {
+                    this.error = true;
+                    cx.notify();
+                }
+            });
+        });
+    }
+    fn toggle(&mut self, key: NodeId, cx: &mut Context<Self>) {
+        if !self.collapsed.remove(&key) {
+            self.collapsed.insert(key);
+        }
+        self.layout = None;
+        cx.notify();
+    }
+    fn scale_at(&mut self, zoom: f32, anchor: (f32, f32)) {
+        let next = zoom.clamp(0.25, 2.5);
+        let ratio = next / self.zoom;
+        self.offset = (
+            anchor.0 - (anchor.0 - self.offset.0) * ratio,
+            anchor.1 - (anchor.1 - self.offset.1) * ratio,
+        );
+        self.zoom = next;
+    }
+    fn wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let d = event.delta.pixel_delta(px(18.));
+        if event.modifiers.control || event.modifiers.platform {
+            let (x, y) = self.origin.get();
+            self.scale_at(
+                self.zoom * (f32::from(d.y) * 0.005).exp(),
+                (
+                    f32::from(event.position.x) - x,
+                    f32::from(event.position.y) - y,
+                ),
+            );
+        } else {
+            self.offset.0 += f32::from(d.x);
+            self.offset.1 += f32::from(d.y);
+        }
+        cx.notify();
+        cx.stop_propagation();
+    }
+    fn drag(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.drag = None;
+            return;
+        }
+        let p = (f32::from(event.position.x), f32::from(event.position.y));
+        if let Some(old) = self.drag.replace(p) {
+            self.offset.0 += p.0 - old.0;
+            self.offset.1 += p.1 - old.1;
+            cx.notify();
+        }
+    }
+    fn card(
+        &mut self,
+        node: &Node,
+        index: usize,
+        theme: &ThemeTokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let z = self.zoom;
+        let b = node.bounds;
+        let key = node.id.clone();
+        let mut header = div().flex().items_center().gap(px(4. * z));
+        if let Some(icon) = node.icon.as_ref().and_then(|url| data_url_image(url)) {
+            header = header.child(img(icon).size(px(16. * z)));
+        }
+        if let Some(binding) = &node.pane {
+            header = header.child(ai_provider_icon(binding.pane.provider, 16. * z));
+        }
+        header = header.child(div().flex_1().min_w_0().child(node.title.clone()));
+        if !node.children.is_empty() {
+            header = header.child(format!(
+                "{} {}",
+                if self.collapsed.contains(&key) {
+                    "▸"
+                } else {
+                    "▾"
+                },
+                node.children.len()
+            ));
+        }
+        let header = div()
+            .id(("graph-heading", index))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
+            .child(header);
+        let mut card = div()
+            .absolute()
+            .left(px(self.offset.0 + b.x * z))
+            .top(px(self.offset.1 + b.y * z))
+            .w(px(b.w * z))
+            .h(px(b.h * z))
+            .rounded(px(6. * z))
+            .border_1()
+            .border_color(theme.border.default)
+            .bg(theme.background.surface)
+            .p(px(8. * z))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .text_size(px(13. * z))
+            .text_color(theme.text.primary)
+            .child(header);
+        if let Some(subtitle) = &node.subtitle {
+            card = card.child(
+                div()
+                    .text_size(px(11. * z))
+                    .text_color(theme.text.muted)
+                    .child(subtitle.clone()),
+            );
+        }
+        if let Some(binding) = &node.pane {
+            if let Some(preview) = self.preview(node, binding, cx) {
+                card = card.child(div().flex_1().min_h_0().overflow_hidden().child(preview));
+            }
+            let key = node.id.clone();
+            let binding = binding.clone();
+            let label =
+                Translator::new(self.locale, "taskDetail").translate("liveSessions.openPane");
+            card = card.child(
+                div()
+                    .id(("graph-open", index))
+                    .cursor_pointer()
+                    .text_color(theme.brand.primary)
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.activate(&key, binding.clone(), cx)),
+                    )
+                    .child(label),
+            );
+        }
+        card.into_any_element()
+    }
+}
+
+impl Render for SessionGraph {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.global::<ThemeTokens>();
+        let labels = Translator::new(self.locale, "taskDetail");
+        let origin = self.origin.clone();
+        let view = cx.entity().downgrade();
+        let layout = self.scene();
+        let z = self.zoom;
+        let (dx, dy) = self.offset;
+        let (w, h) = self.view_size;
+        let seen = Box2 {
+            x: (-dx - 60.) / z,
+            y: (-dy - 60.) / z,
+            w: (w + 120.) / z,
+            h: (h + 120.) / z,
+        };
+        let mut mounted = HashSet::new();
+        let mut cards = vec![];
+        let mut wires = vec![];
+        for &index in &layout.visible {
+            let node = &layout.nodes[index];
+            let b = node.bounds;
+            if let Some(parent) = node.parent {
+                let p = layout.nodes[parent].bounds;
+                if (Box2 {
+                    x: p.x + p.w,
+                    y: p.y.min(b.y),
+                    w: (b.x - p.x - p.w).max(1.),
+                    h: (b.y - p.y).abs() + 25.,
+                })
+                .overlaps(seen)
+                {
+                    wires.push((
+                        (p.x + p.w) * z + dx,
+                        (p.y + 22.) * z + dy,
+                        b.x * z + dx,
+                        (b.y + 22.) * z + dy,
+                    ));
+                }
+            }
+            if b.overlaps(seen) {
+                mounted.insert(node.id.clone());
+                cards.push(self.card(node, index, &theme, cx));
+            }
+        }
+        self.previews.retain(|k, _| mounted.contains(k));
+        let overlay = canvas(
+            move |bounds, window, cx| {
+                let size = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+                origin.set((bounds.origin.x.into(), bounds.origin.y.into()));
+                if size != (w, h) {
+                    let view = view.clone();
+                    window.defer(cx, move |_, cx| {
+                        let _ = view.update(cx, |this, cx| {
+                            if this.view_size != size {
+                                this.view_size = size;
+                                this.layout = None;
+                                cx.notify();
+                            }
+                        });
+                    });
+                }
+            },
+            move |bounds, _, window, _| {
+                let at = |x, y| Point {
+                    x: bounds.origin.x + px(x),
+                    y: bounds.origin.y + px(y),
+                };
+                let mut path = PathBuilder::stroke(px(1.));
+                for (a, b, c, d) in &wires {
+                    let m = (a + c) / 2.;
+                    path.move_to(at(*a, *b));
+                    path.line_to(at(m, *b));
+                    path.line_to(at(m, *d));
+                    path.line_to(at(*c, *d));
+                }
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, theme.border.strong);
+                }
+            },
+        )
+        .absolute()
+        .size_full();
+        let empty = if self.error {
+            Some("liveSessions.unavailable")
+        } else if !self.ready {
+            Some("liveSessions.loading")
+        } else if layout.visible.is_empty() {
+            Some("liveSessions.empty")
+        } else {
+            None
+        };
+        let graph = div()
+            .id("session-graph-canvas")
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .track_focus(&self.focus)
+            .bg(theme.background.page)
+            .on_scroll(cx.listener(Self::wheel))
+            .on_mouse_move(cx.listener(Self::drag))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &gpui_kit::MouseDownEvent, window, cx| {
+                    this.focus.focus(window, cx);
+                    this.drag = Some((e.position.x.into(), e.position.y.into()));
+                }),
+            )
+            .child(overlay)
+            .children(cards)
+            .children(empty.map(|k| div().m(px(16.)).child(labels.translate(k))));
+        let mut bar = div()
+            .flex()
+            .justify_end()
+            .gap(px(8.))
+            .border_t_1()
+            .border_color(theme.border.default)
+            .p(px(5.));
+        for (id, label, multiplier) in [
+            ("graph-zoom-out", "−".to_owned(), 0.8),
+            ("graph-fit", labels.translate("liveSessions.fit"), 0.),
+            ("graph-zoom-in", "+".to_owned(), 1.25),
+        ] {
+            bar = bar.child(
+                div()
+                    .id(id)
+                    .cursor_pointer()
+                    .px(px(5.))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let (w, h) = this.view_size;
+                        if multiplier == 0. {
+                            let scene = this.scene();
+                            this.zoom = (w / (scene.width + 24.))
+                                .min(h / (scene.height + 24.))
+                                .clamp(0.25, 2.5);
+                            this.offset = (
+                                (w - scene.width * this.zoom) / 2.,
+                                (h - scene.height * this.zoom) / 2.,
+                            );
+                        } else {
+                            this.scale_at(this.zoom * multiplier, (w / 2., h / 2.));
+                        }
+                        cx.notify();
+                    }))
+                    .child(label),
+            );
+        }
+        let eligible: Vec<_> = self
+            .source
+            .bindings
+            .iter()
+            .filter(|b| self.scope.as_ref().is_none_or(|s| s.contains(&b.task_id)))
+            .collect();
+        let mut filters = div()
+            .flex()
+            .gap(px(5.))
+            .p(px(5.))
+            .border_b_1()
+            .border_color(theme.border.default);
+        for (index, (filter, label)) in [
+            (SessionFilter::All, "liveSessions.all"),
+            (SessionFilter::Running, "liveSessions.running"),
+            (SessionFilter::Waiting, "liveSessions.idle"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let count = eligible
+                .iter()
+                .filter(|binding| {
+                    let status = binding
+                        .pane
+                        .pane_id
+                        .as_ref()
+                        .and_then(|p| {
+                            self.branches
+                                .get(&NodeId::Pane(binding.task_id.clone(), p.clone()))
+                        })
+                        .and_then(|b| b.activity);
+                    filter.includes(status)
+                })
+                .count();
+            filters = filters.child(
+                div()
+                    .id(("session-filter", index))
+                    .rounded(px(4.))
+                    .px(px(6.))
+                    .cursor_pointer()
+                    .bg(if filter == self.filter {
+                        theme.background.page
+                    } else {
+                        theme.background.surface
+                    })
+                    .text_color(if filter == self.filter {
+                        theme.brand.primary
+                    } else {
+                        theme.text.secondary
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.filter = filter;
+                        this.layout = None;
+                        cx.notify();
+                    }))
+                    .child(format!("{} {}", labels.translate(label), count)),
+            );
+        }
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(theme.background.surface)
+            .text_color(theme.text.primary)
+            .child(filters)
+            .child(graph)
+            .child(bar)
+    }
+}

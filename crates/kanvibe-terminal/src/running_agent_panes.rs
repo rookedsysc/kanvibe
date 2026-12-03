@@ -50,13 +50,15 @@ impl MultiplexerRunningAgentPanes {
 }
 
 fn to_running_agent_pane(pane: &TmuxPaneSnapshot) -> Option<RunningAgentPane> {
-    running_agent_pane_from_tmux(
+    let mut agent = running_agent_pane_from_tmux(
         &pane.command,
         &pane.current_path,
         &pane.session_name,
         &pane.window_id,
         &pane.window_name,
-    )
+    )?;
+    agent.pane_id.clone_from(&pane.pane_id);
+    Some(agent)
 }
 
 impl RunningAgentPaneSource for MultiplexerRunningAgentPanes {
@@ -71,6 +73,10 @@ impl RunningAgentPaneSource for MultiplexerRunningAgentPanes {
             .iter()
             .filter_map(to_running_agent_pane)
             .chain(herdr_panes)
+            .map(|mut pane| {
+                pane.ssh_host = ssh_host.map(str::to_owned);
+                pane
+            })
             .collect()
     }
 }
@@ -93,6 +99,8 @@ mod tests {
 
     fn herdr_pane() -> RunningAgentPane {
         RunningAgentPane {
+            pane_id: None,
+            ssh_host: None,
             provider: AiSessionProvider::Codex,
             worktree_path: "/repo/herdr".into(),
             session_name: "kanvibe:repo".into(),

@@ -735,6 +735,13 @@
     "closeTerminalTab": "Close {name} tab",
     "renameTerminalTab": "Rename tab",
     "liveSessions": {
+      "all": "All",
+      "unknown": "State unavailable",
+      "noPreview": "Preview unavailable",
+      "openPane": "Open terminal pane",
+      "unavailable": "Could not load the session",
+      "loading": "Loading sessions…",
+      "fit": "Fit graph",
       "title": "Live sessions",
       "empty": "No AI session is running.",
       "running": "Running",
