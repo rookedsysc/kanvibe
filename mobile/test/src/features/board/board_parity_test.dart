@@ -706,21 +706,42 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('보드 정렬'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('정렬 기준 추가'));
+    expect(find.byType(Dialog), findsOneWidget);
+    await tester.tap(find.byTooltip('정렬 기준 추가'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('제목').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('정렬 방향 바꾸기'));
+    await tester.tap(find.byTooltip('제목 정렬 방향'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('역순'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('정렬 기준 추가'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('생성일').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('제목 순서 내리기'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('적용'));
     await tester.pumpAndSettle();
     expect(written, {
       'sortPreference': {
         'keys': [
+          {'field': 'createdAt', 'direction': 'asc'},
           {'field': 'title', 'direction': 'desc'},
         ],
       },
     });
+    written = null;
+    await tester.tap(find.byTooltip('보드 정렬'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('생성일 기준 삭제'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('취소'));
+    await tester.pumpAndSettle();
+    expect(written, isNull);
+    await tester.tap(find.byTooltip('보드 정렬'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('생성일 정렬 방향'), findsOneWidget);
   });
 
   testWidgets(

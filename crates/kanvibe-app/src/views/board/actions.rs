@@ -70,6 +70,7 @@ impl BoardView {
             self.close_popover(window, cx);
         } else {
             self.open_popover = Some(popover);
+            self.sort_menu = None;
             self.sort_draft = if popover == HeaderPopover::Sort {
                 self.board
                     .as_ref()
@@ -96,6 +97,7 @@ impl BoardView {
     pub(super) fn close_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_popover = None;
         self.sort_draft = None;
+        self.sort_menu = None;
         self.board_focus.focus(window, cx);
         cx.notify();
     }

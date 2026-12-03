@@ -1674,7 +1674,9 @@ fn up_to_two_selected_projects_show_as_chips(cx: &mut TestAppContext) {
 fn sort_trigger_shows_the_number_of_chosen_fields(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = seeded_board(cx, false);
     board.click(role_name("button", "정렬"));
+    board.click(role_name("button", "＋ 기준 추가"));
     board.click(role_name("option", "우선순위"));
+    board.click(role_name("button", "＋ 기준 추가"));
     board.click(role_name("option", "제목"));
     board.click(role_name("button", "적용"));
     assert!(board.has_text("2"));
@@ -1684,10 +1686,11 @@ fn sort_trigger_shows_the_number_of_chosen_fields(cx: &mut TestAppContext) {
 fn clear_removes_all_chosen_fields(cx: &mut TestAppContext) {
     let (mut board, database, _dir) = seeded_board(cx, false);
     board.click(role_name("button", "정렬"));
+    board.click(role_name("button", "＋ 기준 추가"));
     board.click(role_name("option", "우선순위"));
     board.click(role_name("button", "적용"));
     board.click(role_name("button", "정렬"));
-    board.click(role_name("button", "정렬 해제"));
+    board.click(role_name("button", "기본 순서로"));
     board.click(role_name("button", "적용"));
     let stored = kanvibe_db::repositories::app_settings::find_app_setting(
         &database.connection(),
@@ -1704,12 +1707,14 @@ fn clear_removes_all_chosen_fields(cx: &mut TestAppContext) {
 fn cancelling_an_edited_sort_preserves_the_last_applied_order(cx: &mut TestAppContext) {
     let (mut board, database, _dir) = seeded_board(cx, false);
     board.click(role_name("button", "정렬"));
+    board.click(role_name("button", "＋ 기준 추가"));
     board.click(role_name("option", "우선순위"));
+    board.click(role_name("button", "＋ 기준 추가"));
     board.click(role_name("option", "제목"));
-    board.click(role_name("button", "기준을 위로 이동"));
+    board.click(role_name("button", "제목 기준을 위로 이동"));
     board.click(role_name("button", "적용"));
     board.click(role_name("button", "정렬"));
-    board.click(role_name("button", "정렬 해제"));
+    board.click(role_name("button", "기본 순서로"));
     board.click(role_name("button", "취소"));
     let stored = kanvibe_db::repositories::app_settings::find_app_setting(
         &database.connection(),
@@ -1727,6 +1732,7 @@ fn cancelling_an_edited_sort_preserves_the_last_applied_order(cx: &mut TestAppCo
 fn turning_on_priority_sort_saves_the_preference(cx: &mut TestAppContext) {
     let (mut board, database, _dir) = seeded_board(cx, false);
     board.click(role_name("button", "정렬"));
+    board.click(role_name("button", "＋ 기준 추가"));
     board.click(role_name("option", "우선순위"));
     board.click(role_name("button", "적용"));
     let stored = kanvibe_db::repositories::app_settings::find_app_setting(
@@ -1748,7 +1754,9 @@ fn a_hanging_sort_save_does_not_hold_the_sort_change(cx: &mut TestAppContext) {
         None,
     );
     board.click(role_name("button", "정렬"));
+    board.click(role_name("button", "＋ 기준 추가"));
     board.click(role_name("option", "우선순위"));
+    board.click(role_name("button", "＋ 기준 추가"));
     board.click(role_name("option", "제목"));
     board.click(role_name("button", "적용"));
     assert!(board.has_text("2"));
@@ -2479,10 +2487,10 @@ fn registry_without_projects_has_no_search_input(cx: &mut TestAppContext) {
 // ───────────── 기타 ─────────────
 
 #[gpui::test]
-fn clear_does_nothing_without_chosen_fields(cx: &mut TestAppContext) {
+fn empty_sort_has_no_reset_and_apply_does_not_persist(cx: &mut TestAppContext) {
     let (mut board, database, _dir) = seeded_board(cx, false);
     board.click(role_name("button", "정렬"));
-    board.click(role_name("button", "정렬 해제"));
+    assert!(!board.has_role_name("button", "기본 순서로"));
     board.click(role_name("button", "적용"));
     let stored = kanvibe_db::repositories::app_settings::find_app_setting(
         &database.connection(),
@@ -2496,6 +2504,7 @@ fn clear_does_nothing_without_chosen_fields(cx: &mut TestAppContext) {
 fn sort_picker_offers_only_the_five_fields(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = seeded_board(cx, false);
     board.click(role_name("button", "정렬"));
+    board.click(role_name("button", "＋ 기준 추가"));
     for field in ["우선순위", "생성일", "수정일", "제목", "프로젝트"] {
         assert!(board.has_role_name("option", field), "{field}");
     }

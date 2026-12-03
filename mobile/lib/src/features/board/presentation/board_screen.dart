@@ -26,7 +26,8 @@ import '../application/board_pagination_controller.dart';
 import '../domain/board_view_options.dart';
 import '../domain/task_priority.dart';
 import 'task_quick_search_screen.dart';
-import 'widgets/board_sort_sheet.dart';
+import '../../../common/widgets/ordered_sort_editor.dart';
+import 'widgets/board_sort_dialog.dart';
 import 'widgets/list_task_rail.dart';
 import 'widgets/board_status_filter.dart';
 import 'widgets/board_navigation.dart';
@@ -309,11 +310,9 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
           ),
           onPressed: connection == null
               ? null
-              : () => showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  useSafeArea: true,
-                  builder: (_) => const BoardSortSheet(),
+              : () => showOrderedSortDialog(
+                  context,
+                  (_) => const BoardSortDialog(),
                 ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -325,8 +324,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         ),
       ),
     );
-    final taskKind = ref.watch(boardTaskKindProvider);
-    final boardControls = <Widget>[
+    final boardDrawerControls = <Widget>[
       ListTile(
         leading: const Icon(Icons.find_in_page_outlined),
         title: Text(context.tr('현재 보드에서 찾기')),
@@ -344,7 +342,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         child: DropdownButtonHideUnderline(
           child: DropdownButton<BoardTaskKind>(
             isExpanded: true,
-            value: taskKind,
+            value: ref.watch(boardTaskKindProvider),
             items: [
               for (final kind in BoardTaskKind.values)
                 DropdownMenuItem(
@@ -449,7 +447,9 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
               ),
             ),
           if (destination == BoardDestination.kanban ||
-              MediaQuery.sizeOf(context).width > 760)
+              (destination == BoardDestination.list &&
+                  MediaQuery.sizeOf(context).width >=
+                      AppSizes.tabletBreakpoint))
             IconButton(
               tooltip: context.tr('새 태스크'),
               onPressed: board.value == null
@@ -469,7 +469,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         ],
       ),
       drawer: MediaQuery.sizeOf(context).width <= 760
-          ? MobileProjectDrawer(boardControls: boardControls)
+          ? MobileProjectDrawer(boardControls: boardDrawerControls)
           : Drawer(
               child: SafeArea(
                 child: ListView(
@@ -491,7 +491,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                       title: Text(context.tr('프로젝트 필터')),
                       trailing: const ProjectFilterButton(),
                     ),
-                    ...boardControls,
+                    ...boardDrawerControls,
                     ListTile(
                       title: Text(context.tr('데스크톱 연결')),
                       subtitle: connection == null

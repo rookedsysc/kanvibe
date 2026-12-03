@@ -27,6 +27,12 @@ use crate::qa::targets::{QaTargetDescription, qa_target_layer, qa_text_layer};
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 
 pub(super) const MAX_VISIBLE_CHIPS: usize = 2;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SortMenu {
+    Add,
+    Direction(BoardSortField),
+}
+
 const SORT_FIELDS: [BoardSortField; 5] = [
     BoardSortField::Priority,
     BoardSortField::CreatedAt,
@@ -150,6 +156,89 @@ fn popover_shell(theme: &ThemeTokens) -> gpui_kit::Div {
         .border_color(theme.border.default)
         .bg(theme.background.surface)
         .shadow(box_shadows(&theme.shadow.md))
+}
+
+fn sort_option(
+    theme: &ThemeTokens,
+    id: &'static str,
+    label: String,
+    selected: bool,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let hover = theme.background.page;
+    div()
+        .id(id)
+        .relative()
+        .tab_index(0)
+        .cursor_pointer()
+        .rounded(radius::MD)
+        .px(px(8.))
+        .py(px(5.))
+        .text_color(if selected {
+            theme.brand.primary
+        } else {
+            theme.text.primary
+        })
+        .hover(move |style| style.bg(hover))
+        .child(label.clone())
+        .child(qa_target_layer(QaTargetDescription {
+            role: "option",
+            name: label.clone().into(),
+            text: label.into(),
+        }))
+}
+
+fn sort_select(
+    theme: &ThemeTokens,
+    id: String,
+    label: String,
+    accessible_name: &str,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id(gpui_kit::SharedString::from(id))
+        .relative()
+        .tab_index(0)
+        .cursor_pointer()
+        .flex()
+        .gap(px(8.))
+        .items_center()
+        .justify_between()
+        .h(px(36.))
+        .px(px(10.))
+        .rounded(px(5.))
+        .border_1()
+        .border_color(theme.border.strong)
+        .bg(theme.background.page)
+        .text_color(theme.text.primary)
+        .text_size(px(13.))
+        .focus_visible({
+            let accent = theme.brand.primary;
+            move |style| style.border_color(accent)
+        })
+        .child(label.clone())
+        .child(board_icon(
+            BoardIcon::ChevronDown,
+            theme.text.secondary,
+            14.,
+        ))
+        .child(qa_button_layer(accessible_name, &label))
+}
+
+fn sort_icon(
+    theme: &ThemeTokens,
+    id: String,
+    icon: BoardIcon,
+    label: &str,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id(gpui_kit::SharedString::from(id))
+        .relative()
+        .w(px(30.))
+        .h(px(32.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(board_icon(icon, theme.text.secondary, 14.))
+        .child(qa_button_layer(label, label))
 }
 
 fn checkbox(
@@ -640,137 +729,208 @@ impl BoardView {
         cx.notify();
     }
 
-    pub(super) fn render_sort_popover(
-        &mut self,
+    pub(super) fn render_sort_dialog(
+        &self,
         theme: &ThemeTokens,
-        labels: &HeaderLabels,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let preference = self.sort_draft.clone().unwrap_or_default();
+        use crate::components::button::{Button, ButtonSize, ButtonVariant};
+        let labels = HeaderLabels::new(self.locale());
         let sort = &labels.sort;
-        let summary: AnyElement =
-            if preference.keys.is_empty() {
+        let keys = &self.sort_draft.as_ref().expect("open sort dialog").keys;
+        let title = sort.translate("title");
+        let close = labels.common.translate("close");
+        let header = div()
+            .flex()
+            .h(px(57.))
+            .flex_none()
+            .items_center()
+            .justify_between()
+            .px(px(17.))
+            .border_b_1()
+            .border_color(theme.border.default)
+            .child(
                 div()
-                    .mb(spacing(2.0))
-                    .text_scale(text_scale::XS)
-                    .text_color(theme.text.muted)
-                    .child(sort.translate("hint"))
-                    .into_any_element()
-            } else {
+                    .text_size(px(16.))
+                    .css_weight(700)
+                    .child(title.clone()),
+            )
+            .child(
                 div()
-                    .mb(spacing(2.0))
+                    .id("close-sort")
+                    .relative()
+                    .size(px(32.))
+                    .tab_index(0)
+                    .cursor_pointer()
                     .flex()
-                    .flex_col()
-                    .gap(spacing(1.0))
-                    .children(
-                        preference.keys.iter().enumerate().map(|(index, key)| {
-                            self.render_sort_key_row(theme, sort, index, *key, cx)
-                        }),
-                    )
-                    .into_any_element()
-            };
-        let options = SORT_FIELDS.into_iter().map(|field| {
-            let is_active = preference.keys.iter().any(|key| key.field == field);
-            let label = sort.translate(&format!("fields.{}", sort_field_key(field)));
-            let hover_background = theme.background.page;
+                    .items_center()
+                    .justify_center()
+                    .on_click(cx.listener(|this, _, window, cx| this.close_popover(window, cx)))
+                    .child(board_icon(BoardIcon::Close, theme.text.muted, 16.))
+                    .child(qa_button_layer(&close, &close)),
+            );
+        let mut body = div().p(px(18.)).flex().flex_col().child(
             div()
-                .id(sort_field_key(field))
-                .relative()
-                .flex()
-                .items_center()
-                .gap(spacing(2.0))
-                .rounded(radius::BASE)
-                .px(spacing(2.0))
-                .py(px(6.0))
-                .text_scale(text_scale::SM)
-                .text_color(if is_active {
-                    theme.text.primary
+                .mb(px(10.))
+                .text_size(px(13.))
+                .line_height(px(20.))
+                .text_color(theme.text.secondary)
+                .child(sort.translate(if keys.is_empty() {
+                    "defaultHint"
                 } else {
-                    theme.text.secondary
-                })
-                .tab_index(0)
-                .cursor_pointer()
-                .hover(move |style| style.bg(hover_background))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.update_sort(|preference| toggle_sort_field(preference, field), cx)
-                }))
-                .child(checkbox(theme, is_active, 16.0, radius::BASE))
-                .child(label.clone())
-                .child(qa_target_layer(QaTargetDescription {
-                    role: "option",
-                    name: label.clone().into(),
-                    text: label.into(),
-                }))
-        });
-        let clear_label = sort.translate("clear");
-        let done_label = labels.common.translate("apply");
-        let cancel_label = labels.common.translate("cancel");
-        let is_clear_enabled = !preference.keys.is_empty();
-        let footer = div()
-            .mt(spacing(3.0))
+                    "ruleHint"
+                })),
+        );
+        for (index, key) in keys.iter().copied().enumerate() {
+            body = body.child(self.render_sort_key_row(theme, sort, index, keys.len(), key, cx));
+            if self.sort_menu == Some(SortMenu::Direction(key.field)) {
+                let options = [BoardSortDirection::Asc, BoardSortDirection::Desc]
+                    .into_iter()
+                    .map(|direction| {
+                        let label = sort.translate(&format!(
+                            "directions.{}.{}",
+                            sort_field_key(key.field),
+                            direction_key(direction)
+                        ));
+                        sort_option(
+                            theme,
+                            direction_key(direction),
+                            label,
+                            direction == key.direction,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.sort_menu = None;
+                            this.update_sort(
+                                |preference| {
+                                    if direction == key.direction {
+                                        preference.clone()
+                                    } else {
+                                        toggle_sort_direction(preference, key.field)
+                                    }
+                                },
+                                cx,
+                            )
+                        }))
+                    });
+                body = body.child(div().flex().justify_end().gap(px(4.)).children(options));
+            }
+        }
+        let mut tools = div()
+            .mt(px(10.))
             .flex()
             .items_center()
             .justify_between()
-            .border_t_1()
-            .border_color(theme.border.subtle)
-            .pt(spacing(2.0))
-            .text_scale(text_scale::XS)
-            .child(
+            .min_h(px(36.));
+        if keys.len() < SORT_FIELDS.len() {
+            tools = tools.child(
+                sort_select(
+                    theme,
+                    "sort-add".to_string(),
+                    sort.translate("add"),
+                    &sort.translate("add"),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_sort_menu(SortMenu::Add, cx))),
+            );
+        }
+        if !keys.is_empty() {
+            tools = tools.child(
                 div()
                     .id("sort-clear")
                     .relative()
-                    .text_color(theme.text.muted)
-                    .when_enabled(is_clear_enabled)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        // 고른 기준이 없으면 버튼이 비활성이라 누르지 않은 것과 같다
-                        if is_clear_enabled {
-                            this.update_sort(|_| BoardSortPreference::default(), cx)
-                        }
-                    }))
-                    .child(clear_label.clone())
-                    .child(qa_button_layer(&clear_label, &clear_label)),
-            )
-            .child(
-                div()
-                    .id("sort-cancel")
-                    .relative()
                     .tab_index(0)
                     .cursor_pointer()
-                    .on_click(cx.listener(|this, _, window, cx| this.close_popover(window, cx)))
-                    .child(cancel_label.clone())
-                    .child(qa_button_layer(&cancel_label, &cancel_label)),
-            )
-            .child(
-                div()
-                    .id("sort-done")
-                    .relative()
-                    .css_weight(500)
-                    .text_color(theme.brand.primary)
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this, _, window, cx| this.apply_sort(window, cx)))
-                    .child(done_label.clone())
-                    .child(qa_button_layer(&done_label, &done_label)),
+                    .px(px(8.))
+                    .text_size(px(12.))
+                    .text_color(theme.text.secondary)
+                    .child(sort.translate("reset"))
+                    .child(qa_button_layer(
+                        &sort.translate("reset"),
+                        &sort.translate("reset"),
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.sort_menu = None;
+                        this.update_sort(|_| BoardSortPreference::default(), cx)
+                    })),
             );
-        let panel = popover_shell(theme)
+        }
+        body = body.child(tools);
+        if self.sort_menu == Some(SortMenu::Add) {
+            let options = SORT_FIELDS
+                .into_iter()
+                .filter(|field| !keys.iter().any(|k| k.field == *field))
+                .map(|field| {
+                    let name = sort_field_key(field);
+                    sort_option(
+                        theme,
+                        name,
+                        sort.translate(&format!("fields.{name}")),
+                        false,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.sort_menu = None;
+                        this.update_sort(|preference| toggle_sort_field(preference, field), cx)
+                    }))
+                });
+            body = body.child(div().flex().flex_col().children(options));
+        }
+        let actions = div()
+            .mt(px(14.))
+            .h(px(36.))
+            .flex()
+            .justify_end()
+            .items_center()
+            .gap(px(7.))
+            .child(
+                Button::new("sort-cancel", labels.common.translate("cancel"))
+                    .size(ButtonSize::Small)
+                    .on_click(cx.listener(|this, _, window, cx| this.close_popover(window, cx))),
+            )
+            .child(
+                Button::new("sort-done", labels.common.translate("apply"))
+                    .size(ButtonSize::Small)
+                    .variant(ButtonVariant::Primary)
+                    .on_click(cx.listener(|this, _, window, cx| this.apply_sort(window, cx))),
+            );
+        popover_shell(theme)
             .id("board-sort-panel")
+            .relative()
+            .flex()
+            .flex_col()
+            .w(px(470.).min(window.viewport_size().width - px(28.)))
+            .max_h(window.viewport_size().height * 0.85)
+            .rounded(px(11.))
             .track_focus(&self.popover_focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
-                    this.close_popover(window, cx);
+                    if this.sort_menu.take().is_some() {
+                        cx.notify();
+                    } else {
+                        this.close_popover(window, cx);
+                    }
                     cx.stop_propagation();
                 }
             }))
-            .rounded(radius::LG)
-            .shadow(box_shadows(&theme.shadow.lg))
             .on_mouse_down_out(cx.listener(|this, _, window, cx| this.close_popover(window, cx)))
-            .mt(px(4.0))
-            .w(spacing(72.0))
-            .p(spacing(3.0))
-            .child(summary)
-            .child(div().flex().flex_col().children(options))
-            .child(footer);
-        right_aligned_popover(panel)
+            .child(header)
+            .child(
+                div()
+                    .id("sort-dialog-scroll")
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(body.child(actions)),
+            )
+            .child(qa_target_layer(QaTargetDescription {
+                role: "dialog",
+                name: title.clone().into(),
+                text: title.into(),
+            }))
+            .into_any_element()
+    }
+
+    fn toggle_sort_menu(&mut self, menu: SortMenu, cx: &mut Context<Self>) {
+        self.sort_menu = (self.sort_menu != Some(menu)).then_some(menu);
+        cx.notify();
     }
 
     fn render_sort_key_row(
@@ -778,98 +938,93 @@ impl BoardView {
         theme: &ThemeTokens,
         sort: &Translator,
         index: usize,
+        count: usize,
         key: BoardSortKey,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let field_label = sort.translate(&format!("fields.{}", sort_field_key(key.field)));
-        let direction_label = sort.translate(&format!(
-            "directions.{}.{}",
-            sort_field_key(key.field),
+        let field = key.field;
+        let name = sort_field_key(field);
+        let field_label = sort.translate(&format!("fields.{name}"));
+        let direction = sort.translate(&format!(
+            "directions.{name}.{}",
             direction_key(key.direction)
         ));
-        let direction_icon = match key.direction {
-            BoardSortDirection::Asc => BoardIcon::ArrowUp,
-            BoardSortDirection::Desc => BoardIcon::ArrowDown,
-        };
-        let field = key.field;
-        div()
+        let row = div()
             .flex()
+            .h(px(49.))
             .items_center()
-            .gap(spacing(2.0))
-            .rounded(radius::MD)
-            .border_1()
-            .border_color(theme.border.subtle)
-            .bg(theme.background.page)
-            .px(spacing(2.0))
-            .py(px(6.0))
+            .gap(px(8.))
+            .border_b_1()
+            .border_color(theme.border.default)
             .child(
                 div()
-                    .text_scale(text_scale::PX_11)
-                    .css_weight(600)
+                    .w(px(18.))
+                    .text_center()
                     .text_color(theme.text.muted)
                     .child((index + 1).to_string()),
             )
+            .child(div().flex_1().css_weight(600).child(field_label.clone()))
             .child(
-                div()
-                    .flex_1()
-                    .text_scale(text_scale::SM)
-                    .text_color(theme.text.primary)
-                    .child(field_label),
-            )
-            .children((index > 0).then(|| {
-                let label = sort.translate("moveUp");
-                div()
-                    .id(gpui_kit::SharedString::from(format!("sort-up-{index}")))
-                    .relative()
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                sort_select(
+                    theme,
+                    format!("sort-direction-{name}"),
+                    direction.clone(),
+                    &sort.translate_with(
+                        "toggleDirection",
+                        &[("field", &field_label), ("direction", &direction)],
+                    ),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.toggle_sort_menu(SortMenu::Direction(field), cx)
+                })),
+            );
+        let mut controls = div().flex().gap(px(2.));
+        for (id, icon, destination) in [
+            ("moveUp", BoardIcon::ArrowUp, index.checked_sub(1)),
+            (
+                "moveDown",
+                BoardIcon::ArrowDown,
+                (index + 1 < count).then_some(index + 1),
+            ),
+        ] {
+            let label = format!("{} {}", field_label, sort.translate(id));
+            let mut button = sort_icon(theme, format!("{name}-{id}"), icon, &label);
+            if let Some(to) = destination {
+                button = button.tab_index(0).cursor_pointer().on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.sort_menu = None;
                         this.update_sort(
                             |preference| {
                                 let mut draft = preference.clone();
-                                draft.keys.swap(index - 1, index);
+                                draft.keys.swap(index, to);
                                 draft
                             },
                             cx,
                         );
-                    }))
-                    .child(board_icon(BoardIcon::ArrowUp, theme.text.secondary, 14.0))
-                    .child(qa_button_layer(&label, &label))
-            }))
-            .child(
-                div()
-                    .id(gpui_kit::SharedString::from(format!(
-                        "sort-direction-{index}"
-                    )))
-                    .flex()
-                    .items_center()
-                    .gap(spacing(1.0))
-                    .rounded(radius::BASE)
-                    .px(px(6.0))
-                    .py(px(2.0))
-                    .text_scale(text_scale::PX_11)
-                    .text_color(theme.text.secondary)
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.update_sort(|preference| toggle_sort_direction(preference, field), cx)
-                    }))
-                    .child(board_icon(direction_icon, theme.text.secondary, 14.0))
-                    .child(direction_label),
-            )
-            .child(
-                div()
-                    .id(gpui_kit::SharedString::from(format!("sort-remove-{index}")))
-                    .rounded(radius::BASE)
-                    .p(px(2.0))
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.update_sort(|preference| toggle_sort_field(preference, field), cx)
-                    }))
-                    .child(board_icon(BoardIcon::Close, theme.text.muted, 14.0)),
-            )
-            .into_any_element()
+                    },
+                ));
+            } else {
+                button = button.opacity(0.32);
+            }
+            controls = controls.child(button);
+        }
+        row.child(
+            controls.child(
+                sort_icon(
+                    theme,
+                    format!("sort-remove-{name}"),
+                    BoardIcon::Close,
+                    &sort.translate_with("removeField", &[("field", &field_label)]),
+                )
+                .tab_index(0)
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.sort_menu = None;
+                    this.update_sort(|preference| toggle_sort_field(preference, field), cx)
+                })),
+            ),
+        )
+        .into_any_element()
     }
 
     /// 정렬 설정을 바꾸고 AppSettings `board_sort_preference`에 남긴다
@@ -945,19 +1100,6 @@ impl BoardView {
             .collect()
     }
 }
-
-trait EnabledStyle: Styled + InteractiveElement + Sized {
-    /// `disabled:opacity-40`
-    fn when_enabled(self, is_enabled: bool) -> Self {
-        if is_enabled {
-            self.cursor_pointer()
-        } else {
-            self.opacity(0.4)
-        }
-    }
-}
-
-impl<E: Styled + InteractiveElement> EnabledStyle for E {}
 
 #[cfg(test)]
 mod tests {

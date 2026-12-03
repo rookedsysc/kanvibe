@@ -166,6 +166,12 @@
       }
     },
     "sort": {
+      "title": "Sort tasks",
+      "defaultHint": "By default, recently updated tasks come first.",
+      "ruleHint": "Rules apply from the top. Ties use the next rule.",
+      "add": "＋ Add rule",
+      "reset": "Reset order",
+      "moveDown": "Move rule down",
       "moveUp": "Move criterion up",
       "label": "Sort",
       "hint": "Cards are sorted in the order you pick the criteria. You can stack several.",

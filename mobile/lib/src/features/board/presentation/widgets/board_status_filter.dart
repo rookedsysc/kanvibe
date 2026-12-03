@@ -14,6 +14,7 @@ class BoardStatusFilter extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = ref.watch(boardStatusesProvider);
     final controller = ref.read(boardStatusesProvider.notifier);
+    final palette = context.colors;
     final choices = <Widget>[];
     String labelFor(TaskStatus? status) =>
         context.tr(status?.labelKey ?? (compact ? '모든 상태' : '전체 작업'));
@@ -24,7 +25,6 @@ class BoardStatusFilter extends ConsumerWidget {
       final activate = status == null
           ? controller.clear
           : () => controller.toggle(status);
-      final palette = Theme.of(context).extension<AppPalette>()!;
       final style = TextButton.styleFrom(
         foregroundColor: active ? palette.textPrimary : palette.textSecondary,
         backgroundColor: active
@@ -116,24 +116,54 @@ class BoardStatusFilter extends ConsumerWidget {
     if (compact) {
       return MenuAnchor(
         alignmentOffset: const Offset(0, 4),
-        style: const MenuStyle(
-          padding: WidgetStatePropertyAll(EdgeInsets.all(5)),
-          minimumSize: WidgetStatePropertyAll(Size(182, 0)),
-          maximumSize: WidgetStatePropertyAll(Size(182, 320)),
+        style: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(
+            Theme.of(context).brightness == Brightness.dark
+                ? const Color(0xFF1B1C20)
+                : palette.bgSurface,
+          ),
+          elevation: const WidgetStatePropertyAll(4),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+              side: BorderSide(color: palette.borderStrong),
+            ),
+          ),
+          padding: const WidgetStatePropertyAll(EdgeInsets.all(5)),
+          minimumSize: const WidgetStatePropertyAll(Size(182, 0)),
+          maximumSize: const WidgetStatePropertyAll(Size(182, 320)),
         ),
         menuChildren: choices,
-        builder: (context, menu, _) => TextButton.icon(
+        builder: (context, menu, _) => OutlinedButton(
           key: const ValueKey('status-picker-trigger'),
-          style: TextButton.styleFrom(
-            minimumSize: const Size(100, 36),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(102, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 7),
+            foregroundColor: palette.textPrimary,
+            side: BorderSide(
+              color: menu.isOpen
+                  ? Theme.of(context).colorScheme.primary
+                  : palette.borderStrong,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(5),
+            ),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-          icon: const Icon(Icons.filter_list),
-          label: Text(
-            selected.isEmpty
-                ? labelFor(null)
-                : '${labelFor(selected.first)}${selected.length > 1 ? ' +${selected.length - 1}' : ''}',
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 5,
+            children: [
+              const Icon(Icons.monitor_heart_outlined, size: 14),
+              Text(
+                selected.isEmpty
+                    ? labelFor(null)
+                    : '${labelFor(selected.first)}${selected.length > 1 ? ' +${selected.length - 1}' : ''}',
+                style: const TextStyle(fontSize: 12, letterSpacing: 0),
+              ),
+              const Icon(Icons.keyboard_arrow_down, size: 12),
+            ],
           ),
         ),
       );
