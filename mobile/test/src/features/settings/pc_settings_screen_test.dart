@@ -4,6 +4,8 @@ import 'dart:async';
 import 'package:http/http.dart' as http;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kanvibe_mobile/src/common/network/desktop_client.dart';
 import 'package:kanvibe_mobile/src/common/network/desktop_connection.dart';
@@ -44,6 +46,32 @@ class _PcSettingsClient extends AiStreamClient {
 }
 
 void main() {
+  testWidgets('설정의 단축키 범주에서 녹화하고 터미널 키 프로필을 별도로 연다', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final client = _PcSettingsClient(
+      (_) async => aiResponse({'success': true, 'settings': pcSettings()}),
+    );
+    await mountAi(tester, const PcSettingsScreen(), client);
+    final category = find.byKey(const ValueKey('settings-category-shortcuts'));
+    await tester.ensureVisible(category);
+    await tester.tap(category);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('shortcut-catalog')), findsOneWidget);
+    await tester.tap(find.textContaining('Ctrl+K').last);
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyY);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('Ctrl+Y'), findsOneWidget);
+    await tester.tap(find.text('적용'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ctrl+Y'), findsOneWidget);
+    await tester.tap(find.text('터미널 단축키'));
+    await tester.pumpAndSettle();
+    expect(find.text('terminal'), findsOneWidget);
+  });
+
   testWidgets('초기 설정 대기와 조회 실패 재시도를 표시한다', (tester) async {
     final pending = Completer<http.Response>();
     var first = true;

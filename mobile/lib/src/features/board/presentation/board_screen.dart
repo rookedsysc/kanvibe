@@ -288,7 +288,9 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: searchChord == null ? context.tr('전체 태스크 검색') : '${context.tr('전체 태스크 검색')} · ${formatAppChord(searchChord, Theme.of(context).platform)}',
+            tooltip: searchChord == null
+                ? context.tr('전체 태스크 검색')
+                : '${context.tr('전체 태스크 검색')} · ${formatAppChord(searchChord, Theme.of(context).platform)}',
             onPressed: connection == null ? null : _searchTasks,
             icon: const Icon(Icons.search, size: 18),
           ),

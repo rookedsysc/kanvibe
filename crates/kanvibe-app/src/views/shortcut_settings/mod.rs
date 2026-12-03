@@ -32,8 +32,8 @@ use crate::views::settings::controls::{keyed_id, pressable, scrollbar_color, vis
 use crate::views::settings::service_call::{call_database_read, call_database_service, failure};
 use model::{RecordingKeyOutcome, SHORTCUT_GROUP_ORDER, ShortcutNotice, ShortcutSettingsModel};
 
-/// `max-w-3xl`
-const CONTENT_MAX_WIDTH: f32 = 768.0;
+/// 설정 본문 안에서 읽을 수 있는 단축키 목록의 최대 폭.
+const CONTENT_MAX_WIDTH: f32 = 820.0;
 /// TS 비활성 버튼(`disabled:opacity-40`)
 const DISABLED_OPACITY: f32 = 0.4;
 
@@ -283,31 +283,67 @@ impl Render for ShortcutSettingsView {
         for group in SHORTCUT_GROUP_ORDER {
             sections.push(self.render_group(&theme, group, cx));
         }
-        // 스크롤바 홈은 페이지 바탕이 아니라 창 바탕(html 캔버스)을 비춘다
+        let settings = self.translator("settings");
+        let wide = f32::from(window.viewport_size().width)
+            >= crate::views::settings::page::WIDE_LAYOUT_MIN_WIDTH;
+        let catalog = div()
+            .relative()
+            .w_full()
+            .max_w(px(CONTENT_MAX_WIDTH))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .children(self.search.as_ref().map(Input::new)),
+                    )
+                    .child(self.render_reset_all_button(&theme, &settings, cx)),
+            )
+            .child(
+                div()
+                    .py(px(10.))
+                    .text_scale(text_scale::XS)
+                    .text_color(theme.text.muted)
+                    .child(settings.translate("shortcuts.recordHint")),
+            )
+            .children(
+                self.model
+                    .recording
+                    .is_none()
+                    .then(|| self.render_notice(&theme))
+                    .flatten(),
+            )
+            .children(sections)
+            .children(self.fixed_navigation(&theme, cx))
+            .child(crate::qa::targets::qa_text_layer("group", &title));
         let page = div()
             .w_full()
             .min_h_full()
             .bg(theme.background.page)
-            .px(spacing(6.0))
-            .py(spacing(8.0))
+            .px(px(if wide { 30. } else { 14. }))
+            .pt(px(if wide { 14. } else { 10. }))
+            .pb(px(50.))
+            .children(
+                self.screen
+                    .navigator
+                    .locale_shell(cx)
+                    .is_none()
+                    .then(|| self.render_back_link(&theme)),
+            )
             .child(
                 div()
-                    .mx_auto()
-                    .w_full()
-                    .max_w(px(CONTENT_MAX_WIDTH))
-                    .child(self.render_back_link(&theme))
-                    .child(self.render_header(&theme, cx))
-                    .children(self.search.as_ref().map(Input::new))
-                    .children(
-                        self.model
-                            .recording
-                            .is_none()
-                            .then(|| self.render_notice(&theme))
-                            .flatten(),
-                    )
-                    .children(sections)
-                    .children(self.fixed_navigation(&theme, cx)),
-            );
+                    .h(px(39.))
+                    .flex()
+                    .items_center()
+                    .text_scale(text_scale::LG)
+                    .css_weight(600)
+                    .child(title),
+            )
+            .child(catalog);
         div()
             .size_full()
             .child(scroll_area(
@@ -520,42 +556,6 @@ impl ShortcutSettingsView {
         )
     }
 
-    fn render_header(&self, theme: &ThemeTokens, cx: &mut Context<Self>) -> impl IntoElement {
-        let settings = self.translator("settings");
-        let reset_all = self.render_reset_all_button(theme, &settings, cx);
-        div()
-            .mb(spacing(6.0))
-            .flex()
-            .items_start()
-            .justify_between()
-            .gap(spacing(4.0))
-            .child(
-                div()
-                    .child(
-                        div()
-                            .text_scale(text_scale::LG)
-                            .css_weight(600)
-                            .text_color(theme.text.primary)
-                            .child(settings.translate("shortcuts.title")),
-                    )
-                    .child(
-                        div()
-                            .mt(spacing(1.0))
-                            .text_scale(text_scale::SM)
-                            .text_color(theme.text.muted)
-                            .child(settings.translate("shortcuts.pageDescription")),
-                    )
-                    .child(
-                        div()
-                            .mt(spacing(1.0))
-                            .text_scale(text_scale::XS)
-                            .text_color(theme.text.muted)
-                            .child(settings.translate("shortcuts.recordHint")),
-                    ),
-            )
-            .child(reset_all)
-    }
-
     /// `mb-4 rounded-md border border-status-warning/20 bg-status-warning/15 px-3 py-2 text-xs text-status-warning`
     fn render_notice(&self, theme: &ThemeTokens) -> Option<impl IntoElement> {
         let notice = self.model.notice?;
@@ -651,19 +651,15 @@ impl ShortcutSettingsView {
             rows.push(self.render_row(theme, definition, index == last_index, cx));
         }
         div()
-            .mb(spacing(6.0))
-            .rounded(radius::LG)
-            .border_1()
-            .border_color(theme.border.default)
-            .bg(theme.background.surface)
+            .mb(px(22.))
             .child(
                 div()
                     .border_b_1()
-                    .border_color(theme.border.default)
-                    .px(spacing(4.0))
-                    .py(spacing(3.0))
-                    .text_scale(text_scale::XS)
-                    .text_color(theme.text.muted)
+                    .border_color(theme.border.strong)
+                    .py(px(8.))
+                    .text_scale(text_scale::SM)
+                    .css_weight(600)
+                    .text_color(theme.text.secondary)
                     .child(settings.translate(&format!("shortcuts.groups.{group_key}"))),
             )
             .children(rows)
@@ -699,8 +695,9 @@ impl ShortcutSettingsView {
             .items_center()
             .justify_between()
             .gap(spacing(3.0))
-            .px(spacing(4.0))
-            .py(spacing(3.0))
+            .min_h(px(45.))
+            .px(px(2.))
+            .py(px(6.))
             .child(
                 div()
                     .child(

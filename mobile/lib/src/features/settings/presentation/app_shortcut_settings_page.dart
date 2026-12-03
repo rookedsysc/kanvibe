@@ -6,7 +6,8 @@ import '../../../common/l10n/app_localizations.dart';
 import '../application/app_shortcuts.dart';
 
 class AppShortcutSettingsPage extends ConsumerStatefulWidget {
-  const AppShortcutSettingsPage({super.key});
+  const AppShortcutSettingsPage({super.key, this.terminalProfilesBuilder});
+  final WidgetBuilder? terminalProfilesBuilder;
   @override
   ConsumerState<AppShortcutSettingsPage> createState() =>
       _AppShortcutSettingsPageState();
@@ -48,38 +49,36 @@ class _AppShortcutSettingsPageState
   Widget build(BuildContext context) {
     final bindings = ref.watch(appShortcutsProvider);
     final platform = Theme.of(context).platform;
+    final reset = IconButton(
+      tooltip: context.tr('기본값 복원'),
+      icon: const Icon(Icons.restore),
+      onPressed: (busy || bindings.value?.isNotEmpty != true)
+          ? null
+          : () async {
+              final yes = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: Text(context.tr('앱 단축키를 모두 초기화할까요?')),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: Text(context.tr('취소')),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: Text(context.tr('기본값 복원')),
+                    ),
+                  ],
+                ),
+              );
+              if (yes == true && mounted) await _persist(null, null);
+            },
+    );
+    final terminalProfiles = widget.terminalProfilesBuilder;
     return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 44,
-        title: Text(context.tr('앱 단축키')),
-        actions: [
-          IconButton(
-            tooltip: context.tr('기본값 복원'),
-            icon: const Icon(Icons.restore),
-            onPressed: (busy || bindings.value?.isNotEmpty != true)
-                ? null
-                : () async {
-                    final yes = await showDialog<bool>(
-                      context: context,
-                      builder: (context) => AlertDialog(
-                        title: Text(context.tr('앱 단축키를 모두 초기화할까요?')),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context, false),
-                            child: Text(context.tr('취소')),
-                          ),
-                          FilledButton(
-                            onPressed: () => Navigator.pop(context, true),
-                            child: Text(context.tr('기본값 복원')),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (yes == true && mounted) await _persist(null, null);
-                  },
-          ),
-        ],
-      ),
+      appBar: terminalProfiles == null
+          ? AppBar(toolbarHeight: 44, title: Text(context.tr('앱 단축키')))
+          : null,
       body: SafeArea(
         child: bindings.when(
           loading: () => const Center(child: CircularProgressIndicator()),
@@ -90,16 +89,47 @@ class _AppShortcutSettingsPageState
             ),
           ),
           data: (saved) => ListView(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 28),
             children: [
-              TextField(
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search),
-                  labelText: context.tr('명령 또는 단축키 검색'),
+              if (terminalProfiles != null)
+                SizedBox(
+                  height: 38.5,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      context.tr('앱 단축키'),
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
                 ),
-                onChanged: (value) =>
-                    setState(() => query = value.trim().toLowerCase()),
+              Row(
+                key: const ValueKey('shortcut-catalog'),
+                children: [
+                  Expanded(
+                    child: TextField(
+                      decoration: InputDecoration(
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.search),
+                        labelText: context.tr('명령 또는 단축키 검색'),
+                      ),
+                      onChanged: (value) =>
+                          setState(() => query = value.trim().toLowerCase()),
+                    ),
+                  ),
+                  reset,
+                ],
               ),
+              if (terminalProfiles != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => Navigator.of(
+                      context,
+                    ).push(MaterialPageRoute<void>(builder: terminalProfiles)),
+                    icon: const Icon(Icons.terminal, size: 16),
+                    label: Text(context.tr('터미널 단축키')),
+                  ),
+                ),
               for (final cmd in AppShortcut.values)
                 if ([
                   context.tr(cmd.label),
@@ -107,6 +137,9 @@ class _AppShortcutSettingsPageState
                   context.tr(scopeLabel(cmd.scope)),
                 ].any((v) => v.toLowerCase().contains(query)))
                   ListTile(
+                    minTileHeight: 45,
+                    dense: true,
+                    minVerticalPadding: 4,
                     contentPadding: EdgeInsets.zero,
                     title: Text(context.tr(cmd.label)),
                     subtitle: Text(
