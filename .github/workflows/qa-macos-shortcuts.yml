@@ -1,0 +1,49 @@
+name: QA macOS window close
+on:
+  push:
+    branches: [qa-build/issue-550-macos-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: qa-macos-window-550
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 80
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_BUILD_JOBS: 3
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the product revision and prepare the fixture
+        run: |
+          product=$(cat qa/macos-window/product.sha)
+          git diff --exit-code "$product" HEAD -- crates Cargo.toml Cargo.lock packaging parity
+          mkdir -p "$RUNNER_TEMP/window-evidence"
+          echo "$product" > "$RUNNER_TEMP/window-evidence/product.sha"
+          sw_vers > "$RUNNER_TEMP/window-evidence/platform.txt"
+          command -v tmux || brew install tmux
+          rustup update stable --no-self-update
+          rustup default stable
+      - name: Build the actual desktop application
+        run: cargo --config 'profile.dev.package."*".opt-level=0' build --locked -p kanvibe-app --bin kanvibe
+      - name: Run the board and terminal with native window events
+        run: |
+          xcrun swiftc qa/macos-window/input.swift -o "$RUNNER_TEMP/input"
+          python3 qa/macos-window/driver.py
+      - name: Run macOS menu regression tests
+        if: always() && !cancelled()
+        run: cargo --config 'profile.dev.package."*".opt-level=0' test --locked -p kanvibe-app --lib app_menu::tests -- --test-threads=1
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: macos-window-qa
+          path: ${{ runner.temp }}/window-evidence/
+          retention-days: 3
