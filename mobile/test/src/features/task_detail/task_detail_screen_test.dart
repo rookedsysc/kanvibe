@@ -388,14 +388,7 @@ void main() {
         );
         await tester.tap(find.byTooltip('태스크 메뉴'));
         await tester.pumpAndSettle();
-        for (final label in [
-          '새 태스크',
-          '대화 기록',
-          '정보',
-          '상태 옮기기',
-          '세션 종류 바꾸기',
-          'PR 열기',
-        ]) {
+        for (final label in ['새 태스크', '정보', '상태 옮기기', '세션 종류 바꾸기', 'PR 열기']) {
           expect(
             find.descendant(
               of: find.byType(PopupMenuItem<VoidCallback>),
@@ -408,8 +401,7 @@ void main() {
     }
     testWidgets('좁은 화면의 채팅 메뉴는 현재 태스크의 History로 이동한다', (tester) async {
       await pumpDetail(tester, size: phoneSize);
-      await _showTaskActions(tester);
-      await tester.tap(find.bySemanticsIdentifier('chat-history'));
+      await tester.tap(find.byKey(const ValueKey('task-dock-history')));
       await tester.pumpAndSettle();
       expect(find.byType(ChatHistoryScreen), findsOneWidget);
       expect(
