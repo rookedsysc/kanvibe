@@ -476,6 +476,8 @@
     "configure": "Configure"
   },
   "taskDetail": {
+    "taskProperties": "Task properties",
+    "recentActivity": "Recent activity",
     "paneRouteUnavailable": "The requested terminal window or pane is unavailable.",
     "findPullRequest": "Find pull request",
     "memo": "Memo",

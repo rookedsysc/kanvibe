@@ -95,8 +95,16 @@ impl TaskDetailView {
             .size_full()
             .overflow_y_scroll()
             .bg(theme.background.page)
-            .p(spacing(3.0))
-            .child(self.render_panel_header(theme, title, cx))
+            .px(if f32::from(viewport.width) >= 900. {
+                gpui_kit::px(30.)
+            } else {
+                gpui_kit::px(12.)
+            })
+            .py(gpui_kit::px(18.))
+            .children(
+                (panel != DetailPanel::Overview)
+                    .then(|| self.render_panel_header(theme, title, cx)),
+            )
             .child(body)
             .into_any_element()
     }

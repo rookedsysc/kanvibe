@@ -98,11 +98,13 @@ class _MemoFormState extends State<_MemoForm> {
       TextField(
         controller: _text,
         enabled: !_saving,
-        minLines: 2,
-        maxLines: 5,
+        minLines: 5,
+        maxLines: 10,
         maxLength: 16000,
         decoration: InputDecoration(
           labelText: context.tr('메모'),
+          alignLabelWithHint: true,
+          counterText: '',
           errorText: _failed ? context.tr('저장하지 못했어요. 다시 시도해 주세요.') : null,
         ),
       ),
