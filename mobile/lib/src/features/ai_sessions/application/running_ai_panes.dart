@@ -11,10 +11,12 @@ class RunningAiPane {
     required this.provider,
     required this.worktreePath,
     required this.windowId,
+    this.sessionName,
   });
   final String provider;
   final String worktreePath;
   final String windowId;
+  final String? sessionName;
 }
 
 /// One request per board, shared by every task card. Backgrounding stops polling.
@@ -46,6 +48,7 @@ final runningAiPanesProvider = StreamProvider.autoDispose<List<RunningAiPane>>((
               provider: p['provider']?.toString() ?? '',
               worktreePath: p['worktreePath'] as String,
               windowId: p['windowId'] as String,
+              sessionName: p['sessionName'] as String?,
             ),
           )
           .toList();

@@ -12,6 +12,45 @@ use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::services::AppServices;
 use crate::theme::ThemeTokens;
 
+/// Keep the identity independent of polling order. Window ids are local to
+/// a multiplexer session, and provider session ids are local to a provider.
+pub(crate) fn live_sort_id(task: &str, session: &kanvibe_ai::types::LiveAiSession) -> String {
+    serde_json::to_string(&(
+        task,
+        session.provider,
+        &session.session_id,
+        session
+            .terminal_window
+            .as_ref()
+            .map(|w| (&w.session_name, &w.window_id)),
+    ))
+    .expect("session identity serializes")
+}
+
+pub(crate) fn live_sort_values<'a>(
+    id: &'a str,
+    title: &'a str,
+    project: &'a str,
+    session: &'a kanvibe_ai::types::LiveAiSession,
+) -> kanvibe_domain::session_sort::SessionSortValues<'a> {
+    use kanvibe_ai::types::LiveAiSessionState;
+    kanvibe_domain::session_sort::SessionSortValues {
+        id,
+        title,
+        project,
+        agent: session.provider.label(),
+        status: match session.state {
+            LiveAiSessionState::Running => "running",
+            LiveAiSessionState::Idle => "idle",
+        },
+        last_activity_at: session
+            .last_active_at
+            .as_deref()
+            .and_then(kanvibe_ai::javascript::parse_date_ms)
+            .map(|ms| ms as i64),
+    }
+}
+
 const SESSION_SORT_SETTING: &str = "agent_session_sort_preference";
 
 struct SessionSortStore(Vec<SessionSortKey>);

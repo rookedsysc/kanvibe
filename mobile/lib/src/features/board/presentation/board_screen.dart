@@ -1116,6 +1116,7 @@ class _TaskCard extends ConsumerWidget {
                   MaterialPageRoute<void>(
                     builder: (_) => LiveAiSessionsScreen(
                       taskId: task.id,
+                      project: task.projectName ?? task.projectId ?? '',
                       onSelectWindow: (windowId) {
                         Navigator.of(context).pushReplacement(
                           MaterialPageRoute<void>(
