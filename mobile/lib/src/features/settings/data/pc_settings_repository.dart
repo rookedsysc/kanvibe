@@ -20,7 +20,7 @@ class PcSettingsRepository {
     int? intervalMinutes,
   }) async {
     final body = <String, dynamic>{
-      if (isVimModeEnabled != null) 'isVimModeEnabled': isVimModeEnabled,
+      'isVimModeEnabled': ?isVimModeEnabled,
       if (defaultSessionType != null)
         'defaultSessionType': defaultSessionType.wireValue,
       if (isSyncEnabled != null && intervalMinutes != null)

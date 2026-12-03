@@ -92,6 +92,16 @@ class _PcPreferencesPageState extends ConsumerState<PcPreferencesPage> {
                 onRetry: () => ref.invalidate(pcSettingsProvider),
               ),
               data: (value) {
+                if (widget.sync) {
+                  return PcSyncSection(
+                    state: value,
+                    interval: _interval,
+                    form: _form,
+                    dirty: _dirty,
+                    edit: () => setState(() => _dirty = true),
+                    save: _saveInterval,
+                  );
+                }
                 final busy = value.isSaving || isOperating;
                 return ListView(
                   padding: const EdgeInsets.all(AppSizes.p16),
@@ -154,85 +164,29 @@ class _PcPreferencesPageState extends ConsumerState<PcPreferencesPage> {
                                 ),
                               ),
                             if (!widget.sync)
-                              SwitchListTile.adaptive(
-                                key: const ValueKey('settings-vim-toggle'),
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(context.tr('Vim 키 바인딩 켜기')),
-                                subtitle: Text(
-                                  context.tr(
-                                    '칸반에서 H·J·K·L로 이동하고 /로 작업을 검색합니다.',
-                                  ),
-                                ),
-                                value: value.settings.isVimModeEnabled ?? false,
-                                onChanged:
-                                    busy ||
-                                        value.settings.isVimModeEnabled == null
-                                    ? null
-                                    : (enabled) => ref
-                                          .read(pcSettingsProvider.notifier)
-                                          .save(isVimModeEnabled: enabled),
-                              ),
-                            if (widget.sync) ...[
-                              const SizedBox(height: AppSizes.p16),
                               Semantics(
-                                identifier: 'pc-background-sync',
+                                identifier: 'pc-vim-mode',
                                 child: SwitchListTile.adaptive(
+                                  key: const ValueKey('settings-vim-toggle'),
                                   contentPadding: EdgeInsets.zero,
-                                  title: Text(context.tr('자동 동기화')),
-                                  value: value.settings.isSyncEnabled,
-                                  onChanged: busy
+                                  title: Text(context.tr('Vim 키 바인딩 켜기')),
+                                  subtitle: Text(
+                                    context.tr(
+                                      '칸반에서 H·J·K·L로 이동하고 /로 작업을 검색합니다.',
+                                    ),
+                                  ),
+                                  value:
+                                      value.settings.isVimModeEnabled ?? false,
+                                  onChanged:
+                                      busy ||
+                                          value.settings.isVimModeEnabled ==
+                                              null
                                       ? null
                                       : (enabled) => ref
                                             .read(pcSettingsProvider.notifier)
-                                            .save(isSyncEnabled: enabled),
+                                            .save(isVimModeEnabled: enabled),
                                 ),
                               ),
-                              Form(
-                                key: _form,
-                                child: Semantics(
-                                  identifier: 'pc-sync-interval',
-                                  child: TextFormField(
-                                    controller: _interval,
-                                    enabled:
-                                        !busy && value.settings.isSyncEnabled,
-                                    keyboardType: TextInputType.number,
-                                    autovalidateMode:
-                                        AutovalidateMode.onUserInteraction,
-                                    onFieldSubmitted: (_) => _saveInterval(),
-                                    decoration: InputDecoration(
-                                      labelText: context.tr('동기화 간격(분)'),
-                                      helperText: context.tr('1~1,440분'),
-                                    ),
-                                    onChanged: (_) =>
-                                        setState(() => _dirty = true),
-                                    validator: (value) {
-                                      final minutes = int.tryParse(value ?? '');
-                                      return minutes != null &&
-                                              minutes >= 1 &&
-                                              minutes <= 1440
-                                          ? null
-                                          : context.tr(
-                                              '1분에서 1440분 사이로 입력해 주세요.',
-                                            );
-                                    },
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: AppSizes.p12),
-                              FilledButton(
-                                onPressed:
-                                    busy ||
-                                        !value.settings.isSyncEnabled ||
-                                        !_dirty
-                                    ? null
-                                    : _saveInterval,
-                                child: Text(
-                                  context.tr(
-                                    value.isSaving ? '저장하는 중…' : '주기 저장',
-                                  ),
-                                ),
-                              ),
-                            ],
                             if (value.error != null)
                               Padding(
                                 padding: const EdgeInsets.only(
@@ -250,9 +204,8 @@ class _PcPreferencesPageState extends ConsumerState<PcPreferencesPage> {
                       ),
                     ),
                     const SizedBox(height: AppSizes.p16),
-                    if (!widget.sync) const BulkSessionChangeSection(),
+                    const BulkSessionChangeSection(),
                     const SizedBox(height: AppSizes.p16),
-                    if (widget.sync) const PcSyncSection(),
                   ],
                 );
               },

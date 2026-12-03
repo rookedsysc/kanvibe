@@ -4,6 +4,10 @@ import '../../../common/l10n/app_localizations.dart';
 import '../../ai_accounts/presentation/ai_accounts_screen.dart';
 import '../../board/presentation/board_screen.dart';
 import '../../board/presentation/widgets/board_navigation.dart';
+import '../../board/presentation/widgets/header_usage_indicators.dart';
+import '../../board/presentation/widgets/mobile_project_drawer.dart';
+import '../../board/presentation/widgets/mobile_shell_theme.dart';
+import '../../notifications/presentation/notification_center_screen.dart';
 import '../../connection/presentation/desktop_connections_screen.dart';
 import '../../notifications/presentation/notification_settings_screen.dart';
 import '../../pane_layouts/presentation/pane_layouts_screen.dart';
@@ -111,17 +115,27 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
       ('터미널', [_Category.shortcuts, _Category.layout]),
     ];
     return Scaffold(
+      drawer: const MobileProjectDrawer(),
+      backgroundColor: theme.brightness == Brightness.dark
+          ? const Color(0xff151619)
+          : colors.surface,
       appBar: AppBar(
+        backgroundColor: theme.brightness == Brightness.dark
+            ? const Color(0xff151619)
+            : colors.surface,
+        surfaceTintColor: Colors.transparent,
         toolbarHeight: 44,
         titleSpacing: 4,
-        leading: BackButton(onPressed: _leave),
-        title: const Text('KanVibe', style: TextStyle(fontSize: 13)),
+        leadingWidth: 48,
+        title: const Text('KanVibe', style: TextStyle(fontSize: 12)),
         actions: [
           IconButton(
             tooltip: context.tr('커맨드 팔레트'),
-            icon: const Icon(Icons.search),
+            icon: const Icon(Icons.search, size: 18),
             onPressed: _commands,
           ),
+          const NotificationCenterButton(),
+          const HeaderUsageIndicators(),
         ],
       ),
       body: SafeArea(
@@ -152,8 +166,8 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
               ),
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: theme.cardColor,
-                  border: Border.all(color: colors.outlineVariant),
+                  color: context.shellPanel,
+                  border: Border.all(color: context.shellEdge),
                   borderRadius: BorderRadius.circular(9),
                 ),
                 child: Column(

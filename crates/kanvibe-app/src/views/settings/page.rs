@@ -57,7 +57,12 @@ pub fn render_settings_page(
     window: &mut Window,
     cx: &mut Context<SettingsView>,
 ) -> AnyElement {
-    let theme = *cx.global::<ThemeTokens>();
+    let mut theme = *cx.global::<ThemeTokens>();
+    if theme.mode == crate::theme::ThemeMode::Dark {
+        theme.background.page = gpui_kit::rgb(0x151619);
+        theme.background.surface = gpui_kit::rgb(0x1b1c20);
+        theme.border.default = gpui_kit::rgb(0x2d2f36);
+    }
     if view.loaded.is_none() {
         return div()
             .size_full()
@@ -375,9 +380,7 @@ fn render_content(
     let settings = view.translator("settings");
     let body = match view.category {
         "notifications" => section(theme).child(render_notifications(view, theme, &settings, cx)),
-        "background-sync" => {
-            section(theme).child(render_background_sync(view, theme, &settings, window, cx))
-        }
+        "background-sync" => render_background_sync(view, theme, &settings, window, cx),
         "mobile" => {
             section(theme).children(loaded(view).map(|loaded| loaded.mobile_pairing.clone()))
         }
@@ -422,11 +425,61 @@ fn render_content(
                 },
             ))
         }
-        _ => section(theme)
-            .child(render_appearance(view, theme, &settings, cx))
-            .child(render_creation(view, theme, &settings, cx))
-            .child(render_vim_setting(view, theme, &settings, cx))
-            .child(render_pane_chat_setting(view, theme, &settings, cx)),
+        _ => div()
+            .child(settings_group(
+                theme,
+                settings.translate("appearanceSection"),
+                settings_card(theme).child(
+                    settings_card_row(theme, false)
+                        .child(render_appearance(view, theme, &settings, cx)),
+                ),
+            ))
+            .child(settings_group(
+                theme,
+                settings.translate("taskCreationSection"),
+                settings_card(theme)
+                    .child(render_creation(view, theme, &settings, cx))
+                    .child(
+                        settings_card_row(theme, true)
+                            .child(render_vim_setting(view, theme, &settings, cx)),
+                    )
+                    .child(
+                        settings_card_row(theme, true)
+                            .child(render_pane_chat_setting(view, theme, &settings, cx)),
+                    ),
+            ))
+            .child(settings_group(
+                theme,
+                settings.translate("appInformation"),
+                settings_card(theme).child(
+                    settings_card_row(theme, false).child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(format!("KanVibe {}", env!("CARGO_PKG_VERSION")))
+                            .child(make_pressable(
+                                pressable(
+                                    "settings-releases",
+                                    "link",
+                                    settings.translate("releaseNotesLink"),
+                                    settings.translate("releaseNotesLink"),
+                                )
+                                .px(px(8.))
+                                .py(px(5.))
+                                .border_1()
+                                .border_color(theme.border.default)
+                                .rounded(px(4.))
+                                .child(settings.translate("releaseNotesLink")),
+                                theme,
+                                false,
+                                |_, _, cx| {
+                                    cx.open_url("https://github.com/rookedsysc/kanvibe/releases")
+                                },
+                            )),
+                    ),
+                ),
+            )),
     };
     let title = SECTION_NAV
         .into_iter()
@@ -518,10 +571,6 @@ fn render_appearance(
     cx: &mut Context<SettingsView>,
 ) -> Div {
     div()
-        .child(section_heading(
-            theme,
-            settings.translate("appearanceSection"),
-        ))
         .child(toggle_row(
             setting_label(
                 theme,
@@ -666,11 +715,7 @@ fn render_creation(
         .default_session_type
         .update(cx, |select, cx| select.set_disabled(is_saving, cx));
     div()
-        .child(section_heading(
-            theme,
-            settings.translate("taskCreationSection"),
-        ))
-        .child(toggle_row(
+        .child(settings_card_row(theme, false).child(toggle_row(
             setting_label(
                 theme,
                 settings.translate("defaultSessionType"),
@@ -678,14 +723,14 @@ fn render_creation(
             ),
             loaded.default_session_type.clone(),
             SELECT_HEIGHT,
-        ))
+        )))
         .children(render_save_failure(
             view,
             theme,
             SettingKey::SessionType,
             cx,
         ))
-        .child(loaded.bulk_change.clone())
+        .child(settings_card_row(theme, true).child(loaded.bulk_change.clone()))
 }
 
 fn render_notifications(
@@ -774,7 +819,6 @@ fn render_interval_row(
     cx: &mut Context<SettingsView>,
 ) -> Div {
     div()
-        .mt(spacing(4.0))
         .flex()
         .items_center()
         .justify_between()
@@ -859,6 +903,36 @@ fn render_status_chips(
     div().flex().flex_wrap().gap(spacing(1.5)).children(chips)
 }
 
+fn settings_card(theme: &ThemeTokens) -> Div {
+    div()
+        .w_full()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.border.default)
+        .bg(theme.background.surface)
+}
+fn settings_card_row(theme: &ThemeTokens, divided: bool) -> Div {
+    let row = div().w_full().px(px(16.)).py(px(15.));
+    if divided {
+        row.border_t_1().border_color(theme.border.default)
+    } else {
+        row
+    }
+}
+fn settings_group(theme: &ThemeTokens, title: String, rows: Div) -> Div {
+    div()
+        .mb(px(23.))
+        .child(
+            div()
+                .mb(px(9.))
+                .text_scale(text_scale::SM)
+                .css_weight(600)
+                .text_color(theme.text.primary)
+                .child(title),
+        )
+        .child(rows)
+}
+
 fn render_background_sync(
     view: &SettingsView,
     theme: &ThemeTokens,
@@ -887,10 +961,25 @@ fn render_background_sync(
         }),
     );
     let store = crate::views::locale_shell::background_sync::background_sync_store(cx);
-    let state = store.read(cx).state();
+    let state = store.read(cx).state().clone();
     let label = state.button_label(view.screen.route.locale);
+    let last = state
+        .status
+        .as_ref()
+        .and_then(|state| state.last_completed_at.as_deref())
+        .map(crate::locale_format::format_date_time)
+        .unwrap_or_else(|| settings.translate("syncNever"));
     let status = state.message(view.screen.route.locale);
     let disabled = state.is_button_disabled();
+    let review = cx
+        .try_global::<crate::notifications::NotificationCenter>()
+        .and_then(|center| {
+            center
+                .notifications()
+                .iter()
+                .find(|note| note.action.as_ref().and_then(Option::as_ref).is_some())
+        })
+        .cloned();
     let run = make_pressable(
         pressable("settings-run-sync", "button", label.clone(), label.clone())
             .rounded(radius::MD)
@@ -899,35 +988,81 @@ fn render_background_sync(
             .child(label),
         theme,
         disabled,
-        move |_, _, cx| store.update(cx, |store, cx| store.start(cx)),
+        move |_, _, cx| store.update(cx, |store, cx| store.press_button(cx)),
     );
     let interval = render_interval_row(loaded, theme, settings, is_enabled, window, cx);
-    div()
-        .child(section_heading(
-            theme,
-            settings.translate("backgroundSyncSection"),
-        ))
-        .child(toggle)
-        .child(dimmed_unless(interval, is_enabled))
-        .children(
-            (is_enabled
-                && super::form::parse_sync_interval_minutes(&loaded.form.interval_input).is_none())
-            .then(|| {
-                let message = settings.translate("backgroundSyncIntervalError");
-                div()
-                    .text_scale(text_scale::SM)
-                    .text_color(theme.text.muted)
-                    .child(message.clone())
-                    .child(crate::qa::targets::qa_text_layer("status", &message))
-            }),
-        )
-        .child(
+    let mut interval = div().child(interval);
+    if is_enabled && super::form::parse_sync_interval_minutes(&loaded.form.interval_input).is_none()
+    {
+        let message = settings.translate("backgroundSyncIntervalError");
+        interval = interval.child(
             div()
-                .flex()
-                .items_center()
-                .gap(spacing(2.0))
-                .child(run)
-                .child(status),
+                .text_scale(text_scale::SM)
+                .text_color(theme.status.error)
+                .child(message.clone())
+                .child(crate::qa::targets::qa_text_layer("status", &message)),
+        );
+    }
+    let last_row = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(15.))
+        .child(setting_label(theme, settings.translate("syncLast"), last))
+        .child(run);
+    let info = review
+        .as_ref()
+        .map(|n| crate::locale_format::format_date_time(&n.created_at));
+    let review_title = settings.translate("syncReviewLink");
+    let review_label = setting_label(
+        theme,
+        review_title.clone(),
+        info.unwrap_or_else(|| settings.translate("syncReviewEmpty")),
+    );
+    let review_missing = review.is_none();
+    let review_control = pressable(
+        "settings-sync-review",
+        "link",
+        review_title.clone(),
+        review_title,
+    )
+    .w_full()
+    .flex()
+    .items_center()
+    .justify_between()
+    .child(review_label)
+    .child(div().text_color(theme.text.muted).child("›"));
+    let review_control = make_pressable(
+        review_control,
+        theme,
+        review_missing,
+        move |_, window, cx| {
+            if let Some(review) = review.clone() {
+                let store = crate::views::locale_shell::sync_review::sync_review_store(cx);
+                store.update(cx, |s, cx| {
+                    s.open(review, window.window_handle().window_id(), cx)
+                });
+            }
+        },
+    );
+    let rows = settings_card(theme)
+        .child(settings_card_row(theme, false).child(toggle))
+        .child(settings_card_row(theme, true).child(interval))
+        .child(settings_card_row(theme, true).child(last_row));
+    div()
+        .child(settings_group(
+            theme,
+            settings.translate("syncWorktrees"),
+            rows,
+        ))
+        .child(settings_group(
+            theme,
+            settings.translate("syncResults"),
+            settings_card(theme).child(settings_card_row(theme, false).child(review_control)),
+        ))
+        .children(
+            (state.is_running() || state.is_failed())
+                .then(|| div().text_scale(text_scale::SM).child(status)),
         )
         .children(render_save_failure(
             view,

@@ -68,6 +68,7 @@ pub struct SettingsView {
     scroll_handle: ScrollHandle,
     category: &'static str,
     _sync_watch: Subscription,
+    _notification_watch: Option<Subscription>,
     _load_task: Option<Task<()>>,
     _requests: Vec<Task<()>>,
     _refresh_subscription: Option<Subscription>,
@@ -87,6 +88,15 @@ impl SettingsView {
             scroll_handle: ScrollHandle::new(),
             category: "general",
             _sync_watch: cx.observe(&sync, |_, _, cx| cx.notify()),
+            _notification_watch: cx
+                .try_global::<crate::app_events::AppEvents>()
+                .map(|events| events.0.clone())
+                .map(|bus| {
+                    cx.subscribe(
+                        &bus,
+                        |_, _, _: &crate::app_events::NotificationsChanged, cx| cx.notify(),
+                    )
+                }),
             _load_task: None,
             _requests: Vec::new(),
             _refresh_subscription: subscribe_to_refresh(

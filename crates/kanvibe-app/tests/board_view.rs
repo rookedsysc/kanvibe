@@ -2552,6 +2552,7 @@ fn sync_status(phase: BackgroundTaskSyncPhase, is_running: bool) -> BoardEvent {
             completed_stages: 1,
             review_needed: false,
             board_updated: false,
+            last_completed_at: None,
             error: None,
         },
     })
