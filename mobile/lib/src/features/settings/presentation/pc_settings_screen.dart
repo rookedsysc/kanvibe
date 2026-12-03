@@ -32,7 +32,7 @@ enum _Category {
     _Category.notifications => const NotificationSettingsScreen(),
     _Category.sync => const PcPreferencesPage(sync: true, embedded: true),
     _Category.connections => const DesktopConnectionsScreen(),
-    _Category.accounts => const AiAccountsScreen(),
+    _Category.accounts => const AiAccountsScreen(embedded: true),
     _Category.shortcuts => AppShortcutSettingsPage(
       terminalProfilesBuilder: (_) => const _ShortcutProfiles(),
     ),
