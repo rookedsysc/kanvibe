@@ -19,7 +19,7 @@ use kanvibe_domain::i18n::{Locale, Translator};
 use kanvibe_runtime::DesktopRuntime;
 use kanvibe_services::project::session_graph::SessionGraphBinding;
 use kanvibe_terminal::pane_chat::subscription::{
-    PaneChatSubscriberOwner, PaneChatSubscriptionRequest,
+    PaneChatPushSender, PaneChatSubscriberOwner, PaneChatSubscriptionRequest,
 };
 
 use crate::theme::ThemeTokens;
@@ -138,10 +138,50 @@ pub(super) struct BranchUpdate {
     pub activity: Option<PaneChatAgentActivity>,
 }
 
+#[derive(Clone)]
+pub(super) enum PreviewSource {
+    Desktop(Arc<DesktopRuntime>),
+    #[cfg(feature = "session-graph-profile")]
+    Fixture(Arc<super::profile::Feeds>),
+}
+
+impl PreviewSource {
+    fn runtime(&self) -> Option<&Arc<DesktopRuntime>> {
+        match self {
+            Self::Desktop(runtime) => Some(runtime),
+            #[cfg(feature = "session-graph-profile")]
+            Self::Fixture(_) => None,
+        }
+    }
+    fn subscribe(
+        &self,
+        owner: PaneChatSubscriberOwner,
+        request: PaneChatSubscriptionRequest,
+        listener: PaneChatPushSender,
+    ) {
+        match self {
+            Self::Desktop(runtime) => {
+                runtime
+                    .pane_chat()
+                    .set_pane_chat_subscriptions(owner, &[request], listener);
+            }
+            #[cfg(feature = "session-graph-profile")]
+            Self::Fixture(feeds) => feeds.subscribe(owner, request.target.pane_id, listener),
+        }
+    }
+    fn unsubscribe(&self, owner: PaneChatSubscriberOwner) {
+        match self {
+            Self::Desktop(runtime) => runtime.pane_chat().clear_pane_chat_subscriptions(owner),
+            #[cfg(feature = "session-graph-profile")]
+            Self::Fixture(feeds) => feeds.unsubscribe(owner),
+        }
+    }
+}
+
 pub(super) struct PanePreview {
     binding: SessionGraphBinding,
     locale: Locale,
-    runtime: Arc<DesktopRuntime>,
+    source: PreviewSource,
     owner: PaneChatSubscriberOwner,
     tail: Tail,
     zoom: f32,
@@ -156,9 +196,7 @@ impl EventEmitter<BranchUpdate> for PanePreview {}
 
 impl Drop for PanePreview {
     fn drop(&mut self) {
-        self.runtime
-            .pane_chat()
-            .clear_pane_chat_subscriptions(self.owner);
+        self.source.unsubscribe(self.owner);
     }
 }
 
@@ -166,14 +204,14 @@ impl PanePreview {
     pub fn new(
         binding: SessionGraphBinding,
         locale: Locale,
-        runtime: Arc<DesktopRuntime>,
+        source: PreviewSource,
         zoom: f32,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut this = Self {
             binding,
             locale,
-            runtime,
+            source,
             zoom,
             owner: PaneChatSubscriberOwner(NEXT_GRAPH_OWNER.fetch_add(1, Ordering::Relaxed)),
             tail: Tail::default(),
@@ -183,7 +221,28 @@ impl PanePreview {
             children: Task::ready(()),
             graph: None,
         };
-        this.load_snapshot(cx);
+        match &this.source {
+            PreviewSource::Desktop(_) => this.load_snapshot(cx),
+            #[cfg(feature = "session-graph-profile")]
+            PreviewSource::Fixture(feeds) => {
+                let pane = this.binding.pane.pane_id.as_deref().expect("profile pane");
+                let seq = feeds.sequence(pane);
+                this.tail = Tail {
+                    launch: Some(format!("launch-{pane}")),
+                    epoch: Some(pane.to_string()),
+                    activity: Some(PaneChatAgentActivity::Working),
+                    screen: format!("command output {seq}"),
+                    ..Default::default()
+                };
+                this.subscribe(
+                    Some(PaneChatCursor {
+                        epoch: pane.to_string(),
+                        seq,
+                    }),
+                    cx,
+                );
+            }
+        }
         this
     }
     pub fn zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
@@ -191,6 +250,10 @@ impl PanePreview {
             self.zoom = zoom;
             cx.notify();
         }
+    }
+    #[cfg(feature = "session-graph-profile")]
+    pub fn retained_bytes(&self) -> usize {
+        self.tail.screen.len() + self.tail.rows.values().map(String::len).sum::<usize>()
     }
     pub fn launch(&self) -> Option<&str> {
         self.tail.launch.as_deref()
@@ -201,7 +264,9 @@ impl PanePreview {
             return;
         }
         self.refreshing = true;
-        let runtime = self.runtime.clone();
+        let Some(runtime) = self.source.runtime().cloned() else {
+            return;
+        };
         let binding = self.binding.clone();
         let read = cx.background_spawn(async move {
             let snap = runtime
@@ -239,9 +304,9 @@ impl PanePreview {
         let mailbox = Arc::new(Mutex::new(self.tail.clone()));
         let output = mailbox.clone();
         let sender = Mutex::new(sender);
-        self.runtime.pane_chat().set_pane_chat_subscriptions(
+        self.source.subscribe(
             self.owner,
-            &[PaneChatSubscriptionRequest {
+            PaneChatSubscriptionRequest {
                 target: PaneChatSubscriptionTarget {
                     task_id: self.binding.task_id.clone(),
                     pane_id,
@@ -249,7 +314,7 @@ impl PanePreview {
                     should_include_screen: true,
                 },
                 cursor,
-            }],
+            },
             Arc::new(move |event| {
                 output.lock().expect("graph preview").apply(event);
                 let _ = sender.lock().expect("graph signal").try_send(());
@@ -302,7 +367,9 @@ impl PanePreview {
         if scope_changed {
             self.children = Task::ready(());
             if let Some(session) = self.tail.session.clone() {
-                let runtime = self.runtime.clone();
+                let Some(runtime) = self.source.runtime().cloned() else {
+                    return;
+                };
                 let binding = self.binding.clone();
                 let launch = self.tail.launch.clone();
                 let graph = cx.background_spawn(async move {

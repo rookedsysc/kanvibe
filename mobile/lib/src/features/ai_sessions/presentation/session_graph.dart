@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -67,8 +68,167 @@ class _GraphNode {
   Rect box = Rect.zero;
 }
 
+/// Records are sorted by start height. Prefix maxima also cover connectors that cross the viewport.
+class _VerticalIndex {
+  _VerticalIndex(Iterable<(_GraphNode, double, double)> intervals) {
+    final ordered = intervals.toList()..sort((a, b) => a.$2.compareTo(b.$2));
+    double end = double.negativeInfinity;
+    for (final row in ordered) {
+      end = math.max(end, row.$3);
+      rows.add((row.$1, row.$2, end));
+    }
+  }
+  final rows = <(_GraphNode, double, double)>[];
+  Iterable<_GraphNode> candidates(Rect view) sync* {
+    int low = 0, high = rows.length;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (rows[mid].$3 < view.top) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    for (int i = low; i < rows.length && rows[i].$2 <= view.bottom; i++) {
+      yield rows[i].$1;
+    }
+  }
+}
+
 class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
   final _camera = TransformationController();
+  final _graphFocus = FocusNode(debugLabel: 'Session graph');
+  final _selected = ValueNotifier<_NodeId?>(null);
+  final _lineage = <_NodeId>[];
+  List<_GraphNode> _visible = const [];
+  Map<_NodeId, int> _order = const {};
+  int _ordinal = 0;
+  bool _centered = false;
+
+  _GraphNode? _resolve() {
+    for (final ancestor in _lineage) {
+      final idx = _order[ancestor];
+      if (idx != null) return _visible[idx];
+    }
+    return _visible.isEmpty
+        ? null
+        : _visible[_ordinal.clamp(0, _visible.length - 1)];
+  }
+
+  void _select(_GraphNode node) {
+    _ordinal = _order[node.id]!;
+    _lineage.clear();
+    for (
+      _GraphNode? ancestor = node;
+      ancestor != null;
+      ancestor = ancestor.parent
+    ) {
+      _lineage.add(ancestor.id);
+    }
+    _selected.value = node.id;
+    if (_centered) {
+      _moveCamera(node.box.center, _camera.value.getMaxScaleOnAxis());
+    }
+  }
+
+  void _moveCamera(Offset world, double scale) {
+    final center = _view.center(Offset.zero);
+    final value = Matrix4.translationValues(
+      center.dx - world.dx * scale,
+      center.dy - world.dy * scale,
+      0,
+    )..scaleByDouble(scale, scale, 1, 1);
+    if (value != _camera.value) _camera.value = value;
+  }
+
+  KeyEventResult _key(FocusNode focus, KeyEvent event) {
+    if (!focus.hasPrimaryFocus ||
+        event is KeyUpEvent ||
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isAltPressed) {
+      return KeyEventResult.ignored;
+    }
+    final current = _resolve();
+    if (current == null) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    var target = current;
+    if (key == LogicalKeyboardKey.arrowRight) {
+      if (_collapsed.contains(current.id) && current.children.isNotEmpty) {
+        setState(() => _collapsed.remove(current.id));
+        _centered = true;
+        final id = current.children.first.id;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final i = _order[id];
+          if (i != null) _select(_visible[i]);
+        });
+        return KeyEventResult.handled;
+      }
+      target = current.children.firstOrNull ?? current;
+    } else if (key == LogicalKeyboardKey.arrowLeft) {
+      target = current.parent ?? current;
+    } else if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowUp) {
+      if (_selected.value != null) {
+        final siblings =
+            current.parent?.children ??
+            _visible.where((n) => n.parent == null).toList();
+        final offset = key == LogicalKeyboardKey.arrowDown ? 1 : -1;
+        target =
+            siblings[(siblings.indexOf(current) + offset).clamp(
+              0,
+              siblings.length - 1,
+            )];
+      }
+    } else if (key == LogicalKeyboardKey.home) {
+      target = _visible.first;
+    } else if (key == LogicalKeyboardKey.end) {
+      target = _visible.last;
+    } else if (key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.enter) {
+      final binding = current.pane;
+      if (key == LogicalKeyboardKey.enter && binding != null) {
+        final target = (taskId: binding.task.id, paneId: binding.paneId);
+        final launch = ref
+            .read(paneChatProvider(target))
+            .value
+            ?.snapshot
+            .targetToken;
+        if (launch != null) {
+          _openGraphPane(context, ref, binding, launch, widget.onOpenPane);
+        }
+      } else if (current.children.isNotEmpty) {
+        setState(() {
+          if (!_collapsed.remove(current.id)) _collapsed.add(current.id);
+        });
+      }
+    } else if ([
+      LogicalKeyboardKey(0x2b),
+      LogicalKeyboardKey.equal,
+      LogicalKeyboardKey.minus,
+      LogicalKeyboardKey.numpadAdd,
+      LogicalKeyboardKey.numpadSubtract,
+    ].contains(key)) {
+      _centered = true;
+      _zoom(
+        key == LogicalKeyboardKey.minus ||
+                key == LogicalKeyboardKey.numpadSubtract
+            ? .8
+            : 1.25,
+      );
+    } else if (key == LogicalKeyboardKey.digit0) {
+      _centered = false;
+      _zoom(null);
+      return KeyEventResult.handled;
+    } else {
+      return KeyEventResult.ignored;
+    }
+    _centered = true;
+    _select(target);
+    return KeyEventResult.handled;
+  }
+
   PaneChatAgentActivity? _filter;
   Size _view = Size.zero;
   Size _extent = Size.zero;
@@ -98,6 +258,8 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
 
   @override
   void dispose() {
+    _graphFocus.dispose();
+    _selected.dispose();
     _camera.dispose();
     super.dispose();
   }
@@ -278,144 +440,225 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                       for (final root in roots) {
                         y = layout(root, 12, y, 0) + 18;
                       }
+                      final cardIndex = _VerticalIndex(
+                        nodes.map((n) => (n, n.box.top, n.box.bottom)),
+                      );
+                      final edgeIndex = _VerticalIndex(
+                        nodes.where((n) => n.parent != null).map((n) {
+                          final py = n.parent!.box.top + 22,
+                              cy = n.box.top + 22;
+                          return (
+                            n,
+                            math.min(py, cy) - 1,
+                            math.max(py, cy) + 1,
+                          );
+                        }),
+                      );
+                      _visible = nodes;
+                      _order = {
+                        for (var i = 0; i < nodes.length; i++) nodes[i].id: i,
+                      };
                       _view = constraints.biggest;
+                      if (_selected.value != null) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (!mounted) return;
+                          final resolved = _resolve();
+                          if (resolved != null) _select(resolved);
+                        });
+                      }
                       _extent = Size(extent.dx + 12, extent.dy + 12);
-                      return InteractiveViewer.builder(
-                        transformationController: _camera,
-                        minScale: .25,
-                        maxScale: 2.5,
-                        boundaryMargin: const EdgeInsets.all(double.infinity),
-                        builder: (context, viewport) {
-                          final seen = Rect.fromLTRB(
-                            viewport.point0.x,
-                            viewport.point0.y,
-                            viewport.point2.x,
-                            viewport.point2.y,
-                          ).inflate(60);
-                          return SizedBox(
-                            width: math.max(
-                              extent.dx + 12,
-                              constraints.maxWidth,
-                            ),
-                            height: math.max(
-                              extent.dy + 12,
-                              constraints.maxHeight,
-                            ),
-                            child: Stack(
-                              children: [
-                                Positioned.fill(
-                                  child: CustomPaint(
-                                    painter: _Wires(
-                                      nodes,
-                                      seen,
-                                      Theme.of(context).dividerColor,
+                      return Focus(
+                        focusNode: _graphFocus,
+                        onKeyEvent: _key,
+                        child: InteractiveViewer.builder(
+                          key: const ValueKey("session-graph-viewport"),
+                          onInteractionStart: (_) {
+                            _centered = false;
+                          },
+                          transformationController: _camera,
+                          minScale: .25,
+                          maxScale: 2.5,
+                          boundaryMargin: const EdgeInsets.all(double.infinity),
+                          builder: (context, viewport) {
+                            final seen = Rect.fromLTRB(
+                              viewport.point0.x,
+                              viewport.point0.y,
+                              viewport.point2.x,
+                              viewport.point2.y,
+                            ).inflate(60);
+                            return SizedBox(
+                              width: math.max(
+                                extent.dx + 12,
+                                constraints.maxWidth,
+                              ),
+                              height: math.max(
+                                extent.dy + 12,
+                                constraints.maxHeight,
+                              ),
+                              child: Stack(
+                                children: [
+                                  Positioned.fill(
+                                    child: CustomPaint(
+                                      painter: _Wires(
+                                        edgeIndex,
+                                        seen,
+                                        Theme.of(context).dividerColor,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                for (final node in nodes)
-                                  if (node.box.overlaps(seen))
-                                    Positioned.fromRect(
-                                      key: ValueKey(node.id),
-                                      rect: node.box,
-                                      child: Material(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .surface,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            6,
-                                          ),
-                                          side: BorderSide(
-                                            color: Theme.of(context)
-                                                .dividerColor,
-                                          ),
-                                        ),
-                                        clipBehavior: Clip.antiAlias,
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            InkWell(
-                                              onTap: node.children.isEmpty
+                                  for (final node in cardIndex.candidates(seen))
+                                    if (node.box.overlaps(seen))
+                                      Positioned.fromRect(
+                                        key: ValueKey(node.id),
+                                        rect: node.box,
+                                        child: ValueListenableBuilder<_NodeId?>(
+                                          valueListenable: _selected,
+                                          builder: (context, id, _) {
+                                            final selected = id == node.id;
+                                            return Semantics(
+                                              container: true,
+                                              focusable: true,
+                                              focused: selected,
+                                              label: node.title,
+                                              expanded: node.children.isEmpty
                                                   ? null
-                                                  : () => setState(() {
-                                                      if (!_collapsed.remove(
-                                                        node.id,
-                                                      )) {
-                                                        _collapsed.add(node.id);
-                                                      }
-                                                    }),
-                                              child: Padding(
-                                                padding: const EdgeInsets.all(
-                                                  8,
+                                                  : !_collapsed.contains(
+                                                      node.id,
+                                                    ),
+                                              child: Material(
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .surface,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  side: BorderSide(
+                                                    width: selected ? 2 : 1,
+                                                    color: selected
+                                                        ? Theme.of(context)
+                                                              .colorScheme
+                                                              .primary
+                                                        : Theme.of(context)
+                                                              .dividerColor,
+                                                  ),
                                                 ),
-                                                child: Row(
+                                                clipBehavior: Clip.antiAlias,
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment
+                                                          .stretch,
                                                   children: [
-                                                    if (node.id.$1 == 'project')
-                                                      TaskProjectIcon(
-                                                        dataUrl:
-                                                            node.projectIcon,
-                                                      )
-                                                    else if (node.pane
-                                                        case final pane?)
-                                                      _ProviderIcon(
-                                                        provider: pane.provider,
-                                                      )
-                                                    else
-                                                      Icon(node.icon, size: 16),
-                                                    const SizedBox(width: 5),
-                                                    Expanded(
-                                                      child: Text(
-                                                        node.title,
-                                                        maxLines: 2,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
+                                                    InkWell(
+                                                      onTap:
+                                                          node.children.isEmpty
+                                                          ? null
+                                                          : () => setState(() {
+                                                              if (!_collapsed
+                                                                  .remove(
+                                                                    node.id,
+                                                                  )) {
+                                                                _collapsed.add(
+                                                                  node.id,
+                                                                );
+                                                              }
+                                                            }),
+                                                      child: Padding(
+                                                        padding:
+                                                            const EdgeInsets.all(
+                                                              8,
+                                                            ),
+                                                        child: Row(
+                                                          children: [
+                                                            if (node.id.$1 ==
+                                                                'project')
+                                                              TaskProjectIcon(
+                                                                dataUrl: node
+                                                                    .projectIcon,
+                                                              )
+                                                            else if (node.pane
+                                                                case final pane?)
+                                                              _ProviderIcon(
+                                                                provider: pane
+                                                                    .provider,
+                                                              )
+                                                            else
+                                                              Icon(
+                                                                node.icon,
+                                                                size: 16,
+                                                              ),
+                                                            const SizedBox(
+                                                              width: 5,
+                                                            ),
+                                                            Expanded(
+                                                              child: Text(
+                                                                node.title,
+                                                                maxLines: 2,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                              ),
+                                                            ),
+                                                            if (node
+                                                                .children
+                                                                .isNotEmpty)
+                                                              Text(
+                                                                '${_collapsed.contains(node.id) ? "▸" : "▾"} ${node.children.length}',
+                                                              ),
+                                                          ],
+                                                        ),
                                                       ),
                                                     ),
-                                                    if (node
-                                                        .children
-                                                        .isNotEmpty)
-                                                      Text(
-                                                        '${_collapsed.contains(node.id) ? "▸" : "▾"} ${node.children.length}',
+                                                    if (node.pane
+                                                        case final pane?)
+                                                      Expanded(
+                                                        child: _PanePreview(
+                                                          binding: pane,
+                                                          onOpen:
+                                                              widget.onOpenPane,
+                                                          onTree: (tree) =>
+                                                              _receiveTree(
+                                                                pane,
+                                                                tree,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                    if (node.child
+                                                        case final child?)
+                                                      Padding(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 8,
+                                                            ),
+                                                        child: Text(
+                                                          [
+                                                            child.agentType,
+                                                            child.skill,
+                                                            child.endedAt ==
+                                                                    null
+                                                                ? context.tr(
+                                                                    '실행 중',
+                                                                  )
+                                                                : context.tr(
+                                                                    '완료',
+                                                                  ),
+                                                          ].nonNulls.join(
+                                                            ' · ',
+                                                          ),
+                                                          maxLines: 2,
+                                                        ),
                                                       ),
                                                   ],
                                                 ),
                                               ),
-                                            ),
-                                            if (node.pane case final pane?)
-                                              Expanded(
-                                                child: _PanePreview(
-                                                  binding: pane,
-                                                  onOpen: widget.onOpenPane,
-                                                  onTree: (tree) =>
-                                                      _receiveTree(pane, tree),
-                                                ),
-                                              ),
-                                            if (node.child case final child?)
-                                              Padding(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 8,
-                                                    ),
-                                                child: Text(
-                                                  [
-                                                    child.agentType,
-                                                    child.skill,
-                                                    child.endedAt == null
-                                                        ? context.tr('실행 중')
-                                                        : context.tr('완료'),
-                                                  ].nonNulls.join(' · '),
-                                                  maxLines: 2,
-                                                ),
-                                              ),
-                                          ],
+                                            );
+                                          },
                                         ),
                                       ),
-                                    ),
-                              ],
-                            ),
-                          );
-                        },
+                                ],
+                              ),
+                            );
+                          },
+                        ),
                       );
                     },
                   ),
@@ -428,7 +671,10 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                 IconButton(
                   tooltip: context.tr('축소'),
                   icon: const Icon(Icons.remove, size: 18),
-                  onPressed: () => _zoom(.8),
+                  onPressed: () {
+                    _centered = false;
+                    _zoom(.8);
+                  },
                 ),
                 ListenableBuilder(
                   listenable: _camera,
@@ -439,12 +685,18 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                 IconButton(
                   tooltip: context.tr('확대'),
                   icon: const Icon(Icons.add, size: 18),
-                  onPressed: () => _zoom(1.25),
+                  onPressed: () {
+                    _centered = false;
+                    _zoom(1.25);
+                  },
                 ),
                 IconButton(
                   tooltip: context.tr('그래프 맞춤'),
                   icon: const Icon(Icons.fit_screen_outlined, size: 18),
-                  onPressed: () => _zoom(null),
+                  onPressed: () {
+                    _centered = false;
+                    _zoom(null);
+                  },
                 ),
               ],
             ),
@@ -477,8 +729,8 @@ class _ProviderIcon extends StatelessWidget {
 }
 
 class _Wires extends CustomPainter {
-  _Wires(this.nodes, this.viewport, this.color);
-  final List<_GraphNode> nodes;
+  _Wires(this.index, this.viewport, this.color);
+  final _VerticalIndex index;
   final Rect viewport;
   final Color color;
   @override
@@ -487,7 +739,7 @@ class _Wires extends CustomPainter {
       ..color = color
       ..strokeWidth = 1
       ..style = PaintingStyle.stroke;
-    for (final node in nodes) {
+    for (final node in index.candidates(viewport)) {
       final parent = node.parent;
       if (parent == null) continue;
       final a = parent.box.topRight + const Offset(0, 22),
@@ -507,7 +759,7 @@ class _Wires extends CustomPainter {
 
   @override
   bool shouldRepaint(_Wires old) =>
-      old.nodes != nodes || old.viewport != viewport || old.color != color;
+      old.index != index || old.viewport != viewport || old.color != color;
 }
 
 class _PanePreview extends ConsumerWidget {
@@ -599,42 +851,13 @@ class _PanePreview extends ConsumerWidget {
           TextButton.icon(
             onPressed: verified?.targetToken == null
                 ? null
-                : () async {
-                    final connection = ref
-                        .read(connectionControllerProvider)
-                        .value
-                        ?.activeConnection;
-                    if (connection == null) return;
-                    try {
-                      final fresh = await ref
-                          .read(desktopClientProvider)
-                          .fetchPaneChat(
-                            connection,
-                            target,
-                            includeScreen: false,
-                          );
-                      if (!context.mounted) return;
-                      final active = ref
-                          .read(connectionControllerProvider)
-                          .value
-                          ?.activeConnection;
-                      if (active?.id == connection.id &&
-                          active?.token == connection.token &&
-                          fresh.targetToken == verified!.targetToken &&
-                          fresh.paneId == binding.paneId &&
-                          fresh.provider == binding.provider) {
-                        onOpen(binding.task, binding.windowId, binding.paneId);
-                        return;
-                      }
-                    } on DesktopRequestException {
-                      if (!context.mounted) return;
-                    }
-                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                      SnackBar(
-                        content: Text(context.tr('해당 터미널 탭을 찾지 못했습니다.')),
-                      ),
-                    );
-                  },
+                : () => _openGraphPane(
+                    context,
+                    ref,
+                    binding,
+                    verified!.targetToken!,
+                    onOpen,
+                  ),
             icon: const Icon(Icons.terminal, size: 14),
             label: Text(context.tr('터미널 열기')),
           ),
@@ -642,4 +865,43 @@ class _PanePreview extends ConsumerWidget {
       ),
     );
   }
+}
+
+Future<void> _openGraphPane(
+  BuildContext context,
+  WidgetRef ref,
+  SessionPaneBinding binding,
+  String launch,
+  OpenSessionPane onOpen,
+) async {
+  final target = (taskId: binding.task.id, paneId: binding.paneId);
+
+  final connection = ref
+      .read(connectionControllerProvider)
+      .value
+      ?.activeConnection;
+  if (connection == null) return;
+  try {
+    final fresh = await ref
+        .read(desktopClientProvider)
+        .fetchPaneChat(connection, target, includeScreen: false);
+    if (!context.mounted) return;
+    final active = ref
+        .read(connectionControllerProvider)
+        .value
+        ?.activeConnection;
+    if (active?.id == connection.id &&
+        active?.token == connection.token &&
+        fresh.targetToken == launch &&
+        fresh.paneId == binding.paneId &&
+        fresh.provider == binding.provider) {
+      onOpen(binding.task, binding.windowId, binding.paneId);
+      return;
+    }
+  } on DesktopRequestException {
+    if (!context.mounted) return;
+  }
+  ScaffoldMessenger.maybeOf(
+    context,
+  )?.showSnackBar(SnackBar(content: Text(context.tr('해당 터미널 탭을 찾지 못했습니다.'))));
 }

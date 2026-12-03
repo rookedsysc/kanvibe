@@ -1,5 +1,8 @@
+mod camera;
 mod layout;
 mod preview;
+#[cfg(feature = "session-graph-profile")]
+pub mod profile;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -22,7 +25,7 @@ use kanvibe_domain::i18n::{Locale, Translator};
 use kanvibe_runtime::DesktopRuntime;
 use kanvibe_services::project::session_graph::{SessionGraphBinding, SessionGraphSnapshot};
 use layout::{Box2, Layout, Node, NodeId};
-use preview::{BranchUpdate, PanePreview};
+use preview::{BranchUpdate, PanePreview, PreviewSource};
 
 #[derive(Clone)]
 pub struct OpenSessionPane {
@@ -51,6 +54,11 @@ impl SessionFilter {
 pub struct SessionGraph {
     locale: Locale,
     runtime: Option<Arc<DesktopRuntime>>,
+    preview_source: Option<PreviewSource>,
+    #[cfg(feature = "session-graph-profile")]
+    profile_counts: (usize, usize),
+    #[cfg(feature = "session-graph-profile")]
+    measured_focus: Rc<Cell<Option<(f32, f32)>>>,
     source: SessionGraphSnapshot,
     ready: bool,
     error: bool,
@@ -65,6 +73,7 @@ pub struct SessionGraph {
     offset: (f32, f32),
     drag: Option<(f32, f32)>,
     focus: FocusHandle,
+    selection: camera::Selection,
     previews: HashMap<NodeId, (Entity<PanePreview>, Subscription)>,
     _poll: Option<PollingSubscription<Result<SessionGraphSnapshot, String>>>,
     open: Task<()>,
@@ -121,6 +130,11 @@ impl SessionGraph {
         });
         Self {
             locale,
+            preview_source: runtime.clone().map(PreviewSource::Desktop),
+            #[cfg(feature = "session-graph-profile")]
+            profile_counts: (0, 0),
+            #[cfg(feature = "session-graph-profile")]
+            measured_focus: Rc::default(),
             runtime,
             source: Default::default(),
             ready: false,
@@ -135,7 +149,8 @@ impl SessionGraph {
             zoom: 1.,
             offset: (0., 0.),
             drag: None,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
+            selection: Default::default(),
             previews: HashMap::new(),
             _poll: poll,
             open: Task::ready(()),
@@ -168,12 +183,12 @@ impl SessionGraph {
         binding: &SessionGraphBinding,
         cx: &mut Context<Self>,
     ) -> Option<Entity<PanePreview>> {
-        let runtime = self.runtime.clone()?;
+        let source = self.preview_source.clone()?;
         let key = node.id.clone();
         let zoom = self.zoom;
         let (entity, _) = self.previews.entry(key.clone()).or_insert_with(|| {
             let preview =
-                cx.new(|cx| PanePreview::new(binding.clone(), self.locale, runtime, zoom, cx));
+                cx.new(|cx| PanePreview::new(binding.clone(), self.locale, source, zoom, cx));
             let sub = cx.subscribe(&preview, move |this, _, branch: &BranchUpdate, cx| {
                 let changed = this.branches.get(&key).is_none_or(|previous| {
                     previous.launch != branch.launch
@@ -253,6 +268,7 @@ impl SessionGraph {
         self.zoom = next;
     }
     fn wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.selection.centered = false;
         let d = event.delta.pixel_delta(px(18.));
         if event.modifiers.control || event.modifiers.platform {
             let (x, y) = self.origin.get();
@@ -277,6 +293,7 @@ impl SessionGraph {
         }
         let p = (f32::from(event.position.x), f32::from(event.position.y));
         if let Some(old) = self.drag.replace(p) {
+            self.selection.centered = false;
             self.offset.0 += p.0 - old.0;
             self.offset.1 += p.1 - old.1;
             cx.notify();
@@ -317,6 +334,10 @@ impl SessionGraph {
             .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
             .child(header);
         let mut card = div()
+            .id(("session-graph-node", index))
+            .role(gpui_kit::Role::TreeItem)
+            .aria_label(node.title.clone())
+            .aria_selected(self.selection.lineage.first() == Some(&node.id))
             .absolute()
             .left(px(self.offset.0 + b.x * z))
             .top(px(self.offset.1 + b.y * z))
@@ -324,7 +345,11 @@ impl SessionGraph {
             .h(px(b.h * z))
             .rounded(px(6. * z))
             .border_1()
-            .border_color(theme.border.default)
+            .border_color(if self.selection.lineage.first() == Some(&node.id) {
+                theme.brand.primary
+            } else {
+                theme.border.default
+            })
             .bg(theme.background.surface)
             .p(px(8. * z))
             .flex()
@@ -333,6 +358,35 @@ impl SessionGraph {
             .text_size(px(13. * z))
             .text_color(theme.text.primary)
             .child(header);
+        if !node.children.is_empty() {
+            card = card.aria_expanded(!self.collapsed.contains(&node.id));
+        }
+        if self.selection.lineage.first() == Some(&node.id) {
+            card = card.aria_active_descendant();
+        }
+        #[cfg(feature = "session-graph-profile")]
+        if self.selection.lineage.first() == Some(&node.id) {
+            let measured = self.measured_focus.clone();
+            let origin = self.origin.clone();
+            let (width, height) = self.view_size;
+            card = card.child(
+                canvas(
+                    move |bounds, _, _| {
+                        let center = bounds.center();
+                        let (x, y) = origin.get();
+                        measured.set(Some((
+                            (f32::from(center.x) - x - width / 2.).abs(),
+                            (f32::from(center.y) - y - height / 2.).abs(),
+                        )));
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+        }
         if let Some(subtitle) = &node.subtitle {
             card = card.child(
                 div()
@@ -370,7 +424,11 @@ impl Render for SessionGraph {
         let labels = Translator::new(self.locale, "taskDetail");
         let origin = self.origin.clone();
         let view = cx.entity().downgrade();
+        let geometry_changed = self.layout.is_none();
         let layout = self.scene();
+        if geometry_changed {
+            self.restore_selection(&layout);
+        }
         let z = self.zoom;
         let (dx, dy) = self.offset;
         let (w, h) = self.view_size;
@@ -383,7 +441,7 @@ impl Render for SessionGraph {
         let mut mounted = HashSet::new();
         let mut cards = vec![];
         let mut wires = vec![];
-        for &index in &layout.visible {
+        for index in layout.edges_in(seen) {
             let node = &layout.nodes[index];
             let b = node.bounds;
             if let Some(parent) = node.parent {
@@ -404,12 +462,18 @@ impl Render for SessionGraph {
                     ));
                 }
             }
-            if b.overlaps(seen) {
-                mounted.insert(node.id.clone());
-                cards.push(self.card(node, index, &theme, cx));
-            }
+        }
+        for index in layout.cards_in(seen) {
+            let node = &layout.nodes[index];
+            mounted.insert(node.id.clone());
+            cards.push(self.card(node, index, &theme, cx));
         }
         self.previews.retain(|k, _| mounted.contains(k));
+        #[cfg(feature = "session-graph-profile")]
+        {
+            self.profile_counts.0 = mounted.len();
+            self.profile_counts.1 += usize::from(geometry_changed);
+        }
         let overlay = canvas(
             move |bounds, window, cx| {
                 let size = (f32::from(bounds.size.width), f32::from(bounds.size.height));
@@ -458,11 +522,14 @@ impl Render for SessionGraph {
         };
         let graph = div()
             .id("session-graph-canvas")
+            .role(gpui_kit::Role::Tree)
+            .aria_label(labels.translate("liveSessions.title"))
             .relative()
             .flex_1()
             .min_h_0()
             .overflow_hidden()
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::graph_key))
             .bg(theme.background.page)
             .on_scroll(cx.listener(Self::wheel))
             .on_mouse_move(cx.listener(Self::drag))
@@ -494,16 +561,11 @@ impl Render for SessionGraph {
                     .cursor_pointer()
                     .px(px(5.))
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selection.centered = false;
                         let (w, h) = this.view_size;
                         if multiplier == 0. {
                             let scene = this.scene();
-                            this.zoom = (w / (scene.width + 24.))
-                                .min(h / (scene.height + 24.))
-                                .clamp(0.25, 2.5);
-                            this.offset = (
-                                (w - scene.width * this.zoom) / 2.,
-                                (h - scene.height * this.zoom) / 2.,
-                            );
+                            this.fit(&scene);
                         } else {
                             this.scale_at(this.zoom * multiplier, (w / 2., h / 2.));
                         }
