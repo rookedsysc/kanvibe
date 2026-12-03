@@ -513,6 +513,8 @@ fn usage_carries_hashed_identity_and_public_fields_only() {
 fn running_panes_are_the_shared_snapshot() {
     let fixture = fixture();
     let pane = RunningAgentPane {
+        pane_id: None,
+        ssh_host: None,
         provider: AiSessionProvider::Codex,
         worktree_path: "/work".to_string(),
         session_name: "session".to_string(),

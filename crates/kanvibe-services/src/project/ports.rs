@@ -198,7 +198,7 @@ pub trait TaskAiSessionReader: Send + Sync {
         request: &AiSessionAttachmentRequest,
     ) -> Result<Option<AiSessionAttachmentContent>, String>;
     fn live_sessions(&self, scope: &AiSessionScope) -> Vec<LiveAiSession>;
-    fn running_agent_panes(&self) -> Vec<RunningAgentPane>;
+    fn running_agent_panes(&self, ssh_host: Option<&str>) -> Vec<RunningAgentPane>;
     fn agent_call_graph(
         &self,
         scope: &AiSessionScope,

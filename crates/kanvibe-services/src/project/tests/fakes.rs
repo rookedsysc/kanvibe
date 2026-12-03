@@ -642,6 +642,7 @@ impl ProjectIconSource for FakeIcons {
 
 #[derive(Default)]
 pub(super) struct FakeAiSessions {
+    pub panes: Mutex<Vec<RunningAgentPane>>,
     pub aggregate_calls: Mutex<Vec<(AiSessionScope, AiSessionListRequest)>>,
 }
 
@@ -685,8 +686,14 @@ impl TaskAiSessionReader for FakeAiSessions {
         Vec::new()
     }
 
-    fn running_agent_panes(&self) -> Vec<RunningAgentPane> {
-        Vec::new()
+    fn running_agent_panes(&self, ssh_host: Option<&str>) -> Vec<RunningAgentPane> {
+        self.panes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|pane| pane.ssh_host.as_deref() == ssh_host)
+            .cloned()
+            .collect()
     }
 
     fn agent_call_graph(

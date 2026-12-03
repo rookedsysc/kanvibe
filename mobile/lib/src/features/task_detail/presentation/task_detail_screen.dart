@@ -7,7 +7,7 @@ import '../../board/presentation/task_quick_search_screen.dart';
 
 import 'dart:async';
 
-import '../../ai_sessions/presentation/live_ai_sessions_screen.dart';
+import '../../ai_sessions/presentation/session_graph.dart';
 import '../../ai_accounts/presentation/ai_usage_screen.dart';
 import '../../diff/presentation/diff_screen.dart';
 import 'widgets/pane_terminal_view.dart';
@@ -868,11 +868,11 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                         ),
                       ),
                       TaskDockTab.changes => DiffScreen(taskId: _task.id),
-                      TaskDockTab.sessions => LiveAiSessionsScreen(
-                        taskId: _task.id,
-                        onSelectWindow: (windowId) {
+                      TaskDockTab.sessions => AgentSessionGraph(
+                        tasks: [_task],
+                        onOpenPane: (_, window, paneId) {
                           final pane = surfaces.value?.surfaces.allPanes
-                              .where((p) => p.tabId == windowId)
+                              .where((p) => p.tabId == window && p.id == paneId)
                               .firstOrNull;
                           if (pane == null) {
                             _showNotice(context.tr('해당 터미널 탭을 찾지 못했습니다.'));

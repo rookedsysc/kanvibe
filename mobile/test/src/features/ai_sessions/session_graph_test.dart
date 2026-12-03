@@ -1,0 +1,261 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kanvibe_mobile/src/common/network/desktop_connection.dart';
+import 'package:kanvibe_mobile/src/common/providers.dart';
+import 'package:kanvibe_mobile/src/features/ai_sessions/application/ai_sessions_controller.dart';
+import 'package:kanvibe_mobile/src/features/ai_sessions/domain/session_graph.dart';
+import 'package:kanvibe_mobile/src/features/ai_sessions/domain/agent_call_graph.dart';
+import 'package:kanvibe_mobile/src/features/ai_sessions/presentation/session_graph.dart';
+import 'package:kanvibe_mobile/src/features/board/domain/board_task.dart';
+import 'package:kanvibe_mobile/src/features/board/domain/task_status.dart';
+import 'package:kanvibe_mobile/src/features/connection/domain/saved_connections.dart';
+import 'package:kanvibe_mobile/src/features/pane_chat/domain/pane_chat.dart';
+
+import '../../../support/fake_desktop.dart';
+
+const _pc = DesktopConnection(host: 'a', port: 19746, token: 'token-a');
+const graphTask = BoardTask(
+  id: 'task',
+  title: 'Feature work',
+  status: TaskStatus.progress,
+  projectId: 'project',
+  projectName: 'Repository',
+);
+
+class GraphDesktop extends FakeDesktopClient {
+  String launch = 'first-pane-launch';
+  String? session;
+  @override
+  Future<PaneChatSnapshot> fetchPaneChat(
+    DesktopConnection connection,
+    PaneChatTarget target, {
+    bool includeScreen = true,
+  }) async => PaneChatSnapshot.fromJson({
+    'taskId': target.taskId,
+    'paneId': target.paneId,
+    'provider': 'codex',
+    'targetToken': launch,
+    'agentActivity': 'idle',
+    'screen': 'actual terminal tail',
+    'transcript': {
+      'status': session == null ? 'unavailable' : 'available',
+      'sessionId': session,
+      'messages': [],
+    },
+  });
+}
+
+void main() {
+  testWidgets(
+    'registered task scope, waiting preview, collapse and exact fresh launch',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = GraphDesktop();
+      const other = BoardTask(
+        id: 'other',
+        title: 'Feature work',
+        status: TaskStatus.todo,
+        projectId: 'other-project',
+        projectName: 'Another repository',
+      );
+      final container = ProviderContainer(
+        overrides: [
+          connectionStoreProvider.overrideWithValue(
+            FakeConnectionStore(
+              initial: const SavedConnections(
+                connections: [_pc],
+                activeId: 'a:19746',
+              ),
+            ),
+          ),
+          desktopClientProvider.overrideWithValue(client),
+          sessionGraphProvider.overrideWith(
+            (ref) => const SessionGraphSnapshot([
+              SessionPaneBinding(graphTask, '%21', '@7', 'codex'),
+              SessionPaneBinding(other, '%21', '@7', 'codex'),
+            ]),
+          ),
+        ],
+      );
+      final opens = <(String, String, String)>[];
+      try {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(
+                body: AgentSessionGraph(
+                  tasks: const [graphTask],
+                  onOpenPane: (task, window, pane) =>
+                      opens.add((task.id, window, pane)),
+                ),
+              ),
+            ),
+          ),
+        );
+        for (var n = 0; n < 6; n++) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(find.text('Repository'), findsOneWidget);
+        expect(find.text('Another repository'), findsNothing);
+        expect(find.text('actual terminal tail'), findsOneWidget);
+        expect(find.text('대기 중 1'), findsOneWidget);
+        await tester.tap(find.text('터미널 열기'));
+        await tester.pump();
+        expect(opens, [('task', '@7', '%21')]);
+        client.launch = 'second-pane-launch';
+        await tester.tap(find.text('터미널 열기'));
+        await tester.pump();
+        expect(opens, hasLength(1));
+        await tester.tap(find.text('Feature work'));
+        await tester.pump();
+        expect(find.text('actual terminal tail'), findsNothing);
+        expect(find.text('Repository'), findsOneWidget);
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        container.dispose();
+        client.close();
+        await tester.pump();
+      }
+    },
+  );
+  testWidgets(
+    'hardware keyboard centers mounted cards in the usable viewport at each zoom and after resizing',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final client = GraphDesktop()..session = 'session';
+      const binding = SessionPaneBinding(graphTask, '%21', '@7', 'codex');
+      final container = ProviderContainer(
+        overrides: [
+          connectionStoreProvider.overrideWithValue(
+            FakeConnectionStore(
+              initial: const SavedConnections(
+                connections: [_pc],
+                activeId: 'a:19746',
+              ),
+            ),
+          ),
+          desktopClientProvider.overrideWithValue(client),
+          sessionGraphProvider.overrideWith(
+            (ref) => const SessionGraphSnapshot([binding]),
+          ),
+          agentCallGraphProvider.overrideWith(
+            (ref, target) => const AgentCallGraph(
+              provider: 'codex',
+              sessionId: 'session',
+              readAt: null,
+              roots: [
+                AgentCallNode(
+                  id: 'sub',
+                  task: 'Worker',
+                  children: [
+                    AgentCallNode(id: 'nested', task: 'Nested', children: []),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+      try {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(
+                body: SafeArea(
+                  child: AgentSessionGraph(
+                    tasks: const [graphTask],
+                    onOpenPane: (_, _, _) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        Future<void> settleFrames() async {
+          for (var i = 0; i < 5; i++) {
+            await tester.pump(const Duration(milliseconds: 20));
+          }
+        }
+
+        await settleFrames();
+        final viewport = find.byKey(const ValueKey('session-graph-viewport'));
+        final scope = tester
+            .widgetList<Focus>(
+              find.ancestor(of: viewport, matching: find.byType(Focus)),
+            )
+            .firstWhere((w) => w.focusNode?.debugLabel == 'Session graph');
+        scope.focusNode!.requestFocus();
+        await tester.pump();
+        Future<void> key(LogicalKeyboardKey k) async {
+          await tester.sendKeyEvent(k);
+          await settleFrames();
+        }
+
+        void assertCentered((String, String, String, String) id) {
+          final card = find.byKey(ValueKey(id));
+          expect(card, findsOneWidget);
+          final delta = tester.getCenter(card) - tester.getCenter(viewport);
+          expect(
+            delta.dx.abs(),
+            lessThanOrEqualTo(1),
+            reason: 'horizontal error for $id',
+          );
+          expect(
+            delta.dy.abs(),
+            lessThanOrEqualTo(1),
+            reason: 'vertical error for $id',
+          );
+        }
+
+        const root = ('project', 'project', '', '');
+        const task = ('task', 'task', '', '');
+        const pane = ('pane', 'task', '%21', 'codex');
+        const nested = (
+          'child',
+          'task',
+          '%21',
+          'first-pane-launch/session/nested',
+        );
+        await key(LogicalKeyboardKey.home);
+        assertCentered(root);
+        await key(LogicalKeyboardKey.arrowRight);
+        assertCentered(task);
+        await key(LogicalKeyboardKey.arrowRight);
+        assertCentered(pane);
+        for (var n = 0; n < 9; n++) {
+          await key(LogicalKeyboardKey.minus);
+        }
+        assertCentered(pane);
+        for (var n = 0; n < 13; n++) {
+          await key(LogicalKeyboardKey.equal);
+        }
+        assertCentered(pane);
+        await key(LogicalKeyboardKey.end);
+        assertCentered(nested);
+        tester.view.physicalSize = const Size(320, 568);
+        await settleFrames();
+        assertCentered(nested);
+        await key(LogicalKeyboardKey.home);
+        assertCentered(root);
+        await key(LogicalKeyboardKey.space);
+        assertCentered(root);
+        expect(find.byKey(const ValueKey(pane)), findsNothing);
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        container.dispose();
+        client.close();
+        await tester.pump();
+      }
+    },
+  );
+}

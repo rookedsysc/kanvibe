@@ -252,6 +252,9 @@ pub struct LiveProviderSnapshot {
 #[serde(rename_all = "camelCase")]
 pub struct AgentCallNode {
     pub id: String,
+    /// Latest verified messages from this child's own transcript, in chronological order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preview: Vec<AggregatedAiMessage>,
     /// Explore, general-purpose 같은 에이전트 종류
     pub agent_type: Option<String>,
     /// 그 에이전트가 따르고 있는 skill
@@ -280,6 +283,11 @@ pub struct AgentCallGraph {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunningAgentPane {
+    /// A terminal window may contain several independent AI processes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_host: Option<String>,
     pub provider: AiSessionProvider,
     pub worktree_path: String,
     pub session_name: String,

@@ -131,6 +131,9 @@ impl BoardView {
         {
             self.show_failure_toast(error.to_string(), cx);
         }
+        if self.view_mode == BoardViewMode::AgentSessions {
+            self.close_session_graph();
+        }
         self.view_mode = mode;
         remember_board_view_mode(mode, cx);
         if self.route_content.is_some() {

@@ -30,7 +30,7 @@ const TMUX_WINDOW_LIST_FIELD_COUNT: usize = 4;
 /// tmux 서버 전체의 pane을 한 번에 조회하는 형식.
 /// 세션을 지정하지 않는 이유는, 어떤 worktree에서 어떤 에이전트가 도는지 알아내려면
 /// 태스크별로 세션을 하나씩 물어보는 대신 서버 전체를 한 번만 훑는 편이 싸기 때문이다.
-const TMUX_PANE_LIST_FORMAT: &str = "#{session_name}\t#{window_id}\t#{window_index}\t#{pane_current_command}\t#{pane_current_path}\t#{window_name}";
+const TMUX_PANE_LIST_FORMAT: &str = "#{pane_id}\t#{session_name}\t#{window_id}\t#{window_index}\t#{pane_current_command}\t#{pane_current_path}\t#{window_name}";
 
 const TMUX_PANE_LIST_FIELD_COUNT: usize = 6;
 
@@ -61,6 +61,7 @@ static ZELLIJ_ESCAPED_CHARACTER_PATTERN: LazyLock<Regex> =
 /// tmux pane 하나가 어느 세션·window에서 무슨 명령을 어떤 경로로 돌리는지
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TmuxPaneSnapshot {
+    pub pane_id: Option<String>,
     pub session_name: String,
     pub window_id: String,
     pub window_index: i64,
@@ -124,6 +125,13 @@ pub fn parse_tmux_pane_list(list_panes_output: &str) -> Vec<TmuxPaneSnapshot> {
 
 fn parse_tmux_pane_line(line: &str) -> Option<TmuxPaneSnapshot> {
     let fields: Vec<&str> = line.split('\t').collect();
+    // Older command output and saved fixtures start with the session name.
+    let (pane_id, fields) = match fields.as_slice() {
+        [id, _, window, ..] if id.starts_with('%') && window.starts_with('@') => {
+            (Some((*id).to_owned()), &fields[1..])
+        }
+        fields => (None, fields),
+    };
     if fields.len() < TMUX_PANE_LIST_FIELD_COUNT {
         return None;
     }
@@ -136,6 +144,7 @@ fn parse_tmux_pane_line(line: &str) -> Option<TmuxPaneSnapshot> {
     }
 
     Some(TmuxPaneSnapshot {
+        pane_id,
         session_name: fields[0].to_string(),
         window_id: window_id.to_string(),
         window_index: parsed_index,

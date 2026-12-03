@@ -90,6 +90,20 @@ impl TaskDetailView {
                 None => div().into_any_element(),
             },
         };
+        if panel == DetailPanel::LiveSessions && self.live_sessions.canvas.is_some() {
+            return div()
+                .id("task-detail-panel")
+                .size_full()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .border_1()
+                .border_color(theme.border.default)
+                .bg(theme.background.surface)
+                .child(self.render_panel_header(theme, title, cx))
+                .child(div().min_h_0().flex_1().child(body))
+                .into_any_element();
+        }
         div()
             .id("task-detail-panel")
             .size_full()

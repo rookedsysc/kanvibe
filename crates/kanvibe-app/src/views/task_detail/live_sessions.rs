@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Rgba, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, AppContext, Context, InteractiveElement, IntoElement, ParentElement, Rgba,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_ai::running_agent_panes::count_by_provider;
@@ -35,6 +35,10 @@ const HOUR_MS: i64 = 60 * MINUTE_MS;
 #[derive(Default)]
 pub struct LiveSessionsState {
     pub sessions: Vec<LiveAiSession>,
+    pub(super) canvas: Option<(
+        gpui_kit::Entity<crate::components::session_graph::SessionGraph>,
+        gpui_kit::Subscription,
+    )>,
     /// 호출 그래프를 펼쳐 둔 세션
     pub graph_session: Option<LiveAiSession>,
     /// 아직 읽지 못했으면 `None`
@@ -215,6 +219,37 @@ impl TaskDetailView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !is_visible {
+            self.live_sessions.canvas = None;
+        } else if cx
+            .try_global::<AppServices>()
+            .and_then(|s| s.runtime())
+            .is_some()
+        {
+            if self.live_sessions.canvas.is_none() {
+                let locale = self.screen.route.locale;
+                let graph = cx.new(|cx| {
+                    crate::components::session_graph::SessionGraph::new(locale, window, cx)
+                });
+                let allowed = std::collections::HashSet::from([self.task_id.clone()]);
+                graph.update(cx, |graph, cx| graph.set_scope(Some(allowed), cx));
+                let open = cx.subscribe_in(
+                    &graph,
+                    window,
+                    |this,
+                     _,
+                     event: &crate::components::session_graph::OpenSessionPane,
+                     window,
+                     cx| {
+                        if this.task_id == event.task_id {
+                            this.focus_session_terminal(event.window_id.clone(), window, cx);
+                        }
+                    },
+                );
+                self.live_sessions.canvas = Some((graph, open));
+            }
+            return;
+        }
         match (is_visible, self.live_sessions.poll.is_some()) {
             (true, false) => {
                 let task_id = self.task_id.clone();
@@ -252,6 +287,9 @@ impl TaskDetailView {
         theme: &ThemeTokens,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if let Some((graph, _)) = &self.live_sessions.canvas {
+            return graph.clone().into_any_element();
+        }
         if self.live_sessions.graph_session.is_some() {
             return self.render_agent_call_graph(theme, cx);
         }

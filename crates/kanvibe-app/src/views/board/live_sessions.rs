@@ -1,5 +1,8 @@
 //! 보드에서 한 번 읽은 실행 중 pane 목록으로 카드의 provider 배지를 그린다.
 
+use std::collections::HashSet;
+use gpui_kit::{AppContext,Context,Entity,Subscription,Window};
+use crate::components::session_graph::{OpenSessionPane,SessionGraph};
 use super::BoardView;
 use crate::assets::provider_icon_paths;
 use crate::components::TailwindText;
@@ -13,6 +16,7 @@ use kanvibe_domain::task::KanbanTask;
 
 #[derive(Default)]
 pub(super) struct LiveSessionState {
+    graph: Option<(Entity<SessionGraph>,Subscription)>,
     pub running_panes: Vec<RunningAgentPane>,
 }
 
@@ -56,6 +60,37 @@ fn test_id_layer(test_id: String, text: String) -> impl IntoElement {
 }
 
 impl BoardView {
+    /// The board shell passes its filtered task IDs whenever the global destination is visible.
+    pub fn session_graph(
+        &mut self,
+        task_ids: HashSet<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SessionGraph> {
+        let locale = self.locale();
+        let (graph, _) = self.live_sessions.graph.get_or_insert_with(|| {
+            let graph = cx.new(|cx| SessionGraph::new(locale, window, cx));
+            let open = cx.subscribe_in(
+                &graph,
+                window,
+                |this, _, event: &OpenSessionPane, _, cx| {
+                    let query = form_urlencoded::Serializer::new(String::new())
+                        .append_pair("windowId", &event.window_id).append_pair("paneId", &event.pane_id).finish();
+                    let href = crate::routes::task_detail_href(&event.task_id, Some(this.locale().as_str()));
+                    this.screen.navigator.navigate(&format!("{href}?{query}"), cx);
+                },
+            );
+            (graph, open)
+        });
+        graph.update(cx, |graph, cx| graph.set_scope(Some(task_ids), cx));
+        graph.clone()
+    }
+
+    /// Release native feed subscriptions on leaving the global session destination.
+    pub fn close_session_graph(&mut self) {
+        self.live_sessions.graph = None;
+    }
+
     /// 같은 worktree에서 도는 에이전트를 provider별 개수로 보인다. 없으면 그리지 않는다
     pub(super) fn render_running_agents(
         &self,
