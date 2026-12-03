@@ -19,6 +19,7 @@ import '../domain/session_graph.dart';
 import '../domain/session_sort.dart';
 import 'session_sort_picker.dart';
 import 'widgets/ai_polling.dart';
+import 'widgets/graph_transcript_preview.dart';
 
 typedef OpenSessionPane = void Function(
   BoardTask task,
@@ -495,12 +496,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                       ),
                                                     for (final row
                                                         in child.preview)
-                                                      Text(
-                                                        '${row.toolName ?? row.role} · ${row.text}',
-                                                        maxLines: 3,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                      ),
+                                                      GraphMessagePreview(row),
                                                   ],
                                                 ),
                                               ),
@@ -740,29 +736,37 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(status, style: Theme.of(context).textTheme.labelSmall),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primary
+                    .withValues(alpha: .10),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                child: Text(
+                  status,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ),
+            ),
+          ),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 5),
               children: [
                 for (final message in messages ?? const <ChatMessage>[])
-                  Text(
-                    '${message.toolName ?? message.role} · ${message.text}',
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                SelectableText(
-                  screen.isEmpty
-                      ? context.tr('출력을 확인할 수 없습니다.')
-                      : screen
-                            .split('\n')
-                            .reversed
-                            .take(5)
-                            .toList()
-                            .reversed
-                            .join('\n'),
-                  maxLines: 5,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                  GraphMessagePreview(message),
+                GraphTerminalPreview(
+                  screen
+                      .split('\n')
+                      .reversed
+                      .take(5)
+                      .toList()
+                      .reversed
+                      .join('\n'),
                 ),
               ],
             ),

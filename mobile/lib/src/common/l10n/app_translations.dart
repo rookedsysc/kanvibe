@@ -1,4 +1,8 @@
 const appTranslations = <String, (String, String)>{
+  "사용자": ("User", "用户"),
+  "답변": ("Assistant", "助手"),
+  "도구": ("Tool", "工具"),
+  "터미널 출력": ("Terminal output", "终端输出"),
   "출력을 확인할 수 없습니다.": ("Output unavailable", "暂无终端输出"),
   "상태를 확인할 수 없습니다.": ("State unavailable", "状态未知"),
   "실행 중인 AI 세션이 없습니다.": ("No live AI sessions.", "暂无在线 AI 会话。"),
