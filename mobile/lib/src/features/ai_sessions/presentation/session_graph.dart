@@ -1199,42 +1199,62 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Flexible(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).scaffoldBackgroundColor,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 2,
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).scaffoldBackgroundColor,
+                            borderRadius: BorderRadius.circular(4),
                           ),
-                          child: Text(
-                            status,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: switch (verified?.agentActivity) {
-                                PaneChatAgentActivity.working =>
-                                  AppColors.statusDone,
-                                PaneChatAgentActivity.idle =>
-                                  AppColors.statusProgress,
-                                _ => Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
-                              },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 2,
+                            ),
+                            child: Text(
+                              status,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: switch (verified?.agentActivity) {
+                                  PaneChatAgentActivity.working =>
+                                    AppColors.statusDone,
+                                  PaneChatAgentActivity.idle =>
+                                    AppColors.statusProgress,
+                                  _ => Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                },
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                    const Spacer(),
                     const Icon(Icons.open_in_new, size: 15),
                   ],
                 ),
               ),
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              children: [
+                for (final message in messages ?? const <ChatMessage>[])
+                  GraphMessagePreview(message),
+                GraphTerminalPreview(
+                  screen
+                      .split('\n')
+                      .reversed
+                      .take(5)
+                      .toList()
+                      .reversed
+                      .join('\n'),
+                ),
+              ],
             ),
           ),
           Row(
@@ -1255,30 +1275,21 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
                       horizontal: 8,
                       vertical: 5,
                     ),
-                    child: Text(
-                      '${widget.collapsed ? '▸' : '▾'} ${widget.childrenCount}',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          widget.collapsed
+                              ? Icons.chevron_right
+                              : Icons.expand_more,
+                          size: 14,
+                        ),
+                        Text('${widget.childrenCount}'),
+                      ],
                     ),
                   ),
                 ),
             ],
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              children: [
-                for (final message in messages ?? const <ChatMessage>[])
-                  GraphMessagePreview(message),
-                GraphTerminalPreview(
-                  screen
-                      .split('\n')
-                      .reversed
-                      .take(5)
-                      .toList()
-                      .reversed
-                      .join('\n'),
-                ),
-              ],
-            ),
           ),
         ],
       ),
