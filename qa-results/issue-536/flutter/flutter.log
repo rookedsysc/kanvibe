@@ -1,7 +1,24 @@
-00:00 +0: loading /tmp/kanvibe-526-537.60ewwLJA/536/screens_test.dart
-00:00 +0: phone registry registry
-00:00 +1: phone registry register
-00:01 +2: phone registry delete
-00:01 +3: phone registry desktops
-00:01 +4: phone registry pair
-00:02 +5: All tests passed!
+00:00 +0: loading /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/project_registry/project_registry_screen_test.dart
+00:00 +0: /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 홈 메뉴에서 등록 화면을 열고 하위 폴더를 탐색한 뒤 등록한다
+00:02 +1: /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 상위 폴더와 직접 경로 입력이 선택 경로에 반영된다
+00:02 +2: /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 잘못된 경로와 조회 실패는 안내하고 다시 시도할 수 있다
+00:02 +3: /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 구버전 데스크톱은 업데이트 안내를 보여 준다
+00:02 +4: /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 같은 폴더의 끝 슬래시를 정규화해도 등록 버튼이 다시 활성화된다
+00:02 +5: /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 작은 휴대폰에서 키보드를 열어도 경로 입력과 탐색이 넘치지 않는다
+00:03 +6: /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 등록 중 연타와 경로 변경을 막고 결과에 중복 및 오류를 표시한다
+00:03 +7: /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/project_registry/project_registry_screen_test.dart: Git 저장소가 없는 결과와 연결 오류를 구분한다
+00:03 +8: loading /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/project_registry/project_registry_remote_test.dart
+00:04 +8: /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/project_registry/project_registry_remote_test.dart: 데스크톱 A의 늦은 조회가 B의 선택과 등록 요청을 바꾸지 않는다
+00:05 +9: /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/project_registry/project_registry_remote_test.dart: 호스트 전환은 경로를 초기화하고 이전 SSH 응답을 폐기한다
+00:05 +10: /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/project_registry/project_registry_remote_test.dart: SSH 선택 후 원격 폴더를 등록하고 실패는 재시도할 수 있다
+00:06 +11: /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/project_registry/project_registry_remote_test.dart: 등록 삭제는 Git 보존과 태스크 등록 영향 안내 후에만 실행한다
+00:06 +12: loading /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/connection/connection_store_test.dart
+00:06 +12: /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/connection/connection_store_test.dart: 기존 한 PC 연결을 목록으로 옮기고 이전 키는 새 값 저장 후 지운다
+00:06 +13: /home/crookedbot/Documents/github/crookedbot/rookedsysc/kanvibe__worktrees/feat-issue-536/mobile/test/src/features/connection/connection_store_test.dart: 두 PC의 이름과 토큰, 현재 선택을 재시작 후 복원한다
+00:06 +14: loading /tmp/kanvibe-526-537.60ewwLJA/536/screens_test.dart
+00:07 +14: /tmp/kanvibe-526-537.60ewwLJA/536/screens_test.dart: phone registry registry
+00:08 +15: /tmp/kanvibe-526-537.60ewwLJA/536/screens_test.dart: phone registry register
+00:08 +16: /tmp/kanvibe-526-537.60ewwLJA/536/screens_test.dart: phone registry delete
+00:09 +17: /tmp/kanvibe-526-537.60ewwLJA/536/screens_test.dart: phone registry desktops
+00:09 +18: /tmp/kanvibe-526-537.60ewwLJA/536/screens_test.dart: phone registry pair
+00:09 +19: All tests passed!
