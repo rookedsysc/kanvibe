@@ -40,6 +40,7 @@ const appTranslations = <String, (String, String)>{
   "설치되지 않음": ("Not installed", "未安装"),
   "메모를 불러오지 못했습니다. 다시 시도": ("Could not load memo. Retry", "未能加载备注。重试"),
   "Hooks 상태를 불러오지 못했습니다. 다시 시도": ("Could not load hook status. Retry", "未能加载 Hooks 状态。重试"),
+  "터미널 단축키": ("Terminal send keys", "终端发送按键"),
   "앱 단축키": ("App shortcuts", "应用快捷键"),
   "앱 단축키를 모두 초기화할까요?": ("Reset all app shortcuts?", "重置所有应用快捷键？"),
   "전체 화면": ("Global", "全局"),

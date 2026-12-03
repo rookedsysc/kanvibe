@@ -10,6 +10,7 @@ import '../../pane_layouts/presentation/pane_layouts_screen.dart';
 import '../../task_create/domain/session_type.dart';
 import '../../task_detail/presentation/widgets/terminal_shortcut_settings_page.dart';
 import 'device_preferences_screen.dart';
+import 'app_shortcut_settings_page.dart';
 import 'pc_preferences_page.dart';
 
 enum _Category {
@@ -32,7 +33,9 @@ enum _Category {
     _Category.sync => const PcPreferencesPage(sync: true, embedded: true),
     _Category.connections => const DesktopConnectionsScreen(),
     _Category.accounts => const AiAccountsScreen(),
-    _Category.shortcuts => const _ShortcutProfiles(),
+    _Category.shortcuts => AppShortcutSettingsPage(
+      terminalProfilesBuilder: (_) => const _ShortcutProfiles(),
+    ),
     _Category.layout => const PaneLayoutsScreen(),
     _Category.device => const DevicePreferencesScreen(),
   };
