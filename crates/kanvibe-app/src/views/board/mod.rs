@@ -22,6 +22,8 @@ mod registry;
 mod registry_actions;
 mod revision_tracked;
 pub(crate) mod services;
+mod session_destination;
+mod shell;
 mod snapshot_session;
 mod task_card;
 mod task_filters;
@@ -155,8 +157,11 @@ pub(crate) enum HeaderPopover {
 
 pub struct BoardView {
     screen: ScreenContext,
+    route_content: Option<gpui_kit::AnyView>,
     services: Option<Arc<BoardServices>>,
     view_mode: BoardViewMode,
+    sidebar_folded: bool,
+    header_usage: Option<kanvibe_ai::usage::types::AiUsageSnapshot>,
     load_status: RouteLoadStatus,
     board: RevisionTracked<Option<KanbanBoard>>,
     filters: RevisionTracked<BoardFilters>,
@@ -206,6 +211,7 @@ pub struct BoardView {
     workspace_terminal_focus: FocusHandle,
     workspace_terminal: workspace::WorkspaceTerminal,
     is_registry_open: bool,
+    registry_returns_to_settings: bool,
     registry_search: Entity<BoardTextField>,
     registry_path: Entity<BoardTextField>,
     registry: registry_actions::RegistryState,
@@ -229,6 +235,16 @@ pub struct BoardView {
 }
 
 impl BoardView {
+    pub(crate) fn for_route(
+        screen: ScreenContext,
+        content: gpui_kit::AnyView,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut shell = Self::new(screen, cx);
+        shell.route_content = Some(content);
+        shell
+    }
+
     pub fn new(screen: ScreenContext, cx: &mut Context<Self>) -> Self {
         let services = board_services(cx);
         let view_mode = known_board_view_mode(cx).unwrap_or(BoardViewMode::Kanban);
@@ -253,8 +269,11 @@ impl BoardView {
         };
         let mut view = Self {
             screen,
+            route_content: None,
             services,
             view_mode,
+            sidebar_folded: false,
+            header_usage: None,
             load_status: RouteLoadStatus::default(),
             board: RevisionTracked::new(None),
             filters: RevisionTracked::new(filters),
@@ -296,6 +315,7 @@ impl BoardView {
             workspace_terminal_focus: cx.focus_handle(),
             workspace_terminal: workspace::WorkspaceTerminal::default(),
             is_registry_open: false,
+            registry_returns_to_settings: false,
             registry_search,
             registry_path,
             registry: Default::default(),
@@ -316,6 +336,7 @@ impl BoardView {
         MotionPreference::ensure_loaded(cx);
         view.subscribe_to_app_events(cx);
         view.load_unknown_view_mode(cx);
+        view.load_header_usage(cx);
         // 같은 창에서 보드로 돌아오면 마지막 데이터로 바로 그리고 뒤에서 새로 읽는다(TS route cache)
         match view.remembered_board_snapshot(cx) {
             Some(snapshot) => {
@@ -777,7 +798,59 @@ pub(crate) fn inline_load_error(
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.subscribe_text_fields(window, cx);
+        if let Some(detail) = self.route_content.clone() {
+            let theme = *cx.global::<ThemeTokens>();
+            use crate::routes::AppRoute;
+            use crate::views::settings::page::{WIDE_LAYOUT_MIN_WIDTH, render_category_nav};
+            let category = match self.screen.route.route {
+                AppRoute::ShortcutSettings => Some("keyboard"),
+                AppRoute::AiAccounts => Some("accounts"),
+                AppRoute::PaneLayout => Some("layout"),
+                _ => None,
+            };
+            let content = if let Some(category) = category {
+                let wide = f32::from(window.viewport_size().width) >= WIDE_LAYOUT_MIN_WIDTH;
+                let settings = kanvibe_domain::i18n::Translator::new(self.locale(), "settings");
+                let nav = render_category_nav(
+                    &settings,
+                    category,
+                    &theme,
+                    wide,
+                    |this: &mut Self, id, cx| this.screen.navigator.open_settings_category(id, cx),
+                    cx,
+                );
+                let page = div().size_full().flex();
+                let page = if wide { page } else { page.flex_col() };
+                page.child(nav)
+                    .child(div().flex_1().min_h_0().min_w_0().child(detail))
+                    .into_any_element()
+            } else {
+                detail.into_any_element()
+            };
+            let shell = self.render_shell(content, window, cx);
+            return div()
+                .id("task-window-shell")
+                .relative()
+                .size_full()
+                .child(shell)
+                .children(self.render_board_dialogs(&theme, window, cx))
+                .into_any_element();
+        }
         self.claim_initial_focus(window, cx);
+        if query_value(&self.screen.route.search, "manageProjects") == Some("1") {
+            let remaining = self
+                .screen
+                .route
+                .search
+                .trim_start_matches('?')
+                .split('&')
+                .filter(|pair| pair.split('=').next() != Some("manageProjects"))
+                .collect::<Vec<_>>()
+                .join("&");
+            self.replace_board_search(remaining, cx);
+            self.registry_returns_to_settings = true;
+            self.open_project_registry(window, cx);
+        }
         self.restore_task_kind_session(window, cx);
         self.ensure_board_polls(window, cx);
         let theme = *cx.global::<ThemeTokens>();
@@ -788,6 +861,8 @@ impl Render for BoardView {
         }
         let content: AnyElement = if self.board.is_some() && is_workspace {
             self.render_workspace(window, cx).into_any_element()
+        } else if self.board.is_some() && self.view_mode == BoardViewMode::AgentSessions {
+            self.render_agent_sessions(window, cx).into_any_element()
         } else if self.board.is_some() {
             self.render_kanban(window, cx).into_any_element()
         } else if let Some(reason) = self.load_status.failure_reason.clone() {
@@ -805,14 +880,21 @@ impl Render for BoardView {
             )
             .into_any_element()
         };
-        self.apply_initial_card_focus(window, cx);
+        if self.view_mode == BoardViewMode::Kanban {
+            self.apply_initial_card_focus(window, cx);
+        }
+        let content = if self.board.is_some() {
+            self.render_shell(content, window, cx)
+        } else {
+            content
+        };
         let root = div()
             .id("board-route")
             .key_context(keyboard::BOARD_KEY_CONTEXT)
             .track_focus(&self.board_focus)
             .size_full()
             .child(content);
-        self.register_board_actions(root, cx)
+        self.register_board_actions(root, cx).into_any_element()
     }
 }
 

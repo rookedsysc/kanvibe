@@ -66,7 +66,8 @@ pub struct SettingsView {
     pending_interval_text: bool,
     pane_chat: PaneChatPreference,
     scroll_handle: ScrollHandle,
-    section_positions: page::SectionPositions,
+    category: &'static str,
+    _sync_watch: Subscription,
     _load_task: Option<Task<()>>,
     _requests: Vec<Task<()>>,
     _refresh_subscription: Option<Subscription>,
@@ -74,6 +75,7 @@ pub struct SettingsView {
 
 impl SettingsView {
     pub fn new(screen: ScreenContext, cx: &mut Context<Self>) -> Self {
+        let sync = crate::views::locale_shell::background_sync::background_sync_store(cx);
         let mut view = Self {
             screen,
             is_title_set: false,
@@ -83,7 +85,8 @@ impl SettingsView {
             pending_interval_text: false,
             pane_chat: PaneChatPreference::default(),
             scroll_handle: ScrollHandle::new(),
-            section_positions: page::SectionPositions::default(),
+            category: "general",
+            _sync_watch: cx.observe(&sync, |_, _, cx| cx.notify()),
             _load_task: None,
             _requests: Vec::new(),
             _refresh_subscription: subscribe_to_refresh(
@@ -94,6 +97,13 @@ impl SettingsView {
         };
         view.reload(cx);
         view
+    }
+
+    pub(crate) fn select_category(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        self.category = id;
+        self.scroll_handle
+            .set_offset(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.)));
+        cx.notify();
     }
 
     /// 화면이 그리는 설정 값과 저장 상태. 첫 조회 전에는 `None`

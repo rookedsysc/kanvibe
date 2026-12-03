@@ -332,12 +332,14 @@ fn dock_commands_use_the_dock_item_names_for_each_dock_slot() {
     assert_eq!(
         dock_labels,
         vec![
-            "도크 1 · 작업 정보",
-            "도크 2 · 상태 변경 · Hooks 상태",
-            "도크 3 · AI 채팅",
+            "도크 1 · 개요",
+            "도크 2 · 터미널",
+            "도크 3 · 기록",
             "도크 4 · PR",
-            "도크 5 · 실행중 세션",
-            "도크 6 · VS Code에서 열기",
+            "도크 5 · 변경",
+            "도크 6 · 세션",
+            "도크 7 · Hooks",
+            "도크 8 · 사용량",
         ]
     );
 }

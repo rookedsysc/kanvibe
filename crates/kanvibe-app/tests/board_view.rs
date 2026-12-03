@@ -379,7 +379,7 @@ fn returning_to_the_board_draws_the_last_cards_while_the_data_reloads(cx: &mut T
     assert!(board.has_text("보드 카드"));
     board.add_fault("kanban.getTasksByStatus", FaultMode::Hang, None, None);
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     assert!(board.has_text("보드 카드"));
     assert!(board.has_text("+ 새 작업"));
@@ -528,7 +528,7 @@ fn the_board_reuses_the_view_mode_it_read_instead_of_reading_it_again(cx: &mut T
     let mut board = open_board(cx, "/ko");
     save_app_setting(&database.connection(), "board_view_mode", "kanban").unwrap();
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     let view = board.view.clone();
     assert_eq!(
@@ -680,10 +680,14 @@ fn project_name_is_shown_above_the_title(cx: &mut TestAppContext) {
     let title = board
         .find(TargetQuery::ExactText("물려받는 작업".into()))
         .unwrap();
-    let project = board.find(role_name("button", "kanvibe-demo"));
-    // 프로젝트 이름은 버튼이 아니라 글자라 카드 제목 위쪽에서 찾는다
-    assert!(project.is_none());
-    assert!(f32::from(title.origin.y) > 0.0);
+    let project = board
+        .find(role_name("text", "kanvibe-demo"))
+        .expect("card project");
+    let sidebar = board
+        .find(role_name("button", "kanvibe-demo"))
+        .expect("project filter");
+    assert!(sidebar.origin.x < title.origin.x);
+    assert!(project.origin.y < title.origin.y);
 }
 
 #[gpui::test]
@@ -1130,13 +1134,13 @@ fn task_kind_segment_changes_the_shown_cards(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn task_kind_segment_sits_left_of_the_project_filter_at_the_same_height(cx: &mut TestAppContext) {
+fn task_kind_segment_sits_to_the_right_of_the_project_sidebar(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = seeded_board(cx, false);
     let segment = board.find(role_name("button", "All")).unwrap();
     let project_filter = board
         .find(TargetQuery::ExactText("전체 프로젝트".into()))
         .unwrap();
-    assert!(segment.origin.x < project_filter.origin.x);
+    assert!(segment.origin.x > project_filter.origin.x);
 }
 
 #[gpui::test]
@@ -1478,7 +1482,7 @@ fn picking_a_filter_before_the_saved_filter_arrives_keeps_the_pick(cx: &mut Test
             argument_match: None,
         });
     });
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
     board.cx.update(|window, cx| {
         window.dispatch_action(
             Box::new(kanvibe_app::shortcuts::ToggleNotificationCenter),
@@ -1616,7 +1620,7 @@ fn the_project_filter_survives_leaving_and_returning_to_the_board(cx: &mut TestA
     board.keys("escape");
     assert!(board.current_path().contains("projects="));
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     assert!(board.has_text("로컬 작업") && !board.has_text("원격 작업"));
     assert!(board.current_path().contains("projects="));
@@ -1630,7 +1634,7 @@ fn clearing_the_project_filter_is_not_restored_on_return(cx: &mut TestAppContext
     board.click(role_name("option", "local-app"));
     board.keys("escape");
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     assert!(board.has_text("로컬 작업") && board.has_text("원격 작업"));
     assert!(!board.current_path().contains("projects="));
@@ -5380,9 +5384,14 @@ fn mac_desktop_places_board_controls_in_the_titlebar_row(cx: &mut TestAppContext
         .find(TargetQuery::ExactText("+ 새 작업".into()))
         .unwrap()
         .origin;
-    // 신호등 버튼 자리(pt-10)만큼 아래, 같은 한 줄에 놓인다
-    assert!(f32::from(mac_top.y) >= f32::from(linux_top.y) + 28.0);
-    assert!(f32::from(mac_top.y) < 80.0);
+    assert_eq!(mac_top.y, linux_top.y);
+    assert!(f32::from(mac_top.y) < 42.0);
+    let toggle = role_name("button", "사이드바 열기/닫기");
+    let place = board.find(toggle.clone()).expect("sidebar toggle");
+    assert!(f32::from(place.origin.x) >= 76.0);
+    assert!(f32::from(place.origin.y) < 42.0);
+    board.click(toggle.clone());
+    assert!(board.find(toggle).is_some(), "folded sidebar can reopen");
 }
 
 #[gpui::test]
@@ -5453,13 +5462,13 @@ fn returning_from_the_detail_starts_focus_on_that_task_once(cx: &mut TestAppCont
             cx,
         )
     });
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
     // 포커스된 카드에서 Enter는 그 작업 상세로 간다
     board.keys("enter");
     assert_eq!(board.current_path(), format!("/ko/task/{}", target.id));
     // 한 번 꺼낸 기록은 남지 않는다
     let mut next = open_board(cx, "/ko");
-    next.return_to_board_via("/ko/settings");
+    next.return_to_board_via("/ko/pane-layout");
     next.keys("enter");
     assert_eq!(next.current_path(), "/ko");
 }

@@ -15,9 +15,7 @@ use kanvibe_process::project_search::{FuzzyMatch, fuzzy_match};
 use kanvibe_services::kanban::SearchableTask;
 
 use super::LocaleShell;
-use super::command_palette::{
-    RESULT_LIST_MAX_HEIGHT, dialog_footer, global_dialog_layer, global_dialog_panel,
-};
+use super::command_palette::{dialog_footer, global_dialog_layer, global_dialog_panel};
 use crate::components::{TailwindText, fade};
 use crate::fonts::MONO_FAMILY;
 use crate::qa::targets::{qa_button_layer, qa_text_layer};
@@ -28,8 +26,8 @@ use crate::views::board::services::{BoardViewMode, board_services};
 use crate::views::board::text_field::TextFieldEvent;
 use crate::windows::{TaskNavigationRequest, navigate_to_task_detail};
 
-/// `max-w-2xl`
-const QUICK_SEARCH_WIDTH: f32 = 672.0;
+/// 넓은 창에서 검색 대화상자가 차지하는 폭.
+const QUICK_SEARCH_WIDTH: f32 = 470.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SearchField {
@@ -376,40 +374,56 @@ impl LocaleShell {
     ) -> Option<AnyElement> {
         let state = self.quick_search.clone()?;
         let labels = Translator::new(self.locale, "taskSearch");
+        let close_label = Translator::new(self.locale, "common").translate("close");
         let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px(px(17.))
+            .h(px(68.))
             .border_b_1()
             .border_color(theme.border.default)
-            .px(spacing(4.0))
-            .py(spacing(3.0))
             .child(
                 div()
                     .relative()
-                    .text_scale(text_scale::SM)
+                    .text_size(px(16.))
                     .css_weight(600)
-                    .text_color(theme.text.primary)
                     .child(labels.translate("title"))
                     .child(qa_text_layer("heading", &labels.translate("title"))),
             )
             .child(
                 div()
-                    .mt(spacing(3.0))
-                    .w_full()
-                    .rounded(radius::MD)
-                    .border_1()
-                    .border_color(theme.brand.primary)
-                    .bg(theme.background.page)
-                    .px(spacing(3.0))
-                    .py(spacing(2.0))
-                    .text_scale(text_scale::SM)
-                    .child(self.quick_search_field.clone()),
+                    .id("quick-search-close")
+                    .relative()
+                    .cursor_pointer()
+                    .p(px(8.))
+                    .child("×")
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.close_quick_search(window, cx)),
+                    )
+                    .child(qa_button_layer(&close_label, "")),
             );
+        let input = div()
+            .mx(px(18.))
+            .my(px(14.))
+            .rounded(radius::MD)
+            .border_1()
+            .border_color(theme.brand.primary)
+            .px(px(12.))
+            .py(px(8.))
+            .child(self.quick_search_field.clone());
         let body = self.render_quick_search_body(theme, &state, cx);
         let panel = global_dialog_panel(theme, QUICK_SEARCH_WIDTH)
             .child(header)
+            .child(input)
             .child(
                 div()
                     .id("quick-search-results")
-                    .max_h(px(RESULT_LIST_MAX_HEIGHT))
+                    .max_h(
+                        (window.viewport_size().height * 0.85 - px(186.))
+                            .min(px(460.))
+                            .max(px(48.)),
+                    )
                     .overflow_y_scroll()
                     .track_scroll(&self.quick_search_scroll)
                     .children(body),
@@ -418,8 +432,9 @@ impl LocaleShell {
         let close = cx.listener(|this, _, window, cx| this.close_quick_search(window, cx));
         Some(global_dialog_layer(
             theme,
-            self.overlay_viewport(window, cx),
+            window.viewport_size(),
             "quick-search-backdrop",
+            true,
             close,
             panel,
         ))

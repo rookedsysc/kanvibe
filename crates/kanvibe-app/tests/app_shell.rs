@@ -263,6 +263,35 @@ fn mod_w_on_task_detail_leaves_the_window_open(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn settings_returns_the_same_task_screen_after_visiting_a_category(cx: &mut TestAppContext) {
+    init_app(cx, None);
+    let window = open_app_window(cx, "/ko/task/task-1");
+    window
+        .update(cx, |root, _, cx| {
+            let original = root.screen().entity_id();
+            root.navigate("/settings", cx);
+            let settings = root.screen().entity_id();
+            root.navigate("/settings/shortcuts", cx);
+            root.go_back(cx);
+            assert_eq!(root.screen().entity_id(), settings);
+            root.leave_settings(cx);
+            assert_eq!(root.current_path(), "/ko/task/task-1");
+            assert_eq!(root.screen().entity_id(), original);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn settings_opened_from_a_deep_link_returns_to_the_localized_board(cx: &mut TestAppContext) {
+    init_app(cx, None);
+    let window = open_app_window(cx, "/ko/settings");
+    window
+        .update(cx, |root, _, cx| root.leave_settings(cx))
+        .unwrap();
+    assert_eq!(current_path(window, cx), "/ko");
+}
+
+#[gpui::test]
 fn linux_ctrl_brackets_move_back_and_forward(cx: &mut TestAppContext) {
     init_app(cx, None);
     let window = open_app_window(cx, "/ko");
@@ -390,6 +419,48 @@ fn locale_shell_state<T>(
             read(app_window.locale_shell().read(cx), cx)
         })
         .unwrap()
+}
+
+#[gpui::test]
+fn list_search_restores_the_same_board_and_focus(cx: &mut TestAppContext) {
+    let data_dir = tempfile::tempdir().unwrap();
+    let database = kanvibe_app::services::AppServices::open_database(data_dir.path()).unwrap();
+    kanvibe_db::repositories::app_settings::save_app_setting(
+        &database.connection(),
+        "board_view_mode",
+        "workspace",
+    )
+    .unwrap();
+    drop(database);
+    init_app(cx, Some(data_dir.path().to_owned()));
+    let window = open_app_window(cx, "/ko");
+    let board = window
+        .read_with(cx, |app, _| {
+            app.screen().clone().downcast::<BoardView>().unwrap()
+        })
+        .unwrap();
+    let before = window
+        .update(cx, |_, win, cx| win.focused(cx))
+        .unwrap()
+        .expect("board focus");
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.dispatch_action(kanvibe_app::shortcuts::OpenTaskSearch);
+    visual.run_until_parked();
+    assert!(locale_shell_state(window, cx, |shell, _| shell.is_quick_search_open()));
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_keystrokes("escape");
+    visual.run_until_parked();
+    assert!(!locale_shell_state(window, cx, |shell, _| shell.is_quick_search_open()));
+    window
+        .update(cx, |app, win, cx| {
+            assert_eq!(app.screen().entity_id(), board.entity_id());
+            assert_eq!(
+                board.read(cx).view_mode(),
+                kanvibe_app::views::board::BoardViewMode::Workspace
+            );
+            assert_eq!(win.focused(cx), Some(before));
+        })
+        .unwrap();
 }
 
 // TS `LocaleShell`은 모든 경로에 커맨드 팔레트·빠른 검색을 둔다
