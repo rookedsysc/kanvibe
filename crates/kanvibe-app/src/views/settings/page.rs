@@ -23,7 +23,7 @@ use crate::views::settings::text_field::themed_text_field;
 use crate::views::settings::{LoadedSettings, SettingsView};
 
 /// Tailwind `lg` 경계. 이보다 좁으면 nav가 위쪽 가로 줄이 된다
-pub(crate) const WIDE_LAYOUT_MIN_WIDTH: f32 = 762.0;
+pub(crate) const WIDE_LAYOUT_MIN_WIDTH: f32 = 761.0;
 /// Tailwind `sm` 경계. 이보다 좁으면 본문 여백이 줄어든다
 const SMALL_LAYOUT_MIN_WIDTH: f32 = 640.0;
 /// `lg:grid-cols-[240px_minmax(0,1fr)]`
@@ -35,13 +35,9 @@ const PANE_CHAT_ROW_MIN_HEIGHT: f32 = 44.0;
 /// 갱신 실패 배너 최대 폭(`w-[min(32rem,calc(100%-2rem))]`)
 const BANNER_MAX_WIDTH: f32 = 512.0;
 
-/// nav 위쪽 여백. macOS 데스크톱은 신호등 버튼 아래로 Board 링크를 내린다(`pt-16`), 그 밖은 `pt-4 lg:pt-6`
-pub fn aside_top_padding(is_mac: bool, is_wide: bool) -> gpui_kit::Pixels {
-    match (is_mac, is_wide) {
-        (true, _) => spacing(16.0),
-        (false, true) => spacing(6.0),
-        (false, false) => spacing(4.0),
-    }
+/// 공통 제목 표시줄 다음에 시작하는 설정 범주의 위 여백.
+pub fn aside_top_padding(is_wide: bool) -> gpui_kit::Pixels {
+    px(if is_wide { 10. } else { 1. })
 }
 
 const SECTION_NAV: [(&str, &str); 9] = [
@@ -233,8 +229,8 @@ pub(crate) fn render_category_nav<V: 'static>(
         .flex_none()
         .bg(fade(theme.background.surface, 0.8))
         .border_color(theme.border.default)
-        .px(spacing(4.0));
-    let top_padding = aside_top_padding(cfg!(target_os = "macos"), is_wide);
+        .px(px(if is_wide { 12. } else { 8. }));
+    let top_padding = aside_top_padding(is_wide);
     let aside = if is_wide {
         aside
             .w(px(ASIDE_WIDTH))
@@ -244,7 +240,7 @@ pub(crate) fn render_category_nav<V: 'static>(
             .pb(spacing(6.0))
     } else {
         // 좁은 창의 가로 nav 줄은 Chromium에서 1px 더 높다(overflow-x 스크롤 상자)
-        aside.w_full().border_b_1().pt(top_padding).pb(px(17.0))
+        aside.w_full().border_b_1().pt(top_padding).pb(px(1.))
     };
     let mut buttons = Vec::new();
     for (section_id, label_key) in SECTION_NAV {
@@ -262,7 +258,7 @@ pub(crate) fn render_category_nav<V: 'static>(
     let nav = div()
         .id("settings-categories")
         .flex()
-        .gap(spacing(1.0))
+        .gap(px(if is_wide { 2. } else { 3. }))
         .text_scale(text_scale::SM);
     let nav = if is_wide {
         nav.flex_col()
@@ -311,6 +307,18 @@ fn render_nav_button(
     label: String,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> impl IntoElement {
+    use gpui_kit::assets::IconName;
+    let icon = match section_id {
+        "notifications" => IconName::Bell,
+        "background-sync" => IconName::RefreshCw,
+        "mobile" => IconName::Smartphone,
+        "accounts" => IconName::Users,
+        "keyboard" => IconName::Keyboard,
+        "layout" => IconName::PanelsTopLeft,
+        "commands" => IconName::SquareTerminal,
+        "connections" => IconName::Monitor,
+        _ => IconName::Settings,
+    };
     let (hover_background, hover_text) = (theme.background.page, theme.text.primary);
     let button = pressable(
         keyed_id("settings-nav", section_id),
@@ -321,9 +329,23 @@ fn render_nav_button(
     .flex_none()
     .rounded(radius::MD)
     .px(spacing(3.0))
-    .py(spacing(2.0))
+    .min_h(px(38.))
+    .flex()
+    .items_center()
+    .gap(px(9.))
     .text_color(theme.text.secondary)
     .hover(move |style| style.bg(hover_background).text_color(hover_text))
+    .child(
+        gpui_kit::svg()
+            .path(icon.path())
+            .size(px(16.))
+            .flex_none()
+            .text_color(if selected == section_id {
+                theme.brand.primary
+            } else {
+                theme.text.secondary
+            }),
+    )
     .child(fractional_width_label(label));
     let button = if selected == section_id {
         button
@@ -344,11 +366,11 @@ fn render_content(
     cx: &mut Context<SettingsView>,
 ) -> Div {
     let is_small = window_width < SMALL_LAYOUT_MIN_WIDTH;
-    let content = div().flex().flex_col().min_w_0().max_w(px(880.));
+    let content = div().flex().flex_col().min_w_0().max_w(px(980.));
     let content = if is_small {
-        content.px(px(14.)).py(px(12.))
+        content.px(px(14.)).pt(px(10.)).pb(px(50.))
     } else {
-        content.px(px(30.)).py(px(16.))
+        content.px(px(30.)).pt(px(14.)).pb(px(50.))
     };
     let settings = view.translator("settings");
     let body = match view.category {
