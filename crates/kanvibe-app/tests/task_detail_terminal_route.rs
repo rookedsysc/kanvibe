@@ -590,15 +590,15 @@ fn a_missing_task_does_not_mark_notifications(cx: &mut TestAppContext) {
 // ───────────── dock: PR·VS Code·단축키 ─────────────
 
 #[gpui::test]
-fn a_task_with_a_pr_url_shows_a_pr_link_in_the_dock(cx: &mut TestAppContext) {
+fn a_task_with_a_pr_url_opens_its_pr_tab(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let database = init_app(cx, dir.path().to_path_buf());
     let stored = task(&database, "task title", |new_task| {
         new_task.pr_url = Some("https://github.com/kanvibe/kanvibe/pull/236".into());
     });
     let mut detail = open_detail(cx, &stored.id);
-    assert!(detail.has("link", "PR"));
-    assert!(!detail.has("button", "PR"));
+    detail.click("button", "PR");
+    assert!(detail.has("link", "https://github.com/kanvibe/kanvibe/pull/236"));
 }
 
 #[gpui::test]
@@ -622,11 +622,12 @@ fn dock_slot_four_opens_the_pr_in_the_browser(cx: &mut TestAppContext) {
     });
     let mut detail = open_detail(cx, &stored.id);
     detail.keys("ctrl-4");
+    detail.click("link", pr_url);
     assert_eq!(detail.cx.opened_url().as_deref(), Some(pr_url));
 }
 
 #[gpui::test]
-fn a_task_without_a_pr_keeps_slot_four_and_looks_it_up_again(cx: &mut TestAppContext) {
+fn a_task_without_a_pr_can_retry_the_lookup_in_overview(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let database = init_app(cx, dir.path().to_path_buf());
     use_real_prompts_and_focus(cx);
@@ -634,8 +635,9 @@ fn a_task_without_a_pr_keeps_slot_four_and_looks_it_up_again(cx: &mut TestAppCon
         new_task.branch_name = Some("feat/detail-shortcut".into());
     });
     let mut detail = open_detail(cx, &stored.id);
-    assert!(detail.has("button", "PR"));
-    detail.keys("ctrl-4");
+    assert!(!detail.has("button", "PR"));
+    detail.keys("ctrl-1");
+    detail.click("button", "PR 찾기");
     assert_eq!(
         detail.pending_prompt().as_deref(),
         Some("이 브랜치에 연결된 PR을 찾지 못했습니다.")
@@ -660,7 +662,8 @@ fn a_failed_pr_lookup_is_reported_as_a_lookup_failure(cx: &mut TestAppContext) {
     );
     add_fault(cx, result("kanban.fetchAndSavePrUrl", Value::Null));
     let mut detail = open_detail(cx, &stored.id);
-    detail.keys("ctrl-4");
+    detail.keys("ctrl-1");
+    detail.click("button", "PR 찾기");
     let message = detail.pending_prompt().unwrap_or_default();
     assert!(
         message.starts_with("PR을 조회하지 못했습니다:"),
@@ -674,16 +677,27 @@ fn pressing_pr_again_while_looking_up_starts_no_second_lookup(cx: &mut TestAppCo
     let dir = tempfile::tempdir().unwrap();
     let database = init_app(cx, dir.path().to_path_buf());
     use_real_prompts_and_focus(cx);
-    let stored = task(&database, "task title", |_| {});
+    let stored = task(&database, "task title", |task| {
+        task.branch_name = Some("feat/lookup".into())
+    });
     clear_fault(cx, "kanban.fetchAndSavePrUrl");
+    // Opening a task performs an independent automatic lookup before the two clicks.
     add_fault(
         cx,
-        after(1, failure("kanban.fetchAndSavePrUrl", "second lookup")),
+        matching(
+            "isAutomatic",
+            result("kanban.fetchAndSavePrUrl", Value::Null),
+        ),
+    );
+    add_fault(
+        cx,
+        after(2, failure("kanban.fetchAndSavePrUrl", "second lookup")),
     );
     add_fault(cx, delay("kanban.fetchAndSavePrUrl", 1_000));
     let mut detail = open_detail(cx, &stored.id);
-    detail.keys("ctrl-4");
-    detail.keys("ctrl-4");
+    detail.keys("ctrl-1");
+    detail.click("button", "PR 찾기");
+    detail.click("button", "PR 찾기");
     assert_eq!(detail.pending_prompt(), None);
     detail.advance(Duration::from_millis(1_000));
     assert_eq!(
@@ -731,8 +745,8 @@ fn declining_the_remote_gh_install_stops_the_pr_lookup(cx: &mut TestAppContext) 
     let mut detail = open_detail(cx, &stored.id);
     assert!(detail.pending_prompt().unwrap_or_default().contains("gh"));
     detail.answer_prompt("Cancel");
-    assert!(!detail.has("link", "PR"));
-    assert!(detail.has("button", "PR"));
+    assert!(!detail.has("button", "PR"));
+    assert!(!detail.has("button", "PR"));
 }
 
 #[gpui::test]
@@ -744,7 +758,7 @@ fn a_ready_remote_gh_continues_the_pr_lookup(cx: &mut TestAppContext) {
     add_fault(cx, result(GH_INSTALL, gh_status(true)));
     let mut detail = open_detail(cx, &stored.id);
     detail.answer_prompt("OK");
-    assert!(detail.has("link", "PR"));
+    assert!(detail.has("button", "PR"));
 }
 
 #[gpui::test]
@@ -755,7 +769,7 @@ fn a_local_task_looks_up_the_pr_without_asking(cx: &mut TestAppContext) {
     add_fault(cx, failure(GH_STATUS, "gh status was read"));
     let mut detail = open_detail(cx, &stored.id);
     assert_eq!(detail.pending_prompt(), None);
-    assert!(detail.has("link", "PR"));
+    assert!(detail.has("button", "PR"));
 }
 
 #[gpui::test]
@@ -767,7 +781,7 @@ fn an_installed_remote_gh_passes_without_a_prompt(cx: &mut TestAppContext) {
     add_fault(cx, failure(GH_INSTALL, "gh was installed"));
     let mut detail = open_detail(cx, &stored.id);
     assert_eq!(detail.pending_prompt(), None);
-    assert!(detail.has("link", "PR"));
+    assert!(detail.has("button", "PR"));
 }
 
 #[gpui::test]
@@ -780,14 +794,15 @@ fn cancelling_the_gh_install_prompt_installs_nothing(cx: &mut TestAppContext) {
     let mut detail = open_detail(cx, &stored.id);
     detail.answer_prompt("Cancel");
     // 직접 누른 조회는 실패를 알림으로 보인다. 설치가 돌았다면 조회 실패 알림이, 아니면 PR 없음 알림이 뜬다
-    detail.keys("ctrl-4");
+    detail.keys("ctrl-1");
+    detail.click("button", "PR 찾기");
     assert!(detail.pending_prompt().unwrap_or_default().contains("gh"));
     detail.answer_prompt("Cancel");
     assert_eq!(
         detail.pending_prompt().as_deref(),
         Some("이 브랜치에 연결된 PR을 찾지 못했습니다.")
     );
-    assert!(!detail.has("link", "PR"));
+    assert!(!detail.has("button", "PR"));
 }
 
 #[gpui::test]
@@ -803,11 +818,11 @@ fn confirming_the_gh_install_installs_on_that_host_then_passes(cx: &mut TestAppC
     add_fault(cx, failure(GH_INSTALL, "installed on another host"));
     let mut detail = open_detail(cx, &stored.id);
     detail.answer_prompt("OK");
-    assert!(detail.has("link", "PR"));
+    assert!(detail.has("button", "PR"));
 }
 
 #[gpui::test]
-fn dock_slot_six_opens_the_task_folder_in_vs_code(cx: &mut TestAppContext) {
+fn the_overview_editor_action_opens_the_task_folder_in_vs_code(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let database = init_app(cx, dir.path().to_path_buf());
     use_real_prompts_and_focus(cx);
@@ -821,7 +836,8 @@ fn dock_slot_six_opens_the_task_folder_in_vs_code(cx: &mut TestAppContext) {
     );
     add_fault(cx, failure("editor.openTaskInVsCode", "another task"));
     let mut detail = open_detail(cx, &stored.id);
-    detail.keys("ctrl-6");
+    detail.keys("ctrl-1");
+    detail.click("button", "VS Code에서 열기");
     assert_eq!(detail.pending_prompt(), None);
 }
 
@@ -833,7 +849,8 @@ fn a_thrown_vs_code_request_shows_the_failure_alert(cx: &mut TestAppContext) {
     let stored = task(&database, "task title", |_| {});
     add_fault(cx, failure("editor.openTaskInVsCode", "db down"));
     let mut detail = open_detail(cx, &stored.id);
-    detail.keys("ctrl-6");
+    detail.keys("ctrl-1");
+    detail.click("button", "VS Code에서 열기");
     assert_eq!(
         detail.pending_prompt().as_deref(),
         Some("VS Code를 열지 못했습니다. `code` 명령을 PATH에서 찾을 수 있는지 확인하세요.")
@@ -884,9 +901,9 @@ fn the_pr_is_looked_up_automatically_on_load_and_on_refresh(cx: &mut TestAppCont
     );
     add_fault(cx, failure("kanban.fetchAndSavePrUrl", "manual lookup"));
     let mut detail = open_detail(cx, &stored.id);
-    assert!(detail.has("link", "PR"));
+    assert!(detail.has("button", "PR"));
     refresh(&mut detail);
-    assert!(detail.has("link", "PR"));
+    assert!(detail.has("button", "PR"));
 }
 
 #[gpui::test]
@@ -913,21 +930,14 @@ fn the_dock_rail_has_no_notification_button(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn pressing_the_terminal_closes_an_open_drawer(cx: &mut TestAppContext) {
+fn selecting_terminal_returns_from_overview(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let database = init_app(cx, dir.path().to_path_buf());
     let stored = task(&database, "task title", |_| {});
     let mut detail = open_detail(cx, &stored.id);
     detail.keys("ctrl-1");
     assert!(detail.has("heading", INFO_PANEL));
-    let terminal_point = detail.cx.update(|window, _| {
-        let size = window.viewport_size();
-        gpui_kit::point(size.width - gpui_kit::px(100.0), size.height / 2.0)
-    });
-    detail
-        .cx
-        .simulate_click(terminal_point, Modifiers::default());
-    detail.draw();
+    detail.click("button", "터미널");
     assert!(!detail.has("heading", INFO_PANEL));
 }
 
@@ -1078,7 +1088,7 @@ fn a_slow_diff_does_not_hold_the_task_screen_or_terminal_input(cx: &mut TestAppC
 
     detail.keys("ctrl-1");
     assert!(detail.has("heading", INFO_PANEL));
-    assert!(detail.has_containing("group", "slow diff task"));
+    assert!(detail.has("heading", "slow diff task"));
     detail.click("button", "닫기");
     assert!(!detail.has("heading", INFO_PANEL));
     assert!(!detail.has("status", CONNECTING));

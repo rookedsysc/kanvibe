@@ -123,7 +123,7 @@ fn baselines_databases_created_by_the_legacy_bootstrap() {
         ]
     );
     let names = migration_names(&connection);
-    assert_eq!(names.len(), 17);
+    assert_eq!(names.len(), 18);
     assert_eq!(names[0], "InitialSchema1770854400000");
 }
 
@@ -211,7 +211,7 @@ fn backfills_older_legacy_columns_before_baselining() {
         )
         .unwrap();
     assert_eq!(empty_columns, [None, None, None, None]);
-    assert_eq!(migration_names(&connection).len(), 17);
+    assert_eq!(migration_names(&connection).len(), 18);
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn runs_all_migrations_for_a_fresh_database_file() {
             .iter()
             .any(|name| name == "UQ_kanban_tasks_branch_name")
     );
-    assert_eq!(migration_names(&connection).len(), 17);
+    assert_eq!(migration_names(&connection).len(), 18);
 
     connection
         .execute_batch(
@@ -510,5 +510,5 @@ fn reopening_a_migrated_database_runs_nothing_again() {
         super::run_pending_migrations(&connection).unwrap(),
         Vec::<&str>::new()
     );
-    assert_eq!(migration_names(&connection).len(), 17);
+    assert_eq!(migration_names(&connection).len(), 18);
 }
