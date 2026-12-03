@@ -1,6 +1,6 @@
 {
   "referenceCommit": "c98e4409a62723b02b44fd3384457685193d6339",
-  "sourceCommit": "9de235dc",
+  "sourceCommit": "bcc7aa59b2ed",
   "mobile": {
     "renderer": "Flutter test engine, Noto Sans CJK and DejaVu Sans Mono",
     "size": [
@@ -38,5 +38,9 @@
     "activity",
     "child"
   ],
-  "overlay": "1:1 alignment, 50% of each RGB image"
+  "overlay": "1:1 alignment, 50% of each RGB image",
+  "visualInspection": {
+    "cameraGrid": "20 logical px spacing at default zoom, min 7px, follows pan and zoom",
+    "paneAction": "header provider mark, state badge and trailing open glyph; child disclosure remains a separate target"
+  }
 }
