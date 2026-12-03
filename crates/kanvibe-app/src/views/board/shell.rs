@@ -141,6 +141,9 @@ impl BoardView {
             theme.background.surface
         };
         let shell = Translator::new(self.locale(), "board.shell");
+        let wide_list = matches!(self.screen.route.route, crate::routes::AppRoute::Board)
+            && self.view_mode == BoardViewMode::Workspace
+            && window.viewport_size().width >= px(super::workspace::LIST_SPLIT_WIDTH);
         let selected =
             if let crate::routes::AppRoute::TaskDetail { task_id } = &self.screen.route.route {
                 Some(task_id.clone())
@@ -157,9 +160,37 @@ impl BoardView {
         let context_icon = task.and_then(|task| {
             let id = task.project_id.as_ref()?;
             let display = self.board.as_ref()?.catalog.displays.get(id)?;
-            Some(super::task_card::project_marker(display, 16.))
+            Some(if wide_list {
+                div()
+                    .min_w_0()
+                    .max_w(px(185.))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .pl(px(4.))
+                    .pr(px(6.))
+                    .py(px(2.))
+                    .border_1()
+                    .border_color(theme.border.default)
+                    .rounded(px(5.))
+                    .bg(if dark {
+                        gpui_kit::rgb(0x1b1c20)
+                    } else {
+                        theme.background.surface
+                    })
+                    .text_size(px(11.))
+                    .line_height(px(16.))
+                    .child(super::task_card::project_marker(display, 14.))
+                    .child(div().min_w_0().truncate().child(display.name.clone()))
+                    .into_any_element()
+            } else {
+                super::task_card::project_marker(display, 16.)
+            })
         });
         let context_label = task.map(|task| {
+            if wide_list {
+                return task.title.clone();
+            }
             let project = task
                 .project_id
                 .as_ref()
@@ -361,6 +392,15 @@ impl BoardView {
         if !cfg!(target_os = "macos") {
             header = header.pr(crate::views::window_controls::WINDOW_CONTROLS_WIDTH + px(8.));
         }
+        let mut mode_label = div().flex().items_center();
+        if wide_list {
+            mode_label = mode_label.pl(px(8.)).gap(px(7.)).child(
+                svg()
+                    .path("icons/list.svg")
+                    .size(px(14.))
+                    .text_color(theme.text.muted),
+            );
+        }
         let header = header
             .child(
                 div()
@@ -368,45 +408,39 @@ impl BoardView {
                     .min_w_0()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .child(shell.translate(self.view_mode.setting_value()))
-                    .children(
-                        (matches!(self.screen.route.route, crate::routes::AppRoute::Board)
-                            && self.view_mode == BoardViewMode::Workspace
-                            && window.viewport_size().width
-                                >= px(super::workspace::LIST_SPLIT_WIDTH))
-                        .then(|| {
-                            let action = shell.translate(if self.workspace.rail_folded {
-                                "showList"
-                            } else {
-                                "hideList"
-                            });
-                            div()
-                                .id("workspace-rail-toggle")
-                                .relative()
-                                .cursor_pointer()
-                                .size(px(24.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(
-                                    svg()
-                                        .path(if self.workspace.rail_folded {
-                                            "icons/panel-left-open.svg"
-                                        } else {
-                                            "icons/panel-left-close.svg"
-                                        })
-                                        .size(px(14.))
-                                        .text_color(theme.text.secondary),
-                                )
-                                .child(qa_button_layer(&shell.translate("listRail"), &action))
-                                .tooltip(crate::components::tooltip::text_tooltip(action))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.workspace.rail_folded = !this.workspace.rail_folded;
-                                    cx.notify();
-                                }))
-                        }),
-                    )
+                    .gap(px(if wide_list { 12. } else { 8. }))
+                    .child(mode_label.child(shell.translate(self.view_mode.setting_value())))
+                    .children(wide_list.then(|| {
+                        let action = shell.translate(if self.workspace.rail_folded {
+                            "showList"
+                        } else {
+                            "hideList"
+                        });
+                        div()
+                            .id("workspace-rail-toggle")
+                            .relative()
+                            .cursor_pointer()
+                            .size(px(28.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                svg()
+                                    .path(if self.workspace.rail_folded {
+                                        "icons/panel-left-open.svg"
+                                    } else {
+                                        "icons/panel-left-close.svg"
+                                    })
+                                    .size(px(14.))
+                                    .text_color(theme.text.secondary),
+                            )
+                            .child(qa_button_layer(&shell.translate("listRail"), &action))
+                            .tooltip(crate::components::tooltip::text_tooltip(action))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.workspace.rail_folded = !this.workspace.rail_folded;
+                                cx.notify();
+                            }))
+                    }))
                     .children(context_icon)
                     .children(context_label.map(|text| {
                         div()
