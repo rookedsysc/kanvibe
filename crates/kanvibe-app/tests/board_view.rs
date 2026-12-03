@@ -2403,7 +2403,8 @@ fn registry_editor_is_centered_and_escape_returns_to_the_registry(cx: &mut TestA
     board.click(role_name("button", "편집"));
     let dialog = board.find(role_name("dialog", "프로젝트 편집")).unwrap();
     let viewport = board.cx.update(|window, _| window.viewport_size());
-    assert_eq!(dialog.size.width, gpui_kit::px(470.));
+    // The semantic layer covers the panel inside its one-pixel border.
+    assert!((dialog.size.width - gpui_kit::px(470.)).abs() <= gpui_kit::px(2.));
     assert!(
         (dialog.origin.x + dialog.size.width / 2. - viewport.width / 2.).abs() <= gpui_kit::px(1.)
     );
