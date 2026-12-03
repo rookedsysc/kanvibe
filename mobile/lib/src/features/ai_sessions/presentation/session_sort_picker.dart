@@ -50,35 +50,55 @@ class SessionSortController extends AsyncNotifier<List<SessionSortKey>> {
 }
 
 class SessionSortPicker extends ConsumerWidget {
-  const SessionSortPicker({super.key});
+  const SessionSortPicker({this.showLabel = false, super.key});
+  final bool showLabel;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final keys = ref.watch(sessionSortProvider);
+    final onPressed = keys.isLoading
+        ? null
+        : () => showModalBottomSheet<void>(
+            context: context,
+            useSafeArea: true,
+            isScrollControlled: true,
+            builder: (_) => OrderedSortEditor<SessionSortField>(
+              title: context.tr('세션 정렬'),
+              fields: SessionSortField.values,
+              initial: keys.value ?? const [],
+              defaultDescending: (field) =>
+                  field == SessionSortField.lastActivityAt,
+              label: (field) => context.tr(switch (field) {
+                SessionSortField.lastActivityAt => '최근 활동',
+                SessionSortField.title => '작업 이름',
+                SessionSortField.project => '프로젝트',
+                SessionSortField.agent => '에이전트',
+                SessionSortField.status => '세션 상태',
+              }),
+              save: ref.read(sessionSortProvider.notifier).save,
+            ),
+          );
+    if (showLabel) {
+      return Tooltip(
+        message: context.tr('세션 정렬'),
+        child: OutlinedButton.icon(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            minimumSize: const Size(0, 32),
+            visualDensity: VisualDensity.compact,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(5),
+            ),
+          ),
+          icon: const Icon(Icons.sort, size: 15),
+          label: Text(context.tr('정렬')),
+        ),
+      );
+    }
     return IconButton(
       tooltip: context.tr('세션 정렬'),
       icon: const Icon(Icons.sort),
-      onPressed: keys.isLoading
-          ? null
-          : () => showModalBottomSheet<void>(
-              context: context,
-              useSafeArea: true,
-              isScrollControlled: true,
-              builder: (_) => OrderedSortEditor<SessionSortField>(
-                title: context.tr('세션 정렬'),
-                fields: SessionSortField.values,
-                initial: keys.value ?? const [],
-                defaultDescending: (field) =>
-                    field == SessionSortField.lastActivityAt,
-                label: (field) => context.tr(switch (field) {
-                  SessionSortField.lastActivityAt => '최근 활동',
-                  SessionSortField.title => '작업 이름',
-                  SessionSortField.project => '프로젝트',
-                  SessionSortField.agent => '에이전트',
-                  SessionSortField.status => '세션 상태',
-                }),
-                save: ref.read(sessionSortProvider.notifier).save,
-              ),
-            ),
+      onPressed: onPressed,
     );
   }
 }

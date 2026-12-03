@@ -22,6 +22,7 @@ import 'session_sort_picker.dart';
 import 'widgets/ai_polling.dart';
 import 'widgets/graph_transcript_preview.dart';
 import 'widgets/session_grid.dart';
+import 'widgets/session_graph_chrome.dart';
 
 typedef OpenSessionPane = void Function(
   BoardTask task,
@@ -90,6 +91,7 @@ class _GraphNode {
 
 class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
   final _camera = TransformationController();
+  bool _initialCameraSet = false;
   PaneChatAgentActivity? _filter;
   Size _view = Size.zero;
   Size _extent = Size.zero;
@@ -244,7 +246,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
       matching(_filter),
       ref.watch(sessionSortProvider).value ?? const [],
     );
-    return AiPolling(
+    final content = AiPolling(
       interval: const Duration(seconds: 5),
       onRefresh: () {
         if (!ref.read(sessionGraphProvider).isLoading) {
@@ -266,22 +268,16 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                         (PaneChatAgentActivity.working, '실행 중'),
                         (PaneChatAgentActivity.idle, '대기 중'),
                       ])
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 3),
-                          child: ChoiceChip(
-                            visualDensity: VisualDensity.compact,
-                            showCheckmark: false,
-                            label: Text(
+                        GraphFilterButton(
+                          label:
                               '${context.tr(label)} ${matching(state).length}',
-                            ),
-                            selected: _filter == state,
-                            onSelected: (_) => setState(() => _filter = state),
-                          ),
+                          selected: _filter == state,
+                          onPressed: () => setState(() => _filter = state),
                         ),
                     ],
                   ),
                 ),
-                const SessionSortPicker(),
+                const SessionSortPicker(showLabel: true),
               ],
             ),
           ),
@@ -365,9 +361,28 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                         return math.max(y + height, bottom - 10);
                       }
 
-                      var y = 12.0;
+                      var y = 40.5;
                       for (final root in roots) {
                         y = layout(root, 12, y, 0) + 18;
+                      }
+                      if (!_initialCameraSet) {
+                        _initialCameraSet = true;
+                        if (constraints.maxWidth <= 640) {
+                          final firstPane = nodes
+                              .where((node) => node.pane != null)
+                              .firstOrNull;
+                          if (firstPane != null) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted && _camera.value.isIdentity()) {
+                                _camera.value = Matrix4.translationValues(
+                                  12 - firstPane.box.left,
+                                  0,
+                                  0,
+                                );
+                              }
+                            });
+                          }
+                        }
                       }
                       _view = constraints.biggest;
                       _extent = Size(extent.dx + 12, extent.dy + 12);
@@ -401,6 +416,14 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                       seen,
                                       Theme.of(context).dividerColor,
                                     ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: 12,
+                                  top: 14,
+                                  child: GraphColumnLabels(
+                                    widths: widths,
+                                    gap: gap,
                                   ),
                                 ),
                                 for (final node in nodes)
@@ -556,6 +579,15 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    context.tr('드래그로 이동'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ),
                 IconButton(
                   tooltip: context.tr('축소'),
                   icon: const Icon(Icons.remove, size: 18),
@@ -583,6 +615,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
         ],
       ),
     );
+    return Theme(data: sessionGraphTheme(Theme.of(context)), child: content);
   }
 }
 
@@ -777,7 +810,7 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
     final screen = fullScreen.substring(math.max(0, fullScreen.length - 1024));
     final messages = verified?.transcript.messages.take(3).toList().reversed;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -904,40 +937,61 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
               ],
             ),
           ),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${binding.windowId} · ${binding.paneId}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
-              ),
-              if (widget.childrenCount > 0)
-                InkWell(
+          Text(
+            [
+              if (binding.task.sessionType case final type?
+                  when type.isNotEmpty)
+                type,
+              binding.windowName ?? binding.windowId,
+              binding.paneId,
+            ].join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
+          if (verified?.transcript.messages.firstOrNull?.timestamp?.toLocal()
+              case final time?)
+            Text(
+              '${MaterialLocalizations.of(context).formatShortDate(time)}  ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(time))}',
+              style: Theme.of(context).textTheme.labelSmall,
+            ),
+          if (widget.childrenCount > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 6),
+              child: Material(
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(4),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(4),
                   onTap: widget.onToggle,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 5,
+                      horizontal: 7,
+                      vertical: 4,
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        const Icon(Icons.account_tree_outlined, size: 13),
+                        const SizedBox(width: 3),
+                        Text(
+                          context.tr('하위 세션 {count}개', {
+                            'count': widget.childrenCount,
+                          }),
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
                         Icon(
                           widget.collapsed
                               ? Icons.chevron_right
                               : Icons.expand_more,
                           size: 14,
                         ),
-                        Text('${widget.childrenCount}'),
                       ],
                     ),
                   ),
                 ),
-            ],
-          ),
+              ),
+            ),
         ],
       ),
     );
