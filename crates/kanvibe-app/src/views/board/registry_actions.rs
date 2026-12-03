@@ -10,7 +10,6 @@ use super::folder_search::FolderSearch;
 use super::text_field::TextFieldEvent;
 use crate::app_events::{RefreshScope, trigger_refresh};
 use crate::components::toast::ToastKind;
-use crate::qa::prompts::confirm_action;
 
 /// 스캔 결과 뒤에 보이는 한 줄 안내
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,12 +30,14 @@ pub(super) struct ScanAction {
 /// 삭제 중이거나 실패한 프로젝트: (ID, 이름)
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct DeleteAction {
+    pub confirm: Option<(String, String)>,
     pub pending: Option<(String, String)>,
     pub failed: Option<(String, String, String)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct RegistryState {
+    pub show_registration: bool,
     pub folder: FolderSearch,
     pub is_host_menu_open: bool,
     pub scan: ScanAction,
@@ -312,18 +313,15 @@ impl BoardView {
         if self.registry.delete.pending.is_some() {
             return;
         }
-        let message = Translator::new(self.locale(), "settings")
-            .translate_with("deleteConfirm", &[("name", &project_name)]);
-        let answer = confirm_action(&message, None, window, cx);
-        cx.spawn(async move |this, cx| {
-            if !answer.await {
-                return;
-            }
-            let _ = this.update(cx, |this, cx| {
-                this.run_project_deletion(project_id, project_name, cx)
-            });
-        })
-        .detach();
+        self.registry.delete.confirm = Some((project_id, project_name));
+        self.dialog_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn confirm_project_deletion(&mut self, cx: &mut Context<Self>) {
+        if let Some((id, name)) = self.registry.delete.confirm.take() {
+            self.run_project_deletion(id, name, cx);
+        }
     }
 
     /// 실패한 삭제를 같은 프로젝트로 다시 시도한다
@@ -346,6 +344,7 @@ impl BoardView {
             return;
         }
         self.registry.delete = DeleteAction {
+            confirm: None,
             pending: Some((project_id.clone(), project_name.clone())),
             failed: None,
         };

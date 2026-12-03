@@ -253,6 +253,8 @@
   },
   "settings": {
     "registryEditor": {
+      "manage": "프로젝트 관리",
+      "unregister": "등록 삭제",
       "name": "프로젝트 이름",
       "register": "프로젝트 등록",
       "edit": "편집",

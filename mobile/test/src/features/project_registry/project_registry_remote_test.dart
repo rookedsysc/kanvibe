@@ -210,7 +210,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.textContaining('Git 저장소와 폴더는 보존'), findsOneWidget);
     expect(deleted, isFalse);
-    await tester.tap(find.text('삭제'));
+    await tester.tap(
+      find.descendant(of: find.byType(AlertDialog), matching: find.text('삭제')),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     expect(deleted, isTrue);

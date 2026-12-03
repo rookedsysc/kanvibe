@@ -252,6 +252,8 @@
   },
   "settings": {
     "registryEditor": {
+      "manage": "项目管理",
+      "unregister": "取消注册",
       "name": "项目名称",
       "register": "注册项目",
       "edit": "编辑",

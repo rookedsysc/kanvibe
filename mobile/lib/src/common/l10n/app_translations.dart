@@ -1,4 +1,8 @@
 const appTranslations = <String, (String, String)>{
+  "이미지를 열 수 없습니다.": ("Could not open the image.", "无法打开图片。"),
+  "편집": ("Edit", "编辑"),
+  "칸반 열기": ("Open Kanban", "打开看板"),
+  "프로젝트 관리": ("Project management", "项目管理"),
   "일반": ("General", "常规"),
   "커맨드 팔레트": ("Command palette", "命令面板"),
   "동기화": ("Sync", "同步"),

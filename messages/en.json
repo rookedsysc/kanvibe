@@ -253,6 +253,8 @@
   },
   "settings": {
     "registryEditor": {
+      "manage": "Project management",
+      "unregister": "Unregister",
       "name": "Project name",
       "register": "Register project",
       "edit": "Edit",
