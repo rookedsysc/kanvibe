@@ -138,13 +138,84 @@ impl TaskDetailView {
         viewport: Size<Pixels>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let description = self.render_description(theme, &snapshot.task, cx);
-        div()
+        let description =
+            self.render_task_text(theme, snapshot.task.description.as_deref(), false, cx);
+        let story = div()
+            .flex_1()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap(spacing(3.0))
             .child(self.render_title_card(theme, &snapshot.task, description, cx))
-            .child(self.render_info_card(theme, snapshot, viewport, cx))
+            .child(
+                div()
+                    .id("overview-open-editor")
+                    .relative()
+                    .child(qa_target_layer(QaTargetDescription {
+                        role: "button",
+                        name: self.translator.translate("openInVsCode").into(),
+                        text: SharedString::default(),
+                    }))
+                    .cursor_pointer()
+                    .child(self.translator.translate("openInVsCode"))
+                    .on_click(cx.listener(|view, _, window, cx| view.open_in_vscode(window, cx))),
+            )
+            .children(
+                (snapshot.task.pr_url.is_none() && snapshot.task.branch_name.is_some()).then(
+                    || {
+                        let label = self.translator.translate("findPullRequest");
+                        div()
+                            .id("overview-find-pr")
+                            .relative()
+                            .cursor_pointer()
+                            .child(label.clone())
+                            .child(qa_target_layer(QaTargetDescription {
+                                role: "button",
+                                name: label.into(),
+                                text: SharedString::default(),
+                            }))
+                            .on_click(
+                                cx.listener(|view, _, window, cx| {
+                                    view.open_pull_request(window, cx)
+                                }),
+                            )
+                    },
+                ),
+            )
+            .child(self.translator.translate("memo"))
+            .child(self.render_task_text(theme, Some(&snapshot.memo), true, cx))
+            .child(
+                div()
+                    .mt(px(12.))
+                    .text_scale(text_scale::SM)
+                    .css_weight(600)
+                    .child(self.translator.translate("recentActivity")),
+            )
+            .child(
+                visible_text(
+                    format!(
+                        "{} · {}",
+                        self.translator.translate("createdAt"),
+                        format_date(&snapshot.task.created_at)
+                    ),
+                    text_scale::XS,
+                )
+                .text_color(theme.text.secondary),
+            );
+        let wide = f32::from(viewport.width) >= 900.;
+        let mut layout = div().flex().gap(px(24.)).items_start();
+        if !wide {
+            layout = layout.flex_col();
+        }
+        let mut properties = div().flex_none();
+        properties = if wide {
+            properties.w(relative(0.39))
+        } else {
+            properties.w_full()
+        };
+        layout
+            .child(story)
+            .child(properties.child(self.render_info_card(theme, snapshot, viewport, cx)))
             .children(self.render_branch_tasks_modal(theme, viewport, cx))
             .into_any_element()
     }
@@ -183,6 +254,12 @@ impl TaskDetailView {
                     .gap(spacing(2.0))
                     .child(
                         div()
+                            .relative()
+                            .child(qa_target_layer(QaTargetDescription {
+                                role: "heading",
+                                name: task.title.clone().into(),
+                                text: SharedString::default(),
+                            }))
                             .text_scale(text_scale::XL)
                             .line_height(px(25.0))
                             .css_weight(700)
@@ -233,13 +310,10 @@ impl TaskDetailView {
         card(theme)
             .p(spacing(5.0))
             .child(
-                visible_text(
-                    self.translator.translate("info").to_uppercase(),
-                    text_scale::XS,
-                )
-                .mb(spacing(4.0))
-                .css_weight(600)
-                .text_color(theme.text.muted),
+                visible_text(self.translator.translate("taskProperties"), text_scale::XS)
+                    .mb(spacing(4.0))
+                    .css_weight(600)
+                    .text_color(theme.text.muted),
             )
             .child(rows)
             .into_any_element()
@@ -705,6 +779,7 @@ mod tests {
             created_at: "2026-01-14 01:00:00".into(),
         };
         TaskDetailSnapshot {
+            memo: String::new(),
             task,
             project: Some(project),
             projects: Vec::new(),

@@ -20,6 +20,7 @@ fn open_branch_task(cx: &mut TestAppContext, files: serde_json::Value) -> Detail
         task.branch_name = Some("feat/board-filters".into());
     });
     let mut detail = open_detail(cx, &task.id);
+    detail.keys("ctrl-1");
     detail.substitute(DIFF_FILES, files);
     detail.keys("ctrl-1");
     detail.keys("ctrl-1");
@@ -79,6 +80,7 @@ fn failed_project_task_list_offers_retry(cx: &mut TestAppContext) {
         without_terminal_process(task);
     });
     let mut detail = open_detail(cx, &opened.id);
+    detail.keys("ctrl-1");
     detail.fail(BOARD_TASKS, "db closed");
 
     detail.click_role("button", "View other tasks in this project");

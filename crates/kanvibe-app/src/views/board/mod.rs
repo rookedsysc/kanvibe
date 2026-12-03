@@ -157,6 +157,7 @@ pub(crate) enum HeaderPopover {
 
 pub struct BoardView {
     screen: ScreenContext,
+    task_content: Option<Entity<crate::views::task_detail::TaskDetailView>>,
     services: Option<Arc<BoardServices>>,
     view_mode: BoardViewMode,
     sidebar_folded: bool,
@@ -233,6 +234,16 @@ pub struct BoardView {
 }
 
 impl BoardView {
+    pub(crate) fn for_task(
+        screen: ScreenContext,
+        detail: Entity<crate::views::task_detail::TaskDetailView>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut shell = Self::new(screen, cx);
+        shell.task_content = Some(detail);
+        shell
+    }
+
     pub fn new(screen: ScreenContext, cx: &mut Context<Self>) -> Self {
         let services = board_services(cx);
         let view_mode = known_board_view_mode(cx).unwrap_or(BoardViewMode::Kanban);
@@ -257,6 +268,7 @@ impl BoardView {
         };
         let mut view = Self {
             screen,
+            task_content: None,
             services,
             view_mode,
             sidebar_folded: false,
@@ -784,6 +796,17 @@ pub(crate) fn inline_load_error(
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.subscribe_text_fields(window, cx);
+        if let Some(detail) = self.task_content.clone() {
+            let theme = *cx.global::<ThemeTokens>();
+            let shell = self.render_shell(detail.into_any_element(), window, cx);
+            return div()
+                .id("task-window-shell")
+                .relative()
+                .size_full()
+                .child(shell)
+                .children(self.render_board_dialogs(&theme, window, cx))
+                .into_any_element();
+        }
         self.claim_initial_focus(window, cx);
         self.restore_task_kind_session(window, cx);
         self.ensure_board_polls(window, cx);
@@ -828,7 +851,7 @@ impl Render for BoardView {
             .track_focus(&self.board_focus)
             .size_full()
             .child(content);
-        self.register_board_actions(root, cx)
+        self.register_board_actions(root, cx).into_any_element()
     }
 }
 
