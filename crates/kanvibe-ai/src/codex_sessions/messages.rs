@@ -20,6 +20,7 @@ pub(crate) struct CodexEventMessage {
     pub text: String,
     pub attachments: Vec<AiMessageAttachment>,
     pub tool_name: Option<String>,
+    pub tool_status: Option<crate::types::ToolStatus>,
     pub files: Vec<AiMessageFile>,
 }
 
@@ -30,6 +31,7 @@ impl CodexEventMessage {
             text,
             attachments: Vec::new(),
             tool_name: None,
+            tool_status: None,
             files: Vec::new(),
         }
     }
@@ -92,8 +94,27 @@ fn extract_response_item(
     extract_codex_payload_messages(payload, source_ref)
         .into_iter()
         .map(|mut message| {
-            if message.role == AiMessageRole::Tool && message.tool_name.is_none() {
-                message.tool_name = recorded_tool_name.cloned();
+            if message.role == AiMessageRole::Tool {
+                message.tool_name = message.tool_name.or_else(|| recorded_tool_name.cloned());
+                message.tool_status = match payload_type.as_str() {
+                    "function_call" | "tool_call" | "custom_tool_call" => {
+                        Some(crate::types::ToolStatus::Running)
+                    }
+                    "function_call_output" | "custom_tool_call_output" | "tool_result" => {
+                        let failed = payload["is_error"] == true
+                            || payload["status"] == "failed"
+                            || payload
+                                .pointer("/output/exit_code")
+                                .and_then(Value::as_i64)
+                                .is_some_and(|n| n != 0);
+                        Some(if failed {
+                            crate::types::ToolStatus::Failed
+                        } else {
+                            crate::types::ToolStatus::Completed
+                        })
+                    }
+                    _ => None,
+                };
             }
             message
         })

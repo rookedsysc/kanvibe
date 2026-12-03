@@ -158,6 +158,7 @@ pub(super) struct ClaudeEventMessage {
     pub text: String,
     pub attachments: Vec<AiMessageAttachment>,
     pub tool_name: Option<String>,
+    pub tool_status: Option<crate::types::ToolStatus>,
     pub files: Vec<AiMessageFile>,
 }
 
@@ -168,6 +169,7 @@ impl ClaudeEventMessage {
             text,
             attachments,
             tool_name: None,
+            tool_status: None,
             files: Vec::new(),
         }
     }
@@ -180,11 +182,26 @@ pub(super) fn extract_claude_event_messages(
     source_ref: &str,
 ) -> Vec<ClaudeEventMessage> {
     let content = message_content(event);
-    let entry_message = ClaudeEventMessage::plain(
+    let mut entry_message = ClaudeEventMessage::plain(
         resolve_claude_role(event),
         claude_message_text(event),
         extract_message_attachments(content, source_ref),
     );
+    if entry_message.role == AiMessageRole::Tool
+        && let Some(parts) = content.as_array()
+    {
+        let mut results = parts
+            .iter()
+            .filter(|part| part["type"] == "tool_result")
+            .peekable();
+        if results.peek().is_some() {
+            entry_message.tool_status = Some(if results.any(|part| part["is_error"] == true) {
+                crate::types::ToolStatus::Failed
+            } else {
+                crate::types::ToolStatus::Completed
+            });
+        }
+    }
     let Some(parts) = content
         .as_array()
         .filter(|_| message_role(event) == Some("assistant"))
@@ -205,6 +222,7 @@ pub(super) fn extract_claude_event_messages(
                 text: tool_call.summary,
                 attachments: Vec::new(),
                 tool_name: Some(tool_call.tool_name),
+                tool_status: Some(crate::types::ToolStatus::Running),
                 files: tool_call.files,
             });
         }
@@ -226,6 +244,20 @@ fn thinking_message(part: &Value) -> Option<ClaudeEventMessage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transcript_tool_results_keep_the_structured_outcome() {
+        for (error, expected) in [
+            (true, crate::types::ToolStatus::Failed),
+            (false, crate::types::ToolStatus::Completed),
+        ] {
+            let event = serde_json::json!({"type":"user","message":{"role":"user","content":[
+                {"type":"tool_result","tool_use_id":"call-1","content":"tool output","is_error":error}
+            ]}});
+            let messages = extract_claude_event_messages(&event, "session");
+            assert_eq!(messages[0].tool_status, Some(expected));
+        }
+    }
 
     #[test]
     fn pasted_content_needs_matching_ids_and_drops_one_newline_each_side() {

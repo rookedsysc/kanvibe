@@ -6,7 +6,7 @@ import '../../../common/constants/app_colors.dart';
 import '../../../common/constants/app_sizes.dart';
 import '../application/chat_history_controller.dart';
 import '../domain/chat_history.dart';
-import 'chat_message_tile.dart';
+import 'chat_transcript_rows.dart';
 
 class ChatConversationView extends ConsumerStatefulWidget {
   const ChatConversationView({
@@ -104,86 +104,93 @@ class _ChatConversationViewState extends ConsumerState<ChatConversationView> {
                 ],
               ),
             ),
-            data: (state) => Stack(
-              children: [
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: AppSizes.tabletBreakpoint,
-                    ),
-                    child: ListView.builder(
-                      key: PageStorageKey(
-                        'chat-messages:${widget.taskId}:${widget.session.key}',
+            data: (state) {
+              final rows = chatTranscriptRows(state.page.messages);
+              final indices = {
+                for (var i = 0; i < rows.length; i++) rows[i].key: i,
+              };
+              return Stack(
+                children: [
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: AppSizes.tabletBreakpoint,
                       ),
-                      controller: _scroll,
-                      reverse: true,
-                      padding: const EdgeInsets.all(AppSizes.p16),
-                      itemCount: state.page.messages.length + 1,
-                      itemBuilder: (context, index) {
-                        if (index == state.page.messages.length) {
-                          return state.page.nextCursor != null
-                              ? TextButton(
-                                  onPressed: state.isLoadingMore
-                                      ? null
-                                      : () => ref
-                                            .read(provider.notifier)
-                                            .loadMore(),
-                                  child: Text(
-                                    state.isLoadingMore
-                                        ? '불러오는 중…'
-                                        : state.loadMoreFailed
-                                        ? '이전 메시지 다시 불러오기'
-                                        : '이전 메시지 보기',
-                                  ),
-                                )
-                              : state.page.messages.isEmpty
-                              ? const Padding(
-                                  padding: EdgeInsets.all(AppSizes.p32),
-                                  child: Center(child: Text('표시할 메시지가 없습니다.')),
-                                )
-                              : const SizedBox.shrink();
-                        }
-                        return ChatMessageTile(
-                          key: ValueKey('message:$index'),
-                          message: state.page.messages[index],
-                          provider: widget.session.provider,
-                          taskId: widget.taskId,
-                          sessionId: widget.session.id,
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                if (_showLatest)
-                  Positioned(
-                    bottom: AppSizes.p16,
-                    right: AppSizes.p16,
-                    child: IconButton.filledTonal(
-                      tooltip: '최신 메시지로 이동',
-                      style: IconButton.styleFrom(
-                        backgroundColor: AppColors.bgSurface,
-                        foregroundColor: AppColors.textPrimary,
-                      ),
-                      onPressed: () {
-                        final reduceMotion = MediaQuery.disableAnimationsOf(
-                          context,
-                        );
-                        if (reduceMotion) {
-                          _scroll.jumpTo(0);
-                        } else {
-                          _scroll.animateTo(
-                            0,
-                            duration: Durations.short4,
-                            curve: Curves.easeOut,
+                      child: ListView.builder(
+                        key: PageStorageKey(
+                          'chat-messages:${widget.taskId}:${widget.session.key}',
+                        ),
+                        controller: _scroll,
+                        reverse: true,
+                        padding: const EdgeInsets.all(AppSizes.p16),
+                        findChildIndexCallback: (key) => indices[key],
+                        itemCount: rows.length + 1,
+                        itemBuilder: (context, index) {
+                          if (index == rows.length) {
+                            return state.page.nextCursor != null
+                                ? TextButton(
+                                    onPressed: state.isLoadingMore
+                                        ? null
+                                        : () => ref
+                                              .read(provider.notifier)
+                                              .loadMore(),
+                                    child: Text(
+                                      state.isLoadingMore
+                                          ? '불러오는 중…'
+                                          : state.loadMoreFailed
+                                          ? '이전 메시지 다시 불러오기'
+                                          : '이전 메시지 보기',
+                                    ),
+                                  )
+                                : state.page.messages.isEmpty
+                                ? const Padding(
+                                    padding: EdgeInsets.all(AppSizes.p32),
+                                    child: Center(
+                                      child: Text('표시할 메시지가 없습니다.'),
+                                    ),
+                                  )
+                                : const SizedBox.shrink();
+                          }
+                          return rows[index].render(
+                            provider: widget.session.provider,
+                            taskId: widget.taskId,
+                            sessionId: widget.session.id,
                           );
-                        }
-                      },
-                      icon: const Icon(Icons.arrow_downward),
+                        },
+                      ),
                     ),
                   ),
-              ],
-            ),
+                  if (_showLatest)
+                    Positioned(
+                      bottom: AppSizes.p16,
+                      right: AppSizes.p16,
+                      child: IconButton.filledTonal(
+                        tooltip: '최신 메시지로 이동',
+                        style: IconButton.styleFrom(
+                          backgroundColor: AppColors.bgSurface,
+                          foregroundColor: AppColors.textPrimary,
+                        ),
+                        onPressed: () {
+                          final reduceMotion = MediaQuery.disableAnimationsOf(
+                            context,
+                          );
+                          if (reduceMotion) {
+                            _scroll.jumpTo(0);
+                          } else {
+                            _scroll.animateTo(
+                              0,
+                              duration: Durations.short4,
+                              curve: Curves.easeOut,
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.arrow_downward),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ),
         Container(

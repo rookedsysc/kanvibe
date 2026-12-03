@@ -35,6 +35,7 @@ class ChatMessage {
     this.timestamp,
     this.attachments = const [],
     this.toolName,
+    this.toolStatus,
     this.files = const [],
   });
   final String role;
@@ -44,6 +45,7 @@ class ChatMessage {
 
   /// 도구 실행 메시지에서 AI가 부른 도구 이름. 오래된 데스크탑은 보내지 않는다
   final String? toolName;
+  final String? toolStatus;
 
   /// 이 메시지에서 AI가 만들거나 고친 파일
   final List<ChatMessageFile> files;
@@ -55,6 +57,9 @@ class ChatMessage {
     attachments: (value['attachments'] as List? ?? [])
         .map((entry) => ChatAttachment.fromJson(entry as Map<String, dynamic>))
         .toList(),
+    toolStatus: value['toolStatus'] is String
+        ? value['toolStatus'] as String
+        : null,
     toolName: value['toolName'] is String ? value['toolName'] as String : null,
     files: [
       if (value['files'] case final List<dynamic> entries)

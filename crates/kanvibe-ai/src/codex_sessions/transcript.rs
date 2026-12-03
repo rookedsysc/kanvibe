@@ -238,7 +238,8 @@ fn read_transcript_event(
             &message.text,
             message.attachments.clone(),
         );
-        if let Some(preview) = preview {
+        if let Some(mut preview) = preview {
+            preview.tool_status = message.tool_status;
             transcript.messages.push(with_tool_call(
                 preview,
                 message.tool_name.as_deref(),

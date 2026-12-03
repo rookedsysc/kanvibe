@@ -642,6 +642,11 @@
     "taskNotFound": "未找到任务。",
     "goBack": "返回",
     "aiSessions": {
+      "toolStatus": {
+        "running": "运行中",
+        "failed": "失败",
+        "completed": "已完成"
+      },
       "attachmentLoading": "正在加载附件…",
       "attachmentUnavailable": "无法加载附件。",
       "downloadAttachment": "下载",
