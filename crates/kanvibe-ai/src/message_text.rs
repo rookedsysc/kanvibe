@@ -242,6 +242,7 @@ pub fn make_preview_message(
         is_truncated: truncated.is_truncated,
         attachments: (!attachments.is_empty()).then_some(attachments),
         tool_name: None,
+        tool_status: None,
         files: None,
     })
 }

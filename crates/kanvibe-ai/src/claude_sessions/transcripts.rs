@@ -237,9 +237,10 @@ fn consume_event_messages(
             transcript.title = Some(truncate_text_to(&message.text, SESSION_TITLE_LENGTH));
         }
         let timestamp = event.get("timestamp").unwrap_or(&Value::Null);
-        if let Some(preview) =
+        if let Some(mut preview) =
             make_preview_message(message.role, timestamp, &message.text, message.attachments)
         {
+            preview.tool_status = message.tool_status;
             let tool_name = message.tool_name.as_deref();
             transcript
                 .messages
