@@ -783,6 +783,7 @@
     "closeTerminalTab": "{name} 탭 닫기",
     "renameTerminalTab": "탭 이름 변경",
     "liveSessions": {
+      "graphCounts": "에이전트 세션 {sessions}개 · 서브에이전트 {children}개",
       "terminalOutput": "터미널 출력",
       "all": "전체",
       "unknown": "상태 미확인",

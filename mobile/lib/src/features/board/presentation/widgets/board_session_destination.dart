@@ -10,19 +10,23 @@ class BoardSessionDestination extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AgentSessionGraph(
-      tasks: snapshot.allTasks.toList(),
-      onOpenPane: (task, window, pane) {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => TaskDetailScreen(
-              task: task,
-              initialWindowId: window,
-              initialPaneId: pane,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(9, 0, 9, 15),
+      child: AgentSessionGraph(
+        showSummary: true,
+        tasks: snapshot.allTasks.toList(),
+        onOpenPane: (task, window, pane) {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => TaskDetailScreen(
+                task: task,
+                initialWindowId: window,
+                initialPaneId: pane,
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

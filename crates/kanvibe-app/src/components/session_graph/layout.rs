@@ -69,6 +69,8 @@ impl Node {
 }
 
 pub(super) struct Layout {
+    pub child_count: usize,
+    pub session_count: usize,
     pub nodes: Vec<Node>,
     pub visible: Vec<usize>,
     pub width: f32,
@@ -85,6 +87,8 @@ impl Layout {
         view_width: f32,
     ) -> Self {
         let mut this = Self {
+            child_count: 0,
+            session_count: 0,
             nodes: vec![],
             visible: vec![],
             width: 0.,
@@ -212,6 +216,8 @@ impl Layout {
         subtitle: Option<String>,
     ) -> usize {
         let index = self.nodes.len();
+        self.child_count += usize::from(matches!(id, NodeId::Child(..)));
+        self.session_count += usize::from(matches!(id, NodeId::Pane(..)));
         self.nodes.push(Node {
             id,
             parent,
