@@ -27,7 +27,7 @@ class DevicePreferencesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final preferences = ref.watch(devicePreferencesProvider);
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('기기 설정'))),
+      appBar: AppBar(title: Text(context.tr('화면 및 언어'))),
       body: SafeArea(
         child: preferences.when(
           loading: () => const Center(child: CircularProgressIndicator()),

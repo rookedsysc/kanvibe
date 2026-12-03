@@ -394,16 +394,6 @@ fn interval_saves_run_one_after_another_and_end_with_the_latest() {
 fn failed_vim_mode_save_restores_the_value_and_offers_retry(cx: &mut TestAppContext) {
     let _data_dir = init_app_with_database(cx);
     let (view, cx) = open_settings(cx);
-    let target = TargetQuery::ExactText("키보드".into());
-    let category = cx
-        .update(|window, cx| {
-            cx.global::<QaTargetRegistry>()
-                .find(window.window_handle().window_id(), &target)
-        })
-        .unwrap();
-    cx.simulate_click(category.center(), gpui_kit::Modifiers::default());
-    cx.run_until_parked();
-    draw(cx);
     add_fault(
         cx,
         json!({"target": "appSettings.setVimModeEnabled", "mode": "fail", "message": "database is locked"}),

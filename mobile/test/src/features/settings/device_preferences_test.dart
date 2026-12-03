@@ -186,7 +186,7 @@ void main() {
     );
     await tester.tap(find.text('English'));
     await tester.pumpAndSettle();
-    expect(find.text('Device settings'), findsOneWidget);
+    expect(find.text('Appearance and language'), findsOneWidget);
     expect(find.text('Appearance'), findsOneWidget);
     expect(
       Localizations.localeOf(
@@ -197,14 +197,14 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await pumpPreferencesApp(tester, DevicePreferencesStore());
     await openPreferences(tester);
-    expect(find.text('Device settings'), findsOneWidget);
+    expect(find.text('Appearance and language'), findsOneWidget);
     expect(
       Theme.of(tester.element(find.byType(DevicePreferencesScreen))).brightness,
       Brightness.light,
     );
     await tester.tap(find.text('中文'));
     await tester.pumpAndSettle();
-    expect(find.text('设备设置'), findsOneWidget);
+    expect(find.text('外观与语言'), findsOneWidget);
     expect(find.text('外观'), findsOneWidget);
   });
 
@@ -229,7 +229,7 @@ void main() {
             .brightness,
         Brightness.dark,
       );
-      expect(find.text('Device settings'), findsOneWidget);
+      expect(find.text('Appearance and language'), findsOneWidget);
     },
   );
 
@@ -265,7 +265,7 @@ void main() {
       expect(find.text('中文').hitTestable(), findsOneWidget);
       await tester.tap(find.text('中文'));
       await tester.pumpAndSettle();
-      expect(find.text('设备设置'), findsOneWidget);
+      expect(find.text('外观与语言'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

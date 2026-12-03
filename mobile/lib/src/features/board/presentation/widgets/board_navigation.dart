@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../common/l10n/app_localizations.dart';
-import '../../../notifications/presentation/notification_center_screen.dart';
+import 'mobile_shell_theme.dart';
 import '../../../settings/presentation/pc_settings_screen.dart';
 
 enum BoardDestination {
@@ -39,7 +39,7 @@ class BoardNavigation extends ConsumerWidget {
       VoidCallback onTap, {
       bool selected = false,
     }) {
-      final color = selected ? Theme.of(context).colorScheme.primary : null;
+      final color = selected ? context.shellAccent : context.shellMuted;
       return Expanded(
         child: Semantics(
           selected: selected,
@@ -51,11 +51,12 @@ class BoardNavigation extends ConsumerWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(icon, size: 17, color: color),
+                const SizedBox(height: 2),
                 Text(
                   context.tr(label),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: color),
+                  style: TextStyle(fontSize: 10, color: color),
                 ),
               ],
             ),
@@ -65,39 +66,39 @@ class BoardNavigation extends ConsumerWidget {
     }
 
     return Material(
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 52,
-          child: Row(
-            children: [
-              for (final mode in BoardDestination.values)
-                item(
-                  mode.name,
-                  mode == BoardDestination.sessions ? '세션' : mode.label,
-                  mode.icon,
-                  () {
-                    ref.read(boardDestinationProvider.notifier).select(mode);
-                    Navigator.of(context).popUntil((route) => route.isFirst);
-                  },
-                  selected: !settingsSelected && mode == current,
-                ),
-              item(
-                'notifications',
-                '알림',
-                Icons.notifications_none,
-                () => showNotificationCenter(context),
-              ),
-              item('settings', '설정', Icons.settings_outlined, () {
-                if (!settingsSelected) {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const PcSettingsScreen(),
-                    ),
-                  );
-                }
-              }, selected: settingsSelected),
-            ],
+      color: context.shellSide,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: context.shellEdge)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 53,
+            child: Row(
+              children: [
+                for (final mode in BoardDestination.values)
+                  item(
+                    mode.name,
+                    mode == BoardDestination.sessions ? '세션' : mode.label,
+                    mode.icon,
+                    () {
+                      ref.read(boardDestinationProvider.notifier).select(mode);
+                      Navigator.of(context).popUntil((route) => route.isFirst);
+                    },
+                    selected: !settingsSelected && mode == current,
+                  ),
+                item('settings', '설정', Icons.settings_outlined, () {
+                  if (!settingsSelected) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const PcSettingsScreen(),
+                      ),
+                    );
+                  }
+                }, selected: settingsSelected),
+              ],
+            ),
           ),
         ),
       ),
