@@ -423,7 +423,14 @@ class _ChatHistoryScreenState extends ConsumerState<ChatHistoryScreen> {
 
 String _sessionDate(BuildContext context, DateTime date) {
   final localizations = MaterialLocalizations.of(context);
-  return '${localizations.formatShortDate(date)} ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(date))}';
+  final dateText = Localizations.localeOf(context).languageCode == 'ko'
+      ? '${(date.year % 100).toString().padLeft(2, '0')}. ${date.month}. ${date.day}.'
+      : localizations.formatCompactDate(date);
+  final timeText = localizations.formatTimeOfDay(
+    TimeOfDay.fromDateTime(date),
+    alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+  );
+  return '$dateText $timeText';
 }
 
 class ChatMessagesScreen extends StatelessWidget {
