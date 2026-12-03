@@ -15,10 +15,12 @@ class BoardStatusFilter extends ConsumerWidget {
     final selected = ref.watch(boardStatusesProvider);
     final controller = ref.read(boardStatusesProvider.notifier);
     final choices = <Widget>[];
+    String labelFor(TaskStatus? status) =>
+        context.tr(status?.labelKey ?? (compact ? '모든 상태' : '전체 작업'));
     for (final status in [null, ...TaskStatus.values]) {
       final rank = status == null ? 0 : selected.indexOf(status) + 1;
       final active = status == null ? selected.isEmpty : rank > 0;
-      final label = context.tr(status?.labelKey ?? '전체 작업');
+      final label = labelFor(status);
       final activate = status == null
           ? controller.clear
           : () => controller.toggle(status);
@@ -40,7 +42,7 @@ class BoardStatusFilter extends ConsumerWidget {
           letterSpacing: 0,
           fontWeight: active ? FontWeight.w600 : FontWeight.w400,
         ),
-        padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 1),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 5),
         minimumSize: Size(compact ? 172 : 0, 34),
         maximumSize: Size(compact ? 172 : double.infinity, double.infinity),
         visualDensity: VisualDensity.standard,
@@ -51,11 +53,21 @@ class BoardStatusFilter extends ConsumerWidget {
         children: [
           if (status == null && active && !compact)
             const Icon(Icons.check, size: 10),
-          Text(
-            label,
-            style: TextStyle(fontSize: compact ? 12 : 11, letterSpacing: 0),
-          ),
-          if (rank > 0)
+          if (compact)
+            Text(label, style: const TextStyle(fontSize: 12, letterSpacing: 0))
+          else
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: MediaQuery.textScalerOf(context).scale(3.125),
+              children: [
+                for (final word in label.split(' '))
+                  Text(
+                    word,
+                    style: const TextStyle(fontSize: 11, letterSpacing: 0),
+                  ),
+              ],
+            ),
+          if (rank > 0 && !compact)
             Padding(
               padding: const EdgeInsets.only(left: 2),
               child: Container(
@@ -90,7 +102,11 @@ class BoardStatusFilter extends ConsumerWidget {
                   closeOnActivate: false,
                   style: style,
                   onPressed: activate,
-                  leadingIcon: active ? const Icon(Icons.check) : null,
+                  trailingIcon: active
+                      ? (rank == 0
+                            ? const Icon(Icons.check, size: 14)
+                            : Text('$rank'))
+                      : null,
                   child: text,
                 )
               : TextButton(style: style, onPressed: activate, child: text),
@@ -107,13 +123,18 @@ class BoardStatusFilter extends ConsumerWidget {
         ),
         menuChildren: choices,
         builder: (context, menu, _) => TextButton.icon(
+          key: const ValueKey('status-picker-trigger'),
           style: TextButton.styleFrom(
             minimumSize: const Size(100, 36),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           onPressed: () => menu.isOpen ? menu.close() : menu.open(),
           icon: const Icon(Icons.filter_list),
-          label: Text(context.tr('작업 상태')),
+          label: Text(
+            selected.isEmpty
+                ? labelFor(null)
+                : '${labelFor(selected.first)}${selected.length > 1 ? ' +${selected.length - 1}' : ''}',
+          ),
         ),
       );
     }
