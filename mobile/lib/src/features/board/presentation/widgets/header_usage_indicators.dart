@@ -7,20 +7,17 @@ import '../../../ai_accounts/application/ai_accounts_controller.dart';
 import '../../../ai_accounts/presentation/ai_usage_screen.dart';
 
 class HeaderUsageIndicators extends ConsumerWidget {
-  const HeaderUsageIndicators({super.key});
+  const HeaderUsageIndicators({this.activeProvider, super.key});
+  final String? activeProvider;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final accounts = ref.watch(aiAccountsProvider).asData?.value;
     final signedIn =
-        ref
-            .watch(aiAccountsProvider)
-            .value
-            ?.where((account) => account.isLoggedIn)
-            .toList() ??
-        [];
+        accounts?.where((account) => account.isLoggedIn).toList() ?? [];
     final samples = signedIn.isEmpty
         ? null
-        : ref.watch(aiUsageProvider).value?.accounts;
+        : ref.watch(aiUsageProvider).asData?.value.accounts;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -47,7 +44,9 @@ class HeaderUsageIndicators extends ConsumerWidget {
                   .where((w) => w.kind == 'session')
                   .firstOrNull;
               final value = window == null
-                  ? '—'
+                  ? (accounts != null && identities.isEmpty
+                        ? context.tr('미연결')
+                        : '—')
                   : '${window.usedPercent.round()}%';
               final label =
                   '${provider == 'claude' ? 'Claude' : 'Codex'} · ${context.tr('5시간 사용량')} · $value';
@@ -57,22 +56,41 @@ class HeaderUsageIndicators extends ConsumerWidget {
                   label: label,
                   button: true,
                   child: InkWell(
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => AiUsageScreen(provider: provider),
-                      ),
-                    ),
+                    onTap: provider == activeProvider
+                        ? null
+                        : () {
+                            final route = MaterialPageRoute<void>(
+                              builder: (_) => AiUsageScreen(provider: provider),
+                            );
+                            final navigator = Navigator.of(
+                              context,
+                              rootNavigator: true,
+                            );
+                            if (activeProvider == null) {
+                              navigator.push(route);
+                            } else {
+                              navigator.pushReplacement(route);
+                            }
+                          },
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 3),
-                      child: Row(
-                        children: [
-                          SvgPicture.asset(
-                            'assets/providers/${provider}-color.svg',
-                            width: 13,
-                            height: 13,
-                          ),
-                          Text(value, style: const TextStyle(fontSize: 10)),
-                        ],
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 44,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SvgPicture.asset(
+                              'assets/providers/$provider-color.svg',
+                              width: 15,
+                              height: 15,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(value, style: const TextStyle(fontSize: 10)),
+                          ],
+                        ),
                       ),
                     ),
                   ),

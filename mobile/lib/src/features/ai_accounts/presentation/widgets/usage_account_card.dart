@@ -1,119 +1,206 @@
 import 'package:flutter/material.dart';
 
-import '../../../../common/constants/app_sizes.dart';
 import '../../../../common/l10n/app_localizations.dart';
 import '../../domain/ai_usage.dart';
+import 'usage_provider_card.dart';
 
 class UsageAccountCard extends StatelessWidget {
   const UsageAccountCard({
-    required this.account,
-    this.inline = false,
+    required this.label,
+    this.account,
+    this.planName,
+    this.status,
+    this.actions,
     super.key,
   });
-  final bool inline;
-  final AiUsageAccount account;
+  final String label;
+  final AiUsageAccount? account;
+  final String? planName;
+  final String? status;
+  final Widget? actions;
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: inline
-        ? const EdgeInsets.symmetric(vertical: AppSizes.p8)
-        : const EdgeInsets.all(AppSizes.p16),
-    child: Column(
+  Widget build(BuildContext context) {
+    final sample = account;
+    final plan = sample?.planName ?? planName;
+    final count = sample?.remainingResetPasses;
+    final balance = count == null
+        ? context.tr('잔여 리셋권 · 미제공')
+        : context.tr('잔여 리셋권 · {count}개', {'count': count});
+    final caption = Theme.of(context).textTheme.bodySmall;
+    final identity = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (!inline)
-          Text(account.label, style: Theme.of(context).textTheme.titleMedium),
-        if (!inline)
-          Text(
-            '${account.provider}${account.planName == null ? '' : ' · ${account.planName}'}',
-          ),
         Text(
-          account.remainingResetPasses == null
-              ? context.tr('잔여 리셋권 · 미제공')
-              : context.tr('잔여 리셋권 · {count}개', {
-                  'count': account.remainingResetPasses!,
-                }),
+          label,
+          style: const TextStyle(
+            fontSize: 14,
+            height: 1.5,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-        if (account.reason != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSizes.p12),
-            child: Text(
-              context.tr(_reason(account.reason)),
+        if (plan != null) ...[
+          const SizedBox(height: 3),
+          Text(plan, style: caption),
+        ],
+      ],
+    );
+    final badge = DecoratedBox(
+      decoration: BoxDecoration(
+        color: context.quotaPage,
+        border: Border.all(color: context.quotaBorder),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+        child: Text(balance, style: caption),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 245 ||
+                  MediaQuery.textScalerOf(context).scale(14) > 19) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [identity, if (sample != null) badge],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: identity),
+                  if (sample != null) ...[const SizedBox(width: 8), badge],
+                ],
+              );
+            },
+          ),
+          if (status != null) Text(status!, style: caption),
+          if (sample?.reason != null)
+            Text(
+              context.tr(_reason(sample!.reason)),
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-          ),
-        if (account.windows.isEmpty)
-          Padding(
-            padding: EdgeInsets.only(top: AppSizes.p12),
-            child: Text(context.tr('표시할 사용량 한도가 없습니다.')),
-          ),
-        if (account.status != 'ok' && account.windows.isNotEmpty)
-          Text(context.tr('마지막으로 확인한 값입니다.')),
-        for (final window in account.windows)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSizes.p16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.tr('{period} · {percent}% 사용', {
-                    'period': context.tr(_period(window)),
-                    'percent': window.usedPercent.toStringAsFixed(1),
-                  }),
-                ),
-                const SizedBox(height: AppSizes.p8),
-                Semantics(
-                  label: context.tr('{period} {percent}퍼센트 사용', {
-                    'period': context.tr(_period(window)),
-                    'percent': window.usedPercent.toStringAsFixed(1),
-                  }),
-                  child: LinearProgressIndicator(
-                    value: (window.usedPercent / 100).clamp(0.0, 1.0),
-                    minHeight: AppSizes.p8,
-                  ),
-                ),
-                if (window.resetsAt != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppSizes.p4),
-                    child: Text(
-                      context.tr('초기화 {time}', {
-                        'time': window.resetsAt!
-                            .toLocal()
-                            .toString()
-                            .split('.')
-                            .first,
-                      }),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        if (account.fetchedAt != null)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSizes.p16),
-            child: Text(
-              context.tr('계정 조회 {time}', {
-                'time': account.fetchedAt!
-                    .toLocal()
-                    .toString()
-                    .split('.')
-                    .first,
-              }),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-      ],
-    ),
-  );
+          if (sample != null) ...[
+            if (sample.windows.isEmpty)
+              Text(context.tr('표시할 사용량 한도가 없습니다.'), style: caption),
+            if (sample.status != 'ok' && sample.windows.isNotEmpty)
+              Text(context.tr('마지막으로 확인한 값입니다.'), style: caption),
+            for (final window in sample.windows)
+              Padding(
+                padding: const EdgeInsets.only(top: 18),
+                child: _UsageMeter(window: window, provider: sample.provider),
+              ),
+            if (sample.fetchedAt != null && sample.status != 'ok')
+              Text(
+                context.tr('계정 조회 {time}', {
+                  'time': _localTime(context, sample.fetchedAt!),
+                }),
+                style: caption,
+              ),
+          ],
+          ?actions,
+        ],
+      ),
+    );
+  }
 }
 
-String _period(AiUsageWindow window) => switch (window.kind) {
-  'session' => '5시간 한도',
-  'weekly' => '주간 한도',
-  'monthly' => '월간 한도',
-  'model' => window.modelName ?? '모델 한도',
-  _ => window.kind,
-};
+String _localTime(BuildContext context, DateTime value) {
+  final local = value.toLocal();
+  final strings = MaterialLocalizations.of(context);
+  final date = DateUtils.isSameDay(local, DateTime.now())
+      ? context.tr('오늘')
+      : strings.formatShortMonthDay(local);
+  final time = strings.formatTimeOfDay(
+    TimeOfDay.fromDateTime(local),
+    alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+  );
+  return '$date $time';
+}
+
+class _UsageMeter extends StatelessWidget {
+  const _UsageMeter({required this.window, required this.provider});
+  final AiUsageWindow window;
+  final String provider;
+
+  @override
+  Widget build(BuildContext context) {
+    final period = switch (window.kind) {
+      'session' => context.tr('5시간'),
+      'weekly' => context.tr('주간'),
+      'monthly' => context.tr('월간'),
+      _ => window.modelName ?? window.kind,
+    };
+    final label = window.modelName != null && period != window.modelName
+        ? '$period · ${window.modelName}'
+        : period;
+    final number = window.usedPercent;
+    final percent = number == number.roundToDouble()
+        ? number.toStringAsFixed(0)
+        : number.toString();
+    final reset = window.resetsAt;
+    final barColor = switch (provider) {
+      'codex' => const Color(0xff4789e9),
+      'claude' => const Color(0xffca7658),
+      'gemini' => const Color(0xff8770cc),
+      _ => Theme.of(context).colorScheme.primary,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
+            Text.rich(
+              TextSpan(
+                text: percent,
+                children: const [
+                  TextSpan(text: '%', style: TextStyle(fontSize: 11)),
+                ],
+              ),
+              style: const TextStyle(
+                fontSize: 20,
+                height: 1.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: LinearProgressIndicator(
+            value: (number / 100).clamp(0.0, 1.0),
+            minHeight: 5,
+            borderRadius: BorderRadius.circular(4),
+            color: barColor,
+            backgroundColor: context.quotaBorder,
+            semanticsLabel: context.tr('{period} {percent}퍼센트 사용', {
+              'period': label,
+              'percent': percent,
+            }),
+            semanticsValue: '$percent%',
+          ),
+        ),
+        if (reset != null)
+          Text(
+            context.tr('{time} 초기화', {'time': _localTime(context, reset)}),
+            semanticsLabel: context.tr('{time} 초기화', {
+              'time': reset.toLocal().toIso8601String(),
+            }),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+      ],
+    );
+  }
+}
+
 String _reason(String? reason) => switch (reason) {
   'missing-credentials' => '로그인이 필요합니다.',
   'expired-credentials' => '로그인이 만료되었습니다. 다시 로그인해 주세요.',

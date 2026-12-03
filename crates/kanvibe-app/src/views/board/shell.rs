@@ -384,18 +384,24 @@ impl BoardView {
         if !cfg!(target_os = "macos") {
             header = header.pr(crate::views::window_controls::WINDOW_CONTROLS_WIDTH + px(8.));
         }
-        let is_settings = matches!(
-            self.screen.route.route,
-            crate::routes::AppRoute::Settings
-                | crate::routes::AppRoute::ShortcutSettings
-                | crate::routes::AppRoute::PaneLayout
-                | crate::routes::AppRoute::AiAccounts
-        );
-        let destination_label = if is_settings {
-            Translator::new(self.locale(), "settings").translate("title")
-        } else {
-            shell.translate(self.view_mode.setting_value())
-        };
+        let is_settings =
+            matches!(
+                self.screen.route.route,
+                crate::routes::AppRoute::Settings
+                    | crate::routes::AppRoute::ShortcutSettings
+                    | crate::routes::AppRoute::PaneLayout
+            ) || (matches!(self.screen.route.route, crate::routes::AppRoute::AiAccounts)
+                && crate::views::ai_accounts::usage_provider(&self.screen.route.search).is_none());
+        let destination_label =
+            if matches!(self.screen.route.route, crate::routes::AppRoute::AiAccounts)
+                && !is_settings
+            {
+                Translator::new(self.locale(), "taskDetail.aiUsage").translate("title")
+            } else if is_settings {
+                Translator::new(self.locale(), "settings").translate("title")
+            } else {
+                shell.translate(self.view_mode.setting_value())
+            };
         let back_label = Translator::new(self.locale(), "settings").translate("returnLabel");
         let return_control = is_settings.then(|| {
             let nav = self.screen.navigator.clone();

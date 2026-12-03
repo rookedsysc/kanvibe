@@ -1,7 +1,6 @@
 import '../../settings/presentation/pc_settings_screen.dart';
 import '../../ai_sessions/presentation/widgets/running_ai_badge.dart';
 import '../../ai_sessions/presentation/live_ai_sessions_screen.dart';
-import '../../ai_accounts/presentation/ai_accounts_screen.dart';
 import '../../ai_accounts/presentation/ai_usage_screen.dart';
 import '../../diff/presentation/widgets/task_diff_summary.dart';
 import '../../pane_layouts/presentation/pane_layouts_screen.dart';
@@ -322,7 +321,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                     if (action == 'refresh') ref.invalidate(boardProvider);
                     final page = switch (action) {
                       'pc-settings' => const PcSettingsScreen(),
-                      'ai-accounts' => const AiAccountsScreen(),
+                      'ai-accounts' => const PcSettingsScreen.accounts(),
                       'ai-usage' => const AiUsageScreen(),
                       'pane-layouts' => const PaneLayoutsScreen(),
                       _ => null,

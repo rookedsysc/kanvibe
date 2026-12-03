@@ -804,7 +804,12 @@ impl Render for BoardView {
             use crate::views::settings::page::{WIDE_LAYOUT_MIN_WIDTH, render_category_nav};
             let category = match self.screen.route.route {
                 AppRoute::ShortcutSettings => Some("keyboard"),
-                AppRoute::AiAccounts => Some("accounts"),
+                AppRoute::AiAccounts
+                    if crate::views::ai_accounts::usage_provider(&self.screen.route.search)
+                        .is_none() =>
+                {
+                    Some("accounts")
+                }
                 AppRoute::PaneLayout => Some("layout"),
                 _ => None,
             };

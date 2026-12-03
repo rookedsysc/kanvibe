@@ -821,6 +821,9 @@
     "unsavedChanges": "未保存的更改"
   },
   "aiAccounts": {
+    "connect": "连接账户",
+    "cancelConnect": "取消",
+    "noConnectedAccounts": "无已连接的账户",
     "title": "AI 账号",
     "description": "在应用内登录 Claude、Codex 和 Gemini 账号，并一并查看订阅与用量。",
     "backToSettings": "返回设置",

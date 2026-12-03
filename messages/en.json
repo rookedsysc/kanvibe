@@ -853,6 +853,9 @@
     "unsavedChanges": "Unsaved changes"
   },
   "aiAccounts": {
+    "connect": "Connect account",
+    "cancelConnect": "Cancel",
+    "noConnectedAccounts": "No connected accounts",
     "title": "AI accounts",
     "description": "Sign in to your Claude, Codex, and Gemini accounts here and see their plan and usage together.",
     "backToSettings": "Back to settings",

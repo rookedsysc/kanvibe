@@ -10,6 +10,8 @@ import 'package:kanvibe_mobile/src/features/ai_accounts/domain/ai_account.dart';
 import 'package:kanvibe_mobile/src/features/ai_accounts/presentation/ai_accounts_screen.dart';
 import 'package:kanvibe_mobile/src/features/ai_accounts/presentation/ai_usage_screen.dart';
 import 'package:kanvibe_mobile/src/features/ai_accounts/presentation/ai_account_login_screen.dart';
+import 'package:kanvibe_mobile/src/features/ai_accounts/presentation/widgets/usage_account_card.dart';
+import 'package:kanvibe_mobile/src/features/settings/presentation/pc_settings_screen.dart';
 import 'package:xterm/xterm.dart' as xterm;
 
 import 'ai_test_support.dart';
@@ -40,22 +42,22 @@ void main() {
     expect(find.text('계정 삭제'), findsNothing);
     expect(find.text('로그인 필요'), findsOneWidget);
   });
-  testWidgets('같은 provider의 연결 계정 두 개는 각자의 리셋권과 사용량을 표시한다', (tester) async {
+  testWidgets('같은 provider의 계정별 리셋권은 양수·0·미제공을 구분한다', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 1200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final client = AiStreamClient((request) async {
-      if (request.url.path.endsWith('/usage'))
+      if (request.url.path.endsWith('/usage')) {
         return aiResponse({
           'success': true,
           'usage': {
             'accounts': [
-              for (final n in [2, 0])
+              for (final n in [2, 0, -1])
                 {
                   'accountId': 'usage-$n',
                   'provider': 'claude',
                   'label': 'account-$n',
                   'status': 'ok',
-                  'remainingResetPasses': n,
+                  if (n >= 0) 'remainingResetPasses': n,
                   'windows': [
                     {'kind': 'session', 'usedPercent': (n + 1) * 10},
                   ],
@@ -63,10 +65,11 @@ void main() {
             ],
           },
         });
+      }
       return aiResponse({
         'success': true,
         'accounts': [
-          for (final n in [0, 2])
+          for (final n in [0, -1, 2])
             {
               ...fixtureAccount(),
               'accountId': 'manage-$n',
@@ -79,13 +82,16 @@ void main() {
     });
     await mountAi(tester, const AiAccountsScreen(), client);
     await tester.pumpAndSettle();
-    for (final n in [0, 2]) {
+    for (final n in [0, -1, 2]) {
       final row = find.ancestor(
         of: find.text('account-$n'),
-        matching: find.byType(Card),
+        matching: find.byType(UsageAccountCard),
       );
       expect(
-        find.descendant(of: row, matching: find.text('잔여 리셋권 · ${n}개')),
+        find.descendant(
+          of: row,
+          matching: find.text(n < 0 ? '잔여 리셋권 · 미제공' : '잔여 리셋권 · $n개'),
+        ),
         findsOneWidget,
       );
     }
@@ -117,7 +123,7 @@ void main() {
       );
     });
     await mountAi(tester, const AiAccountsScreen(), client);
-    await tester.tap(find.text('계정 추가'));
+    await tester.tap(find.byTooltip('계정 추가'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     await tester.enterText(find.byType(TextFormField), '../escape');
@@ -147,6 +153,8 @@ void main() {
       });
     });
     await mountAi(tester, const AiAccountsScreen(), client);
+    await tester.tap(find.byTooltip('계정 관리'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('계정 삭제'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
@@ -187,11 +195,72 @@ void main() {
     );
     await mountAi(tester, const AiUsageScreen(), client);
     expect(find.text('Work usage'), findsOneWidget);
-    expect(find.text('주간 한도 · 42.5% 사용'), findsOneWidget);
+    expect(find.bySemanticsLabel('주간 42.5퍼센트 사용'), findsOneWidget);
     expect(find.textContaining('마지막으로 확인한 값'), findsOneWidget);
     expect(find.textContaining('요청이 제한'), findsOneWidget);
-    expect(find.textContaining('초기화 '), findsOneWidget);
+    expect(find.textContaining(' 초기화'), findsOneWidget);
   });
+  testWidgets('사용량에서 전체 설정의 AI 계정으로 들어가 미연결 기본 프로필을 연다', (tester) async {
+    final client = AiStreamClient(
+      (request) async => aiResponse(
+        request.url.path.endsWith('/usage')
+            ? {
+                'usage': {'accounts': []},
+              }
+            : {
+                'accounts': [
+                  {...fixtureAccount(removable: false), 'accountName': null},
+                ],
+              },
+      ),
+    );
+    await mountAi(tester, const AiUsageScreen(provider: 'claude'), client);
+    await tester.pumpAndSettle();
+    expect(find.text('연결된 계정 없음'), findsOneWidget);
+    expect(find.text('Gemini'), findsNothing);
+    await tester.tap(find.byTooltip('AI 계정 관리'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PcSettingsScreen), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-settings')), findsOneWidget);
+    final claude = find.byKey(const ValueKey('quota-provider-claude'));
+    await tester.tap(find.descendant(of: claude, matching: find.text('계정 연결')));
+    await tester.pumpAndSettle();
+    expect(find.text('Claude 프로필 연결'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNothing);
+    expect(
+      find.byKey(const ValueKey('settings-category-general')),
+      findsNothing,
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '프로필 연결'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(client.loginSegments, ['ai', 'accounts', 'opaque-id', 'login']);
+  });
+
+  testWidgets('계정 폼을 연 뒤 PC를 전환하면 새 PC에 계정을 추가할 수 없다', (tester) async {
+    var writes = 0;
+    final client = AiStreamClient((request) async {
+      if (request.method == 'POST') writes++;
+      return aiResponse({'accounts': [], 'success': true});
+    });
+    final container = await mountAi(tester, const AiAccountsScreen(), client);
+    await tester.tap(find.byTooltip('계정 추가'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'team');
+    await container
+        .read(connectionControllerProvider.notifier)
+        .select(otherPc.id);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '추가하고 로그인'))
+          .onPressed,
+      isNull,
+    );
+    expect(find.text('선택한 PC가 변경되었습니다.'), findsOneWidget);
+    expect(writes, 0);
+  });
+
   testWidgets('로그인 JSON 출력·인증 응답·복사·크기와 종료를 연결한다', (tester) async {
     final client = AiStreamClient(
       (_) async => aiResponse({'success': true, 'accounts': []}),

@@ -39,13 +39,15 @@ enum _Category {
 }
 
 class PcSettingsScreen extends StatefulWidget {
-  const PcSettingsScreen({super.key});
+  const PcSettingsScreen({super.key}) : _initial = _Category.general;
+  const PcSettingsScreen.accounts({super.key}) : _initial = _Category.accounts;
+  final _Category _initial;
   @override
   State<PcSettingsScreen> createState() => _PcSettingsScreenState();
 }
 
 class _PcSettingsScreenState extends State<PcSettingsScreen> {
-  _Category selected = _Category.general;
+  late _Category selected = widget._initial;
   final navigators = {
     for (final category in _Category.values)
       category: GlobalKey<NavigatorState>(),
@@ -56,7 +58,23 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
       context: context,
       delegate: _SettingsCommands(context.tr('커맨드 팔레트')),
     );
-    if (mounted && category != null) setState(() => selected = category);
+    if (mounted && category != null) {
+      _select(category, MediaQuery.sizeOf(context).width >= 762);
+    }
+  }
+
+  void _select(_Category category, bool wide) {
+    if (category == _Category.accounts &&
+        !wide &&
+        selected != _Category.accounts) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const PcSettingsScreen.accounts(),
+        ),
+      );
+    } else {
+      setState(() => selected = category);
+    }
   }
 
   void _leave() {
@@ -90,7 +108,7 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
               alignment: Alignment.centerLeft,
               shape: const RoundedRectangleBorder(),
             ),
-            onPressed: () => setState(() => selected = category),
+            onPressed: () => _select(category, wide),
             icon: Icon(category.icon, size: 16),
             label: Text(context.tr(category.label)),
           ),
@@ -149,8 +167,10 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
                   )
                 : Column(
                     children: [
-                      _navigation(false),
-                      const Divider(height: 1),
+                      if (selected != _Category.accounts) ...[
+                        _navigation(false),
+                        const Divider(height: 1),
+                      ],
                       body,
                     ],
                   );

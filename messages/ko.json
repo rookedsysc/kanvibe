@@ -853,6 +853,9 @@
     "unsavedChanges": "저장하지 않은 변경"
   },
   "aiAccounts": {
+    "connect": "계정 연결",
+    "cancelConnect": "취소",
+    "noConnectedAccounts": "연결된 계정 없음",
     "title": "AI 계정",
     "description": "Claude·Codex·Gemini 계정을 앱에서 로그인해 두고 구독과 사용량을 함께 봅니다.",
     "backToSettings": "설정으로 돌아가기",
