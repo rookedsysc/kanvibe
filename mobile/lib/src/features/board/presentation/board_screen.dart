@@ -26,6 +26,7 @@ import '../domain/board_view_options.dart';
 import '../domain/task_priority.dart';
 import 'task_quick_search_screen.dart';
 import 'widgets/board_sort_sheet.dart';
+import 'widgets/board_status_filter.dart';
 import 'widgets/board_navigation.dart';
 import 'widgets/header_usage_indicators.dart';
 import 'widgets/board_session_destination.dart';
@@ -239,6 +240,37 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         }
       },
     );
+    Widget sortButton(bool showLabel) => Semantics(
+      identifier: 'board-sort',
+      child: Tooltip(
+        message: context.tr('보드 정렬'),
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            minimumSize: Size(showLabel ? 62 : 39, showLabel ? 36 : 34),
+            padding: EdgeInsets.symmetric(horizontal: showLabel ? 7 : 0),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(5),
+            ),
+          ),
+          onPressed: connection == null
+              ? null
+              : () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  builder: (_) => const BoardSortSheet(),
+                ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.sort, size: 17),
+              if (showLabel) Text(context.tr('정렬')),
+            ],
+          ),
+        ),
+      ),
+    );
     final searchChord = ref
         .watch(appShortcutsProvider)
         .value?[AppShortcut.search];
@@ -297,6 +329,46 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                   },
                 ),
               const Divider(),
+              ListTile(
+                leading: const Icon(Icons.find_in_page_outlined),
+                title: Text(context.tr('현재 보드에서 찾기')),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  setState(() => _isFinding = !_isFinding);
+                },
+              ),
+              ListTile(
+                title: Text(context.tr('데스크톱 필터')),
+                trailing: const DesktopFilterButton(),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<BoardTaskKind>(
+                    isExpanded: true,
+                    value: ref.watch(boardTaskKindProvider),
+                    items: [
+                      for (final kind in BoardTaskKind.values)
+                        DropdownMenuItem(
+                          value: kind,
+                          child: Text(
+                            context.tr(switch (kind) {
+                              BoardTaskKind.all => '전체',
+                              BoardTaskKind.project => '프로젝트 본체',
+                              BoardTaskKind.task => '일반 태스크',
+                            }),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (kind) {
+                      if (kind != null) {
+                        ref.read(boardTaskKindProvider.notifier).select(kind);
+                      }
+                    },
+                  ),
+                ),
+              ),
               ListTile(
                 title: Text(context.tr('프로젝트 필터')),
                 trailing: const ProjectFilterButton(),
@@ -393,72 +465,60 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         child: Column(
           children: [
             if (destination != BoardDestination.sessions)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
-                child: Row(
-                  children: [
-                    Semantics(
-                      identifier: 'board-find',
-                      child: IconButton(
-                        tooltip: context.tr('현재 보드에서 찾기'),
-                        onPressed: () =>
-                            setState(() => _isFinding = !_isFinding),
-                        isSelected: _isFinding,
-                        icon: const Icon(Icons.find_in_page_outlined),
-                      ),
-                    ),
-                    Semantics(
-                      identifier: 'board-sort',
-                      child: IconButton(
-                        tooltip: context.tr('보드 정렬'),
-                        onPressed: connection == null
-                            ? null
-                            : () => showModalBottomSheet<void>(
-                                context: context,
-                                isScrollControlled: true,
-                                useSafeArea: true,
-                                builder: (_) => const BoardSortSheet(),
-                              ),
-                        icon: const Icon(Icons.sort),
-                      ),
-                    ),
-                    Expanded(
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<BoardTaskKind>(
-                          isExpanded: true,
-                          value: ref.watch(boardTaskKindProvider),
-                          items: [
-                            for (final kind in BoardTaskKind.values)
-                              DropdownMenuItem(
-                                value: kind,
-                                child: Text(
-                                  context.tr(switch (kind) {
-                                    BoardTaskKind.all => '전체',
-                                    BoardTaskKind.project => '프로젝트 본체',
-                                    BoardTaskKind.task => '일반 태스크',
-                                  }),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: (kind) {
-                            if (kind != null) {
-                              ref
-                                  .read(boardTaskKindProvider.notifier)
-                                  .select(kind);
-                            }
-                          },
+              if (_isWorkspace)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 18),
+                        child: Text(
+                          context.tr('작업 검색'),
+                          style: Theme.of(context).textTheme.labelSmall,
                         ),
                       ),
-                    ),
-                    const DesktopFilterButton(),
-                  ],
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        height: 40,
+                        child: TextField(
+                          controller: _findController,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: context.tr('이름, 브랜치 또는 프로젝트'),
+                          ),
+                          onChanged: (value) => setState(() {
+                            _findQuery = value;
+                            _matchIndex = 0;
+                          }),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          const BoardStatusFilter(compact: true),
+                          const Spacer(),
+                          sortButton(true),
+                        ],
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Container(
+                  constraints: const BoxConstraints(minHeight: 37),
+                  padding: const EdgeInsets.only(left: 6, right: 21),
+                  child: Row(
+                    children: [
+                      const Expanded(child: BoardStatusFilter()),
+                      sortButton(false),
+                    ],
+                  ),
                 ),
-              ),
             // 이전 카드를 보여 주는 동안 갱신이 실패했으면 그 사실을 숨기지 않는다
             if (board.hasError && board.hasValue)
               _BoardStaleNotice(onRetry: () => ref.invalidate(boardProvider)),
-            if (_isFinding)
+            if (_isFinding && !_isWorkspace)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
                 child: Row(
@@ -506,28 +566,43 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                 error: (_, _) => _BoardLoadFailure(
                   onRetry: () => ref.invalidate(boardProvider),
                 ),
-                data: (snapshot) => destination == BoardDestination.sessions
-                    ? BoardSessionDestination(snapshot: snapshot)
-                    : RefreshIndicator(
-                        onRefresh: () => _refreshBoard(
-                          ProviderScope.containerOf(context, listen: false),
-                          ScaffoldMessenger.of(context),
-                        ),
-                        child: LayoutBuilder(
-                          builder: (context, constraints) =>
-                              _isWorkspace && isTabletLayout(constraints)
-                              ? _workspace(snapshot, connection?.id ?? '')
-                              : !_isWorkspace
-                              ? _KanbanBoard(
-                                  snapshot: snapshot,
-                                  cardBuilder: (task) => _card(task, snapshot),
-                                )
-                              : _StatusListView(
-                                  snapshot: snapshot,
-                                  cardBuilder: (task) => _card(task, snapshot),
-                                ),
-                        ),
-                      ),
+                data: (data) {
+                  final matches = _isWorkspace && _findQuery.trim().isNotEmpty
+                      ? _matches(data).map((task) => task.id).toSet()
+                      : null;
+                  final snapshot = matches == null
+                      ? data
+                      : data.withTasks({
+                          for (final entry in data.tasksByStatus.entries)
+                            entry.key: entry.value
+                                .where((task) => matches.contains(task.id))
+                                .toList(),
+                        });
+                  return destination == BoardDestination.sessions
+                      ? BoardSessionDestination(snapshot: snapshot)
+                      : RefreshIndicator(
+                          onRefresh: () => _refreshBoard(
+                            ProviderScope.containerOf(context, listen: false),
+                            ScaffoldMessenger.of(context),
+                          ),
+                          child: LayoutBuilder(
+                            builder: (context, constraints) =>
+                                _isWorkspace && isTabletLayout(constraints)
+                                ? _workspace(snapshot, connection?.id ?? '')
+                                : !_isWorkspace
+                                ? _KanbanBoard(
+                                    snapshot: snapshot,
+                                    cardBuilder: (task) =>
+                                        _card(task, snapshot),
+                                  )
+                                : _StatusListView(
+                                    snapshot: snapshot,
+                                    cardBuilder: (task) =>
+                                        _card(task, snapshot),
+                                  ),
+                          ),
+                        );
+                },
               ),
             ),
           ],
@@ -636,7 +711,7 @@ class _KanbanBoard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final status in TaskStatus.values)
+          for (final status in snapshot.tasksByStatus.keys)
             Padding(
               padding: const EdgeInsets.only(right: AppSizes.p12),
               child: SizedBox(
@@ -693,7 +768,7 @@ class _StatusListView extends StatelessWidget {
             child: Text(context.tr('아직 태스크가 없습니다.')),
           ),
         ),
-      for (final status in TaskStatus.values) ...[
+      for (final status in snapshot.tasksByStatus.keys) ...[
         SliverPersistentHeader(
           pinned: true,
           delegate: _StatusHeaderDelegate(

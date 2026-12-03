@@ -87,8 +87,10 @@ impl BoardView {
         let Some(board) = self.board.as_ref() else {
             return;
         };
-        let single_selected_project = (self.filters.selected_project_ids.len() == 1)
-            .then(|| self.filters.selected_project_ids[0].clone());
+        let single_selected_project = match self.filters.selected_project_ids.as_deref() {
+            Some([id]) => Some(id.clone()),
+            _ => None,
+        };
         let defaults = match defaults {
             Some((base_branch, project_id)) => CreateTaskDefaults {
                 project_id: Some(project_id),

@@ -13,6 +13,7 @@ pub mod pane_layout;
 pub mod platform;
 pub mod project;
 pub mod release_updates;
+pub mod session_sort;
 pub mod shortcuts;
 pub mod task;
 pub mod task_detail_dock;
