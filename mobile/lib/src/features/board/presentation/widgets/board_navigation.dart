@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../common/l10n/app_localizations.dart';
-import '../../../notifications/presentation/notification_center_screen.dart';
 import '../../../settings/presentation/pc_settings_screen.dart';
 
 enum BoardDestination {
@@ -82,12 +81,6 @@ class BoardNavigation extends ConsumerWidget {
                   },
                   selected: !settingsSelected && mode == current,
                 ),
-              item(
-                'notifications',
-                '알림',
-                Icons.notifications_none,
-                () => showNotificationCenter(context),
-              ),
               item('settings', '설정', Icons.settings_outlined, () {
                 if (!settingsSelected) {
                   Navigator.of(context).push(

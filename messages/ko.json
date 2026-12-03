@@ -253,6 +253,13 @@
   },
   "settings": {
     "registryEditor": {
+      "removeTitle": "프로젝트 등록을 삭제할까요?",
+      "selected": "선택한 저장소",
+      "list": "등록된 프로젝트",
+      "openKanban": "칸반 열기",
+      "desktop": "데스크톱",
+      "folder": "저장소·폴더 검색",
+      "projectName": "프로젝트 이름",
       "manage": "프로젝트 관리",
       "unregister": "등록 삭제",
       "name": "프로젝트 이름",

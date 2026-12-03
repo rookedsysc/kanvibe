@@ -315,7 +315,8 @@ void main() {
     );
     tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
     await tester.pumpAndSettle();
-    expect(find.byTooltip('프로젝트 필터'), findsOneWidget);
+    expect(find.text('프로젝트 검색'), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer-project-manager')), findsOneWidget);
     await tester.tap(find.byTooltip('보드 메뉴'));
     await tester.pumpAndSettle();
     expect(find.text('프로젝트 등록'), findsOneWidget);

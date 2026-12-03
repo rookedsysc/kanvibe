@@ -253,6 +253,13 @@
   },
   "settings": {
     "registryEditor": {
+      "removeTitle": "Remove project registration?",
+      "selected": "Selected repository",
+      "list": "Registered projects",
+      "openKanban": "Open board",
+      "desktop": "Desktop",
+      "folder": "Search repositories and folders",
+      "projectName": "Project name",
       "manage": "Project management",
       "unregister": "Unregister",
       "name": "Project name",

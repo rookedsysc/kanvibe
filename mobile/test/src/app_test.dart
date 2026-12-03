@@ -72,6 +72,28 @@ void main() {
     },
   };
 
+  testWidgets('모바일 연결 설정에서 PC를 바꾸면 새 보드로 돌아간다', (tester) async {
+    final store = await pumpApp(
+      tester,
+      client: FakeDesktopClient(boardsByHost: boards),
+      initialStore: FakeConnectionStore(initial: twoPcs),
+    );
+    await tester.tap(find.byKey(const ValueKey('nav-settings')));
+    await tester.pumpAndSettle();
+    expect(find.text('기기 설정'), findsNothing);
+    final category = find.byKey(
+      const ValueKey('settings-category-connections'),
+    );
+    await tester.ensureVisible(category);
+    await tester.tap(category);
+    await tester.pumpAndSettle();
+    expect(find.text('모바일 연결'), findsOneWidget);
+    await tester.tap(find.text('집 PC'));
+    await tester.pumpAndSettle();
+    expect((await store.readRegistry()).activeId, pcB.id);
+    expect(find.text('B의 태스크'), findsOneWidget);
+  });
+
   for (final size in [phoneSize, tabletSize]) {
     testWidgets('${size.width}dp에서 PC 전환 후 해당 보드를 표시하고 다른 토큰은 보존한다', (
       tester,

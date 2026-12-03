@@ -89,7 +89,7 @@ impl BoardView {
             .children(items)
     }
 
-    fn show_destination(
+    pub(super) fn show_destination(
         &mut self,
         mode: BoardViewMode,
         window: &mut Window,
@@ -277,6 +277,7 @@ impl BoardView {
                         .child(qa_button_layer(&title, ""))
                 })
                 .collect::<Vec<_>>();
+            let manage_label = labels.settings.translate("registryEditor.manage");
             let project_filter = self.render_project_filter(&theme, &labels, false, cx);
             Some(
                 div()
@@ -332,7 +333,28 @@ impl BoardView {
                                     .overflow_y_scroll()
                                     .children(project_rows),
                             )
-                            .child(self.render_scan_button(&theme, &labels, cx)),
+                            .child(self.render_scan_button(&theme, &labels, cx))
+                            .child(
+                                div()
+                                    .id("sidebar-project-manager")
+                                    .relative()
+                                    .cursor_pointer()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .p(px(8.))
+                                    .child(
+                                        svg()
+                                            .path("icons/folder.svg")
+                                            .size(px(16.))
+                                            .text_color(theme.text.secondary),
+                                    )
+                                    .child(manage_label.clone())
+                                    .child(qa_button_layer(&manage_label, &manage_label))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.screen.navigator.navigate("/?manageProjects=1", cx)
+                                    })),
+                            ),
                     )
                     .child(self.render_settings_button(&theme, &labels, cx)),
             )
@@ -365,7 +387,9 @@ impl BoardView {
                 | crate::routes::AppRoute::PaneLayout
                 | crate::routes::AppRoute::AiAccounts
         );
-        let destination_label = if is_settings {
+        let destination_label = if self.is_registry_open && self.registry_returns_to_settings {
+            Translator::new(self.locale(), "settings").translate("registryEditor.manage")
+        } else if is_settings {
             Translator::new(self.locale(), "settings").translate("title")
         } else {
             shell.translate(self.view_mode.setting_value())

@@ -42,15 +42,18 @@ class ProjectFilterButton extends ConsumerWidget {
       child: IconButton(
         onPressed: connectionId == null || !board.hasValue || board.isLoading
             ? null
-            : () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                useSafeArea: true,
-                constraints: const BoxConstraints(
-                  maxWidth: AppSizes.tabletBreakpoint,
-                ),
-                builder: (_) => const _ProjectFilterSheet(),
-              ),
+            : () {
+                Scaffold.maybeOf(context)?.closeDrawer();
+                showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  constraints: const BoxConstraints(
+                    maxWidth: AppSizes.tabletBreakpoint,
+                  ),
+                  builder: (_) => const _ProjectFilterSheet(),
+                );
+              },
         constraints: const BoxConstraints(
           minWidth: AppSizes.minTouchTarget,
           minHeight: AppSizes.minTouchTarget,

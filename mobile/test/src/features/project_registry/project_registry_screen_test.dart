@@ -30,6 +30,43 @@ Future<void> openRegistry(WidgetTester tester, FakeDesktopClient client) async {
 }
 
 void main() {
+  testWidgets('프로젝트 서랍에서 관리와 등록 창을 차례로 열고 목록으로 복귀한다', (tester) async {
+    final client = FakeDesktopClient(
+      board: const {
+        'projects': [
+          {'id': 'core', 'name': 'Core', 'repoPath': '~/dev/core'},
+        ],
+        'tasks': {},
+      },
+    );
+    await tester.binding.setSurfaceSize(phoneSize);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      wrapWithApp(const BoardScreen(), client: client, size: phoneSize),
+    );
+    await tester.pumpAndSettle();
+    tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('drawer-project-manager')));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('프로젝트 편집'), findsOneWidget);
+    await tester.tap(find.text('프로젝트 등록'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('project-path')), 'doc');
+    expect(find.text('Documents'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('project-path')),
+      'missing',
+    );
+    await tester.pump();
+    expect(find.text('Documents'), findsNothing);
+    expect(find.text('일치하는 폴더가 없습니다.'), findsOneWidget);
+    await tester.tap(find.byTooltip('닫기').last);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('프로젝트 편집'), findsOneWidget);
+  });
+
   testWidgets('홈 메뉴에서 등록 화면을 열고 하위 폴더를 탐색한 뒤 등록한다', (tester) async {
     final client = FakeDesktopClient();
     await tester.binding.setSurfaceSize(phoneSize);

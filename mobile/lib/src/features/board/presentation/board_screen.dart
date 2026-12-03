@@ -18,7 +18,7 @@ import '../../../common/constants/app_sizes.dart';
 import '../../../common/constants/app_theme.dart';
 import '../../../common/providers.dart';
 import '../../../common/l10n/app_localizations.dart';
-import '../../settings/presentation/device_preferences_screen.dart';
+import 'widgets/project_drawer_list.dart';
 import '../application/board_sort_controller.dart';
 import '../application/board_pagination_controller.dart';
 import '../domain/board_view_options.dart';
@@ -42,7 +42,6 @@ import '../application/task_deletion.dart';
 import '../data/board_snapshot.dart';
 import '../domain/board_task.dart';
 import '../domain/task_status.dart';
-import 'widgets/project_filter_button.dart';
 import 'widgets/desktop_filter_button.dart';
 import 'widgets/task_delete_dialogs.dart';
 
@@ -279,24 +278,23 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         ],
       ),
       drawer: Drawer(
+        width: 290,
         child: SafeArea(
           child: ListView(
             children: [
-              for (final mode in BoardDestination.values)
-                ListTile(
-                  title: Text(context.tr(mode.label)),
-                  leading: Icon(mode.icon),
-                  selected: destination == mode,
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    ref.read(boardDestinationProvider.notifier).select(mode);
-                  },
+              SizedBox(
+                height: 44,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: IconButton(
+                    tooltip: context.tr('닫기'),
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
                 ),
-              const Divider(),
-              ListTile(
-                title: Text(context.tr('프로젝트 필터')),
-                trailing: const ProjectFilterButton(),
               ),
+              const Divider(height: 1),
+              if (connection != null) ProjectDrawerList(connection: connection),
               ListTile(
                 title: Text(context.tr('데스크톱 연결')),
                 subtitle: connection == null
@@ -330,13 +328,6 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                     if (page != null) {
                       Navigator.of(context)
                           .push(MaterialPageRoute<void>(builder: (_) => page));
-                    }
-                    if (action == 'preferences') {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const DevicePreferencesScreen(),
-                        ),
-                      );
                     }
                     if (action == 'register' && connection != null) {
                       Navigator.of(context).push(
@@ -372,10 +363,6 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                     PopupMenuItem(
                       value: 'refresh',
                       child: Text(context.tr('새로고침')),
-                    ),
-                    PopupMenuItem(
-                      value: 'preferences',
-                      child: Text(context.tr('기기 설정')),
                     ),
                   ],
                 ),

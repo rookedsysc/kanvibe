@@ -9,18 +9,16 @@ import '../../notifications/presentation/notification_settings_screen.dart';
 import '../../pane_layouts/presentation/pane_layouts_screen.dart';
 import '../../task_create/domain/session_type.dart';
 import '../../task_detail/presentation/widgets/terminal_shortcut_settings_page.dart';
-import 'device_preferences_screen.dart';
 import 'pc_preferences_page.dart';
 
 enum _Category {
   general('일반', Icons.tune),
   notifications('알림', Icons.notifications_outlined),
   sync('동기화', Icons.sync),
-  connections('데스크톱 연결', Icons.devices),
+  connections('모바일 연결', Icons.devices),
   accounts('AI 계정', Icons.account_circle_outlined),
   shortcuts('단축키', Icons.keyboard_outlined),
-  layout('Pane 레이아웃', Icons.space_dashboard_outlined),
-  device('기기 설정', Icons.phone_android);
+  layout('Pane 레이아웃', Icons.space_dashboard_outlined);
 
   const _Category(this.label, this.icon);
   final String label;
@@ -30,11 +28,10 @@ enum _Category {
     _Category.general => const PcPreferencesPage(embedded: true),
     _Category.notifications => const NotificationSettingsScreen(),
     _Category.sync => const PcPreferencesPage(sync: true, embedded: true),
-    _Category.connections => const DesktopConnectionsScreen(),
+    _Category.connections => const DesktopConnectionsScreen(embedded: true),
     _Category.accounts => const AiAccountsScreen(),
     _Category.shortcuts => const _ShortcutProfiles(),
     _Category.layout => const PaneLayoutsScreen(),
-    _Category.device => const DevicePreferencesScreen(),
   };
 }
 

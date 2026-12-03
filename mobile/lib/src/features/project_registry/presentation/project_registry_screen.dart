@@ -1,3 +1,5 @@
+import '../../../common/widgets/management_colors.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,9 +13,14 @@ import 'registered_projects_screen.dart';
 import '../data/project_scan_result.dart';
 
 class ProjectRegistryScreen extends ConsumerStatefulWidget {
-  const ProjectRegistryScreen({required this.connection, super.key});
+  const ProjectRegistryScreen({
+    required this.connection,
+    this.dialog = false,
+    super.key,
+  });
 
   final DesktopConnection connection;
+  final bool dialog;
 
   @override
   ConsumerState<ProjectRegistryScreen> createState() =>
@@ -49,6 +56,7 @@ class _ProjectRegistryScreenState extends ConsumerState<ProjectRegistryScreen> {
     return _RegistryBrowser(
       key: ValueKey((_selected.id, _selected.token)),
       connection: _selected,
+      dialog: widget.dialog,
       desktopPicker: desktops.length < 2
           ? null
           : DropdownButtonFormField<String>(
@@ -57,7 +65,10 @@ class _ProjectRegistryScreenState extends ConsumerState<ProjectRegistryScreen> {
                   ? _selected.id
                   : null,
               isExpanded: true,
-              decoration: InputDecoration(labelText: context.tr('데스크톱')),
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: context.tr('데스크톱'),
+              ),
               items: [
                 for (final pc in desktops)
                   DropdownMenuItem(
@@ -85,12 +96,14 @@ class _RegistryBrowser extends ConsumerStatefulWidget {
   const _RegistryBrowser({
     required this.connection,
     required this.desktopPicker,
+    required this.dialog,
     required this.switching,
     required this.onScanning,
     super.key,
   });
   final DesktopConnection connection;
   final Widget? desktopPicker;
+  final bool dialog;
   final bool switching;
   final ValueChanged<bool> onScanning;
 
@@ -138,6 +151,16 @@ class _RegistryBrowserState extends ConsumerState<_RegistryBrowser> {
     );
     final controller = ref.read(provider.notifier);
     final hosts = ref.watch(projectHostsProvider(widget.connection));
+    final registered = ref
+        .watch(registeredProjectsProvider(widget.connection))
+        .value
+        ?.projects;
+    String normalized(String path) => path.replaceFirst(RegExp(r'/+$'), '');
+    final registeredPaths = {
+      for (final project in registered ?? [])
+        if (project.sshHost == state.sshHost && project.repoPath != null)
+          normalized(project.repoPath!),
+    };
     ref.listen(provider.select((value) => (value.path, value.isLoading)), (
       _,
       selection,
@@ -152,25 +175,54 @@ class _RegistryBrowserState extends ConsumerState<_RegistryBrowser> {
       _pathController.text = selection.$1;
     });
 
+    final input = _pathController.text.trim();
+    final query = input.startsWith('/') || input.startsWith('~')
+        ? ''
+        : input.toLowerCase();
+    final matches = state.directories
+        .where((name) => name.toLowerCase().contains(query))
+        .toList();
     return PopScope(
       canPop: !state.isScanning,
       child: Scaffold(
+        backgroundColor: widget.dialog
+            ? context.managementCard
+            : context.managementPage,
         appBar: AppBar(
-          title: Text(context.tr('프로젝트 등록')),
+          backgroundColor: context.managementPage,
+          toolbarHeight: 54,
+          automaticallyImplyLeading: !widget.dialog,
+          title: Text(
+            context.tr('프로젝트 등록'),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          bottom: const PreferredSize(
+            preferredSize: Size.fromHeight(1),
+            child: Divider(height: 1),
+          ),
           actions: [
-            IconButton(
-              tooltip: context.tr('등록된 프로젝트'),
-              onPressed: state.isScanning
-                  ? null
-                  : () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => RegisteredProjectsScreen(
-                          connection: widget.connection,
+            if (widget.dialog)
+              IconButton(
+                tooltip: context.tr('닫기'),
+                icon: const Icon(Icons.close),
+                onPressed: state.isScanning
+                    ? null
+                    : () => Navigator.of(context).pop(),
+              )
+            else
+              IconButton(
+                tooltip: context.tr('등록된 프로젝트'),
+                onPressed: state.isScanning
+                    ? null
+                    : () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => RegisteredProjectsScreen(
+                            connection: widget.connection,
+                          ),
                         ),
                       ),
-                    ),
-              icon: const Icon(Icons.list_alt),
-            ),
+                icon: const Icon(Icons.list_alt),
+              ),
           ],
         ),
         bottomNavigationBar: SafeArea(
@@ -204,6 +256,9 @@ class _RegistryBrowserState extends ConsumerState<_RegistryBrowser> {
                           widget.switching ||
                               state.isBusy ||
                               _nameController.text.trim().isEmpty ||
+                              registeredPaths.contains(
+                                normalized(state.path),
+                              ) ||
                               !state.hasDirectory ||
                               _pathController.text != state.path
                           ? null
@@ -226,168 +281,250 @@ class _RegistryBrowserState extends ConsumerState<_RegistryBrowser> {
           ),
         ),
         body: SafeArea(
-          child: CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSizes.p16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (widget.desktopPicker case final picker?) ...[
-                        picker,
-                        const SizedBox(height: AppSizes.p12),
-                      ],
-                      Text(
-                        context.tr('{host}의 폴더', {
-                          'host':
-                              state.sshHost ?? widget.connection.displayName,
-                        }),
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: AppSizes.p8),
-                      Text(context.tr('선택한 폴더와 하위 폴더의 Git 저장소를 찾아 등록합니다.')),
-                      const SizedBox(height: AppSizes.p16),
-                      Semantics(
-                        identifier: 'project-ssh-host',
-                        child: DropdownButtonFormField<String>(
-                          key: ValueKey(state.sshHost),
-                          initialValue: state.sshHost ?? '',
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: context.tr('저장소 위치'),
-                          ),
-                          items: [
-                            DropdownMenuItem(
-                              value: '',
-                              child: Text(context.tr('이 PC의 로컬 폴더')),
-                            ),
-                            for (final host in hosts.value ?? <String>[])
-                              DropdownMenuItem(value: host, child: Text(host)),
-                          ],
-                          onChanged: state.isScanning
-                              ? null
-                              : (value) => controller.selectHost(
-                                  value == '' ? null : value,
-                                ),
-                        ),
-                      ),
-                      if (hosts.hasError)
-                        TextButton(
-                          onPressed: () => ref.invalidate(
-                            projectHostsProvider(widget.connection),
-                          ),
-                          child: Text(context.tr('SSH 호스트 목록 다시 불러오기')),
-                        ),
-                      const SizedBox(height: AppSizes.p16),
-                      Semantics(
-                        identifier: 'project-path',
-                        child: TextField(
-                          key: const ValueKey('project-path'),
-                          controller: _pathController,
-                          enabled: !state.isBusy,
-                          autocorrect: false,
-                          textInputAction: TextInputAction.go,
-                          decoration: InputDecoration(
-                            labelText: context.tr('폴더 경로'),
-                            hintText: '~/Documents',
-                          ),
-                          onSubmitted: _openPath,
-                          onChanged: (_) => setState(() {}),
-                        ),
-                      ),
-                      const SizedBox(height: AppSizes.p8),
-                      Row(
-                        children: [
-                          TextButton.icon(
-                            onPressed: state.isBusy || !state.canGoUp
-                                ? null
-                                : controller.goUp,
-                            icon: const Icon(Icons.arrow_upward),
-                            label: Text(context.tr('상위 폴더')),
-                          ),
-                          const Spacer(),
-                          TextButton(
-                            onPressed: state.isBusy
-                                ? null
-                                : () => _openPath(_pathController.text),
-                            child: Text(context.tr('경로 열기')),
-                          ),
-                        ],
-                      ),
-                      TextField(
-                        key: const ValueKey('project-name'),
-                        controller: _nameController,
-                        maxLength: 48,
-                        enabled: !state.isBusy && state.hasDirectory,
-                        decoration: InputDecoration(
-                          labelText: context.tr('프로젝트 이름'),
-                        ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                      if (state.failure != null) ...[
-                        Text(
-                          state.failure!,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: state.isBusy
-                              ? null
-                              : () => controller.browse(state.path),
-                          child: Text(context.tr('다시 시도')),
-                        ),
-                      ],
-                    ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (MediaQuery.viewInsetsOf(context).bottom > 0)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
                   ),
+                  child: Text(
+                    state.sshHost == null
+                        ? widget.connection.displayName
+                        : '${widget.connection.displayName} · ${state.sshHost}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              Expanded(
+                child: CustomScrollView(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.all(AppSizes.p16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (widget.desktopPicker case final picker?) ...[
+                              picker,
+                              const SizedBox(height: 4),
+                            ],
+                            if (widget.desktopPicker == null ||
+                                state.sshHost != null)
+                              Text(
+                                context.tr('{host}의 폴더', {
+                                  'host':
+                                      state.sshHost ??
+                                      widget.connection.displayName,
+                                }),
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            const SizedBox(height: AppSizes.p8),
+                            if ((hosts.value ?? []).isNotEmpty)
+                              Semantics(
+                                identifier: 'project-ssh-host',
+                                child: DropdownButtonFormField<String>(
+                                  key: ValueKey(state.sshHost),
+                                  initialValue: state.sshHost ?? '',
+                                  isExpanded: true,
+                                  decoration: InputDecoration(
+                                    labelText: context.tr('저장소 위치'),
+                                  ),
+                                  items: [
+                                    DropdownMenuItem(
+                                      value: '',
+                                      child: Text(context.tr('이 PC의 로컬 폴더')),
+                                    ),
+                                    for (final host
+                                        in hosts.value ?? <String>[])
+                                      DropdownMenuItem(
+                                        value: host,
+                                        child: Text(host),
+                                      ),
+                                  ],
+                                  onChanged: state.isScanning
+                                      ? null
+                                      : (value) => controller.selectHost(
+                                          value == '' ? null : value,
+                                        ),
+                                ),
+                              ),
+                            if (hosts.hasError)
+                              TextButton(
+                                onPressed: () => ref.invalidate(
+                                  projectHostsProvider(widget.connection),
+                                ),
+                                child: Text(context.tr('SSH 호스트 목록 다시 불러오기')),
+                              ),
+                            const SizedBox(height: AppSizes.p16),
+                            Semantics(
+                              identifier: 'project-path',
+                              child: TextField(
+                                key: const ValueKey('project-path'),
+                                controller: _pathController,
+                                enabled: !state.isBusy,
+                                autocorrect: false,
+                                textInputAction: TextInputAction.go,
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  labelText: context.tr('저장소·폴더 검색'),
+                                  hintText: context.tr('폴더 이름 또는 경로'),
+                                ),
+                                onSubmitted: _openPath,
+                                onChanged: (_) => setState(() {}),
+                              ),
+                            ),
+                            const SizedBox(height: AppSizes.p8),
+                            if (!widget.dialog ||
+                                state.canGoUp ||
+                                _pathController.text != state.path)
+                              Row(
+                                children: [
+                                  TextButton.icon(
+                                    onPressed: state.isBusy || !state.canGoUp
+                                        ? null
+                                        : controller.goUp,
+                                    icon: const Icon(Icons.arrow_upward),
+                                    label: Text(context.tr('상위 폴더')),
+                                  ),
+                                  const Spacer(),
+                                  TextButton(
+                                    onPressed: state.isBusy
+                                        ? null
+                                        : () => _openPath(_pathController.text),
+                                    child: Text(context.tr('경로 열기')),
+                                  ),
+                                ],
+                              ),
+                            if (state.failure != null) ...[
+                              Text(
+                                state.failure!,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: state.isBusy
+                                    ? null
+                                    : () => controller.browse(state.path),
+                                child: Text(context.tr('다시 시도')),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (state.isLoading)
+                      const SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else ...[
+                      if (state.result case final result?)
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSizes.p16,
+                          ),
+                          sliver: SliverToBoxAdapter(
+                            child: _ScanResult(result: result),
+                          ),
+                        ),
+                      if (state.hasDirectory && state.directories.isEmpty)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.all(AppSizes.p16),
+                            child: Text(
+                              context.tr('하위 폴더가 없습니다. 이 폴더에서 등록할 수 있습니다.'),
+                            ),
+                          ),
+                        ),
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSizes.p16,
+                        ),
+                        sliver: SliverList.builder(
+                          itemCount: matches.length,
+                          itemBuilder: (context, index) {
+                            final name = matches[index];
+                            final path = '${normalized(state.path)}/$name';
+                            return Semantics(
+                              identifier: 'project-folder-$name',
+                              child: ListTile(
+                                enabled: !state.isBusy,
+                                dense: true,
+                                minTileHeight: 42,
+                                shape: Border(
+                                  bottom: BorderSide(
+                                    color: context.managementBorder,
+                                  ),
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                leading: const Icon(Icons.folder_outlined),
+                                title: Text(name),
+                                trailing: registeredPaths.contains(path)
+                                    ? Text(
+                                        context.tr('이미 등록됨'),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall,
+                                      )
+                                    : const Icon(Icons.chevron_right, size: 18),
+                                onTap: () => controller.openDirectory(name),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      if (matches.isEmpty &&
+                          query.isNotEmpty &&
+                          state.hasDirectory)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Text(context.tr('일치하는 폴더가 없습니다.')),
+                          ),
+                        ),
+                    ],
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              context.tr('선택한 저장소'),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              state.hasDirectory ? state.path : '—',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              key: const ValueKey('project-name'),
+                              controller: _nameController,
+                              maxLength: 48,
+                              enabled: !state.isBusy && state.hasDirectory,
+                              decoration: InputDecoration(
+                                isDense: true,
+                                counterText: '',
+                                labelText: context.tr('프로젝트 이름'),
+                              ),
+                              onChanged: (_) => setState(() {}),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              if (state.isLoading)
-                const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else ...[
-                if (state.result case final result?)
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSizes.p16,
-                    ),
-                    sliver: SliverToBoxAdapter(
-                      child: _ScanResult(result: result),
-                    ),
-                  ),
-                if (state.hasDirectory && state.directories.isEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.all(AppSizes.p16),
-                      child: Text(
-                        context.tr('하위 폴더가 없습니다. 이 폴더에서 등록할 수 있습니다.'),
-                      ),
-                    ),
-                  ),
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSizes.p16),
-                  sliver: SliverList.builder(
-                    itemCount: state.directories.length,
-                    itemBuilder: (context, index) {
-                      final name = state.directories[index];
-                      return Semantics(
-                        identifier: 'project-folder-$name',
-                        child: ListTile(
-                          enabled: !state.isBusy,
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.folder_outlined),
-                          title: Text(name),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => controller.openDirectory(name),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
             ],
           ),
         ),

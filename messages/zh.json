@@ -252,6 +252,13 @@
   },
   "settings": {
     "registryEditor": {
+      "removeTitle": "移除项目注册？",
+      "selected": "所选仓库",
+      "list": "已注册项目",
+      "openKanban": "打开看板",
+      "desktop": "桌面端",
+      "folder": "搜索仓库和文件夹",
+      "projectName": "项目名称",
       "manage": "项目管理",
       "unregister": "取消注册",
       "name": "项目名称",
