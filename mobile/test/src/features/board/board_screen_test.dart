@@ -57,6 +57,12 @@ void main() {
 
     await toggle('todo');
     await toggle('progress');
+    final rankedChip = tester.getRect(
+      find.byKey(const ValueKey('status-filter-todo')),
+    );
+    final sort = tester.getRect(find.byTooltip('보드 정렬'));
+    expect(sort, const Rect.fromLTWH(330, 45.5, 39, 34));
+    expect(rankedChip.center.dy, sort.center.dy);
     expect(find.bySemanticsLabel('할 일 1'), findsOneWidget);
     expect(find.bySemanticsLabel('진행 중 2'), findsOneWidget);
     expect(
@@ -73,6 +79,14 @@ void main() {
     );
     await toggle('all');
     expect(find.text('Review'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nav-list')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('작업 상태'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.byKey(const ValueKey('status-filter-todo'))),
+      const Rect.fromLTWH(19, 203, 172, 34),
+    );
   });
 
   testWidgets('휴대폰 목록 위에서 검색을 닫으면 같은 목록에 돌아온다', (tester) async {
