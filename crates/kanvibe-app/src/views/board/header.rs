@@ -1,23 +1,17 @@
-//! `Board.tsx` 헤더(Linux 배치). 로고는 창 폭 1280 이상(`xl`)에서만 보인다.
-//! 컨트롤 순서: 종류 필터 · 프로젝트 필터 · 데스크톱 필터 · 정렬 · 프로젝트 스캔 · 새 작업 · 설정 · 알림.
+//! 칸반 도구 모음과 셸·리스트에서 공유하는 보드 컨트롤.
 
 use gpui_kit::{
     AnyElement, App, Context, Div, InteractiveElement, IntoElement, ParentElement, Rgba, Stateful,
-    StatefulInteractiveElement, Styled, Window, div, img, px, svg,
+    StatefulInteractiveElement, Styled, Window, div, px, svg,
 };
 use kanvibe_domain::i18n::{Locale, Translator};
 
 use super::header_popovers::desktop_filter_label;
 use super::task_filters::TaskKindFilter;
 use super::{BoardView, HeaderPopover};
-use crate::assets::{icon_paths, image_paths};
+use crate::assets::icon_paths;
 use crate::components::{TailwindText, box_shadows};
-use crate::theme::{ThemeMode, ThemeTokens, radius, spacing, text_scale};
-
-/// Tailwind `xl` 경계
-const LOGO_MIN_WINDOW_WIDTH: f32 = 1280.0;
-/// 원본 1024x278 이미지를 높이 32로 줄인 폭
-const LOGO_WIDTH: f32 = 1024.0 * 32.0 / 278.0;
+use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 
 pub(super) struct HeaderLabels {
     pub board: Translator,
@@ -39,73 +33,32 @@ impl HeaderLabels {
 
 pub(super) use crate::qa::targets::{qa_button_layer, qa_text_layer};
 
-fn logo(window_width: f32, mode: ThemeMode) -> Option<AnyElement> {
-    if window_width < LOGO_MIN_WINDOW_WIDTH {
-        return None;
-    }
-    let logo_path = match mode {
-        ThemeMode::Dark => image_paths::LOGO_INVERTED,
-        ThemeMode::Light => image_paths::LOGO,
-    };
-    Some(
-        div()
-            .mr_auto()
-            .flex_none()
-            .pr(spacing(6.0))
-            .child(img(logo_path).h(spacing(8.0)).w(px(LOGO_WIDTH)))
-            .into_any_element(),
-    )
-}
-
 impl BoardView {
     pub(super) fn render_board_header(
         &mut self,
         theme: &ThemeTokens,
-        window_width: f32,
+        _window_width: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let labels = HeaderLabels::new(self.locale());
         let controls = vec![
             self.render_task_kind_filter(theme, &labels, cx)
                 .into_any_element(),
-            self.render_project_filter(theme, &labels, false, cx)
-                .into_any_element(),
             self.render_desktop_filter(theme, &labels, cx)
                 .into_any_element(),
             self.render_sort_button(theme, &labels, cx)
                 .into_any_element(),
-            self.render_scan_button(theme, &labels, cx)
-                .into_any_element(),
-            self.render_new_task_button(theme, &labels, cx)
-                .into_any_element(),
-            self.render_settings_button(theme, &labels, cx)
-                .into_any_element(),
-            self.render_notification_button().into_any_element(),
         ];
-        let header = div().flex().items_center().justify_end().px(spacing(6.0));
-        // macOS 데스크톱 앱은 신호등 버튼 자리를 비우고 타이틀바 한 줄에 컨트롤을 놓는다(TS `shouldUseMacTitlebarLayout`)
-        let header = if is_mac_titlebar_layout(cx) {
-            header
-                .bg(theme.background.page)
-                .pb(spacing(3.0))
-                .pl(spacing(20.0))
-                .pt(spacing(10.0))
-        } else {
-            header
-                .border_b_1()
-                .border_color(theme.border.default)
-                .bg(theme.background.surface)
-                .py(spacing(3.0))
-        };
-        header.children(logo(window_width, theme.mode)).child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .justify_end()
-                .gap(spacing(3.0))
-                .children(controls),
-        )
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px(px(12.0))
+            .min_h(px(38.0))
+            .border_b_1()
+            .border_color(theme.border.default)
+            .bg(theme.background.surface)
+            .children(controls)
     }
 
     fn render_task_kind_filter(
@@ -370,7 +323,7 @@ impl BoardView {
             .children(popover)
     }
 
-    fn render_scan_button(
+    pub(super) fn render_scan_button(
         &mut self,
         theme: &ThemeTokens,
         labels: &HeaderLabels,
@@ -390,7 +343,7 @@ impl BoardView {
         .on_click(cx.listener(|this, _, window, cx| this.open_project_registry(window, cx)))
     }
 
-    fn render_new_task_button(
+    pub(super) fn render_new_task_button(
         &mut self,
         theme: &ThemeTokens,
         labels: &HeaderLabels,
@@ -416,7 +369,7 @@ impl BoardView {
             .child(qa_button_layer(&label, &label))
     }
 
-    fn render_settings_button(
+    pub(super) fn render_settings_button(
         &mut self,
         theme: &ThemeTokens,
         labels: &HeaderLabels,
@@ -439,7 +392,7 @@ impl BoardView {
         }))
     }
 
-    fn render_notification_button(&self) -> impl IntoElement + use<> {
+    pub(super) fn render_notification_button(&self) -> impl IntoElement + use<> {
         self.notification_center.clone()
     }
 }

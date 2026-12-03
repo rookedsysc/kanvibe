@@ -21,6 +21,18 @@ const _notificationButtonConstraints = BoxConstraints(
   minHeight: AppSizes.minTouchTarget,
 );
 
+Future<void> showNotificationCenter(BuildContext context) => showDialog<void>(
+  context: context,
+  builder: (_) => Dialog(
+    clipBehavior: Clip.antiAlias,
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 500, maxHeight: 410),
+      child: const ScaffoldMessenger(child: NotificationCenterScreen()),
+    ),
+  ),
+);
+
 class NotificationCenterButton extends ConsumerWidget {
   const NotificationCenterButton({super.key});
 
@@ -47,9 +59,7 @@ class NotificationCenterButton extends ConsumerWidget {
       identifier: 'notification-center',
       child: IconButton(
         constraints: _notificationButtonConstraints,
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => NotificationCenterScreen()),
-        ),
+        onPressed: () => showNotificationCenter(context),
         tooltip: context.tr('알림'),
         icon: Badge(
           isLabelVisible: unread > 0 || syncRunning,

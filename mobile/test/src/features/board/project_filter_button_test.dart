@@ -91,12 +91,16 @@ Widget _app({
 Finder _control(String id) => find.byKey(ValueKey(id));
 
 Future<void> _openFilter(WidgetTester tester) async {
+  tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+  await tester.pumpAndSettle();
   await tester.tap(_control('project-filter'));
   await tester.pumpAndSettle();
 }
 
 Future<void> _closeFilter(WidgetTester tester) async {
   await tester.tap(_control('project-filter-close'));
+  await tester.pumpAndSettle();
+  tester.state<ScaffoldState>(find.byType(Scaffold).first).closeDrawer();
   await tester.pumpAndSettle();
 }
 
@@ -260,6 +264,9 @@ void main() {
     );
     pending.complete(BoardSnapshot.fromJson(_filterBoard()));
     await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    container.dispose();
   });
 
   testWidgets('본 프로젝트와 같은 호스트의 worktree를 복수 선택하고 전체로 복원한다', (tester) async {

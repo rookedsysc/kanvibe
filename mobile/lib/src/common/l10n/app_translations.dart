@@ -1,4 +1,9 @@
 const appTranslations = <String, (String, String)>{
+  "5시간 사용량": ("5-hour usage", "5 小时用量"),
+  "실행 중인 에이전트 세션이 없습니다.": ("No active agent sessions.", "暂无活跃的智能体会话。"),
+  "에이전트 세션": ("Agent sessions", "智能体会话"),
+  "리스트": ("List", "列表"),
+  "칸반": ("Kanban", "看板"),
   "기기 설정": ("Device settings", "设备设置"),
   "화면 테마": ("Appearance", "外观"),
   "시스템 설정 따르기": ("Use system setting", "跟随系统"),
