@@ -24,15 +24,6 @@ const SKELETON_PRIMARY_BUTTON_ALPHA: f32 = 0.4;
 /// 스켈레톤 헤더 높이(py-3 + 32px 상자 + border-b)
 const SKELETON_HEADER_HEIGHT: f32 = 57.0;
 
-/// 열 영역(`main`). macOS 타이틀바 배치에서는 위 여백 없이 `px-6 pb-6`이다
-fn main_area(is_mac_titlebar_layout: bool) -> Div {
-    if is_mac_titlebar_layout {
-        div().px(spacing(6.0)).pb(spacing(6.0))
-    } else {
-        div().p(spacing(6.0))
-    }
-}
-
 /// 보드 문서 전체 높이(빈 열 기준). 스크롤바 thumb 길이를 Chromium과 같게 하려면 문서 높이가 같아야 한다.
 pub fn board_document_height(header_height: f32, viewport_height: f32) -> f32 {
     let column_body = viewport_height - SKELETON_COLUMN_BODY_VIEWPORT_OFFSET;
@@ -345,24 +336,28 @@ impl super::BoardView {
         cx: &mut gpui_kit::Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = *cx.global::<ThemeTokens>();
+        let page_color = if theme.mode == crate::theme::ThemeMode::Dark {
+            gpui_kit::rgb(0x151619)
+        } else {
+            theme.background.page
+        };
         let displayed = self.displayed_tasks();
         let header = self.render_board_header(&theme, super::header::content_width(window), cx);
+        let ids = self.visible_card_ids();
+        self.restore_hidden_card_focus(ids, window, cx);
         let columns = self.render_columns(&theme, &displayed, window, cx);
         let page = div()
             .min_h_full()
             .flex()
             .flex_col()
-            .bg(theme.background.page)
+            .bg(page_color)
             .child(header)
             .child(self.render_status_filter(&theme, cx))
             .child(
-                main_area(super::header::is_mac_titlebar_layout(cx)).child(
-                    div()
-                        .flex()
-                        .gap(spacing(3.0))
-                        .pb(spacing(2.0))
-                        .children(columns),
-                ),
+                div()
+                    .px(px(12.))
+                    .py(px(8.))
+                    .child(div().flex().gap(px(8.)).pb(spacing(2.0)).children(columns)),
             );
         let overlays: Vec<AnyElement> = [
             self.render_refresh_failure_banner(&theme, cx),
@@ -377,11 +372,12 @@ impl super::BoardView {
         div()
             .relative()
             .size_full()
-            .bg(theme.background.page)
-            .child(crate::components::scroll_area::scroll_area(
+            .bg(page_color)
+            .child(crate::components::scroll_area::scroll_area_with_gutter(
                 "board-page",
                 &self.page_scroll,
                 theme.border.strong.into(),
+                px(4.),
                 page,
             ))
             .children(overlays)

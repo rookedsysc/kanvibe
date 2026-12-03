@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:kanvibe_mobile/src/features/task_detail/presentation/task_detail_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kanvibe_mobile/src/features/notifications/application/notification_inbox_controller.dart';
@@ -31,6 +33,48 @@ Map<String, dynamic> boardWith({
 };
 
 void main() {
+  testWidgets('방향키로 옆 카드에 이동하면 헤더 문맥과 Enter로 여는 작업이 함께 바뀐다', (tester) async {
+    await tester.binding.setSurfaceSize(phoneSize);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = FakeDesktopClient(
+      board: boardWith(
+        progress: [
+          {
+            'id': 't2',
+            'title': '다음 카드',
+            'status': 'progress',
+            'projectId': 'p1',
+          },
+        ],
+      ),
+    );
+    await tester.pumpWidget(
+      wrapWithApp(const BoardScreen(), client: client, size: phoneSize),
+    );
+    await tester.pumpAndSettle();
+    final card = find
+        .ancestor(of: find.text('할 일 하나'), matching: find.byType(InkWell))
+        .first;
+    tester.widget<InkWell>(card).focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 't2');
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.textContaining('다음 카드'),
+      ),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TaskDetailScreen>(find.byType(TaskDetailScreen)).task.id,
+      't2',
+    );
+  });
+
   testWidgets('상태 선택 순위와 렌더된 그룹 순서는 다시 추가한 순서를 따른다', (tester) async {
     await tester.binding.setSurfaceSize(phoneSize);
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -147,7 +191,8 @@ void main() {
             .ancestor(of: find.text('레이아웃 확인'), matching: find.byType(InkWell))
             .first,
       );
-      expect(badge.top - title.bottom, lessThanOrEqualTo(16));
+      expect(branch.top, greaterThanOrEqualTo(title.bottom));
+      expect(badge.top, greaterThanOrEqualTo(branch.bottom));
       expect(pr.top, greaterThanOrEqualTo(branch.bottom));
       expect(card.right - pr.right, lessThanOrEqualTo(32));
       final prButton = find.ancestor(

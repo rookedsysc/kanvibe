@@ -101,7 +101,10 @@ void main() {
   testWidgets('프로젝트를 고르지 않으면 데스크탑을 부르지 않고 막는다', (tester) async {
     final client = await pumpCreate(tester);
 
-    await tester.enterText(find.byType(TextFormField).first, 'feat/x');
+    await tester.enterText(
+      find.byKey(const ValueKey('create-task-branch')),
+      'feat/x',
+    );
     await tester.tap(find.text('만들기'));
     await tester.pumpAndSettle();
 
@@ -152,13 +155,26 @@ void main() {
     final client = await pumpCreate(tester);
     await selectProject(tester);
 
-    await tester.enterText(find.byType(TextFormField).first, 'feat/새-태스크');
+    await tester.enterText(
+      find.byKey(const ValueKey('create-task-title')),
+      '출시 확인',
+    );
+    await tester.tap(find.text('Todo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('create-task-branch')),
+      'feat/새-태스크',
+    );
     await tester.enterText(find.byType(TextFormField).last, '무엇을 하는지');
     await tester.tap(find.text('만들기'));
     await tester.pumpAndSettle();
 
     expect(client.createCalls.single, {
       'projectId': 'p1',
+      'status': 'review',
+      'title': '출시 확인',
       'branchName': 'feat/새-태스크',
       'baseBranch': 'dev',
       'description': '무엇을 하는지',
@@ -172,7 +188,10 @@ void main() {
 
     expect(find.text('세션 타입'), findsNothing);
 
-    await tester.enterText(find.byType(TextFormField).first, 'feat/x');
+    await tester.enterText(
+      find.byKey(const ValueKey('create-task-branch')),
+      'feat/x',
+    );
     await tester.tap(find.text('만들기'));
     await tester.pumpAndSettle();
 
@@ -189,7 +208,10 @@ void main() {
     );
     await selectProject(tester);
 
-    await tester.enterText(find.byType(TextFormField).first, 'feat/x');
+    await tester.enterText(
+      find.byKey(const ValueKey('create-task-branch')),
+      'feat/x',
+    );
     await tester.tap(find.text('만들기'));
     await tester.pumpAndSettle();
 
@@ -200,7 +222,10 @@ void main() {
     await pumpCreate(tester, createError: const DesktopRequestException(500));
     await selectProject(tester);
 
-    await tester.enterText(find.byType(TextFormField).first, 'feat/x');
+    await tester.enterText(
+      find.byKey(const ValueKey('create-task-branch')),
+      'feat/x',
+    );
     await tester.tap(find.text('만들기'));
     await tester.pumpAndSettle();
 
@@ -233,7 +258,10 @@ void main() {
     );
     await selectProject(tester);
 
-    await tester.enterText(find.byType(TextFormField).first, 'feat/x');
+    await tester.enterText(
+      find.byKey(const ValueKey('create-task-branch')),
+      'feat/x',
+    );
     await tester.tap(find.text('만들기'));
     await tester.pumpAndSettle();
 
@@ -253,7 +281,10 @@ void main() {
     );
     await selectProject(tester);
 
-    await tester.enterText(find.byType(TextFormField).first, 'feat/x');
+    await tester.enterText(
+      find.byKey(const ValueKey('create-task-branch')),
+      'feat/x',
+    );
     await tester.tap(find.text('만들기'));
     await tester.pumpAndSettle();
 
@@ -294,7 +325,10 @@ void main() {
       await tester.tap(find.text('열기'));
       await tester.pumpAndSettle();
       await selectProject(tester);
-      await tester.enterText(find.byType(TextFormField).first, 'feat/x');
+      await tester.enterText(
+        find.byKey(const ValueKey('create-task-branch')),
+        'feat/x',
+      );
       await tester.tap(find.text('만들기'));
       await tester.pump();
     }
@@ -397,6 +431,8 @@ class _HeldCreateClient extends FakeDesktopClient {
     String? description,
     String? priority,
     String? sessionType,
+    String? status,
+    String? title,
   }) async {
     await pendingCreate.future;
     return super.createTask(

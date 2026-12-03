@@ -218,6 +218,16 @@
     "loadingMore": "불러오는 중..."
   },
   "task": {
+    "updated": "수정",
+    "cardStatus": {
+      "todo": "할 일",
+      "progress": "진행 중",
+      "pending": "대기 중",
+      "review": "검토 중",
+      "done": "완료"
+    },
+    "name": "작업 이름",
+    "statusLabel": "상태",
     "descriptionLabel": "설명",
     "descriptionPlaceholder": "작업 설명 (선택)",
     "project": "프로젝트",

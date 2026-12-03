@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use kanvibe_domain::i18n::{Locale, Translator};
 use kanvibe_domain::project::Project;
-use kanvibe_domain::task::{SessionType, TaskPriority};
+use kanvibe_domain::task::{SessionType, TASK_STATUS_ORDER, TaskPriority, TaskStatus};
 use kanvibe_process::project_search::{fuzzy_match, matches_project_search};
 use kanvibe_services::kanban::CreateTaskInput;
 
@@ -69,6 +69,7 @@ pub struct CreateTaskDefaults {
 }
 
 pub struct CreateTaskModal {
+    pub(crate) initial_status: Option<TaskStatus>,
     locale: Locale,
     mode: CreateTaskMode,
     services: Option<Arc<BoardServices>>,
@@ -92,6 +93,7 @@ pub struct CreateTaskModal {
     focus_handle: FocusHandle,
     project_search: Entity<BoardTextField>,
     base_branch_field: Entity<BoardTextField>,
+    title_field: Entity<BoardTextField>,
     branch_name_field: Entity<BoardTextField>,
     description_field: Entity<BoardTextField>,
     _branch_load: Task<()>,
@@ -162,12 +164,14 @@ impl CreateTaskModal {
             cx.new(|cx| BoardTextField::new(labels.translate("projectSearch"), colors, cx));
         let base_branch_field = cx
             .new(|cx| BoardTextField::new(labels.translate("branchSearchPlaceholder"), colors, cx));
+        let title_field = cx.new(|cx| BoardTextField::new(labels.translate("name"), colors, cx));
         let branch_name_field = cx.new(|cx| BoardTextField::new("", colors, cx));
         let description_field = cx
             .new(|cx| BoardTextField::new(labels.translate("descriptionPlaceholder"), colors, cx));
         let subscriptions = vec![
             cx.subscribe_in(&project_search, window, Self::handle_project_search_event),
             cx.subscribe_in(&base_branch_field, window, Self::handle_base_branch_event),
+            cx.subscribe_in(&title_field, window, Self::handle_plain_field_event),
             cx.subscribe_in(&branch_name_field, window, Self::handle_plain_field_event),
             cx.subscribe_in(&description_field, window, Self::handle_plain_field_event),
         ];
@@ -180,6 +184,7 @@ impl CreateTaskModal {
                 .filter(|project| !project.is_worktree)
                 .collect(),
             selected_project_id: None,
+            initial_status: None,
             default_base_branch: defaults.base_branch.clone(),
             base_branch: String::new(),
             branches: BranchesState::Idle,
@@ -197,6 +202,7 @@ impl CreateTaskModal {
             focus_handle: cx.focus_handle(),
             project_search,
             base_branch_field,
+            title_field,
             branch_name_field,
             description_field,
             _branch_load: Task::ready(()),
@@ -449,6 +455,9 @@ impl CreateTaskModal {
         cx: &mut Context<Self>,
     ) {
         let mut fields = Vec::new();
+        if self.mode == CreateTaskMode::Create {
+            fields.push(self.title_field.clone());
+        }
         if self.selected_project_id.is_some() {
             fields.push(self.base_branch_field.clone());
         }
@@ -558,7 +567,14 @@ impl CreateTaskModal {
                 let description = self.description_field.read(cx).text().trim().to_string();
                 services.create_task(
                     CreateTaskInput {
-                        title: branch_name.to_string(),
+                        title: {
+                            let title = self.title_field.read(cx).text().trim();
+                            if title.is_empty() {
+                                branch_name.to_string()
+                            } else {
+                                title.to_string()
+                            }
+                        },
                         description: (!description.is_empty()).then_some(description),
                         branch_name: Some(branch_name.to_string()),
                         base_branch: (!self.base_branch.is_empty())
@@ -567,6 +583,7 @@ impl CreateTaskModal {
                         ssh_host: None,
                         project_id: Some(project.id.clone()),
                         priority: self.priority,
+                        status: self.initial_status,
                     },
                     cx,
                 )
@@ -703,6 +720,22 @@ impl Render for CreateTaskModal {
                     .into_any_element(),
             );
         }
+        if self.mode == CreateTaskMode::Create {
+            let focused = self.title_field.focus_handle(cx).is_focused(window);
+            form.insert(
+                0,
+                div()
+                    .child(field_label(&theme, labels.translate("name")))
+                    .child(
+                        input_box(&theme, focused)
+                            .h(px(39.))
+                            .flex()
+                            .items_center()
+                            .child(self.title_field.clone()),
+                    )
+                    .into_any_element(),
+            );
+        }
         let branch_focused = self.branch_name_field.focus_handle(cx).is_focused(window);
         let is_branch = matches!(self.mode, CreateTaskMode::Branch { .. });
         let branch_labels = Translator::new(self.locale, "branch");
@@ -724,6 +757,38 @@ impl Render for CreateTaskModal {
                 )
                 .into_any_element(),
         );
+        if !is_branch {
+            let statuses = Translator::new(self.locale, "board.columns");
+            let selected = self.initial_status.unwrap_or(TaskStatus::Todo);
+            let controls = TASK_STATUS_ORDER.map(|status| {
+                let title = statuses.translate(status.as_str());
+                let mut button = div()
+                    .id(("new-task-status", status as usize))
+                    .relative()
+                    .px(px(8.))
+                    .py(px(6.))
+                    .rounded(px(4.))
+                    .cursor_pointer()
+                    .child(title.clone())
+                    .child(qa_button_layer(&title, &title))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.initial_status = Some(status);
+                        cx.notify();
+                    }));
+                if selected == status {
+                    button = button
+                        .bg(theme.brand.subtle)
+                        .text_color(theme.brand.primary);
+                }
+                button
+            });
+            form.push(
+                div()
+                    .child(field_label(&theme, labels.translate("statusLabel")))
+                    .child(div().flex().flex_wrap().gap(px(4.)).children(controls))
+                    .into_any_element(),
+            );
+        }
         let description_focused = self.description_field.focus_handle(cx).is_focused(window);
         if !is_branch {
             form.push(

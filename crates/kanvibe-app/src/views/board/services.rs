@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gpui_kit::{App, AppContext, Global, Task};
-use kanvibe_ai::types::{LiveAiSession, RunningAgentPane};
+use kanvibe_ai::types::RunningAgentPane;
 use kanvibe_domain::background_sync::BackgroundTaskSyncStatus;
 use kanvibe_domain::board_sort::BoardSortPreference;
 use kanvibe_domain::notifications::AppNotification;
@@ -71,8 +71,6 @@ pub const PROJECT_SCAN_SERVICE: &str = "project.scanAndRegisterProjects";
 pub const PROJECT_DELETE_SERVICE: &str = "project.deleteProject";
 pub const LIST_SUBDIRECTORIES_SERVICE: &str = "project.listSubdirectories";
 pub const RUNNING_AGENT_PANES_SERVICE: &str = "project.getRunningAgentPanes";
-pub const TASK_LIVE_SESSIONS_SERVICE: &str = "project.getTaskLiveAiSessions";
-pub const SELECT_TERMINAL_TAB_SERVICE: &str = "terminalTabs.selectTerminalTab";
 pub const APP_SETTING_SERVICE: &str = "appSettings.getAppSetting";
 pub const DISMISS_DONE_ALERT_SERVICE: &str = "appSettings.dismissDoneAlert";
 pub const SAVE_BOARD_SORT_SERVICE: &str = "appSettings.setBoardSortPreference";
@@ -972,55 +970,6 @@ impl BoardServices {
             |services| Ok(services.runtime.project().get_running_agent_panes()),
         )
     }
-
-    /// 작업 하나의 실행중 세션과 서브태스크(TS `getTaskLiveAiSessions(taskId).sessions`)
-    pub fn load_task_live_sessions(
-        self: &Arc<Self>,
-        task_id: String,
-        cx: &App,
-    ) -> Task<BoardServiceResult<Vec<LiveAiSession>>> {
-        let arguments = json_arguments(&[&task_id]);
-        spawn_service_call_with_result(
-            self,
-            TASK_LIVE_SESSIONS_SERVICE,
-            &arguments,
-            cx,
-            Some(decode_live_sessions),
-            move |services| {
-                services
-                    .runtime
-                    .project()
-                    .get_task_live_ai_sessions(&task_id)
-                    .map(|result| result.sessions)
-                    .map_err(service_failure)
-            },
-        )
-    }
-
-    /// 작업 터미널의 tmux window를 고른다(TS `selectTerminalTab`)
-    pub fn select_terminal_tab(
-        self: &Arc<Self>,
-        task_id: String,
-        tab_id: String,
-        cx: &App,
-    ) -> Task<BoardServiceResult<()>> {
-        let arguments = json_arguments(&[&task_id, &tab_id]);
-        spawn_service_call_with_result(
-            self,
-            SELECT_TERMINAL_TAB_SERVICE,
-            &arguments,
-            cx,
-            Some(|_| Ok(())),
-            move |services| {
-                services
-                    .runtime
-                    .terminal_tab_service()
-                    .select_terminal_tab(&task_id, &tab_id)
-                    .map(|_| ())
-                    .map_err(service_failure)
-            },
-        )
-    }
 }
 
 /// 고장 값은 TS `ScanResult` 모양이다(없는 칸은 비어 있다)
@@ -1038,11 +987,6 @@ fn decode_scan_result(value: Value) -> Result<ScanResult, String> {
         worktree_tasks: list("worktreeTasks")?,
         ..ScanResult::default()
     })
-}
-
-/// 고장 값은 TS 응답처럼 `{ sessions: [...] }`이다
-fn decode_live_sessions(value: Value) -> Result<Vec<LiveAiSession>, String> {
-    decode_fault_value(value.get("sessions").cloned().unwrap_or(Value::Null))
 }
 
 #[cfg(test)]

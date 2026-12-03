@@ -62,6 +62,16 @@ pub fn scroll_area(
     color: Hsla,
     content: impl IntoElement,
 ) -> AnyElement {
+    scroll_area_with_gutter(id, handle, color, PAGE_SCROLLBAR_WIDTH, content)
+}
+
+pub fn scroll_area_with_gutter(
+    id: impl Into<ElementId>,
+    handle: &ScrollHandle,
+    color: Hsla,
+    gutter: Pixels,
+    content: impl IntoElement,
+) -> AnyElement {
     let measured = handle.clone();
     div()
         .flex()
@@ -87,6 +97,19 @@ pub fn scroll_area(
                         return;
                     }
                     let scroll_top = -f32::from(measured.offset().y);
+                    if gutter < PAGE_SCROLLBAR_WIDTH {
+                        let height =
+                            viewport_height * viewport_height / (viewport_height + max_scroll);
+                        let top = (viewport_height - height) * scroll_top / max_scroll;
+                        window.paint_quad(fill(
+                            Bounds::new(
+                                point(bounds.origin.x, bounds.origin.y + px(top)),
+                                size(bounds.size.width, px(height)),
+                            ),
+                            color,
+                        ));
+                        return;
+                    }
                     paint_page_scrollbar(
                         bounds,
                         viewport_height + max_scroll,
@@ -96,7 +119,7 @@ pub fn scroll_area(
                     );
                 },
             )
-            .w(PAGE_SCROLLBAR_WIDTH)
+            .w(gutter)
             .h_full()
             .flex_none(),
         )

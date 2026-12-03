@@ -932,6 +932,9 @@ impl BoardView {
             .iter()
             .copied()
             .map(|status| {
+                if self.collapsed_columns.contains(&status) {
+                    return Vec::new();
+                }
                 column(&displayed, status)
                     .iter()
                     .map(|task| task.id.clone())

@@ -130,6 +130,7 @@ impl TaskCliBackend for DesktopTaskCliBackend {
     fn create_task(&self, creation: &CliTaskCreation) -> Result<KanbanTask, String> {
         let input = CreateTaskInput {
             title: creation.title.clone(),
+            status: None,
             description: creation.description.clone(),
             branch_name: Some(creation.branch_name.clone()),
             base_branch: Some(creation.base_branch.clone()),

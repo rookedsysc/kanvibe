@@ -2,6 +2,9 @@ import '../../../common/l10n/app_localizations.dart';
 import '../domain/session_type.dart';
 
 import 'package:flutter/material.dart';
+
+import '../../board/domain/task_status.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/constants/app_sizes.dart';
@@ -22,6 +25,7 @@ class CreateTaskScreen extends ConsumerStatefulWidget {
   const CreateTaskScreen({
     required this.projects,
     this.defaultProjectId,
+    this.initialStatus = TaskStatus.todo,
     this.defaultBaseBranch,
     this.existingTaskId,
     super.key,
@@ -31,6 +35,7 @@ class CreateTaskScreen extends ConsumerStatefulWidget {
   final List<BoardProject> projects;
 
   final String? defaultProjectId;
+  final TaskStatus initialStatus;
   final String? defaultBaseBranch;
   final String? existingTaskId;
 
@@ -40,7 +45,9 @@ class CreateTaskScreen extends ConsumerStatefulWidget {
 
 class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
   final _formKey = GlobalKey<FormState>();
+  late TaskStatus _status = widget.initialStatus;
   final _branchNameController = TextEditingController();
+  final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
 
   BoardProject? _selectedProject;
@@ -72,6 +79,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
   @override
   void dispose() {
     _branchNameController.dispose();
+    _titleController.dispose();
     _descriptionController.dispose();
     super.dispose();
   }
@@ -109,6 +117,10 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
           description: _descriptionController.text.trim(),
           priority: _priority?.wireValue,
           sessionType: _sessionType?.wireValue,
+          status: widget.existingTaskId == null ? _status.wireValue : null,
+          title: _titleController.text.trim().isEmpty
+              ? null
+              : _titleController.text.trim(),
           existingTaskId: widget.existingTaskId,
           onConfirming: () {
             if (mounted) setState(() => _isConfirmingCreation = true);
@@ -203,6 +215,32 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (widget.existingTaskId == null) ...[
+                  TextFormField(
+                    key: const ValueKey('create-task-title'),
+                    controller: _titleController,
+                    decoration: InputDecoration(labelText: context.tr('작업 이름')),
+                    enabled: !_isCreating,
+                  ),
+                  const SizedBox(height: AppSizes.p12),
+                  DropdownButtonFormField<TaskStatus>(
+                    initialValue: _status,
+                    decoration: InputDecoration(labelText: context.tr('상태')),
+                    items: [
+                      for (final status in TaskStatus.values)
+                        DropdownMenuItem(
+                          value: status,
+                          child: Text(status.label),
+                        ),
+                    ],
+                    onChanged: _isCreating
+                        ? null
+                        : (value) {
+                            if (value != null) setState(() => _status = value);
+                          },
+                  ),
+                  const SizedBox(height: AppSizes.p12),
+                ],
                 DropdownButtonFormField<BoardProject>(
                   isExpanded: true,
                   initialValue: _selectedProject,
@@ -231,12 +269,12 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
                 ),
                 SizedBox(height: AppSizes.p16),
                 TextFormField(
+                  key: const ValueKey('create-task-branch'),
                   controller: _branchNameController,
                   enabled: !_isCreating,
                   autocorrect: false,
                   decoration: InputDecoration(
                     labelText: context.tr('브랜치 이름 *'),
-                    helperText: context.tr('태스크 제목으로도 쓰입니다.'),
                   ),
                   validator: (value) => value == null || value.trim().isEmpty
                       ? context.tr('브랜치 이름을 적어 주세요.')
