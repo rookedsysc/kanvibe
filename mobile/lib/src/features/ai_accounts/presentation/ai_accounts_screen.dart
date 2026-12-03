@@ -17,7 +17,8 @@ import 'widgets/ai_account_form.dart';
 import 'widgets/ai_request_failure.dart';
 
 class AiAccountsScreen extends ConsumerWidget {
-  const AiAccountsScreen({super.key});
+  const AiAccountsScreen({this.embedded = false, super.key});
+  final bool embedded;
   void _openLogin(BuildContext context, WidgetRef ref, AiAccount account) {
     final connection = ref
         .read(connectionControllerProvider)
@@ -102,20 +103,25 @@ class AiAccountsScreen extends ConsumerWidget {
         .value
         ?.activeConnection;
     return Scaffold(
-      bottomNavigationBar: const BoardNavigation(),
-      appBar: AppBar(
-        title: Text(context.tr('AI 계정')),
-        actions: [
-          IconButton(
-            tooltip: context.tr('새로고침'),
-            onPressed: () {
-              ref.invalidate(aiAccountsProvider);
-              ref.invalidate(aiUsageProvider);
-            },
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
+      bottomNavigationBar: embedded
+          ? null
+          : const BoardNavigation(settingsSelected: true),
+      appBar: embedded
+          ? null
+          : AppBar(
+              toolbarHeight: 44,
+              title: Text(context.tr('AI 계정')),
+              actions: [
+                IconButton(
+                  tooltip: context.tr('새로고침'),
+                  onPressed: () {
+                    ref.invalidate(aiAccountsProvider);
+                    ref.invalidate(aiUsageProvider);
+                  },
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
       floatingActionButton: Semantics(
         identifier: 'ai-add-account',
         child: FloatingActionButton.extended(
@@ -146,19 +152,38 @@ class AiAccountsScreen extends ConsumerWidget {
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(
-                    AppSizes.p16,
-                    AppSizes.p16,
-                    AppSizes.p16,
+                    14,
+                    12,
+                    14,
                     AppSizes.p32 * 3,
                   ),
                   children: [
-                    Text(
-                      connection?.displayName ?? context.tr('연결된 PC'),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: AppSizes.p8),
-                    Text(
-                      context.tr('이 PC에서 사용하는 CLI 계정입니다. 로그인 정보는 PC에 보관됩니다.'),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            context.tr('AI 계정'),
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        Flexible(
+                          child: Text(
+                            connection?.displayName ?? context.tr('연결된 PC'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                        ),
+                        if (embedded)
+                          IconButton(
+                            tooltip: context.tr('새로고침'),
+                            icon: const Icon(Icons.refresh, size: 16),
+                            onPressed: () {
+                              ref.invalidate(aiAccountsProvider);
+                              ref.invalidate(aiUsageProvider);
+                            },
+                          ),
+                      ],
                     ),
                     if (action.hasError)
                       Padding(
