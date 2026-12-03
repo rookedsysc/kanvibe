@@ -1,22 +1,22 @@
 //! 보드에서 한 번 읽은 실행 중 pane 목록으로 카드의 provider 배지를 그린다.
 
-use std::collections::HashSet;
-use gpui_kit::{AppContext,Context,Entity,Subscription,Window};
-use crate::components::session_graph::{OpenSessionPane,SessionGraph};
 use super::BoardView;
 use crate::assets::provider_icon_paths;
 use crate::components::TailwindText;
+use crate::components::session_graph::{OpenSessionPane, SessionGraph};
 use crate::qa::targets::{QaTargetBehavior, QaTargetDescription, qa_target_layer_with};
 use crate::theme::ThemeTokens;
 use gpui_kit::{AnyElement, IntoElement, ParentElement, Styled, div, img, px};
+use gpui_kit::{AppContext, Context, Entity, Subscription, Window};
 use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_ai::running_agent_panes::{count_by_provider, filter_panes_by_worktree};
 use kanvibe_ai::types::RunningAgentPane;
 use kanvibe_domain::task::KanbanTask;
+use std::collections::HashSet;
 
 #[derive(Default)]
 pub(super) struct LiveSessionState {
-    graph: Option<(Entity<SessionGraph>,Subscription)>,
+    graph: Option<(Entity<SessionGraph>, Subscription)>,
     pub running_panes: Vec<RunningAgentPane>,
 }
 
@@ -70,16 +70,20 @@ impl BoardView {
         let locale = self.locale();
         let (graph, _) = self.live_sessions.graph.get_or_insert_with(|| {
             let graph = cx.new(|cx| SessionGraph::new(locale, window, cx));
-            let open = cx.subscribe_in(
-                &graph,
-                window,
-                |this, _, event: &OpenSessionPane, _, cx| {
+            let open =
+                cx.subscribe_in(&graph, window, |this, _, event: &OpenSessionPane, _, cx| {
                     let query = form_urlencoded::Serializer::new(String::new())
-                        .append_pair("windowId", &event.window_id).append_pair("paneId", &event.pane_id).finish();
-                    let href = crate::routes::task_detail_href(&event.task_id, Some(this.locale().as_str()));
-                    this.screen.navigator.navigate(&format!("{href}?{query}"), cx);
-                },
-            );
+                        .append_pair("windowId", &event.window_id)
+                        .append_pair("paneId", &event.pane_id)
+                        .finish();
+                    let href = crate::routes::task_detail_href(
+                        &event.task_id,
+                        Some(this.locale().as_str()),
+                    );
+                    this.screen
+                        .navigator
+                        .navigate(&format!("{href}?{query}"), cx);
+                });
             (graph, open)
         });
         graph.update(cx, |graph, cx| graph.set_scope(Some(task_ids), cx));
