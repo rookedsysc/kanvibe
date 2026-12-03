@@ -74,7 +74,20 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
       child: InkWell(
         key: ValueKey(key),
         onTap: tap,
-        child: SizedBox(
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 2),
+          decoration: checked == true
+              ? BoxDecoration(
+                  color: Color.alphaBlend(
+                    context.shellAccent.withValues(alpha: .16),
+                    context.shellSide,
+                  ),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: context.shellAccent.withValues(alpha: .45),
+                  ),
+                )
+              : null,
           height: MediaQuery.textScalerOf(context).scale(13) > 18 ? 56 : 44,
           child: Row(
             children: [
@@ -86,7 +99,10 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: checked == true ? context.shellAccent : null,
+                  ),
                 ),
               ),
               if (checked != null)
@@ -122,7 +138,7 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           children: [
             Align(
-              alignment: Alignment.centerRight,
+              alignment: Alignment.centerLeft,
               child: IconButton(
                 key: const ValueKey('project-filter-close'),
                 tooltip: context.tr('닫기'),
