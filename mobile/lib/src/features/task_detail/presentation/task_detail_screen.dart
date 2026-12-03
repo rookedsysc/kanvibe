@@ -764,8 +764,9 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                         onTap: () {
                           setState(() {
                             _tab = tab;
-                            if (tab == TaskDockTab.terminal)
+                            if (tab == TaskDockTab.terminal) {
                               _visitedTerminal = true;
+                            }
                           });
                           widget.onDockTabChanged?.call(tab);
                         },

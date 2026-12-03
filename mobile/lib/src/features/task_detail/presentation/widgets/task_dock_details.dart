@@ -52,8 +52,9 @@ class TaskMemoEditor extends ConsumerWidget {
             initial: value,
             onSave: (draft) async {
               await api!.saveMemo(taskId, draft);
-              if (context.mounted && identical(api, ref.read(_api)))
+              if (context.mounted && identical(api, ref.read(_api))) {
                 ref.invalidate(_memo(taskId));
+              }
             },
           ),
         );
