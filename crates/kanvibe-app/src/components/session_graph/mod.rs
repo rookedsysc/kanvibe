@@ -391,7 +391,9 @@ impl SessionGraph {
                     ("liveSessions.running", theme.status.success)
                 }
                 Some(PaneChatAgentActivity::Idle) => ("liveSessions.idle", theme.status.warning),
-                None => ("liveSessions.unknown", theme.text.muted),
+                Some(PaneChatAgentActivity::Unknown) | None => {
+                    ("liveSessions.unknown", theme.text.muted)
+                }
             };
             let labels = Translator::new(self.locale, "taskDetail");
             let binding = binding.clone();
