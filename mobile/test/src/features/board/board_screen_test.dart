@@ -457,7 +457,7 @@ void main() {
     expect(find.byTooltip('보드 메뉴'), findsNothing);
   });
 
-  testWidgets('폰 리스트에서는 상태가 세로 구획으로 쌓인다', (tester) async {
+  testWidgets('폰 리스트 기본 순서에서는 진행 중 구획이 할 일 위에 표시된다', (tester) async {
     await tester.binding.setSurfaceSize(phoneSize);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final client = FakeDesktopClient(
@@ -483,7 +483,7 @@ void main() {
       find.byKey(const ValueKey('list-task-t2')),
     );
     expect(progress.dx, todo.dx);
-    expect(progress.dy, greaterThan(todo.dy));
+    expect(progress.dy, lessThan(todo.dy));
   });
 
   testWidgets('태블릿에서는 상태가 옆으로 늘어선 칸이 된다', (tester) async {

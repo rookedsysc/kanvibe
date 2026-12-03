@@ -31,7 +31,6 @@ use crate::views::{ScreenContext, task_detail::TaskDetailView};
 
 pub(super) const LIST_SPLIT_WIDTH: f32 = 768.0;
 
-/// 세션이 붙은 작업인지
 const WORKSPACE_STATUS_ORDER: [TaskStatus; 5] = [
     TaskStatus::Progress,
     TaskStatus::Review,
@@ -40,6 +39,7 @@ const WORKSPACE_STATUS_ORDER: [TaskStatus; 5] = [
     TaskStatus::Done,
 ];
 
+/// 세션이 붙은 작업인지
 pub(super) fn has_terminal_session(task: &KanbanTask) -> bool {
     task.session_type.is_some() && task.session_name.is_some()
 }
