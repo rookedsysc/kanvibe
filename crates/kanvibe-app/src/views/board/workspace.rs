@@ -188,6 +188,7 @@ fn modifier_transitions(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct WorkspaceState {
     pub selected_task_id: Option<String>,
+    requested_terminal_task: Option<String>,
     pub hidden_selection_id: Option<String>,
     pub rail_folded: bool,
     /// 보드에 없는 고른 작업을 따로 읽기 시작한 ID. 보드를 다시 받기 전까지 같은 작업을 또 읽지 않는다
@@ -257,7 +258,7 @@ impl BoardView {
     /// (TS `selectionRequestKey`가 바뀌면 `hiddenSelectionId`를 지운다)
     pub(crate) fn request_workspace_selection(&mut self, task_id: &str, cx: &mut Context<Self>) {
         self.workspace.hidden_selection_id = None;
-        self.select_workspace_task(task_id, cx);
+        self.choose_workspace_task(task_id, cx);
     }
 
     /// `Mod+Alt`만 눌렀다 떼면 왼쪽 목록에 포커스를 둔다(TS `createWorkspaceListFocusTracker`).
@@ -334,7 +335,12 @@ impl BoardView {
         cx.notify();
     }
 
-    /// 작업을 고른다. 세션이 없으면 기본 세션 타입으로 연결을 시작한다
+    fn choose_workspace_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        self.workspace.requested_terminal_task = Some(task_id.to_owned());
+        self.select_workspace_task(task_id, cx);
+    }
+
+    /// 목록·필터가 고른 행을 갱신한다. 실제 열기 요청은 choose_workspace_task에서 구분한다.
     pub(crate) fn select_workspace_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
         self.workspace.selected_task_id = Some(task_id.to_string());
         self.load_selected_task_outside_board(cx);
@@ -441,6 +447,7 @@ impl BoardView {
             // Enter는 상세 경로 대신 오른쪽 터미널로 포커스를 넘긴다
             "enter" => {
                 if let Some(current) = current {
+                    self.choose_workspace_task(&current, cx);
                     if window.viewport_size().width < px(LIST_SPLIT_WIDTH) {
                         self.activate_task_card(&current, false, window, cx);
                     } else if let Some((_, detail)) = &self.workspace_detail {
@@ -450,7 +457,7 @@ impl BoardView {
             }
             "space" => {
                 if let Some(current) = current {
-                    self.select_workspace_task(&current, cx);
+                    self.choose_workspace_task(&current, cx);
                 }
             }
             _ => return,
@@ -911,7 +918,7 @@ impl BoardView {
             .py(px(5.))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.select_workspace_task(&id, cx);
+                this.choose_workspace_task(&id, cx);
                 if window.viewport_size().width < px(LIST_SPLIT_WIDTH) {
                     this.activate_task_card(&id, false, window, cx);
                 } else {
@@ -1059,6 +1066,11 @@ impl BoardView {
             };
             self.workspace_detail =
                 Some((id, cx.new(|cx| TaskDetailView::new_embedded(screen, cx))));
+        }
+        if let Some((id, detail)) = &self.workspace_detail
+            && self.workspace.requested_terminal_task.take().as_ref() == Some(id)
+        {
+            detail.update(cx, |view, cx| view.request_terminal_connection(cx));
         }
         shell
             .children(
