@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../common/l10n/app_localizations.dart';
 import '../../../ai_accounts/application/ai_accounts_controller.dart';
+import '../../../ai_accounts/domain/ai_account.dart';
 import '../../../ai_accounts/presentation/ai_usage_screen.dart';
 
 class HeaderUsageIndicators extends ConsumerWidget {
@@ -15,31 +16,30 @@ class HeaderUsageIndicators extends ConsumerWidget {
     final accounts = ref.watch(aiAccountsProvider).asData?.value;
     final signedIn =
         accounts?.where((account) => account.isLoggedIn).toList() ?? [];
-    final samples = signedIn.isEmpty
+    final usage = signedIn.isEmpty
         ? null
-        : ref.watch(aiUsageProvider).asData?.value.accounts;
+        : ref.watch(aiUsageProvider).asData?.value;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final provider in ['claude', 'codex'])
+        for (final kind in [AiAccountProvider.claude, AiAccountProvider.codex])
           Builder(
             builder: (context) {
+              final provider = kind.name;
               final identities = signedIn
-                  .where((account) => account.provider.name == provider)
+                  .where((account) => account.provider == kind)
                   .toList();
               final current =
                   identities
                       .where((account) => account.accountName == null)
                       .firstOrNull ??
                   (identities.length == 1 ? identities.single : null);
-              final sample = samples
-                  ?.where(
-                    (account) =>
-                        account.provider == provider &&
-                        current?.usageAccountIds.contains(account.accountId) ==
-                            true,
-                  )
-                  .firstOrNull;
+              final sample = usage
+                  ?.ownersFor(kind, accounts ?? const <AiAccount>[])
+                  .entries
+                  .where((entry) => entry.value == current)
+                  .firstOrNull
+                  ?.key;
               final window = sample?.windows
                   .where((w) => w.kind == 'session')
                   .firstOrNull;
@@ -48,8 +48,7 @@ class HeaderUsageIndicators extends ConsumerWidget {
                         ? context.tr('미연결')
                         : '—')
                   : '${window.usedPercent.round()}%';
-              final label =
-                  '${provider == 'claude' ? 'Claude' : 'Codex'} · ${context.tr('5시간 사용량')} · $value';
+              final label = '${kind.label} · ${context.tr('5시간 사용량')} · $value';
               return Tooltip(
                 message: label,
                 child: Semantics(

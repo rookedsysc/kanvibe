@@ -114,8 +114,8 @@ class AiAccountsScreen extends ConsumerWidget {
     final accounts = ref.watch(aiAccountsProvider);
     final hasConnectedAccount =
         accounts.value?.any((account) => account.isLoggedIn) ?? false;
-    final samples = hasConnectedAccount
-        ? ref.watch(aiUsageProvider).asData?.value.accounts
+    final usage = hasConnectedAccount
+        ? ref.watch(aiUsageProvider).asData?.value
         : null;
     final action = ref.watch(aiAccountActionsProvider);
     final connection = ref
@@ -223,7 +223,7 @@ class AiAccountsScreen extends ConsumerWidget {
                           ref,
                           provider,
                           values,
-                          samples,
+                          usage,
                           enabled,
                         ),
                       ),
@@ -242,9 +242,10 @@ class AiAccountsScreen extends ConsumerWidget {
     WidgetRef ref,
     AiAccountProvider provider,
     List<AiAccount> accounts,
-    List<AiUsageAccount>? samples,
+    AiUsageSnapshot? usage,
     bool enabled,
   ) {
+    final owners = usage?.ownersFor(provider, accounts);
     final matching = accounts.where((a) => a.provider == provider);
     final defaultAccount = matching
         .where((a) => a.accountName == null && !a.isRemovable)
@@ -311,15 +312,10 @@ class AiAccountsScreen extends ConsumerWidget {
         for (final account in rows)
           Builder(
             builder: (context) {
-              final sample = account.isLoggedIn
-                  ? samples
-                        ?.where(
-                          (s) =>
-                              s.provider == provider.name &&
-                              account.usageAccountIds.contains(s.accountId),
-                        )
-                        .firstOrNull
-                  : null;
+              final sample = owners?.entries
+                  .where((entry) => entry.value == account)
+                  .firstOrNull
+                  ?.key;
               return UsageAccountCard(
                 key: ValueKey(account.accountId),
                 label: account.label,

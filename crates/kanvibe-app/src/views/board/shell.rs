@@ -49,15 +49,14 @@ impl BoardView {
                 Ok(cached)
             },
         );
-        cx.spawn(async move |this, cx| {
-            if let Ok(Some(snapshot)) = request.await {
+        self._header_usage_load = Some(cx.spawn(async move |this, cx| {
+            if let Ok(snapshot) = request.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.header_usage = Some(snapshot);
+                    this.header_usage = snapshot;
                     cx.notify();
                 });
             }
-        })
-        .detach();
+        }));
     }
 
     fn render_usage_indicators(

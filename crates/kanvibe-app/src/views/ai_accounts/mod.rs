@@ -145,6 +145,10 @@ impl AiAccountsView {
 }
 
 /// 사용량 조회(TS `useAiUsage`)
+pub(crate) struct UsageSnapshotUpdated;
+
+impl gpui_kit::Global for UsageSnapshotUpdated {}
+
 impl AiAccountsView {
     /// 새로고침 버튼과 계정 변경 뒤. 조회 중이면 끝난 뒤 한 번 더 읽는다(사람이 방금 바꾼 상태를 보려는 것이라
     /// 나눠 쓰는 결과로 답하지 않는다)
@@ -181,6 +185,9 @@ impl AiAccountsView {
         result: ServiceResult<kanvibe_ai::usage::types::AiUsageSnapshot>,
         cx: &mut Context<Self>,
     ) {
+        if result.is_ok() {
+            cx.set_global(UsageSnapshotUpdated);
+        }
         let now_ms = cx.global::<AppServices>().clock.now_ms();
         self.model
             .usage

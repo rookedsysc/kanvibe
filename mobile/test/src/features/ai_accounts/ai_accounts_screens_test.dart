@@ -11,6 +11,7 @@ import 'package:kanvibe_mobile/src/features/ai_accounts/presentation/ai_accounts
 import 'package:kanvibe_mobile/src/features/ai_accounts/presentation/ai_usage_screen.dart';
 import 'package:kanvibe_mobile/src/features/ai_accounts/presentation/ai_account_login_screen.dart';
 import 'package:kanvibe_mobile/src/features/ai_accounts/presentation/widgets/usage_account_card.dart';
+import 'package:kanvibe_mobile/src/features/board/presentation/widgets/header_usage_indicators.dart';
 import 'package:kanvibe_mobile/src/features/settings/presentation/pc_settings_screen.dart';
 import 'package:xterm/xterm.dart' as xterm;
 
@@ -96,6 +97,72 @@ void main() {
       );
     }
   });
+
+  for (final accountCount in [1, 2]) {
+    testWidgets('구버전 PC의 계정 $accountCount개와 사용량 연결을 검증한다', (tester) async {
+      final client = AiStreamClient((request) async {
+        if (request.url.path.endsWith('/usage')) {
+          return aiResponse({
+            'success': true,
+            'usage': {
+              'accounts': [
+                {
+                  'accountId': 'legacy-usage-id',
+                  'provider': 'codex',
+                  'label': 'Legacy sample',
+                  'status': 'ok',
+                  'windows': [
+                    {'kind': 'session', 'usedPercent': 28},
+                  ],
+                },
+              ],
+            },
+          });
+        }
+        return aiResponse({
+          'success': true,
+          'accounts': [
+            for (var index = 0; index < accountCount; index++)
+              {
+                ...fixtureAccount(),
+                'accountId': 'legacy-account-$index',
+                'provider': 'codex',
+                'accountName': index == 0 ? null : 'secondary',
+                'label': 'Legacy account $index',
+                'isLoggedIn': true,
+              },
+          ],
+        });
+      });
+      await mountAi(
+        tester,
+        const Scaffold(
+          body: Column(
+            children: [
+              HeaderUsageIndicators(),
+              Expanded(child: AiAccountsScreen()),
+            ],
+          ),
+        ),
+        client,
+      );
+      await tester.pumpAndSettle();
+      final usage = accountCount == 1 ? '28%' : '—';
+      final header = find.byTooltip('Codex · 5시간 사용량 · $usage');
+      expect(header, findsOneWidget);
+      expect(
+        find.text('28%'),
+        accountCount == 1 ? findsNWidgets(2) : findsNothing,
+      );
+      await tester.tap(header);
+      await tester.pumpAndSettle();
+      expect(find.byType(AiUsageScreen), findsOneWidget);
+      final cardsWithUsage = tester
+          .widgetList<UsageAccountCard>(find.byType(UsageAccountCard))
+          .where((card) => card.account != null);
+      expect(cardsWithUsage, hasLength(accountCount == 1 ? 1 : 0));
+    });
+  }
 
   testWidgets('계정 오류를 재시도하고 빈 결과를 구분한다', (tester) async {
     var fail = true;

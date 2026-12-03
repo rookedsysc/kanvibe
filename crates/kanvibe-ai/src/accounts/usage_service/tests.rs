@@ -196,6 +196,26 @@ fn failed_fetch_carries_last_values_and_keeps_reason() {
 }
 
 #[test]
+fn partial_response_keeps_fresh_zero_reset_passes_with_carried_windows() {
+    let fixture = fixture();
+    let mut cached = create_snapshot(22.0, FAR_FUTURE);
+    cached.accounts[0].remaining_reset_passes = Some(1);
+    fixture.aggregator.set(cached);
+    fixture.service.get_ai_usage_snapshot(false).unwrap();
+
+    let mut partial = create_failed_snapshot(
+        "2026-08-10T06:05:00.000Z",
+        AiUsageFailureReason::EmptyResponse,
+    );
+    partial.accounts[0].remaining_reset_passes = Some(0);
+    fixture.aggregator.set(partial);
+    let snapshot = fixture.service.get_ai_usage_snapshot(false).unwrap();
+
+    assert_eq!(snapshot.accounts[0].windows[0].used_percent, 22.0);
+    assert_eq!(snapshot.accounts[0].remaining_reset_passes, Some(0));
+}
+
+#[test]
 fn sign_in_failures_are_not_carried() {
     let snapshot = carried_after_failure(
         create_snapshot(22.0, FAR_FUTURE),

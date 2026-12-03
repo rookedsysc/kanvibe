@@ -69,36 +69,17 @@ class AiUsageScreen extends ConsumerWidget {
             ).where((p) => provider == null || p.name == provider))
               Builder(
                 builder: (context) {
-                  final same = identities
-                      ?.where((a) => a.provider == kind)
-                      .toList();
-                  final visible = snapshot.accounts.where((s) {
-                    if (s.provider != kind.name) return false;
-                    if (same == null) return !identityState.isLoading;
-                    final matched = same.where(
-                      (a) => a.usageAccountIds.contains(s.accountId),
-                    );
-                    if (matched.isNotEmpty) {
-                      return matched.any((a) => a.isLoggedIn);
-                    }
-                    return same.any(
-                      (a) => a.isLoggedIn && a.usageAccountIds.isEmpty,
-                    );
-                  }).toList();
-                  final missing = same?.where(
-                    (a) =>
-                        a.isLoggedIn &&
-                        !visible.any(
-                          (s) =>
-                              a.usageAccountIds.contains(s.accountId) ||
-                              a.usageAccountIds.isEmpty,
-                        ),
+                  final same = identities?.where((a) => a.provider == kind);
+                  final owners = snapshot.ownersFor(
+                    kind,
+                    identities ?? const <AiAccount>[],
                   );
-                  final owners = {
-                    for (final a in same ?? const <AiAccount>[])
-                      if (a.isLoggedIn)
-                        for (final id in a.usageAccountIds) id: a,
-                  };
+                  final visible = same == null && !identityState.isLoading
+                      ? snapshot.accounts.where((s) => s.provider == kind.name)
+                      : owners.keys;
+                  final missing = same?.where(
+                    (a) => a.isLoggedIn && !owners.containsValue(a),
+                  );
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: UsageProviderCard(
@@ -110,9 +91,8 @@ class AiUsageScreen extends ConsumerWidget {
                         for (final sample in visible)
                           UsageAccountCard(
                             account: sample,
-                            label:
-                                owners[sample.accountId]?.label ?? sample.label,
-                            planName: owners[sample.accountId]?.planName,
+                            label: owners[sample]?.label ?? sample.label,
+                            planName: owners[sample]?.planName,
                           ),
                         for (final account in missing ?? const <AiAccount>[])
                           UsageAccountCard(

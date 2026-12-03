@@ -122,7 +122,9 @@ fn with_last_known_windows(
             .plan_name
             .clone()
             .or_else(|| cached_account.plan_name.clone()),
-        remaining_reset_passes: cached_account.remaining_reset_passes,
+        remaining_reset_passes: account
+            .remaining_reset_passes
+            .or(cached_account.remaining_reset_passes),
         windows: live_windows,
         fetched_at: cached_account.fetched_at.clone(),
         ..account

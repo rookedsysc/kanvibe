@@ -25,6 +25,7 @@ class AiAccountsRepository {
         }
         return AiAccount(
           accountId: value['accountId'] as String,
+          hasUsageAccountIds: value.containsKey('usageAccountIds'),
           usageAccountIds: (value['usageAccountIds'] as List? ?? [])
               .whereType<String>()
               .toList(growable: false),
