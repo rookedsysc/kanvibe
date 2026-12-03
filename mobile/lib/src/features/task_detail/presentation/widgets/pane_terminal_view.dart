@@ -1,3 +1,4 @@
+import '../../../settings/application/app_shortcuts.dart';
 import '../../../../common/l10n/app_localizations.dart';
 
 import 'dart:async';
@@ -16,7 +17,6 @@ import '../../../../common/network/desktop_connection.dart';
 import '../../../../common/providers.dart';
 import '../../domain/mirror_pane.dart';
 import '../../../task_create/domain/session_type.dart';
-import '../pane_chat_shortcut.dart';
 import 'terminal_selection_overlay.dart';
 import 'terminal_soft_keyboard.dart';
 
@@ -556,7 +556,9 @@ class _PaneTerminalViewState extends ConsumerState<PaneTerminalView>
                           onKeyEvent: (_, event) {
                             if (widget.isActive &&
                                 widget.onToggleChat != null &&
-                                paneChatShortcut(
+                                readAppActivator(
+                                  ref.read(appShortcutsProvider).value,
+                                  AppShortcut.paneChat,
                                   Theme.of(context).platform,
                                 ).accepts(event, HardwareKeyboard.instance)) {
                               widget.onToggleChat!();

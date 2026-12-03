@@ -1,3 +1,4 @@
+import '../../../settings/presentation/app_shortcut_settings_page.dart';
 import '../../../../common/l10n/app_localizations.dart';
 
 import 'package:flutter/material.dart';
@@ -205,6 +206,15 @@ class _TerminalShortcutSettingsPageState
           icon: Icon(Icons.close),
         ),
         actions: [
+          IconButton(
+            tooltip: context.tr('앱 단축키'),
+            icon: const Icon(Icons.keyboard_alt_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AppShortcutSettingsPage(),
+              ),
+            ),
+          ),
           if (_order != null)
             TextButton(
               onPressed: _isSaving || _removedDefaultIds.isEmpty

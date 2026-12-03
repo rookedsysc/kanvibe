@@ -1,3 +1,5 @@
+import 'app_shortcut_settings_page.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -51,6 +53,17 @@ class DevicePreferencesScreen extends ConsumerWidget {
                   Text(
                     context.tr('이 기기에만 적용됩니다. 연결된 PC 설정은 바뀌지 않습니다.'),
                     style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.keyboard_outlined),
+                    title: Text(context.tr('앱 단축키')),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const AppShortcutSettingsPage(),
+                      ),
+                    ),
                   ),
                   const SizedBox(height: AppSizes.p24),
                   Text(

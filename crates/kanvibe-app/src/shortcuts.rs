@@ -290,6 +290,13 @@ fn match_macos_korean_window_close(
 }
 
 fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
+    if cx.try_global::<ShortcutState>().is_some_and(|state| {
+        state
+            .capturing_windows
+            .contains(&window.window_handle().window_id())
+    }) {
+        return;
+    }
     // 설치된 macOS 메뉴의 고정 키는 사용자 배정과 포커스된 터미널보다 우선한다.
     if let Some(action) = crate::app_menu::fixed_shortcut_action(&event.keystroke, cx) {
         window.dispatch_action(action.boxed_clone(), cx);
@@ -304,23 +311,29 @@ fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx:
         cx.stop_propagation();
         return;
     }
-    if state
-        .capturing_windows
-        .contains(&window.window_handle().window_id())
+    use kanvibe_domain::shortcuts::bindings::ShortcutScope;
+    let is_task_detail_route = event
+        .context_stack
+        .iter()
+        .any(|ctx| ctx.contains(TASK_DETAIL_KEY_CONTEXT));
+    let scope = if is_task_detail_route {
+        ShortcutScope::TaskDetail
+    } else if event
+        .context_stack
+        .iter()
+        .any(|ctx| ctx.contains("BoardRoute"))
     {
-        return;
-    }
+        ShortcutScope::Board
+    } else {
+        ShortcutScope::Global
+    };
     let Some(command) = state
         .bindings
-        .find_command_for_event(&key_event, state.platform)
+        .find_command_in_scope(&key_event, state.platform, scope)
         .or_else(|| match_macos_korean_window_close(state, &key_event))
     else {
         return;
     };
-    let is_task_detail_route = event
-        .context_stack
-        .iter()
-        .any(|context| context.contains(TASK_DETAIL_KEY_CONTEXT));
     if should_leave_history_shortcut_to_text_entry(
         command,
         is_task_detail_route,

@@ -4,9 +4,11 @@
 
 pub mod model;
 
+use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement, IntoElement, KeystrokeEvent, ParentElement,
-    Render, ScrollHandle, Styled, Subscription, Task, Window, WindowId, div, px,
+    AnyElement, App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
+    KeystrokeEvent, ParentElement, Render, ScrollHandle, Styled, Subscription, Task, Window,
+    WindowId, div, px,
 };
 use kanvibe_db::app_settings_service::AppSettingsService;
 use kanvibe_domain::i18n::Translator;
@@ -41,6 +43,11 @@ pub struct ShortcutSettingsView {
     is_title_set: bool,
     pub model: ShortcutSettingsModel,
     scroll_handle: ScrollHandle,
+    search: Option<Entity<InputState>>,
+    search_events: Option<Subscription>,
+    confirm_reset: bool,
+    return_focus: Option<FocusHandle>,
+    modal_focus: FocusHandle,
     /// 녹화 중인 창. 녹화가 끝나거나 화면이 사라지면 표시를 지운다
     capturing_window: Option<WindowId>,
     _recording_keys: Option<Subscription>,
@@ -57,6 +64,11 @@ impl ShortcutSettingsView {
             is_title_set: false,
             model: ShortcutSettingsModel::new(platform),
             scroll_handle: ScrollHandle::new(),
+            search: None,
+            search_events: None,
+            confirm_reset: false,
+            return_focus: None,
+            modal_focus: cx.focus_handle(),
             capturing_window: None,
             _recording_keys: None,
             _saved_bindings: cx.observe_global::<ShortcutState>(|this, cx| {
@@ -137,6 +149,8 @@ impl ShortcutSettingsView {
     ) {
         self.model.toggle_recording(command_id);
         if self.model.recording.is_some() {
+            self.return_focus = window.focused(cx);
+            self.modal_focus.focus(window, cx);
             self.start_capture(window, cx);
         } else {
             self.stop_capture(cx);
@@ -152,13 +166,26 @@ impl ShortcutSettingsView {
         let view = cx.entity().downgrade();
         self._recording_keys = Some(cx.intercept_keystrokes(
             move |event: &KeystrokeEvent, window, cx| {
-                if window.window_handle().window_id() != window_id
-                    || crate::app_menu::fixed_shortcut_action(&event.keystroke, cx).is_some()
-                {
+                if window.window_handle().window_id() != window_id {
                     return;
                 }
                 cx.stop_propagation();
-                let _ = view.update(cx, |this, cx| this.handle_recording_keystroke(event, cx));
+                let reserved =
+                    crate::app_menu::fixed_shortcut_action(&event.keystroke, cx).is_some();
+                let _ = view.update(cx, |this, cx| {
+                    if reserved {
+                        this.model.notice = Some(ShortcutNotice::Reserved);
+                        this.model.draft = None;
+                        cx.notify();
+                    } else if event.keystroke.key == "enter" && this.model.draft.is_some() {
+                        this.apply_recording(window, cx);
+                    } else {
+                        this.handle_recording_keystroke(event, cx);
+                        if this.model.recording.is_none() {
+                            this.restore_focus(window, cx);
+                        }
+                    }
+                });
             },
         ));
     }
@@ -173,12 +200,24 @@ impl ShortcutSettingsView {
     fn handle_recording_keystroke(&mut self, event: &KeystrokeEvent, cx: &mut Context<Self>) {
         let key_event = shortcut_event_from_keystroke(&event.keystroke);
         match self.model.handle_recording_key(&key_event) {
-            RecordingKeyOutcome::Save(bindings) => {
-                self.stop_capture(cx);
-                self.persist(bindings, cx);
-            }
+            RecordingKeyOutcome::Captured => {}
             RecordingKeyOutcome::Cancelled => self.stop_capture(cx),
             RecordingKeyOutcome::Continue => {}
+        }
+        cx.notify();
+    }
+
+    fn restore_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(focus) = self.return_focus.take() {
+            focus.focus(window, cx);
+        }
+    }
+
+    fn apply_recording(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(bindings) = self.model.apply_recording() {
+            self.stop_capture(cx);
+            self.persist(bindings, cx);
+            self.restore_focus(window, cx);
         }
         cx.notify();
     }
@@ -196,6 +235,14 @@ impl ShortcutSettingsView {
             self.persist(bindings, cx);
         }
         cx.notify();
+    }
+}
+
+fn scope_name(id: ShortcutCommandId) -> &'static str {
+    match id.scope() {
+        kanvibe_domain::shortcuts::bindings::ShortcutScope::Global => "global",
+        kanvibe_domain::shortcuts::bindings::ShortcutScope::Board => "board",
+        kanvibe_domain::shortcuts::bindings::ShortcutScope::TaskDetail => "taskDetail",
     }
 }
 
@@ -222,6 +269,16 @@ impl Render for ShortcutSettingsView {
         let title = self.translator("settings").translate("shortcuts.title");
         set_window_title_once(&mut self.is_title_set, &title, window);
         let theme = *cx.global::<ThemeTokens>();
+        if self.search.is_none() {
+            let label = self.translator("settings").translate("shortcuts.search");
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(label));
+            self.search_events = Some(
+                cx.subscribe(&input, |_, _, _: &gpui_kit::base::input::InputEvent, cx| {
+                    cx.notify()
+                }),
+            );
+            self.search = Some(input);
+        }
         let mut sections = Vec::new();
         for group in SHORTCUT_GROUP_ORDER {
             sections.push(self.render_group(&theme, group, cx));
@@ -240,19 +297,165 @@ impl Render for ShortcutSettingsView {
                     .max_w(px(CONTENT_MAX_WIDTH))
                     .child(self.render_back_link(&theme))
                     .child(self.render_header(&theme, cx))
-                    .children(self.render_notice(&theme))
-                    .children(sections),
+                    .children(self.search.as_ref().map(Input::new))
+                    .children(
+                        self.model
+                            .recording
+                            .is_none()
+                            .then(|| self.render_notice(&theme))
+                            .flatten(),
+                    )
+                    .children(sections)
+                    .children(self.fixed_navigation(&theme, cx)),
             );
-        div().size_full().child(scroll_area(
-            "shortcut-settings-scroll",
-            &self.scroll_handle,
-            scrollbar_color(&theme),
-            page,
-        ))
+        div()
+            .size_full()
+            .child(scroll_area(
+                "shortcut-settings-scroll",
+                &self.scroll_handle,
+                scrollbar_color(&theme),
+                page,
+            ))
+            .children(self.render_dialog(&theme, window, cx))
     }
 }
 
 impl ShortcutSettingsView {
+    fn fixed_navigation(&self, theme: &ThemeTokens, cx: &App) -> Vec<AnyElement> {
+        let settings = self.translator("settings");
+        let query = self
+            .search
+            .as_ref()
+            .map(|input| input.read(cx).value().trim().to_lowercase())
+            .unwrap_or_default();
+        [
+            ("kanbanKeys", "← ↑ ↓ → · Enter"),
+            ("listKeys", "↑ ↓ · Enter"),
+            (
+                "graphKeys",
+                "← ↑ ↓ → · Home / End · Space · Enter · + / − · 0",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(key, chords)| {
+            let label = settings.translate(&format!("shortcuts.{key}"));
+            if !label.to_lowercase().contains(&query) && !chords.to_lowercase().contains(&query) {
+                return None;
+            }
+            Some(
+                div()
+                    .border_t_1()
+                    .border_color(theme.border.subtle)
+                    .px(spacing(4.))
+                    .py(spacing(2.))
+                    .child(visible_text(label).text_scale(text_scale::SM))
+                    .child(
+                        visible_text(chords)
+                            .text_scale(text_scale::XS)
+                            .text_color(theme.text.muted),
+                    )
+                    .into_any_element(),
+            )
+        })
+        .collect()
+    }
+
+    fn render_dialog(
+        &self,
+        theme: &ThemeTokens,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        use crate::components::dialog::{
+            DialogWidth, dialog_actions, dialog_panel, dialog_title, modal_layer,
+        };
+        let settings = self.translator("settings");
+        let common = self.translator("common");
+        let reset = self.confirm_reset;
+        let title = if reset {
+            settings.translate("shortcuts.resetAll")
+        } else {
+            let id = self.model.recording?;
+            let def = shortcut_command_definitions()
+                .iter()
+                .find(|def| def.id == id)?;
+            describe_command(def, self.screen.route.locale)
+        };
+        let cancel = common.translate("cancel");
+        let apply = if reset {
+            settings.translate("shortcuts.resetAll")
+        } else {
+            settings.translate("shortcuts.apply")
+        };
+        let buttons = dialog_actions()
+            .child(shortcut_button(
+                pressable(
+                    "shortcut-record-cancel",
+                    "button",
+                    cancel.clone(),
+                    cancel.clone(),
+                )
+                .child(cancel),
+                theme,
+                false,
+                cx.listener(|this, _, window, cx| this.dismiss_dialog(window, cx)),
+            ))
+            .child(shortcut_button(
+                pressable(
+                    "shortcut-record-apply",
+                    "button",
+                    apply.clone(),
+                    apply.clone(),
+                )
+                .child(apply),
+                theme,
+                !reset && self.model.draft.is_none(),
+                cx.listener(move |this, _, window, cx| {
+                    if reset {
+                        this.confirm_reset = false;
+                        this.reset_all(cx);
+                        this.restore_focus(window, cx);
+                    } else {
+                        this.apply_recording(window, cx);
+                    }
+                }),
+            ));
+        let panel = dialog_panel(theme, DialogWidth::Medium)
+            .id("shortcut-record-modal")
+            .track_focus(&self.modal_focus)
+            .on_key_down(
+                cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        this.dismiss_dialog(window, cx);
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .child(dialog_title(theme, title))
+            .children((!reset).then(|| {
+                visible_text(
+                    self.model
+                        .draft
+                        .as_deref()
+                        .map(|s| format_shortcut_for_display(s, self.model.platform))
+                        .unwrap_or_else(|| settings.translate("shortcuts.recordHint")),
+                )
+            }))
+            .children(self.render_notice(theme))
+            .child(buttons);
+        Some(modal_layer(theme, window.viewport_size(), panel))
+    }
+
+    fn dismiss_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_reset = false;
+        self.model.recording = None;
+        self.model.draft = None;
+        self.model.notice = None;
+        self.stop_capture(cx);
+        self.restore_focus(window, cx);
+        cx.notify();
+    }
+
     /// `mb-8 inline-flex items-center gap-3 text-xs font-medium text-text-muted`(body 줄 안이라 3px 내려앉는다)
     fn render_back_link(&self, theme: &ThemeTokens) -> impl IntoElement {
         let title = self.translator("settings").translate("shortcuts.title");
@@ -308,7 +511,12 @@ impl ShortcutSettingsView {
             reset_all,
             theme,
             !self.model.is_loaded,
-            cx.listener(|this, _, _, cx| this.reset_all(cx)),
+            cx.listener(|this, _, window, cx| {
+                this.return_focus = window.focused(cx);
+                this.confirm_reset = true;
+                this.modal_focus.focus(window, cx);
+                cx.notify();
+            }),
         )
     }
 
@@ -361,10 +569,18 @@ impl ShortcutSettingsView {
                     "shortcuts.conflict",
                     &[(
                         "command",
-                        &describe_command(definition, self.screen.route.locale),
+                        &format!(
+                            "{} · {}",
+                            describe_command(definition, self.screen.route.locale),
+                            settings.translate(&format!(
+                                "shortcuts.contexts.{}",
+                                scope_name(definition.id)
+                            ))
+                        ),
                     )],
                 )
             }
+            ShortcutNotice::Reserved => settings.translate("shortcuts.reserved"),
             ShortcutNotice::Unsupported => settings.translate("shortcuts.unsupported"),
             ShortcutNotice::SaveFailed => settings.translate("shortcuts.saveFailed"),
             ShortcutNotice::LoadFailed => settings.translate("shortcuts.loadFailed"),
@@ -400,10 +616,35 @@ impl ShortcutSettingsView {
             kanvibe_domain::shortcuts::bindings::ShortcutCommandGroup::Board => "board",
             kanvibe_domain::shortcuts::bindings::ShortcutCommandGroup::Terminal => "terminal",
         };
+        let query = self
+            .search
+            .as_ref()
+            .map(|i| i.read(cx).value().trim().to_lowercase())
+            .unwrap_or_default();
         let definitions: Vec<_> = shortcut_command_definitions()
             .iter()
-            .filter(|definition| definition.group == group)
+            .filter(|definition| {
+                definition.group == group
+                    && (query.is_empty()
+                        || describe_command(definition, self.screen.route.locale)
+                            .to_lowercase()
+                            .contains(&query)
+                        || self
+                            .model
+                            .bindings
+                            .shortcut(definition.id)
+                            .to_lowercase()
+                            .contains(&query)
+                        || definition.default_shortcut.to_lowercase().contains(&query)
+                        || settings
+                            .translate(&format!("shortcuts.groups.{group_key}"))
+                            .to_lowercase()
+                            .contains(&query))
+            })
             .collect();
+        if definitions.is_empty() {
+            return div().into_any_element();
+        }
         let last_index = definitions.len().saturating_sub(1);
         let mut rows = Vec::new();
         for (index, definition) in definitions.into_iter().enumerate() {
@@ -442,6 +683,17 @@ impl ShortcutSettingsView {
             self.model.bindings.shortcut(definition.id),
             self.model.platform,
         );
+        let defaults =
+            format_shortcut_for_display(&definition.default_shortcut, self.model.platform);
+        let scope = scope_name(definition.id);
+        let detail = format!(
+            "{} · {} {}",
+            self.translator("settings")
+                .translate(&format!("shortcuts.contexts.{scope}")),
+            self.translator("settings")
+                .translate("shortcuts.defaultLabel"),
+            defaults
+        );
         let row = div()
             .flex()
             .items_center()
@@ -450,9 +702,18 @@ impl ShortcutSettingsView {
             .px(spacing(4.0))
             .py(spacing(3.0))
             .child(
-                visible_text(label)
-                    .text_scale(text_scale::SM)
-                    .text_color(theme.text.primary),
+                div()
+                    .child(
+                        visible_text(label)
+                            .text_scale(text_scale::SM)
+                            .text_color(theme.text.primary),
+                    )
+                    .child(
+                        div()
+                            .text_scale(text_scale::XS)
+                            .text_color(theme.text.muted)
+                            .child(detail),
+                    ),
             )
             .child(
                 div()
