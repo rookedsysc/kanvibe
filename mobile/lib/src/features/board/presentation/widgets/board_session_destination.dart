@@ -33,121 +33,99 @@ class BoardSessionDestination extends ConsumerWidget {
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (_, _) =>
                 _retry(context, () => ref.invalidate(runningAiPanesProvider)),
-            data: (running) {
-              final activePaths = {
-                for (final pane in running) pane.worktreePath,
-              };
-              final tasks = {
-                for (final task in snapshot.allTasks)
-                  if (task.worktreePath != null &&
-                      activePaths.contains(task.worktreePath))
-                    task.id: task,
-              };
-              if (tasks.isEmpty) return _empty(context);
-              final provider = globalLiveSessionsProvider(
-                jsonEncode(tasks.keys.toList()..sort()),
-              );
-              return AiPolling(
-                interval: const Duration(seconds: 5),
-                onRefresh: () {
-                  if (!ref.read(provider).isLoading) ref.invalidate(provider);
-                },
-                child: ref
-                    .watch(provider)
-                    .when(
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
-                      error: (_, _) =>
-                          _retry(context, () => ref.invalidate(provider)),
-                      data: (groups) {
-                        final rows =
-                            <
-                              ({
-                                SessionSortValues values,
-                                BoardTask task,
-                                LiveAiSession session,
-                              })
-                            >[];
-                        for (final group in groups) {
-                          final task = tasks[group.taskId];
-                          if (task == null) continue;
-                          final sessions = [...group.sessions];
-                          for (final pane in running.where(
-                            (p) => p.worktreePath == task.worktreePath,
-                          )) {
-                            if (!sessions.any(
-                              (s) =>
-                                  s.provider == pane.provider &&
-                                  s.terminalWindowId == pane.windowId &&
-                                  (s.terminalSessionName == null ||
-                                      s.terminalSessionName ==
-                                          pane.sessionName),
-                            )) {
-                              sessions.add(
-                                LiveAiSession(
-                                  provider: pane.provider,
-                                  state: 'running',
-                                  runningSubtasks: const [],
-                                  terminalSessionName: pane.sessionName,
-                                  terminalWindowId: pane.windowId,
-                                ),
-                              );
-                            }
-                          }
-                          for (final session in sessions) {
-                            rows.add((
-                              task: task,
-                              session: session,
-                              values: session.sortValues(
-                                taskId: task.id,
-                                taskTitle: task.title,
-                                project:
-                                    task.projectName ?? task.projectId ?? '',
-                              ),
-                            ));
-                          }
-                        }
-                        rows.sort(
-                          (a, b) => compareSessions(a.values, b.values, keys),
-                        );
-                        return ListView.builder(
-                          itemCount: rows.length,
-                          itemBuilder: (context, index) {
-                            final row = rows[index];
-                            return ListTile(
-                              key: ValueKey(row.values.id),
-                              title: Text(row.task.title),
-                              subtitle: Text(
-                                [
-                                  row.session.provider,
-                                  if (row.session.terminalWindowId
-                                      case final window?)
-                                    window,
-                                  context.tr(
-                                    row.session.state == 'running'
-                                        ? '실행 중'
-                                        : '대기 중',
-                                  ),
-                                ].join(' · '),
-                              ),
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => LiveAiSessionsScreen(
-                                    taskId: row.task.id,
-                                    project: row.values.project,
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        );
-                      },
-                    ),
-              );
-            },
+            data: (panes) => _sessionList(context, ref, panes, keys),
           ),
         ),
       ],
+    );
+  }
+
+  Widget _sessionList(
+    BuildContext context,
+    WidgetRef ref,
+    List<RunningAiPane> panes,
+    List<SessionSortKey> keys,
+  ) {
+    final byPath = <String, List<RunningAiPane>>{};
+    for (final pane in panes) {
+      (byPath[pane.worktreePath] ??= []).add(pane);
+    }
+    final tasks = {
+      for (final task in snapshot.allTasks)
+        if (byPath.containsKey(task.worktreePath)) task.id: task,
+    };
+    if (tasks.isEmpty) return _empty(context);
+    final provider = globalLiveSessionsProvider(
+      jsonEncode(tasks.keys.toList()..sort()),
+    );
+    return AiPolling(
+      interval: const Duration(seconds: 5),
+      onRefresh: () {
+        if (!ref.read(provider).isLoading) ref.invalidate(provider);
+      },
+      child: ref
+          .watch(provider)
+          .when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (_, _) => _retry(context, () => ref.invalidate(provider)),
+            data: (groups) {
+              final rows =
+                  <
+                    ({
+                      SessionSortValues values,
+                      BoardTask task,
+                      LiveAiSession session,
+                    })
+                  >[];
+              for (final group in groups) {
+                final task = tasks[group.taskId];
+                if (task == null) continue;
+                for (final session in _sessionsWithPanes(
+                  group.sessions,
+                  byPath[task.worktreePath]!,
+                )) {
+                  rows.add((
+                    task: task,
+                    session: session,
+                    values: session.sortValues(
+                      taskId: task.id,
+                      taskTitle: task.title,
+                      project: task.projectName ?? task.projectId ?? '',
+                    ),
+                  ));
+                }
+              }
+              rows.sort((a, b) => compareSessions(a.values, b.values, keys));
+              return ListView.builder(
+                itemCount: rows.length,
+                itemBuilder: (context, index) {
+                  final row = rows[index];
+                  return ListTile(
+                    key: ValueKey(row.values.id),
+                    title: Text(row.task.title),
+                    subtitle: Text(
+                      [
+                        row.session.provider,
+                        if (row.session.terminalWindowId case final window?)
+                          window,
+                        context.tr(
+                          row.session.state == 'running' ? '실행 중' : '대기 중',
+                        ),
+                      ].join(' · '),
+                    ),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => LiveAiSessionsScreen(
+                          taskId: row.task.id,
+                          project: row.values.project,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
     );
   }
 
@@ -157,4 +135,29 @@ class BoardSessionDestination extends ConsumerWidget {
   Widget _retry(BuildContext context, VoidCallback retry) => Center(
     child: TextButton(onPressed: retry, child: Text(context.tr('다시 시도'))),
   );
+}
+
+Iterable<LiveAiSession> _sessionsWithPanes(
+  List<LiveAiSession> sessions,
+  List<RunningAiPane> panes,
+) sync* {
+  final windows = {
+    for (final s in sessions)
+      (s.provider, s.terminalSessionName, s.terminalWindowId),
+  };
+  yield* sessions;
+  for (final pane in panes) {
+    final key = (pane.provider, pane.sessionName, pane.windowId);
+    // Older paired desktops can omit the multiplexer session name.
+    if (windows.contains((pane.provider, null, pane.windowId)) ||
+        !windows.add(key))
+      continue;
+    yield LiveAiSession(
+      provider: pane.provider,
+      state: 'running',
+      runningSubtasks: const [],
+      terminalSessionName: pane.sessionName,
+      terminalWindowId: pane.windowId,
+    );
+  }
 }

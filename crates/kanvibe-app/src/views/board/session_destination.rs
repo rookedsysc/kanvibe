@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
 use gpui_kit::{
@@ -76,24 +76,29 @@ impl BoardView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let visible = self.displayed_tasks();
+        let mut panes_by_path: HashMap<String, Vec<usize>> = HashMap::new();
+        for (index, pane) in self.live_sessions.running_panes.iter().enumerate() {
+            panes_by_path
+                .entry(pane.worktree_path.clone())
+                .or_default()
+                .push(index);
+        }
         let mut active = BTreeMap::new();
         for status in kanvibe_domain::task::TASK_STATUS_ORDER {
             for task in board_model::column(&visible, status) {
-                if let Some(path) = &task.worktree_path
-                    && self
-                        .live_sessions
-                        .running_panes
-                        .iter()
-                        .any(|p| &p.worktree_path == path)
+                if let Some(indices) = task
+                    .worktree_path
+                    .as_ref()
+                    .and_then(|path| panes_by_path.get(path))
                 {
-                    active.insert(task.id.clone(), task);
+                    active.insert(task.id.clone(), (task, indices));
                 }
             }
         }
         self.sync_global_sessions(active.keys().cloned().collect(), window, cx);
         let observed = self.global_sessions.as_ref().and_then(|p| p.poll.value(cx));
         let mut rows = Vec::new();
-        for (task_id, task) in active {
+        for (task_id, (task, pane_indices)) in active {
             let project = task
                 .project_id
                 .as_ref()
@@ -104,18 +109,20 @@ impl BoardView {
                 .and_then(|scopes| scopes.get(&task_id))
                 .cloned()
                 .unwrap_or_default();
-            for pane in self
-                .live_sessions
-                .running_panes
+            let mut windows: HashSet<_> = sessions
                 .iter()
-                .filter(|pane| Some(&pane.worktree_path) == task.worktree_path.as_ref())
-            {
-                if !sessions.iter().any(|session| {
-                    session.provider == pane.provider
-                        && session.terminal_window.as_ref().is_some_and(|w| {
-                            w.session_name == pane.session_name && w.window_id == pane.window_id
-                        })
-                }) {
+                .filter_map(|s| {
+                    let w = s.terminal_window.as_ref()?;
+                    Some((s.provider, w.session_name.clone(), w.window_id.clone()))
+                })
+                .collect();
+            for &index in pane_indices {
+                let pane = &self.live_sessions.running_panes[index];
+                if windows.insert((
+                    pane.provider,
+                    pane.session_name.clone(),
+                    pane.window_id.clone(),
+                )) {
                     sessions.push(LiveAiSession {
                         provider: pane.provider,
                         session_id: None,
