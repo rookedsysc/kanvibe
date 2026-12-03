@@ -60,16 +60,16 @@ void main() {
     expect(find.bySemanticsLabel('할 일 1'), findsOneWidget);
     expect(find.bySemanticsLabel('진행 중 2'), findsOneWidget);
     expect(
-      tester.getTopLeft(find.text('Todo')).dy,
-      lessThan(tester.getTopLeft(find.text('Progress')).dy),
+      tester.getTopLeft(find.text('Todo')).dx,
+      lessThan(tester.getTopLeft(find.text('Progress')).dx),
     );
     await toggle('todo');
     await toggle('todo');
     expect(find.bySemanticsLabel('진행 중 1'), findsOneWidget);
     expect(find.bySemanticsLabel('할 일 2'), findsOneWidget);
     expect(
-      tester.getTopLeft(find.text('Progress')).dy,
-      lessThan(tester.getTopLeft(find.text('Todo')).dy),
+      tester.getTopLeft(find.text('Progress')).dx,
+      lessThan(tester.getTopLeft(find.text('Todo')).dx),
     );
     await toggle('all');
     expect(find.text('Review'), findsOneWidget);

@@ -389,7 +389,8 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            if (destination != BoardDestination.sessions) BoardStatusFilter(compact: _isWorkspace),
+            if (destination != BoardDestination.sessions)
+              BoardStatusFilter(compact: _isWorkspace),
             if (destination != BoardDestination.sessions)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
