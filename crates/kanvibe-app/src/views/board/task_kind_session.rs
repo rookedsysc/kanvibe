@@ -110,6 +110,9 @@ impl BoardView {
     }
 
     pub(super) fn replace_board_search(&mut self, search: String, cx: &mut Context<Self>) {
+        if !matches!(self.screen.route.route, crate::routes::AppRoute::Board) {
+            return;
+        }
         let href = if search.is_empty() {
             "/".to_string()
         } else {
