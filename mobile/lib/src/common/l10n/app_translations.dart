@@ -1,4 +1,16 @@
 const appTranslations = <String, (String, String)>{
+  "그래프를 캔버스에 맞추기": ("Fit the graph in the canvas", "缩放以适合画布"),
+  "그래프 확대·축소": ("Zoom the graph in or out", "放大或缩小图表"),
+  "세션 pane 열기 또는 노드 펼치기": (
+    "Open the session pane or toggle its children",
+    "打开会话窗格或切换子节点",
+  ),
+  "하위 노드 접기 또는 펼치기": ("Collapse or expand child nodes", "折叠或展开子节点"),
+  "첫·마지막 표시 노드": ("First or last visible node", "第一个或最后一个可见节点"),
+  "부모·첫 자식 노드": ("Parent or first child node", "父节点或第一个子节点"),
+  "이전·다음 형제 노드": ("Previous or next sibling node", "上一个或下一个同级节点"),
+  "이전·다음 열의 카드": ("Card in the previous or next column", "上一列或下一列的卡片"),
+  "열 안의 이전·다음 카드": ("Previous or next card in this column", "此列中的上一个或下一个卡片"),
   "터미널 단축키": ("Terminal send keys", "终端发送按键"),
   "앱 단축키": ("App shortcuts", "应用快捷键"),
   "앱 단축키를 모두 초기화할까요?": ("Reset all app shortcuts?", "重置所有应用快捷键？"),
