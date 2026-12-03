@@ -15,17 +15,18 @@ class BoardStatusFilter extends ConsumerWidget {
     final selected = ref.watch(boardStatusesProvider);
     final controller = ref.read(boardStatusesProvider.notifier);
     final choices = <Widget>[];
+    String labelFor(TaskStatus? status) => context.tr(switch (status) {
+      null => compact ? '모든 상태' : '전체 작업',
+      TaskStatus.todo => '할 일',
+      TaskStatus.progress => '진행 중',
+      TaskStatus.pending => '대기 중',
+      TaskStatus.review => '검토 중',
+      TaskStatus.done => '완료',
+    });
     for (final status in [null, ...TaskStatus.values]) {
       final rank = status == null ? 0 : selected.indexOf(status) + 1;
       final active = status == null ? selected.isEmpty : rank > 0;
-      final label = context.tr(switch (status) {
-        null => '전체 작업',
-        TaskStatus.todo => '할 일',
-        TaskStatus.progress => '진행 중',
-        TaskStatus.pending => '대기 중',
-        TaskStatus.review => '검토 중',
-        TaskStatus.done => '완료',
-      });
+      final label = labelFor(status);
       final activate = status == null
           ? controller.clear
           : () => controller.toggle(status);
@@ -72,7 +73,7 @@ class BoardStatusFilter extends ConsumerWidget {
                   ),
               ],
             ),
-          if (rank > 0)
+          if (rank > 0 && !compact)
             Padding(
               padding: const EdgeInsets.only(left: 2),
               child: Container(
@@ -107,7 +108,11 @@ class BoardStatusFilter extends ConsumerWidget {
                   closeOnActivate: false,
                   style: style,
                   onPressed: activate,
-                  leadingIcon: active ? const Icon(Icons.check) : null,
+                  trailingIcon: active
+                      ? (rank == 0
+                            ? const Icon(Icons.check, size: 14)
+                            : Text('$rank'))
+                      : null,
                   child: text,
                 )
               : TextButton(style: style, onPressed: activate, child: text),
@@ -124,13 +129,18 @@ class BoardStatusFilter extends ConsumerWidget {
         ),
         menuChildren: choices,
         builder: (context, menu, _) => TextButton.icon(
+          key: const ValueKey('status-picker-trigger'),
           style: TextButton.styleFrom(
             minimumSize: const Size(100, 36),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           onPressed: () => menu.isOpen ? menu.close() : menu.open(),
           icon: const Icon(Icons.filter_list),
-          label: Text(context.tr('작업 상태')),
+          label: Text(
+            selected.isEmpty
+                ? labelFor(null)
+                : '${labelFor(selected.first)}${selected.length > 1 ? ' +${selected.length - 1}' : ''}',
+          ),
         ),
       );
     }

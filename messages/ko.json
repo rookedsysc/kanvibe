@@ -133,6 +133,7 @@
       "done": "완료"
     },
     "statusFilterLabel": "작업 상태",
+    "allStatusesLabel": "모든 상태",
     "allTasksLabel": "전체 작업",
     "shell": {
       "kanban": "칸반",
