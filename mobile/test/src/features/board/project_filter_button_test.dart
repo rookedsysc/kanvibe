@@ -101,11 +101,12 @@ Future<void> _openFilter(WidgetTester tester) async {
       .descendant(of: find.byType(Drawer), matching: find.byType(Scrollable))
       .first;
   await tester.scrollUntilVisible(
-    _control('project-filter'),
+    _control('project-filter').hitTestable(),
     100,
     scrollable: drawer,
   );
-  await tester.tap(_control('project-filter'));
+  await tester.pumpAndSettle();
+  await tester.tap(_control('project-filter').hitTestable());
   await tester.pumpAndSettle();
 }
 
