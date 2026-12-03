@@ -31,6 +31,7 @@ class PaneTerminalView extends ConsumerStatefulWidget {
     this.sessionType = SessionType.terminal,
     this.canRespondToDeviceQueries = false,
     this.isActive = true,
+    this.showCommandBar = false,
     this.onToggleChat,
     super.key,
   });
@@ -43,6 +44,7 @@ class PaneTerminalView extends ConsumerStatefulWidget {
   final bool canPrepareDirectConnection;
   final bool canRespondToDeviceQueries;
   final bool isActive;
+  final bool showCommandBar;
   final VoidCallback? onToggleChat;
 
   @override
@@ -59,6 +61,7 @@ class _PaneTerminalViewState extends ConsumerState<PaneTerminalView>
   Timer? _firstFrameTimer;
   final _horizontalScroll = ScrollController();
   final _verticalScroll = ScrollController();
+  final _terminalFocus = FocusNode();
   final _terminalController = xterm.TerminalController();
   final _terminalViewKey = GlobalKey<xterm.TerminalViewState>();
   bool _isParsingRemoteOutput = false;
@@ -81,6 +84,7 @@ class _PaneTerminalViewState extends ConsumerState<PaneTerminalView>
     fontSize: 14,
     fontFamily: monoFontFamily,
     fontFamilyFallback: [
+      'Noto Sans Mono CJK KR',
       'SymbolsNerdFontMono',
       ...const xterm.TerminalStyle().fontFamilyFallback,
     ],
@@ -462,6 +466,7 @@ class _PaneTerminalViewState extends ConsumerState<PaneTerminalView>
     WidgetsBinding.instance.removeObserver(this);
     _streamGeneration += 1;
     _cancelStreamPreparation();
+    _terminalFocus.dispose();
     _horizontalScroll.dispose();
     _verticalScroll.dispose();
     _terminalController.removeListener(_applyDeferredRedraw);
@@ -499,8 +504,11 @@ class _PaneTerminalViewState extends ConsumerState<PaneTerminalView>
       return _PaneStreamFailure(message: failureMessage, onRetry: _retryStream);
     }
 
+    final textStyle = widget.showCommandBar
+        ? _textStyle.copyWith(fontSize: 12, height: 1.65)
+        : _textStyle;
     final metrics = TextPainter(
-      text: TextSpan(text: 'mmmmmmmmmm', style: _textStyle.toTextStyle()),
+      text: TextSpan(text: 'mmmmmmmmmm', style: textStyle.toTextStyle()),
       textDirection: TextDirection.ltr,
       textScaler: MediaQuery.textScalerOf(context),
     )..layout();
@@ -569,7 +577,8 @@ class _PaneTerminalViewState extends ConsumerState<PaneTerminalView>
                           simulateScroll: !_canMultiplexerTakeWheel,
                           backgroundOpacity: 0,
                           theme: _terminalTheme,
-                          textStyle: _textStyle,
+                          textStyle: textStyle,
+                          focusNode: _terminalFocus,
                         ),
                       ),
                     ),
@@ -592,7 +601,16 @@ class _PaneTerminalViewState extends ConsumerState<PaneTerminalView>
             surfacesProvider(widget.taskId)
                 .select((state) => state.asData?.value.isMutating ?? false),
           ),
-      child: terminalView,
+      commandFocusNode: widget.showCommandBar ? _terminalFocus : null,
+      child: widget.showCommandBar
+          ? ColoredBox(
+              color: AppColors.terminalBg,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                child: terminalView,
+              ),
+            )
+          : terminalView,
     );
   }
 }

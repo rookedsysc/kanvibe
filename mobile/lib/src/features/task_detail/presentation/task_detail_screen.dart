@@ -21,7 +21,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../common/constants/app_colors.dart';
 import '../../../common/constants/app_sizes.dart';
-import '../../../common/constants/app_theme.dart';
+import 'widgets/terminal_surface_bar.dart';
 import '../../../common/network/desktop_command.dart';
 import '../../../common/providers.dart';
 import '../../board/application/task_deletion.dart';
@@ -51,8 +51,8 @@ enum TaskDockTab {
   history('대화 기록', Icons.history),
   pullRequest('풀 리퀘스트', Icons.call_merge),
   changes('변경 사항', Icons.difference_outlined),
-  sessions('세션', Icons.account_tree_outlined),
-  hooks('Hooks', Icons.sensors),
+  sessions('에이전트 세션', Icons.account_tree_outlined),
+  hooks('훅 상태', Icons.sensors),
   usage('사용량', Icons.bar_chart);
 
   const TaskDockTab(this.label, this.icon);
@@ -87,6 +87,8 @@ class TaskDetailScreen extends ConsumerStatefulWidget {
 class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     with WidgetsBindingObserver {
   String? _selectedPaneId;
+  final _activeDockKey = GlobalKey();
+  TaskDockTab? _visibleDockTab;
   late TaskDockTab _tab = widget.initialTab;
   late bool _visitedTerminal = widget.initialTab == TaskDockTab.terminal;
   final _chatModePaneIds = <String>{};
@@ -653,11 +655,43 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
         )
         .toList();
     final active = tabs.contains(_tab) ? _tab : TaskDockTab.terminal;
+    if (_visibleDockTab != active) {
+      _visibleDockTab = active;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final target = _activeDockKey.currentContext;
+        if (target == null) return;
+        Scrollable.ensureVisible(
+          target,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+        Scrollable.ensureVisible(
+          target,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        );
+      });
+    }
+    final taskMenu = Semantics(
+      identifier: 'task-more',
+      child: PopupMenuButton<VoidCallback>(
+        icon: widget.embedded ? null : const Icon(Icons.menu, size: 18),
+        tooltip: context.tr('태스크 메뉴'),
+        onSelected: (action) => action(),
+        itemBuilder: (_) => _taskMenuItems(headerActions),
+      ),
+    );
+    final pageColor = Theme.of(context).brightness == Brightness.dark
+        ? AppColors.taskDockBackground
+        : context.colors.bgPage;
     final content = Scaffold(
-      bottomNavigationBar: widget.embedded ? null : const BoardNavigation(),
+      backgroundColor: pageColor,
+      bottomNavigationBar: widget.embedded
+          ? null
+          : const BoardNavigation(notificationsInHeader: true),
       appBar: AppBar(
+        backgroundColor: pageColor,
         toolbarHeight: widget.embedded ? 44 : 42,
         automaticallyImplyLeading: !widget.embedded,
+        leading: widget.embedded ? null : taskMenu,
         titleSpacing: AppSizes.p8,
         leadingWidth: AppSizes.minTouchTarget,
         title: widget.embedded ? TerminalChromeHeader(task: _task) : null,
@@ -692,38 +726,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
             const NotificationCenterButton(),
             const HeaderUsageIndicators(),
           ],
-          Semantics(
-            identifier: 'task-more',
-            child: PopupMenuButton<VoidCallback>(
-              tooltip: context.tr('태스크 메뉴'),
-              onSelected: (action) => action(),
-              itemBuilder: (_) => [
-                for (final action in headerActions)
-                  PopupMenuItem<VoidCallback>(
-                    value: action.onPressed,
-                    enabled: action.onPressed != null,
-                    child: Semantics(
-                      identifier: action.id,
-                      child: Tooltip(
-                        message: action.label,
-                        child: Row(
-                          children: [
-                            Icon(
-                              action.icon,
-                              color: action.id == 'task-pull-request'
-                                  ? AppColors.brandPrimary
-                                  : null,
-                            ),
-                            SizedBox(width: AppSizes.p12),
-                            Flexible(child: Text(action.label)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+          if (widget.embedded) taskMenu,
         ],
       ),
       body: SafeArea(
@@ -734,56 +737,74 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                 height: 30,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: TerminalChromeHeader(task: _task),
+                  child: TerminalChromeHeader(
+                    task: _task,
+                    boardLabel: ref.watch(boardDestinationProvider).label,
+                  ),
                 ),
               ),
             SizedBox(
               height: 38,
-              child: ListView(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 scrollDirection: Axis.horizontal,
-                children: [
-                  for (final tab in tabs)
-                    Semantics(
-                      selected: tab == active,
-                      child: InkWell(
-                        key: ValueKey('task-dock-${tab.name}'),
-                        onTap: () => setState(() {
-                          _tab = tab;
-                          if (tab == TaskDockTab.terminal) {
-                            _visitedTerminal = true;
-                          }
-                        }),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(
-                                width: 2,
-                                color: tab == active
-                                    ? Theme.of(context).colorScheme.primary
-                                    : Colors.transparent,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final tab in tabs)
+                      Semantics(
+                        key: tab == active ? _activeDockKey : null,
+                        selected: tab == active,
+                        child: InkWell(
+                          key: ValueKey('task-dock-${tab.name}'),
+                          onTap: () => setState(() {
+                            _tab = tab;
+                            if (tab == TaskDockTab.terminal) {
+                              _visitedTerminal = true;
+                            }
+                          }),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(
+                                  width: 2,
+                                  color: tab == active
+                                      ? Theme.of(context).colorScheme.primary
+                                      : Colors.transparent,
+                                ),
                               ),
                             ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            child: Row(
-                              children: [
-                                Icon(tab.icon, size: 14),
-                                const SizedBox(width: 4),
-                                Text(
-                                  context.tr(tab.label),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .labelMedium,
-                                ),
-                              ],
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    tab.icon,
+                                    size: 13,
+                                    color: tab == active
+                                        ? context.colors.textPrimary
+                                        : context.colors.textMuted,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    context.tr(tab.label),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: tab == active
+                                          ? context.colors.textPrimary
+                                          : context.colors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
             Expanded(
@@ -842,7 +863,10 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                         showChanges: () =>
                             setState(() => _tab = TaskDockTab.changes),
                       ),
-                      TaskDockTab.changes => DiffScreen(taskId: _task.id),
+                      TaskDockTab.changes => DiffScreen(
+                        taskId: _task.id,
+                        inTaskDock: true,
+                      ),
                       TaskDockTab.sessions => LiveAiSessionsScreen(
                         taskId: _task.id,
                         onSelectWindow: (windowId) {
@@ -878,6 +902,35 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
       child: Focus(autofocus: true, child: content),
     );
   }
+
+  List<PopupMenuEntry<VoidCallback>> _taskMenuItems(
+    List<({String id, String label, IconData icon, VoidCallback? onPressed})>
+    headerActions,
+  ) => [
+    for (final action in headerActions)
+      PopupMenuItem<VoidCallback>(
+        value: action.onPressed,
+        enabled: action.onPressed != null,
+        child: Semantics(
+          identifier: action.id,
+          child: Tooltip(
+            message: action.label,
+            child: Row(
+              children: [
+                Icon(
+                  action.icon,
+                  color: action.id == 'task-pull-request'
+                      ? AppColors.brandPrimary
+                      : null,
+                ),
+                SizedBox(width: AppSizes.p12),
+                Flexible(child: Text(action.label)),
+              ],
+            ),
+          ),
+        ),
+      ),
+  ];
 
   Widget _buildSurfaces(
     TaskSurfaces surfaces, {
@@ -928,12 +981,15 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
 
     return Column(
       children: [
-        _SurfaceTabBar(
-          tabs: tabs,
-          selectedIndex: selectedIndex,
-          onSelected: (index) => setState(() {
-            _selectedPaneId = tabs[index].id;
-          }),
+        TerminalSurfaceBar(
+          surfaces: surfaces,
+          selected: tabs[selectedIndex],
+          onSelected: (pane) => setState(() => _selectedPaneId = pane.id),
+          chatToggle: _PaneChatToggle(
+            target: (taskId: _task.id, paneId: tabs[selectedIndex].id),
+            isChatMode: _chatModePaneIds.contains(tabs[selectedIndex].id),
+            onPressed: _toggleSelectedPaneChat,
+          ),
           isCreating: isCreating,
           closingTab: _closingTab,
           onCreate: isMutating || _closingTab != null
@@ -1011,6 +1067,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                 canRespondToDeviceQueries: surfaces.canRespondToDeviceQueries,
                 isActive: !chatMode && routeActive,
                 onToggleChat: _toggleSelectedPaneChat,
+                showCommandBar: true,
               ),
             ),
           ),
@@ -1033,15 +1090,6 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                 ),
               ),
             ),
-          Positioned(
-            top: AppSizes.p12,
-            right: AppSizes.p12,
-            child: _PaneChatToggle(
-              target: (taskId: _task.id, paneId: pane.id),
-              isChatMode: chatMode,
-              onPressed: _toggleSelectedPaneChat,
-            ),
-          ),
         ],
       ),
     );
@@ -1071,202 +1119,19 @@ class _PaneChatToggle extends ConsumerWidget {
       toggled: isChatMode,
       child: OutlinedButton.icon(
         onPressed: onPressed,
-        icon: const Icon(Icons.forum_outlined, size: AppSizes.p16),
+        icon: const Icon(Icons.chat_bubble_outline, size: 14),
         label: Text(context.tr('채팅')),
         style: OutlinedButton.styleFrom(
-          foregroundColor: context.colors.textPrimary,
-          backgroundColor: context.colors.buttonNeutral,
-          minimumSize: const Size(0, AppSizes.minTouchTarget),
-          padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
           side: BorderSide(
-            color: isChatMode
-                ? AppColors.brandPrimary
-                : context.colors.borderStrong,
+            color: isChatMode ? AppColors.brandPrimary : AppColors.borderStrong,
           ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppSizes.radiusCard),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SurfaceTabBar extends StatelessWidget {
-  const _SurfaceTabBar({
-    required this.tabs,
-    required this.selectedIndex,
-    required this.onSelected,
-    required this.isCreating,
-    required this.closingTab,
-    required this.onCreate,
-    required this.onClose,
-  });
-
-  final List<MirrorPane> tabs;
-  final int selectedIndex;
-  final ValueChanged<int> onSelected;
-
-  /// 탭을 추가하는 중일 때만 추가 버튼에 진행을 보인다. 닫기 같은 다른 요청 중에는 버튼만 막는다
-  final bool isCreating;
-  final ({String paneId, String? progressLabel})? closingTab;
-  final VoidCallback? onCreate;
-  final ValueChanged<MirrorPane>? onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: AppSizes.minTouchTarget,
-      color: AppColors.terminalChrome,
-      foregroundDecoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.borderDefault)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: EdgeInsets.symmetric(horizontal: AppSizes.p8),
-              itemCount: tabs.length,
-              itemBuilder: (context, index) => _SurfaceTabButton(
-                tab: tabs[index],
-                isSelected: index == selectedIndex,
-                onTap: () => onSelected(index),
-                onClose: onClose == null ? null : () => onClose!(tabs[index]),
-                closingLabel: closingTab?.paneId == tabs[index].id
-                    ? closingTab!.progressLabel
-                    : null,
-              ),
-            ),
-          ),
-          Semantics(
-            identifier: 'create-terminal-tab',
-            child: IconButton(
-              onPressed: onCreate,
-              tooltip: context.tr(isCreating ? '터미널 추가 중…' : '터미널 탭 추가'),
-              icon: isCreating
-                  ? const SizedBox.square(
-                      dimension: AppSizes.p16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Icon(Icons.add, color: AppColors.textSecondary),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SurfaceTabButton extends StatelessWidget {
-  const _SurfaceTabButton({
-    required this.tab,
-    required this.isSelected,
-    required this.onTap,
-    required this.onClose,
-    this.closingLabel,
-  });
-
-  final MirrorPane tab;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  /// null이면 닫을 수 없는 탭이다
-  final VoidCallback? onClose;
-
-  /// 이 탭을 닫는 중이면 그 단계 문구. 탭 이름 아래 줄 대신 보인다
-  final String? closingLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final name = [
-      tab.command.trim(),
-      tab.tabName.trim(),
-      'pane',
-    ].firstWhere((value) => value.isNotEmpty);
-    return Semantics(
-      identifier: 'terminal-tab-${tab.id}',
-      selected: isSelected,
-      button: true,
-      label: context.tr('{name} {id} 탭', {'name': name, 'id': tab.id}),
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          width: 160,
-          alignment: Alignment.center,
-          padding: EdgeInsets.only(left: AppSizes.p12),
-          // 밑줄이 높이를 차지하면 닫기 버튼이 최소 터치 크기보다 작아져 위에 덧그린다
-          foregroundDecoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: isSelected ? AppColors.brandPrimary : Colors.transparent,
-                width: 2,
-              ),
-            ),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Flexible(
-                      child: Tooltip(
-                        message: tab.id,
-                        child: Text(
-                          name,
-                          overflow: TextOverflow.ellipsis,
-                          style: monoStyle(
-                            fontSize: 13,
-                            color: isSelected
-                                ? AppColors.textPrimary
-                                : AppColors.textSecondary,
-                            fontWeight: isSelected
-                                ? FontWeight.w700
-                                : FontWeight.w400,
-                          ),
-                        ),
-                      ),
-                    ),
-                    // 평소에는 이름만 보이고, 닫는 중일 때만 그 단계 문구를 아래 줄에 보인다
-                    if (closingLabel != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        closingLabel!,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelSmall
-                            ?.copyWith(color: AppColors.textSecondary),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              Semantics(
-                identifier: 'close-terminal-tab-${tab.id}',
-                child: IconButton(
-                  onPressed: onClose,
-                  tooltip: context.tr('탭 닫기'),
-                  iconSize: AppSizes.p16,
-                  constraints: BoxConstraints.tightFor(
-                    width: AppSizes.minTouchTarget,
-                    height: AppSizes.minTouchTarget,
-                  ),
-                  icon: closingLabel == null
-                      ? Icon(
-                          Icons.close,
-                          color: onClose == null
-                              ? AppColors.textMuted
-                              : AppColors.textSecondary,
-                        )
-                      : const SizedBox.square(
-                          dimension: AppSizes.p12,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                ),
-              ),
-            ],
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+          minimumSize: const Size(0, 30),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          foregroundColor: isChatMode
+              ? AppColors.textPrimary
+              : AppColors.textSecondary,
+          textStyle: const TextStyle(fontSize: 12),
         ),
       ),
     );
