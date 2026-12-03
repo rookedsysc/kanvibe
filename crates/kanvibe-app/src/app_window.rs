@@ -139,6 +139,12 @@ impl AppWindow {
         cx.new(|cx| LocaleShell::new(locale, navigator, window, cx))
     }
 
+    pub(crate) fn activate_task_terminal(&self, window: &mut Window, cx: &mut App) {
+        if let Ok(detail) = self.screen.clone().downcast::<TaskDetailView>() {
+            detail.update(cx, |detail, cx| detail.activate_terminal_tab(window, cx));
+        }
+    }
+
     /// 전역 덮개가 보드 처리기(포커스된 카드, 카드 이동, 새 작업)를 쓸 수 있게 지금 화면을 알린다
     fn attach_screen_to_shell(&self, cx: &mut Context<Self>) {
         let board = self
@@ -392,12 +398,17 @@ impl Render for AppWindow {
             .on_action(cx.listener(Self::handle_open_task_search))
             .relative()
             .size_full()
-            // 신호등과 AppKit의 드래그 영역 아래에서 각 화면을 시작한다
-            .pt(if cfg!(target_os = "macos") && !window.is_fullscreen() {
-                MACOS_TITLEBAR_HEIGHT
-            } else {
-                px(0.0)
-            })
+            // 보드 셸은 첫 줄에 신호등 공간을 마련한다. 다른 화면은 제목 표시줄 아래에서 시작한다.
+            .pt(
+                if cfg!(target_os = "macos")
+                    && !window.is_fullscreen()
+                    && self.history.current_route().route != AppRoute::Board
+                {
+                    MACOS_TITLEBAR_HEIGHT
+                } else {
+                    px(0.0)
+                },
+            )
             .bg(CANVAS_BACKGROUND)
             .font(sans_font(400))
             .text_size(text_scale::BODY.font_size)

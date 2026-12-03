@@ -138,12 +138,50 @@ impl TaskDetailView {
         viewport: Size<Pixels>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let description = self.render_description(theme, &snapshot.task, cx);
+        let description =
+            self.render_task_text(theme, snapshot.task.description.as_deref(), false, cx);
         div()
             .flex()
             .flex_col()
             .gap(spacing(3.0))
             .child(self.render_title_card(theme, &snapshot.task, description, cx))
+            .child(
+                div()
+                    .id("overview-open-editor")
+                    .relative()
+                    .child(qa_target_layer(QaTargetDescription {
+                        role: "button",
+                        name: self.translator.translate("openInVsCode").into(),
+                        text: SharedString::default(),
+                    }))
+                    .cursor_pointer()
+                    .child(self.translator.translate("openInVsCode"))
+                    .on_click(cx.listener(|view, _, window, cx| view.open_in_vscode(window, cx))),
+            )
+            .children(
+                (snapshot.task.pr_url.is_none() && snapshot.task.branch_name.is_some()).then(
+                    || {
+                        let label = self.translator.translate("findPullRequest");
+                        div()
+                            .id("overview-find-pr")
+                            .relative()
+                            .cursor_pointer()
+                            .child(label.clone())
+                            .child(qa_target_layer(QaTargetDescription {
+                                role: "button",
+                                name: label.into(),
+                                text: SharedString::default(),
+                            }))
+                            .on_click(
+                                cx.listener(|view, _, window, cx| {
+                                    view.open_pull_request(window, cx)
+                                }),
+                            )
+                    },
+                ),
+            )
+            .child(self.translator.translate("memo"))
+            .child(self.render_task_text(theme, Some(&snapshot.memo), true, cx))
             .child(self.render_info_card(theme, snapshot, viewport, cx))
             .children(self.render_branch_tasks_modal(theme, viewport, cx))
             .into_any_element()
@@ -183,6 +221,12 @@ impl TaskDetailView {
                     .gap(spacing(2.0))
                     .child(
                         div()
+                            .relative()
+                            .child(qa_target_layer(QaTargetDescription {
+                                role: "heading",
+                                name: task.title.clone().into(),
+                                text: SharedString::default(),
+                            }))
                             .text_scale(text_scale::XL)
                             .line_height(px(25.0))
                             .css_weight(700)
@@ -705,6 +749,7 @@ mod tests {
             created_at: "2026-01-14 01:00:00".into(),
         };
         TaskDetailSnapshot {
+            memo: String::new(),
             task,
             project: Some(project),
             projects: Vec::new(),
