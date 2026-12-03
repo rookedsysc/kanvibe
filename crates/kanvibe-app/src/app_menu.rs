@@ -14,6 +14,8 @@ use crate::shortcuts::{CloseWindow, ShortcutState, shortcut_event_from_keystroke
 
 use crate::theme::{ThemeTokens, spacing, text_scale};
 
+const WINDOW_MENU_TITLE: &str = "Window";
+const CLOSE_WINDOW_TITLE: &str = "Close Window";
 const ABOUT_TITLE: &str = "About KanVibe";
 const ABOUT_WINDOW_SIZE: Size<Pixels> = size(px(320.0), px(144.0));
 
@@ -75,10 +77,27 @@ fn install_macos_app_menu(cx: &mut App) {
     ];
     cx.bind_keys(bindings.iter().cloned());
     cx.set_global(MacosMenuBindings(bindings));
+    // Reinstalling the menu would append its actions to GPUI’s native action registry.
+    cx.set_menus([
+        Menu::new("KanVibe").items([
+            MenuItem::action(ABOUT_TITLE, About),
+            MenuItem::separator(),
+            MenuItem::action("Hide KanVibe", HideApp),
+            MenuItem::action("Hide Others", HideOtherApps),
+            MenuItem::action("Show All", ShowAllApps),
+            MenuItem::separator(),
+            MenuItem::action("Quit KanVibe", Quit),
+        ]),
+        Menu::new(WINDOW_MENU_TITLE).items([
+            MenuItem::action("Minimize", MinimizeWindow),
+            MenuItem::action("Zoom", ZoomWindow),
+            MenuItem::separator(),
+            MenuItem::action(CLOSE_WINDOW_TITLE, CloseWindow),
+        ]),
+    ]);
     refresh_macos_menu(cx);
 }
 
-// AppKit copies the key equivalent from the keymap when GPUI installs the menu.
 // Use the effective preference and release it while a shortcut is being recorded.
 fn close_window_binding(cx: &App) -> Option<KeyBinding> {
     let state = cx.try_global::<ShortcutState>();
@@ -142,27 +161,85 @@ pub(super) fn refresh_macos_menu(cx: &mut App) {
             .collect();
         drop(current);
         cx.clear_key_bindings();
-        cx.bind_keys(kept.into_iter().chain(close));
+        cx.bind_keys(kept.into_iter().chain(close.iter().cloned()));
     } else {
         drop(current);
     }
-    cx.set_menus([
-        Menu::new("KanVibe").items([
-            MenuItem::action(ABOUT_TITLE, About),
-            MenuItem::separator(),
-            MenuItem::action("Hide KanVibe", HideApp),
-            MenuItem::action("Hide Others", HideOtherApps),
-            MenuItem::action("Show All", ShowAllApps),
-            MenuItem::separator(),
-            MenuItem::action("Quit KanVibe", Quit),
-        ]),
-        Menu::new("Window").items([
-            MenuItem::action("Minimize", MinimizeWindow),
-            MenuItem::action("Zoom", ZoomWindow),
-            MenuItem::separator(),
-            MenuItem::action("Close Window", CloseWindow),
-        ]),
-    ]);
+    #[cfg(target_os = "macos")]
+    update_native_close_window_key(close.as_ref());
+}
+
+#[cfg(target_os = "macos")]
+fn update_native_close_window_key(binding: Option<&KeyBinding>) {
+    use objc2::{MainThreadMarker, runtime::NSObjectProtocol, sel};
+    use objc2_app_kit::{NSApplication, NSEventModifierFlags};
+    use objc2_foundation::NSString;
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let Some(item) = NSApplication::sharedApplication(mtm)
+        .windowsMenu()
+        .and_then(|menu| menu.itemWithTitle(&NSString::from_str(CLOSE_WINDOW_TITLE)))
+    else {
+        return;
+    };
+
+    let mut flags = NSEventModifierFlags::empty();
+    let key = binding.map_or_else(String::new, |binding| {
+        let stroke = &binding.keystrokes()[0];
+        let modifiers = stroke.modifiers();
+        flags.set(NSEventModifierFlags::Command, modifiers.platform);
+        flags.set(NSEventModifierFlags::Control, modifiers.control);
+        flags.set(NSEventModifierFlags::Option, modifiers.alt);
+        flags.set(NSEventModifierFlags::Shift, modifiers.shift);
+        native_menu_key(stroke.key())
+    });
+    if item.respondsToSelector(sel!(setAllowsAutomaticKeyEquivalentLocalization:)) {
+        item.setAllowsAutomaticKeyEquivalentLocalization(false);
+    }
+    item.setKeyEquivalent(&NSString::from_str(&key));
+    item.setKeyEquivalentModifierMask(flags);
+}
+
+#[cfg(target_os = "macos")]
+fn native_menu_key(key: &str) -> String {
+    use objc2_app_kit::{
+        NSDownArrowFunctionKey, NSEndFunctionKey, NSF1FunctionKey, NSHelpFunctionKey,
+        NSHomeFunctionKey, NSLeftArrowFunctionKey, NSPageDownFunctionKey, NSPageUpFunctionKey,
+        NSRightArrowFunctionKey, NSUpArrowFunctionKey,
+    };
+
+    // AppKit wants Unicode key equivalents for named GPUI keys.
+    let code = match key {
+        "enter" => 0x0d,
+        "tab" => 0x09,
+        "space" => 0x20,
+        "backspace" => 0x08,
+        "escape" => 0x1b,
+        "delete" => 0x7f,
+        "up" => NSUpArrowFunctionKey,
+        "down" => NSDownArrowFunctionKey,
+        "left" => NSLeftArrowFunctionKey,
+        "right" => NSRightArrowFunctionKey,
+        "pageup" => NSPageUpFunctionKey,
+        "pagedown" => NSPageDownFunctionKey,
+        "home" => NSHomeFunctionKey,
+        "end" => NSEndFunctionKey,
+        "insert" => NSHelpFunctionKey,
+        key => {
+            let function = key
+                .strip_prefix('f')
+                .and_then(|number| number.parse::<u32>().ok());
+            match function {
+                Some(number @ 1..=35) => NSF1FunctionKey + number - 1,
+                _ => return key.to_owned(),
+            }
+        }
+    };
+    char::from_u32(code)
+        .expect("AppKit key equivalent")
+        .to_string()
 }
 
 fn open_about_window(cx: &mut App) {

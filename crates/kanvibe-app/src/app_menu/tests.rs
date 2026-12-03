@@ -103,10 +103,10 @@ fn close_menu_follows_reassignment_and_yields_to_shortcut_recording(cx: &mut Tes
                 .map(|binding| binding.keystrokes()[0].as_keystroke().clone())
                 .collect::<Vec<_>>()
         };
-        let reassigned = Keystroke::parse("cmd-alt-k").unwrap();
+        let reassigned = Keystroke::parse("cmd-alt-enter").unwrap();
         cx.global_mut::<ShortcutState>()
             .bindings
-            .set_shortcut(ShortcutCommandId::TerminalWindowClose, "Mod+Alt+K");
+            .set_shortcut(ShortcutCommandId::TerminalWindowClose, "Mod+Alt+Enter");
         refresh_macos_menu(cx);
         assert_eq!(shortcut(cx).as_slice(), std::slice::from_ref(&reassigned));
         crate::shortcuts::begin_shortcut_capture(id, cx);
@@ -488,4 +488,13 @@ mod linux_quit {
                 .unwrap();
         });
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn native_close_window_key_uses_appkit_return_character() {
+    assert_eq!(native_menu_key("enter"), "\r");
+    assert_eq!(native_menu_key("w"), "w");
+    assert_eq!(native_menu_key("up"), "\u{f700}");
+    assert_eq!(native_menu_key("f12"), "\u{f70f}");
 }
