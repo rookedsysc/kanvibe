@@ -91,12 +91,16 @@ Widget _app({
 Finder _control(String id) => find.byKey(ValueKey(id));
 
 Future<void> _openFilter(WidgetTester tester) async {
+  tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+  await tester.pumpAndSettle();
   await tester.tap(_control('project-filter'));
   await tester.pumpAndSettle();
 }
 
 Future<void> _closeFilter(WidgetTester tester) async {
   await tester.tap(_control('project-filter-close'));
+  await tester.pumpAndSettle();
+  tester.state<ScaffoldState>(find.byType(Scaffold).first).closeDrawer();
   await tester.pumpAndSettle();
 }
 
@@ -151,15 +155,15 @@ void main() {
     await _openFilter(tester);
     await tester.tap(_control('project-filter-option-remote'));
     await _closeFilter(tester);
-    expect(find.text('remote 태스크'), findsOneWidget);
+    expect(find.text('remote 태스크'), findsNothing);
     await tester.tap(_control('desktop-filter'));
     await tester.pumpAndSettle();
     await tester.tap(_control('desktop-filter-all'));
     await tester.pumpAndSettle();
     await tester.tap(_control('desktop-filter-close'));
     await tester.pumpAndSettle();
-    expect(find.text('local 태스크'), findsNothing);
-    expect(find.text('remote 태스크'), findsOneWidget);
+    expect(find.text('local 태스크'), findsOneWidget);
+    expect(find.text('remote 태스크'), findsNothing);
     expect(tester.widget<Badge>(desktopBadge).isLabelVisible, isFalse);
     expect(tester.takeException(), isNull);
   });
@@ -172,8 +176,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _openFilter(tester);
-    await tester.tap(_control('project-filter-option-local'));
-    await tester.tap(_control('project-filter-option-remote'));
+    await tester.tap(_control('project-filter-option-other'));
     await _closeFilter(tester);
 
     await tester.tap(_control('desktop-filter'));
@@ -261,6 +264,9 @@ void main() {
     );
     pending.complete(BoardSnapshot.fromJson(_filterBoard()));
     await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    container.dispose();
   });
 
   testWidgets('본 프로젝트와 같은 호스트의 worktree를 복수 선택하고 전체로 복원한다', (tester) async {
@@ -274,7 +280,8 @@ void main() {
     await _openFilter(tester);
     expect(_control('project-filter-option-worktree'), findsNothing);
     expect(_control('project-filter-option-remote-worktree'), findsNothing);
-    await tester.tap(_control('project-filter-option-local'));
+    await tester.tap(_control('project-filter-option-remote'));
+    await tester.tap(_control('project-filter-option-other'));
     await _closeFilter(tester);
 
     expect(find.text('local 태스크'), findsOneWidget);
@@ -335,7 +342,7 @@ void main() {
         matching: find.byType(CheckboxListTile),
       ),
     );
-    expect(selected.value, isTrue);
+    expect(selected.value, isFalse);
   });
 
   testWidgets('필터를 적용해도 생성 화면은 전체 본 프로젝트와 기본 세션 종류를 받는다', (tester) async {
@@ -401,15 +408,15 @@ void main() {
     await _openFilter(tester);
     await tester.tap(_control('project-filter-option-other'));
     await _closeFilter(tester);
-    expect(find.text('local 태스크'), findsNothing);
-    expect(find.text('other 태스크'), findsOneWidget);
+    expect(find.text('local 태스크'), findsOneWidget);
+    expect(find.text('other 태스크'), findsNothing);
 
     await container
         .read(connectionControllerProvider.notifier)
         .select(first.id);
     await tester.pumpAndSettle();
-    expect(find.text('local 태스크'), findsOneWidget);
-    expect(find.text('other 태스크'), findsNothing);
+    expect(find.text('local 태스크'), findsNothing);
+    expect(find.text('other 태스크'), findsOneWidget);
   });
 
   for (final size in [_smallPhone, const Size(812, 375), tabletSize]) {
@@ -442,7 +449,8 @@ void main() {
       );
       await tester.tap(_control('project-filter-option-local'));
       await _closeFilter(tester);
-      expect(find.text('local 태스크'), findsOneWidget);
+      expect(find.text('local 태스크'), findsNothing);
+      expect(find.text('other 태스크'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

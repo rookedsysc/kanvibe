@@ -52,6 +52,8 @@ impl BoardView {
         };
         self.filters
             .selected_project_ids
+            .as_deref()
+            .unwrap_or_default()
             .iter()
             .filter_map(|id| board.catalog.names.get(id).cloned())
             .collect()
@@ -67,6 +69,13 @@ impl BoardView {
             self.close_popover(window, cx);
         } else {
             self.open_popover = Some(popover);
+            self.sort_draft = if popover == HeaderPopover::Sort {
+                self.board
+                    .as_ref()
+                    .map(|board| board.sort_preference.clone())
+            } else {
+                None
+            };
             self.project_search
                 .update(cx, |field, cx| field.set_text("", cx));
             self.popover_highlight = 0;
@@ -85,6 +94,7 @@ impl BoardView {
 
     pub(super) fn close_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_popover = None;
+        self.sort_draft = None;
         self.board_focus.focus(window, cx);
         cx.notify();
     }

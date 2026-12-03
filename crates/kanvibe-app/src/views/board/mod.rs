@@ -22,6 +22,8 @@ mod registry;
 mod registry_actions;
 mod revision_tracked;
 pub(crate) mod services;
+mod session_destination;
+mod shell;
 mod snapshot_session;
 mod task_card;
 mod task_filters;
@@ -148,6 +150,7 @@ pub(crate) struct OpenContextMenu {
 /// 헤더에서 열린 팝오버
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HeaderPopover {
+    StatusFilter,
     ProjectFilter,
     DesktopFilter,
     Sort,
@@ -157,6 +160,8 @@ pub struct BoardView {
     screen: ScreenContext,
     services: Option<Arc<BoardServices>>,
     view_mode: BoardViewMode,
+    sidebar_folded: bool,
+    header_usage: Option<kanvibe_ai::usage::types::AiUsageSnapshot>,
     load_status: RouteLoadStatus,
     board: RevisionTracked<Option<KanbanBoard>>,
     filters: RevisionTracked<BoardFilters>,
@@ -175,6 +180,7 @@ pub struct BoardView {
     pending_done_move: Option<(String, TaskStatus)>,
     is_done_dont_ask_checked: bool,
     open_popover: Option<HeaderPopover>,
+    sort_draft: Option<BoardSortPreference>,
     popover_highlight: usize,
     /// 프로젝트 필터 목록 스크롤(키보드로 고른 항목을 보이게 굴린다)
     project_options_scroll: ScrollHandle,
@@ -255,6 +261,8 @@ impl BoardView {
             screen,
             services,
             view_mode,
+            sidebar_folded: false,
+            header_usage: None,
             load_status: RouteLoadStatus::default(),
             board: RevisionTracked::new(None),
             filters: RevisionTracked::new(filters),
@@ -269,6 +277,7 @@ impl BoardView {
             pending_done_move: None,
             is_done_dont_ask_checked: false,
             open_popover: None,
+            sort_draft: None,
             popover_highlight: 0,
             project_options_scroll: ScrollHandle::new(),
             is_popover_keyboard_navigated: false,
@@ -316,6 +325,7 @@ impl BoardView {
         MotionPreference::ensure_loaded(cx);
         view.subscribe_to_app_events(cx);
         view.load_unknown_view_mode(cx);
+        view.load_header_usage(cx);
         // 같은 창에서 보드로 돌아오면 마지막 데이터로 바로 그리고 뒤에서 새로 읽는다(TS route cache)
         match view.remembered_board_snapshot(cx) {
             Some(snapshot) => {
@@ -788,6 +798,8 @@ impl Render for BoardView {
         }
         let content: AnyElement = if self.board.is_some() && is_workspace {
             self.render_workspace(window, cx).into_any_element()
+        } else if self.board.is_some() && self.view_mode == BoardViewMode::AgentSessions {
+            self.render_agent_sessions(window, cx).into_any_element()
         } else if self.board.is_some() {
             self.render_kanban(window, cx).into_any_element()
         } else if let Some(reason) = self.load_status.failure_reason.clone() {
@@ -805,7 +817,14 @@ impl Render for BoardView {
             )
             .into_any_element()
         };
-        self.apply_initial_card_focus(window, cx);
+        if self.view_mode == BoardViewMode::Kanban {
+            self.apply_initial_card_focus(window, cx);
+        }
+        let content = if self.board.is_some() {
+            self.render_shell(content, window, cx)
+        } else {
+            content
+        };
         let root = div()
             .id("board-route")
             .key_context(keyboard::BOARD_KEY_CONTEXT)
