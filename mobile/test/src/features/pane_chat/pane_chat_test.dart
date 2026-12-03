@@ -1415,11 +1415,9 @@ void main() {
     await tester.tap(find.bySemanticsIdentifier('terminal-tab-%20'));
     await tester.pumpAndSettle();
     expect(toggle, findsNothing);
-    await tester.tap(find.byTooltip('태스크 메뉴'));
-    await tester.pumpAndSettle();
     expect(
       find.descendant(
-        of: find.bySemanticsIdentifier('chat-history'),
+        of: find.byKey(const ValueKey('task-dock-history')),
         matching: find.byIcon(Icons.history),
       ),
       findsOneWidget,
@@ -1570,12 +1568,10 @@ void main() {
         tester.widget<TextField>(find.byType(TextField).last).controller!.text,
         'A draft',
       );
-      await tester.tap(find.byTooltip('태스크 메뉴'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('대화 기록'));
+      await tester.tap(find.byKey(const ValueKey('task-dock-history')));
       await tester.pumpAndSettle();
       await toggle();
-      await tester.pageBack();
+      await tester.tap(find.byKey(const ValueKey('task-dock-terminal')));
       await tester.pumpAndSettle();
       expect(find.text('현재 %19 답변'), findsOneWidget);
       expect(
@@ -1656,14 +1652,12 @@ void main() {
       tester.widget<TextField>(find.byType(TextField).last).controller!.text,
       '첫 pane 초안',
     );
-    await tester.tap(find.byTooltip('태스크 메뉴'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('대화 기록'));
+    await tester.tap(find.byKey(const ValueKey('task-dock-history')));
     await tester.pumpAndSettle();
     final readsInHistory = client.readTargets.length;
     await tester.pump(const Duration(seconds: 3));
     expect(client.readTargets.length, readsInHistory);
-    await tester.pageBack();
+    await tester.tap(find.byKey(const ValueKey('task-dock-terminal')));
     await tester.pumpAndSettle();
     expect(
       tester.widget<TextField>(find.byType(TextField).last).controller!.text,
