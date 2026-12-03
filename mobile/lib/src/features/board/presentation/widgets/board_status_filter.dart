@@ -47,7 +47,7 @@ class BoardStatusFilter extends ConsumerWidget {
           letterSpacing: 0,
           fontWeight: active ? FontWeight.w600 : FontWeight.w400,
         ),
-        padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 1),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 5),
         minimumSize: Size(compact ? 172 : 0, 34),
         maximumSize: Size(compact ? 172 : double.infinity, double.infinity),
         visualDensity: VisualDensity.standard,
@@ -58,10 +58,20 @@ class BoardStatusFilter extends ConsumerWidget {
         children: [
           if (status == null && active && !compact)
             const Icon(Icons.check, size: 10),
-          Text(
-            label,
-            style: TextStyle(fontSize: compact ? 12 : 11, letterSpacing: 0),
-          ),
+          if (compact)
+            Text(label, style: const TextStyle(fontSize: 12, letterSpacing: 0))
+          else
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: MediaQuery.textScalerOf(context).scale(3.125),
+              children: [
+                for (final word in label.split(' '))
+                  Text(
+                    word,
+                    style: const TextStyle(fontSize: 11, letterSpacing: 0),
+                  ),
+              ],
+            ),
           if (rank > 0)
             Padding(
               padding: const EdgeInsets.only(left: 2),
