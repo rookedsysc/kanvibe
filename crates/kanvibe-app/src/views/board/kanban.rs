@@ -355,7 +355,8 @@ impl super::BoardView {
             .child(
                 div()
                     .px(px(12.))
-                    .py(px(8.))
+                    .pt(px(7.))
+                    .pb(px(8.))
                     .child(div().flex().gap(px(8.)).pb(spacing(2.0)).children(columns)),
             );
         let overlays: Vec<AnyElement> = [
