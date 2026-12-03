@@ -166,6 +166,16 @@ impl TaskDetailView {
         view
     }
 
+    pub(crate) fn request_terminal_connection(&mut self, cx: &mut Context<Self>) {
+        if let Some(snapshot) = self.snapshot() {
+            if !snapshot.has_terminal() && snapshot.task.project_id.is_some() {
+                self.start_auto_connect(cx);
+            }
+        } else {
+            self.auto_connect = auto_connect::AutoConnectState::Connecting;
+        }
+    }
+
     pub(crate) fn active_tab(&self) -> &'static str {
         match self.layout.visible_panel(true) {
             Some(DetailPanel::Overview) => "overview",
@@ -359,7 +369,9 @@ impl TaskDetailView {
         let needs_auto_connect = self
             .snapshot()
             .is_some_and(|snapshot| !snapshot.has_terminal() && snapshot.task.project_id.is_some());
-        if needs_auto_connect && !self.embedded {
+        if needs_auto_connect
+            && (!self.embedded || self.auto_connect == auto_connect::AutoConnectState::Connecting)
+        {
             self.start_auto_connect(cx);
         }
     }
