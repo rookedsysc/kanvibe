@@ -10,7 +10,6 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Window, div, point, px,
 };
 use kanvibe_domain::i18n::Translator;
-use kanvibe_domain::task::TASK_STATUS_ORDER;
 
 use super::BoardView;
 use super::HeaderPopover;
@@ -158,8 +157,11 @@ pub(super) fn find_text_matches(view: &BoardView, query: &str) -> Vec<FindTextMa
     }
     let displayed = view.displayed_tasks();
     let mut matches = Vec::new();
-    for task in TASK_STATUS_ORDER
-        .into_iter()
+    for task in view
+        .filters
+        .status_order()
+        .iter()
+        .copied()
         .flat_map(|status| super::board_model::column(&displayed, status).clone())
     {
         let project_name = task

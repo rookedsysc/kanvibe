@@ -1,5 +1,6 @@
 {
   "common": {
+    "apply": "Apply",
     "cancel": "Cancel",
     "delete": "Delete",
     "create": "Create",
@@ -108,7 +109,31 @@
     "notificationOpenFailed": "Could not open the notification: {reason}",
     "notificationMarkReadFailed": "Could not mark as read: {reason}"
   },
+  "sessionSort": {
+    "label": "Sort sessions",
+    "lastActivityAt": "Last activity",
+    "title": "Title",
+    "project": "Project",
+    "agent": "Agent",
+    "status": "State",
+    "ascending": "Ascending",
+    "descending": "Descending",
+    "moveUp": "Move up",
+    "remove": "Remove",
+    "reset": "Reset",
+    "saveFailure": "Could not save the session sort."
+  },
   "board": {
+    "noProjectsSelected": "No projects selected",
+    "filterStatus": {
+      "todo": "To do",
+      "progress": "In progress",
+      "pending": "Pending",
+      "review": "In review",
+      "done": "Done"
+    },
+    "statusFilterLabel": "Task status",
+    "allTasksLabel": "All tasks",
     "title": "",
     "newTask": "+ New Task",
     "allProjects": "All Projects",
@@ -129,6 +154,7 @@
       }
     },
     "sort": {
+      "moveUp": "Move criterion up",
       "label": "Sort",
       "hint": "Cards are sorted in the order you pick the criteria. You can stack several.",
       "fieldListLabel": "Sort criteria",
@@ -468,6 +494,20 @@
     "configure": "Configure"
   },
   "taskDetail": {
+    "paneRouteUnavailable": "The requested terminal window or pane is unavailable.",
+    "findPullRequest": "Find pull request",
+    "memo": "Memo",
+    "memoTooLong": "Enter up to 16,000 characters without NUL.",
+    "dockTabs": {
+      "overview": "Overview",
+      "terminal": "Terminal",
+      "chat": "History",
+      "pullRequest": "PR",
+      "changes": "Changes",
+      "liveSessions": "Sessions",
+      "status": "Hooks",
+      "usage": "Usage"
+    },
     "paneChat": {
       "attachmentTargetChanged": "The connection target was renewed. Retry to attach this file again.",
       "searchSkills": "Search skills…",

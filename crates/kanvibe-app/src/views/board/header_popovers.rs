@@ -258,7 +258,10 @@ impl BoardView {
         let query = self.project_search.read(cx).text().to_string();
         let options = ordered_project_options(
             &self.filterable_projects(),
-            &self.filters.selected_project_ids,
+            self.filters
+                .selected_project_ids
+                .as_deref()
+                .unwrap_or_default(),
             &query,
         );
         let highlight = self.popover_highlight.min(options.len().saturating_sub(1));
@@ -286,12 +289,35 @@ impl BoardView {
                         theme,
                         project,
                         displays.get(&project.id),
-                        index == highlight,
+                        index + 1 == highlight,
                         cx,
                     )
                 })
                 .collect()
         };
+        let all_label = Translator::new(self.locale(), "board").translate("allProjects");
+        let all = div()
+            .id("all-project-options")
+            .relative()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(6.))
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| this.select_all_projects(cx)))
+            .child(checkbox(
+                theme,
+                self.filters.selected_project_ids.is_none(),
+                16.,
+                radius::BASE,
+            ))
+            .child(all_label.clone())
+            .child(qa_target_layer(QaTargetDescription {
+                role: "option",
+                name: all_label.clone().into(),
+                text: all_label.into(),
+            }));
         let panel = popover_shell(theme)
             .id("board-project-filter-panel")
             .w(spacing(64.0))
@@ -321,6 +347,7 @@ impl BoardView {
                     .max_h(spacing(48.0))
                     .overflow_y_scroll()
                     .track_scroll(&self.project_options_scroll)
+                    .child(all)
                     .children(rows),
             );
         deferred(gpui_kit::anchored().snap_to_window().child(panel))
@@ -336,7 +363,11 @@ impl BoardView {
         is_highlighted: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let is_checked = self.filters.selected_project_ids.contains(&project.id);
+        let is_checked = self
+            .filters
+            .selected_project_ids
+            .as_ref()
+            .is_none_or(|ids| ids.contains(&project.id));
         let project_id = project.id.clone();
         let hover_background = theme.background.page;
         let row = div()
@@ -392,14 +423,41 @@ impl BoardView {
         }
     }
 
+    fn select_all_projects(&mut self, cx: &mut Context<Self>) {
+        self.filters.get_mut().selected_project_ids = None;
+        self.sync_project_filter_query(cx);
+        cx.notify();
+    }
+
     pub(super) fn toggle_project_selection(&mut self, project_id: &str, cx: &mut Context<Self>) {
-        let selected = &mut self.filters.get_mut().selected_project_ids;
-        match selected.iter().position(|id| id == project_id) {
-            Some(index) => {
-                selected.remove(index);
-            }
-            None => selected.push(project_id.to_string()),
+        let all = self
+            .board
+            .as_ref()
+            .map(|board| {
+                board
+                    .catalog
+                    .filterable_projects(&[])
+                    .into_iter()
+                    .map(|p| p.id)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let mut selected = self
+            .filters
+            .selected_project_ids
+            .clone()
+            .unwrap_or_else(|| all.clone());
+        if let Some(index) = selected.iter().position(|id| id == project_id) {
+            selected.remove(index);
+        } else {
+            selected.push(project_id.to_string());
         }
+        self.filters.get_mut().selected_project_ids =
+            if !all.is_empty() && all.iter().all(|id| selected.contains(id)) {
+                None
+            } else {
+                Some(selected)
+            };
         self.sync_project_filter_query(cx);
         cx.notify();
     }
@@ -414,10 +472,13 @@ impl BoardView {
         let query = self.project_search.read(cx).text().to_string();
         let options = ordered_project_options(
             &self.filterable_projects(),
-            &self.filters.selected_project_ids,
+            self.filters
+                .selected_project_ids
+                .as_deref()
+                .unwrap_or_default(),
             &query,
         );
-        let count = options.len();
+        let count = options.len() + 1;
         match key {
             // 키보드로 고른 항목은 목록 안에서 보이게 굴린다(TS `scrollIntoView({ block: "nearest" })`)
             "down" if count > 0 => {
@@ -431,11 +492,10 @@ impl BoardView {
                     .scroll_to_item(self.popover_highlight);
             }
             "enter" => {
-                if let Some(project) =
-                    options.get(self.popover_highlight.min(count.saturating_sub(1)))
-                {
-                    let project_id = project.id.clone();
-                    self.toggle_project_selection(&project_id, cx);
+                if self.popover_highlight == 0 {
+                    self.select_all_projects(cx);
+                } else if let Some(project) = options.get(self.popover_highlight - 1) {
+                    self.toggle_project_selection(&project.id, cx);
                 }
             }
             "escape" => self.close_popover(window, cx),
@@ -532,16 +592,20 @@ impl BoardView {
             let hosts = board.catalog.desktop_hosts(&board.ssh_hosts, &board.tasks);
             let active = pick_available_desktops(&self.filters.selected_desktops, &hosts);
             let catalog = &board.catalog;
-            self.filters
-                .get_mut()
-                .selected_project_ids
-                .retain(|project_id| {
+            if let Some(ids) = self.filters.get_mut().selected_project_ids.as_mut()
+                && !ids.is_empty()
+            {
+                ids.retain(|project_id| {
                     let host = catalog
                         .by_id
                         .get(project_id)
-                        .and_then(|project| project.ssh_host.clone());
-                    super::task_filters::is_on_desktops(host.as_deref(), &active)
+                        .and_then(|project| project.ssh_host.as_deref());
+                    super::task_filters::is_on_desktops(host, &active)
                 });
+                if ids.is_empty() {
+                    self.filters.get_mut().selected_project_ids = None;
+                }
+            }
             self.sync_project_filter_query(cx);
         }
         cx.notify();
@@ -580,11 +644,7 @@ impl BoardView {
         labels: &HeaderLabels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let preference = self
-            .board
-            .as_ref()
-            .map(|board| board.sort_preference.clone())
-            .unwrap_or_default();
+        let preference = self.sort_draft.clone().unwrap_or_default();
         let sort = &labels.sort;
         let summary: AnyElement =
             if preference.keys.is_empty() {
@@ -626,6 +686,7 @@ impl BoardView {
                 } else {
                     theme.text.secondary
                 })
+                .tab_index(0)
                 .cursor_pointer()
                 .hover(move |style| style.bg(hover_background))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -640,7 +701,8 @@ impl BoardView {
                 }))
         });
         let clear_label = sort.translate("clear");
-        let done_label = sort.translate("done");
+        let done_label = labels.common.translate("apply");
+        let cancel_label = labels.common.translate("cancel");
         let is_clear_enabled = !preference.keys.is_empty();
         let footer = div()
             .mt(spacing(3.0))
@@ -668,17 +730,35 @@ impl BoardView {
             )
             .child(
                 div()
+                    .id("sort-cancel")
+                    .relative()
+                    .tab_index(0)
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, window, cx| this.close_popover(window, cx)))
+                    .child(cancel_label.clone())
+                    .child(qa_button_layer(&cancel_label, &cancel_label)),
+            )
+            .child(
+                div()
                     .id("sort-done")
                     .relative()
                     .css_weight(500)
                     .text_color(theme.brand.primary)
+                    .tab_index(0)
                     .cursor_pointer()
-                    .on_click(cx.listener(|this, _, window, cx| this.close_popover(window, cx)))
+                    .on_click(cx.listener(|this, _, window, cx| this.apply_sort(window, cx)))
                     .child(done_label.clone())
                     .child(qa_button_layer(&done_label, &done_label)),
             );
         let panel = popover_shell(theme)
             .id("board-sort-panel")
+            .track_focus(&self.popover_focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    this.close_popover(window, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .rounded(radius::LG)
             .shadow(box_shadows(&theme.shadow.lg))
             .on_mouse_down_out(cx.listener(|this, _, window, cx| this.close_popover(window, cx)))
@@ -734,6 +814,26 @@ impl BoardView {
                     .text_color(theme.text.primary)
                     .child(field_label),
             )
+            .children((index > 0).then(|| {
+                let label = sort.translate("moveUp");
+                div()
+                    .id(gpui_kit::SharedString::from(format!("sort-up-{index}")))
+                    .relative()
+                    .tab_index(0)
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.update_sort(
+                            |preference| {
+                                let mut draft = preference.clone();
+                                draft.keys.swap(index - 1, index);
+                                draft
+                            },
+                            cx,
+                        );
+                    }))
+                    .child(board_icon(BoardIcon::ArrowUp, theme.text.secondary, 14.0))
+                    .child(qa_button_layer(&label, &label))
+            }))
             .child(
                 div()
                     .id(gpui_kit::SharedString::from(format!(
@@ -747,6 +847,7 @@ impl BoardView {
                     .py(px(2.0))
                     .text_scale(text_scale::PX_11)
                     .text_color(theme.text.secondary)
+                    .tab_index(0)
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.update_sort(|preference| toggle_sort_direction(preference, field), cx)
@@ -759,6 +860,7 @@ impl BoardView {
                     .id(gpui_kit::SharedString::from(format!("sort-remove-{index}")))
                     .rounded(radius::BASE)
                     .p(px(2.0))
+                    .tab_index(0)
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.update_sort(|preference| toggle_sort_field(preference, field), cx)
@@ -774,10 +876,24 @@ impl BoardView {
         change: impl FnOnce(&BoardSortPreference) -> BoardSortPreference,
         cx: &mut Context<Self>,
     ) {
+        if let Some(draft) = self.sort_draft.as_mut() {
+            *draft = change(draft);
+            cx.notify();
+        }
+    }
+
+    fn apply_sort(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = self.sort_draft.take() else {
+            return;
+        };
+        self.close_popover(window, cx);
         let Some(board) = self.board.get_mut().as_mut() else {
             return;
         };
-        board.sort_preference = change(&board.sort_preference);
+        if board.sort_preference == draft {
+            return;
+        }
+        board.sort_preference = draft;
         if let Some(services) = &self.services {
             let save = services.save_board_sort_preference(board.sort_preference.clone(), cx);
             detach_setting_save(save, "board sort", cx);
@@ -811,8 +927,10 @@ impl BoardView {
     /// 지금 보이는 카드 수(열 순서대로)
     pub(super) fn visible_card_ids(&self) -> Vec<Vec<String>> {
         let displayed = self.displayed_tasks();
-        kanvibe_domain::task::TASK_STATUS_ORDER
-            .into_iter()
+        self.filters
+            .status_order()
+            .iter()
+            .copied()
             .map(|status| {
                 column(&displayed, status)
                     .iter()

@@ -104,7 +104,7 @@ impl Replay {
                 this.update_in(cx,|root,window,cx|{
                     let entity=root.graph.as_ref().unwrap();
                     samples.borrow_mut().updates+=10;
-                    if tick%4==0 {
+                    if tick.is_multiple_of(4) {
                         let input=Instant::now();
                         window.dispatch_keystroke(Keystroke::parse(keys[tick/4%keys.len()]).unwrap(),cx);
                         samples.borrow_mut().keys+=1;

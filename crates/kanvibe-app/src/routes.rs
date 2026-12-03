@@ -114,6 +114,26 @@ pub fn resolve_route_path(hash_path: &str) -> RouteResolution {
     let Some(locale) = Locale::parse(locale_segment) else {
         return RouteResolution::Redirect(default_board);
     };
+    if let [task, id, legacy] = rest
+        && is_segment(task, "task")
+    {
+        let tab = match *legacy {
+            "memo" => Some("overview"),
+            "files" => Some("changes"),
+            _ => None,
+        };
+        if let Some(tab) = tab {
+            let suffix = if search.is_empty() {
+                String::new()
+            } else {
+                format!("&{search}")
+            };
+            return RouteResolution::Redirect(format!(
+                "/{}/task/{id}?tab={tab}{suffix}",
+                locale.as_str()
+            ));
+        }
+    }
     RouteResolution::Render(LocalizedRoute {
         locale,
         route: match_route(rest),

@@ -168,7 +168,18 @@ impl BoardView {
         is_full_width: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let placeholder = labels.board.translate("allProjects");
+        let placeholder = labels.board.translate(
+            if self
+                .filters
+                .selected_project_ids
+                .as_ref()
+                .is_some_and(Vec::is_empty)
+            {
+                "noProjectsSelected"
+            } else {
+                "allProjects"
+            },
+        );
         let selected_names = self.selected_project_names();
         let trigger_text = if selected_names.is_empty() {
             placeholder.clone()

@@ -1,7 +1,10 @@
 //! Graph layout is independent of the camera. Preview text fits within a fixed
 //! card so a new line never moves an unrelated branch.
 use super::{SessionFilter, preview::BranchUpdate};
+use crate::qa::options::parse_iso_utc_ms;
+use kanvibe_ai::pane_chat::snapshot::PaneChatAgentActivity;
 use kanvibe_ai::types::AgentCallNode;
+use kanvibe_domain::session_sort::{SessionSortKey, SessionSortValues, compare_sessions};
 use kanvibe_services::project::session_graph::{SessionGraphBinding, SessionGraphSnapshot};
 use std::collections::{HashMap, HashSet};
 
@@ -38,6 +41,11 @@ pub(super) struct Node {
     pub icon: Option<String>,
     pub pane: Option<SessionGraphBinding>,
     pub children: Vec<usize>,
+    pub preview: Vec<String>,
+    project: String,
+    agent: String,
+    status: &'static str,
+    last_activity: Option<i64>,
     pub bounds: Box2,
 }
 
@@ -62,6 +70,25 @@ impl VerticalIndex {
     }
 }
 
+impl Node {
+    fn sort_values(&self) -> SessionSortValues<'_> {
+        let id = match &self.id {
+            NodeId::Project(id)
+            | NodeId::Task(id)
+            | NodeId::Pane(_, id)
+            | NodeId::Child(_, _, _, id) => id,
+        };
+        SessionSortValues {
+            id,
+            title: &self.title,
+            project: &self.project,
+            agent: &self.agent,
+            status: self.status,
+            last_activity_at: self.last_activity,
+        }
+    }
+}
+
 pub(super) struct Layout {
     pub nodes: Vec<Node>,
     pub visible: Vec<usize>,
@@ -79,6 +106,7 @@ impl Layout {
         trees: &HashMap<NodeId, BranchUpdate>,
         collapsed: &HashSet<NodeId>,
         filter: SessionFilter,
+        sort: &[SessionSortKey],
         view_width: f32,
     ) -> Self {
         let mut this = Self {
@@ -140,6 +168,16 @@ impl Layout {
                 Some(binding.pane.window_name.clone()),
             );
             this.nodes[index].pane = Some(binding.clone());
+            this.nodes[project_index].project = project.name.clone();
+            this.nodes[task_index].project = project.name.clone();
+            this.nodes[index].project = project.name.clone();
+            this.nodes[index].agent = binding.pane.provider.label().to_owned();
+            this.nodes[index].last_activity = tree.and_then(|t| t.last_activity);
+            this.nodes[index].status = match tree.and_then(|t| t.activity) {
+                Some(PaneChatAgentActivity::Working) => "running",
+                Some(PaneChatAgentActivity::Idle) => "waiting",
+                _ => "unknown",
+            };
             if let Some(branch) = tree
                 && let Some(graph) = &branch.graph
             {
@@ -156,6 +194,31 @@ impl Layout {
                 );
             }
         }
+        // Children are added after their parent. Propagate the newest verified time
+        // to each branch, then sort siblings only.
+        for i in (0..this.nodes.len()).rev() {
+            if let Some(parent) = this.nodes[i].parent {
+                this.nodes[parent].last_activity = this.nodes[parent]
+                    .last_activity
+                    .max(this.nodes[i].last_activity);
+            }
+            let mut children = std::mem::take(&mut this.nodes[i].children);
+            children.sort_by(|&a, &b| {
+                compare_sessions(
+                    &this.nodes[a].sort_values(),
+                    &this.nodes[b].sort_values(),
+                    sort,
+                )
+            });
+            this.nodes[i].children = children;
+        }
+        roots.sort_by(|&a, &b| {
+            compare_sessions(
+                &this.nodes[a].sort_values(),
+                &this.nodes[b].sort_values(),
+                sort,
+            )
+        });
         let widths = [
             (view_width * 0.14).clamp(130., 180.),
             (view_width * 0.2).clamp(168., 240.),
@@ -204,6 +267,11 @@ impl Layout {
             icon: None,
             pane: None,
             children: vec![],
+            preview: vec![],
+            project: String::new(),
+            agent: String::new(),
+            status: "unknown",
+            last_activity: None,
             bounds: Box2::default(),
         });
         if let Some(p) = parent {
@@ -238,6 +306,26 @@ impl Layout {
                     .unwrap_or_else(|| child.id.clone()),
                 child.skill.clone().or_else(|| child.agent_type.clone()),
             );
+            self.nodes[index].preview = child
+                .preview
+                .iter()
+                .map(super::preview::bounded_message)
+                .collect();
+            self.nodes[index].project = self.nodes[parent].project.clone();
+            self.nodes[index].agent = child
+                .agent_type
+                .clone()
+                .unwrap_or_else(|| self.nodes[parent].agent.clone());
+            self.nodes[index].status = if child.ended_at.is_some() {
+                "completed"
+            } else {
+                "running"
+            };
+            self.nodes[index].last_activity = child
+                .ended_at
+                .as_deref()
+                .or(child.started_at.as_deref())
+                .and_then(parse_iso_utc_ms);
             self.add_children(&child.children, index, scope, seen);
         }
     }
@@ -260,7 +348,13 @@ impl Layout {
                     366.
                 }
             }
-            NodeId::Child(..) => 108.,
+            NodeId::Child(..) => {
+                if self.nodes[index].preview.is_empty() {
+                    108.
+                } else {
+                    184.
+                }
+            }
             _ => 68.,
         };
         self.nodes[index].bounds = Box2 { x, y, w: width, h };

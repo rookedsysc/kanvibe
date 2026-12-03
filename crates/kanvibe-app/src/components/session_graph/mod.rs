@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::components::session_sort_picker::SessionSortPicker;
 use crate::polled_value::{PollingSubscription, start_polling};
 use crate::services::AppServices;
 use crate::theme::ThemeTokens;
@@ -22,6 +23,7 @@ use gpui_kit::{
 };
 use kanvibe_ai::pane_chat::snapshot::PaneChatAgentActivity;
 use kanvibe_domain::i18n::{Locale, Translator};
+use kanvibe_domain::session_sort::SessionSortKey;
 use kanvibe_runtime::DesktopRuntime;
 use kanvibe_services::project::session_graph::{SessionGraphBinding, SessionGraphSnapshot};
 use layout::{Box2, Layout, Node, NodeId};
@@ -65,6 +67,9 @@ pub struct SessionGraph {
     scope: Option<HashSet<String>>,
     collapsed: HashSet<NodeId>,
     filter: SessionFilter,
+    sort_picker: Entity<SessionSortPicker>,
+    sort_keys: Vec<SessionSortKey>,
+    _sort_subscription: Subscription,
     branches: HashMap<NodeId, BranchUpdate>,
     layout: Option<Rc<Layout>>,
     view_size: (f32, f32),
@@ -99,21 +104,59 @@ impl SessionGraph {
                         Ok(source) => {
                             let changed = this.source != source;
                             if changed {
-                                let keys = source
+                                let bindings: HashMap<_, _> = source
                                     .bindings
                                     .iter()
                                     .filter_map(|b| {
-                                        Some(NodeId::Pane(
-                                            b.task_id.clone(),
-                                            b.pane.pane_id.clone()?,
+                                        Some((
+                                            NodeId::Pane(
+                                                b.task_id.clone(),
+                                                b.pane.pane_id.clone()?,
+                                            ),
+                                            b,
                                         ))
                                     })
-                                    .collect::<HashSet<_>>();
-                                this.branches.retain(|k, _| keys.contains(k));
+                                    .collect();
+                                this.previews.retain(|id, (p, _)| {
+                                    bindings.get(id).is_some_and(|b| *b == p.read(cx).binding())
+                                });
+                                let previous: HashMap<_, _> = this
+                                    .source
+                                    .bindings
+                                    .iter()
+                                    .filter_map(|b| {
+                                        Some((
+                                            NodeId::Pane(
+                                                b.task_id.clone(),
+                                                b.pane.pane_id.clone()?,
+                                            ),
+                                            b,
+                                        ))
+                                    })
+                                    .collect();
+                                this.branches
+                                    .retain(|id, _| bindings.get(id) == previous.get(id));
                                 this.source = source;
                                 this.layout = None;
                             }
-                            if changed || this.error || this.source.bindings.is_empty() {
+                            let mut activity_changed = false;
+                            for (id, (preview, _)) in &this.previews {
+                                if let Some(branch) = this.branches.get_mut(id) {
+                                    let time = preview.read(cx).last_activity();
+                                    if branch.last_activity != time {
+                                        branch.last_activity = time;
+                                        activity_changed = true;
+                                    }
+                                }
+                            }
+                            if activity_changed {
+                                this.layout = None;
+                            }
+                            if changed
+                                || activity_changed
+                                || this.error
+                                || this.source.bindings.is_empty()
+                            {
                                 cx.notify();
                             }
                             this.error = false;
@@ -128,7 +171,20 @@ impl SessionGraph {
                 cx,
             )
         });
+        let sort_picker = cx.new(|cx| SessionSortPicker::new(locale, cx));
+        let sort_keys = sort_picker.read(cx).keys(cx).to_vec();
+        let sort_subscription = cx.observe(&sort_picker, |this, picker, cx| {
+            let keys = picker.read(cx).keys(cx);
+            if this.sort_keys != keys {
+                this.sort_keys = keys.to_vec();
+                this.layout = None;
+                cx.notify();
+            }
+        });
         Self {
+            sort_picker,
+            sort_keys,
+            _sort_subscription: sort_subscription,
             locale,
             preview_source: runtime.clone().map(PreviewSource::Desktop),
             #[cfg(feature = "session-graph-profile")]
@@ -172,6 +228,7 @@ impl SessionGraph {
                     &self.branches,
                     &self.collapsed,
                     self.filter,
+                    &self.sort_keys,
                     self.view_size.0,
                 ))
             })
@@ -231,6 +288,17 @@ impl SessionGraph {
             if snapshot.provider != Some(binding.pane.provider)
                 || snapshot.pane_id.as_deref() != Some(&pane_id)
                 || snapshot.target_token.as_ref() != Some(&launch)
+            {
+                return None;
+            }
+            let layout = chat
+                .service()
+                .get_pane_chat_layout(&binding.task_id, Some(&binding.pane.window_id))
+                .ok()?;
+            if !layout
+                .panes
+                .iter()
+                .any(|pane| pane.id == pane_id && pane.tab_id == binding.pane.window_id)
             {
                 return None;
             }
@@ -394,6 +462,21 @@ impl SessionGraph {
                     .text_color(theme.text.muted)
                     .child(subtitle.clone()),
             );
+        }
+        if matches!(node.id, NodeId::Child(..)) {
+            let unavailable =
+                Translator::new(self.locale, "taskDetail").translate("liveSessions.noPreview");
+            let rows = if node.preview.is_empty() {
+                std::slice::from_ref(&unavailable)
+            } else {
+                &node.preview
+            };
+            card = card.children(rows.iter().map(|row| {
+                div()
+                    .text_size(px(11. * z))
+                    .text_color(theme.text.secondary)
+                    .child(row.clone())
+            }));
         }
         if let Some(binding) = &node.pane {
             if let Some(preview) = self.preview(node, binding, cx) {
@@ -639,7 +722,7 @@ impl Render for SessionGraph {
             .flex_col()
             .bg(theme.background.surface)
             .text_color(theme.text.primary)
-            .child(filters)
+            .child(filters.child(self.sort_picker.clone()))
             .child(graph)
             .child(bar)
     }
