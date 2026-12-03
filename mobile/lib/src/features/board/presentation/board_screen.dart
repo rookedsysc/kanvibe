@@ -24,7 +24,8 @@ import '../application/board_pagination_controller.dart';
 import '../domain/board_view_options.dart';
 import '../domain/task_priority.dart';
 import 'task_quick_search_screen.dart';
-import 'widgets/board_sort_sheet.dart';
+import '../../../common/widgets/ordered_sort_editor.dart';
+import 'widgets/board_sort_dialog.dart';
 import 'widgets/board_status_filter.dart';
 import 'widgets/board_navigation.dart';
 import 'widgets/header_usage_indicators.dart';
@@ -254,11 +255,9 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
           ),
           onPressed: connection == null
               ? null
-              : () => showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  useSafeArea: true,
-                  builder: (_) => const BoardSortSheet(),
+              : () => showOrderedSortDialog(
+                  context,
+                  (_) => const BoardSortDialog(),
                 ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -503,7 +502,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
               else
                 Container(
                   constraints: const BoxConstraints(minHeight: 37),
-                  padding: const EdgeInsets.only(left: 6, right: 21),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: Row(
                     children: [
                       const Expanded(child: BoardStatusFilter()),

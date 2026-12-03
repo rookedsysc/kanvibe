@@ -61,7 +61,7 @@ void main() {
       find.byKey(const ValueKey('status-filter-todo')),
     );
     final sort = tester.getRect(find.byTooltip('보드 정렬'));
-    expect(sort, const Rect.fromLTWH(330, 45.5, 39, 34));
+    expect(sort, const Rect.fromLTWH(345, 45.5, 39, 34));
     expect(rankedChip.center.dy, sort.center.dy);
     expect(find.bySemanticsLabel('할 일 1'), findsOneWidget);
     expect(find.bySemanticsLabel('진행 중 2'), findsOneWidget);

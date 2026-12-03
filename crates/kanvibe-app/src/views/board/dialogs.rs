@@ -31,7 +31,7 @@ impl BoardView {
     }
 
     pub(super) fn is_board_dialog_open(&self) -> bool {
-        self.create_task.is_some() || self.is_registry_open
+        self.create_task.is_some() || self.is_registry_open || self.sort_draft.is_some()
     }
 
     pub(super) fn render_board_dialogs(
@@ -40,6 +40,10 @@ impl BoardView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if self.sort_draft.is_some() {
+            let panel = self.render_sort_dialog(theme, window, cx);
+            return Some(modal_layer(theme, window.viewport_size(), panel).into_any_element());
+        }
         if self.is_registry_open {
             return self.render_project_registry(theme, window, cx);
         }

@@ -59,12 +59,16 @@ class SessionSortPicker extends ConsumerWidget {
       icon: const Icon(Icons.sort),
       onPressed: keys.isLoading
           ? null
-          : () => showModalBottomSheet<void>(
-              context: context,
-              useSafeArea: true,
-              isScrollControlled: true,
-              builder: (_) => OrderedSortEditor<SessionSortField>(
+          : () => showOrderedSortDialog(
+              context,
+              (_) => OrderedSortEditor<SessionSortField>(
                 title: context.tr('세션 정렬'),
+                defaultHint: context.tr('기본 순서는 최근 활동순입니다.'),
+                directionLabel: (field, desc) => context.tr(switch (field) {
+                  SessionSortField.lastActivityAt => desc ? '최신순' : '오래된 순',
+                  SessionSortField.status => desc ? '대기 우선' : '실행 우선',
+                  _ => desc ? '역순' : '가나다순',
+                }),
                 fields: SessionSortField.values,
                 initial: keys.value ?? const [],
                 defaultDescending: (field) =>
