@@ -294,6 +294,21 @@ void main() {
           '%21',
           'first-pane-launch/session/nested',
         );
+        expect(find.text('드래그로 이동'), findsOneWidget);
+        final camera = tester
+            .widget<InteractiveViewer>(viewport)
+            .transformationController!;
+        await tester.tap(find.byTooltip('그래프 맞춤'));
+        await settleFrames();
+        final fittedScale = camera.value.storage[0];
+        expect(fittedScale, lessThan(1));
+        await key(LogicalKeyboardKey.home);
+        assertCentered(root);
+        expect(camera.value.storage[0], closeTo(fittedScale, .00001));
+        await key(LogicalKeyboardKey.arrowRight);
+        assertCentered(task);
+        expect(camera.value.storage[0], closeTo(fittedScale, .00001));
+        camera.value = Matrix4.identity();
         await key(LogicalKeyboardKey.home);
         assertCentered(root);
         await key(LogicalKeyboardKey.arrowRight);

@@ -153,7 +153,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
     }
     _selected.value = node.id;
     if (_centered) {
-      _moveCamera(node.box.center, _camera.value.getMaxScaleOnAxis());
+      _moveCamera(node.box.center, _camera.value.planarScale);
     }
   }
 
@@ -163,7 +163,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
       center.dx - world.dx * scale,
       center.dy - world.dy * scale,
       0,
-    )..scaleByDouble(scale, scale, 1, 1);
+    )..scaleByDouble(scale, scale, scale, 1);
     if (value != _camera.value) _camera.value = value;
   }
 
@@ -259,10 +259,16 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
   Size _view = Size.zero;
   Size _extent = Size.zero;
 
+  void _toolbarZoom(double? factor) {
+    _centered = false;
+    _zoom(factor);
+    _graphFocus.requestFocus();
+  }
+
   void _zoom(double? factor) {
     if (_view.isEmpty || _extent.isEmpty) return;
     final previous = _camera.value;
-    final current = previous.getMaxScaleOnAxis();
+    final current = previous.planarScale;
     final scale = factor == null
         ? math
               .min(_view.width / _extent.width, _view.height / _extent.height)
@@ -276,7 +282,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
       center.dx - world.dx * scale,
       center.dy - world.dy * scale,
       0,
-    )..scaleByDouble(scale, scale, 1, 1);
+    )..scaleByDouble(scale, scale, scale, 1);
   }
 
   final _collapsed = <_NodeId>{};
@@ -997,50 +1003,22 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                 IconButton(
                   tooltip: context.tr('축소'),
                   icon: const Icon(Icons.remove, size: 18),
-                  onPressed: () {
-                    _centered = false;
-                    _zoom(.8);
-                  },
+                  onPressed: () => _toolbarZoom(.8),
                 ),
                 ListenableBuilder(
                   listenable: _camera,
-                  builder: (_, _) => Text(
-                    '${(_camera.value.getMaxScaleOnAxis() * 100).round()}%',
-                  ),
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    context.tr('드래그로 이동'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
+                  builder: (_, _) =>
+                      Text('${(_camera.value.planarScale * 100).round()}%'),
                 ),
                 IconButton(
                   tooltip: context.tr('확대'),
                   icon: const Icon(Icons.add, size: 18),
-                  onPressed: () {
-                    _centered = false;
-                    _zoom(1.25);
-                  },
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    context.tr('드래그로 이동'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
+                  onPressed: () => _toolbarZoom(1.25),
                 ),
                 IconButton(
                   tooltip: context.tr('그래프 맞춤'),
                   icon: const Icon(Icons.fit_screen_outlined, size: 18),
-                  onPressed: () {
-                    _centered = false;
-                    _zoom(null);
-                  },
+                  onPressed: () => _toolbarZoom(null),
                 ),
               ],
             ),

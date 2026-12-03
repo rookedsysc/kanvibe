@@ -6,6 +6,13 @@ import 'package:flutter/material.dart';
 
 import '../../../../common/constants/app_colors.dart';
 
+extension SessionGraphTransform on Matrix4 {
+  /// Scale of the scene's X axis in the viewport plane. Z stays irrelevant
+  /// when the two-dimensional camera zooms below 100 percent.
+  double get planarScale =>
+      math.sqrt(storage[0] * storage[0] + storage[1] * storage[1]);
+}
+
 /// The canvas backdrop follows the same camera as the tree and repaints independently of feed rows.
 class SessionGrid extends StatelessWidget {
   const SessionGrid({required this.camera, required this.child, super.key});
@@ -58,7 +65,7 @@ class _Dots extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final transform = camera.value;
-    final spacing = math.max(7.0, 20 * transform.getMaxScaleOnAxis());
+    final spacing = math.max(7.0, 20 * transform.planarScale);
     final x = (transform.storage[12] + spacing / 2) % spacing;
     final y = (transform.storage[13] + spacing / 2) % spacing;
     final columns = math.max(0, ((size.width - x + 1) / spacing).ceil());
