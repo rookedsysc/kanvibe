@@ -138,11 +138,17 @@ def check_rebinding():
     socket = work/'rekey.sock'
     args = [str(bundle/'MacOS/kanvibe'), '--qa-harness', '--platform', 'mac',
             '--data-dir', custom['appdata'], '--fixture-root', custom['root'],
-            '--control-socket', str(socket), '--window-size', '1050x700', '--route', '/ko/settings/shortcuts']
-    with (work/'rebind.log').open('w') as log, subprocess.Popen(args, env=env, stdout=log, stderr=log) as app:
+            '--control-socket', str(socket), '--fixed-now', '2026-01-15T03:00:00Z',
+            '--window-size', '1050x700', '--route', '/ko/settings/shortcuts']
+    custom_env=dict(env, HOME=custom['home'], PATH=custom['bin']+os.pathsep+os.environ['PATH'])
+    with (work/'rebind.log').open('w') as log, subprocess.Popen(args, env=custom_env, stdout=log, stderr=log) as app:
         probe = None
         try:
-            wait_for(socket.exists, 'shortcut settings did not start')
+            def ready():
+                if app.poll() is not None:
+                    raise RuntimeError('rebind app exited before opening socket: '+(work/'rebind.log').read_text()[-500:])
+                return socket.exists()
+            wait_for(ready, 'shortcut settings did not start')
             control = ControlClient(socket)
             record = {'role':'button', 'name':'녹화', 'exact':True, 'nth':0}
             control.send({'cmd':'wait_for','target':record,'timeout_ms':20000})
