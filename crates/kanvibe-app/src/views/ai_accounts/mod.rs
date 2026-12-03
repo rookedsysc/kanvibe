@@ -395,35 +395,26 @@ impl Render for AiAccountsView {
         self.ensure_name_inputs(window, cx);
         let is_wide = f32::from(window.viewport_size().width)
             >= crate::views::settings::page::WIDE_LAYOUT_MIN_WIDTH;
-        let selected_provider = self.screen.route.search.split('&').find_map(|part| {
-            part.strip_prefix("provider=")
-                .and_then(AiUsageProvider::parse)
-        });
+        let selected_provider = self
+            .screen
+            .route
+            .search
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|part| {
+                part.strip_prefix("provider=")
+                    .and_then(AiUsageProvider::parse)
+            });
         let page = overflow_scroll_area(
             "ai-accounts-scroll",
             &self.scroll_handle,
             scrollbar_color(&theme),
             self.render_page(&theme, selected_provider, is_wide, cx),
         );
-        let mut body = div().size_full().flex().bg(theme.background.page);
-        if !is_wide {
-            body = body.flex_col();
-        }
-        if selected_provider.is_none() {
-            body = body.child(crate::views::settings::page::render_category_nav(
-                &self.translator("settings"),
-                "accounts",
-                &theme,
-                is_wide,
-                |view: &mut Self, category, cx| {
-                    if category != "accounts" {
-                        view.screen.navigator.open_settings_category(category, cx);
-                    }
-                },
-                cx,
-            ));
-        }
-        body.child(div().flex_1().min_w_0().min_h_0().child(page))
+        div()
+            .size_full()
+            .bg(theme.background.page)
+            .child(page)
             .into_any_element()
     }
 }
