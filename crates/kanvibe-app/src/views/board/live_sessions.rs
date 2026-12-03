@@ -102,7 +102,22 @@ impl BoardView {
                 &graph,
                 window,
                 |this, _, event: &OpenSessionPane, window, cx| {
-                    this.focus_live_session(&event.task_id, &event.window_id, window, cx);
+                    let event = event.clone();
+                    let locale = this.locale();
+                    let origin_window = Some(window.window_handle().window_id());
+                    window.defer(cx, move |_, cx| {
+                        crate::windows::navigate_to_task_pane(
+                            &event.task_id,
+                            locale,
+                            TaskNavigationRequest {
+                                origin_window,
+                                should_open_new_window: false,
+                            },
+                            &event.window_id,
+                            &event.pane_id,
+                            cx,
+                        );
+                    });
                 },
             );
             (graph, open)

@@ -156,10 +156,40 @@ pub fn navigate_to_task_detail(
     request: TaskNavigationRequest,
     cx: &mut App,
 ) -> TaskNavigationOutcome {
-    let href = task_detail_href(task_id, Some(locale.as_str()));
+    navigate_task(task_id, locale, request, None, cx)
+}
+
+pub fn navigate_to_task_pane(
+    task_id: &str,
+    locale: Locale,
+    request: TaskNavigationRequest,
+    window_id: &str,
+    pane_id: &str,
+    cx: &mut App,
+) -> TaskNavigationOutcome {
+    navigate_task(task_id, locale, request, Some((window_id, pane_id)), cx)
+}
+
+fn navigate_task(
+    task_id: &str,
+    locale: Locale,
+    request: TaskNavigationRequest,
+    pane: Option<(&str, &str)>,
+    cx: &mut App,
+) -> TaskNavigationOutcome {
+    let task_href = task_detail_href(task_id, Some(locale.as_str()));
+    let href = if let Some((tab, pane)) = pane {
+        let query = form_urlencoded::Serializer::new(String::new())
+            .append_pair("windowId", tab)
+            .append_pair("paneId", pane)
+            .finish();
+        format!("{task_href}?{query}")
+    } else {
+        task_href.clone()
+    };
     let registry = cx.default_global::<WindowRegistry>();
     let existing_window = find_task_detail_window_to_focus(
-        &href,
+        &task_href,
         &registry.open_windows(),
         request.origin_window,
         request.should_open_new_window,
@@ -172,7 +202,11 @@ pub fn navigate_to_task_detail(
         if let Some(current) = current {
             let _ = handle.update(cx, |_, window, cx| {
                 current.update(cx, |app_window, cx| {
-                    app_window.activate_task_terminal(window, cx)
+                    if pane.is_some() {
+                        app_window.navigate(&href, cx);
+                    } else {
+                        app_window.activate_task_terminal(window, cx);
+                    }
                 });
             });
         }
