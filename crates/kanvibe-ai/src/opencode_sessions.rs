@@ -629,6 +629,7 @@ impl OpenCodeGraph<'_> {
         self.visited_session_ids.insert(id.clone());
         let is_running = row_number(row, "time_updated") >= self.running_since;
         AgentCallNode {
+            preview: vec![],
             children: self.children_of(&id),
             id,
             agent_type: None,

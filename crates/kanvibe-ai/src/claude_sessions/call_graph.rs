@@ -114,6 +114,9 @@ fn to_claude_agent_call_nodes(
             .and_then(|finished| finished.ended_at.clone())
             .or_else(|| abandoned_ended_at(child_transcript, index.running_since));
         nodes.push(AgentCallNode {
+            preview: child_transcript
+                .map(|child| child.preview.clone())
+                .unwrap_or_default(),
             skill: child_transcript.and_then(|child| child.skill.clone()),
             agent_type: call.agent_type.clone(),
             task: call.task.clone(),
@@ -141,6 +144,7 @@ fn abandoned_ended_at(transcript: Option<&ClaudeTranscript>, running_since: f64)
 /// 기록 파일 하나가 띄운 서브에이전트들. 세션 본체와 서브에이전트 기록이 같은 모양이라 한 타입으로 다룬다
 #[derive(Default)]
 struct ClaudeTranscript {
+    preview: Vec<crate::types::AggregatedAiMessage>,
     /// 세션 본체면 `None`
     agent_id: Option<String>,
     mtime_ms: f64,
@@ -177,6 +181,41 @@ fn read_claude_transcript(
     let events = read_json_lines(&context.host, file_path).unwrap_or_default();
     for event in &events {
         consume_transcript_event(&mut transcript, event);
+    }
+    if transcript.agent_id.is_some() {
+        // The graph reader already has these events. Only the child's bounded tail is retained.
+        for (i, event) in events.iter().enumerate().rev().take(24) {
+            if super::events::is_claude_api_request_log(event)
+                || super::events::is_claude_image_companion(event)
+            {
+                continue;
+            }
+            let source = format!("{file_path}#{i}");
+            for item in super::events::extract_claude_event_messages(event, &source)
+                .into_iter()
+                .rev()
+            {
+                if item.text.trim().is_empty() {
+                    continue;
+                }
+                let text = item.text.chars().take(180).collect::<String>();
+                let mut row = crate::types::AggregatedAiMessage::plain(
+                    item.role,
+                    string_field(event, "timestamp"),
+                    &text,
+                );
+                row.is_truncated = text.len() < item.text.len();
+                row.tool_name = item.tool_name;
+                transcript.preview.push(row);
+                if transcript.preview.len() == 3 {
+                    break;
+                }
+            }
+            if transcript.preview.len() == 3 {
+                break;
+            }
+        }
+        transcript.preview.reverse();
     }
     transcript
 }

@@ -187,6 +187,7 @@ fn to_codex_agent_call_nodes(
                 .insert(child.meta.thread_id.clone());
             let is_running = child.file.mtime_ms >= index.running_since;
             AgentCallNode {
+                preview: vec![],
                 id: child.meta.thread_id.clone(),
                 agent_type: None,
                 skill: None,

@@ -36,13 +36,15 @@ struct Tail {
     rows: BTreeMap<u64, String>,
     screen: String,
     activity: Option<PaneChatAgentActivity>,
+    last_activity: Option<i64>,
     launch: Option<String>,
     session: Option<String>,
     epoch: Option<String>,
     needs_snapshot: bool,
+    topology_seq: u64,
 }
 
-fn bounded_message(message: &AggregatedAiMessage) -> String {
+pub(super) fn bounded_message(message: &AggregatedAiMessage) -> String {
     let role = message
         .tool_name
         .clone()
@@ -75,14 +77,25 @@ impl Tail {
             rows,
             screen: screen_tail(&snapshot.screen),
             activity: Some(snapshot.agent_activity),
+            last_activity: snapshot
+                .transcript
+                .messages
+                .first()
+                .and_then(|m| m.timestamp.as_deref())
+                .and_then(crate::qa::options::parse_iso_utc_ms),
             launch: snapshot.target_token,
             session: snapshot.transcript.session_id,
             epoch: snapshot.transcript.epoch,
             needs_snapshot: false,
+            topology_seq: 0,
         }
     }
 
-    fn apply(&mut self, event: PaneChatPushEvent) {
+    fn apply(
+        &mut self,
+        event: PaneChatPushEvent,
+        provider: kanvibe_ai::providers::AiSessionProvider,
+    ) {
         match event {
             PaneChatPushEvent::Replaced { .. } => {
                 self.rows.clear();
@@ -90,6 +103,8 @@ impl Tail {
                 self.session = None;
                 self.launch = None;
                 self.activity = None;
+                self.last_activity = None;
+                self.topology_seq = 0;
                 self.needs_snapshot = true;
             }
             PaneChatPushEvent::Rows { epoch, rows, .. } => {
@@ -98,6 +113,20 @@ impl Tail {
                     self.epoch = Some(epoch);
                 }
                 for row in rows {
+                    if row.message.tool_name.as_deref().is_some_and(|name| {
+                        matches!(
+                            name.to_ascii_lowercase().as_str(),
+                            "agent" | "task" | "spawn_agent" | "close_agent" | "wait_agent"
+                        )
+                    }) {
+                        self.topology_seq = self.topology_seq.max(row.seq);
+                    }
+                    self.last_activity = self.last_activity.max(
+                        row.message
+                            .timestamp
+                            .as_deref()
+                            .and_then(crate::qa::options::parse_iso_utc_ms),
+                    );
                     self.rows.insert(row.seq, bounded_message(&row.message));
                     if self.rows.len() > MESSAGE_LIMIT {
                         self.rows.pop_first();
@@ -112,6 +141,8 @@ impl Tail {
                     self.session = None;
                     self.rows.clear();
                     self.screen.clear();
+                    self.last_activity = None;
+                    self.topology_seq = 0;
                     self.needs_snapshot = true;
                 }
                 if let Some(activity) = state.agent_activity {
@@ -123,8 +154,14 @@ impl Tail {
                 if let Some(transcript) = state.transcript {
                     self.session = transcript.session_id;
                 }
-                if matches!(state.provider, Some(None)) {
-                    *self = Self::default();
+                if state
+                    .provider
+                    .is_some_and(|actual| actual != Some(provider))
+                {
+                    *self = Self {
+                        needs_snapshot: true,
+                        ..Default::default()
+                    };
                 }
             }
         }
@@ -135,6 +172,7 @@ impl Tail {
 pub(super) struct BranchUpdate {
     pub launch: Option<String>,
     pub graph: Option<AgentCallGraph>,
+    pub last_activity: Option<i64>,
     pub activity: Option<PaneChatAgentActivity>,
 }
 
@@ -192,6 +230,12 @@ impl PanePreview {
             cx.notify();
         }
     }
+    pub fn binding(&self) -> &SessionGraphBinding {
+        &self.binding
+    }
+    pub fn last_activity(&self) -> Option<i64> {
+        self.tail.last_activity
+    }
     pub fn launch(&self) -> Option<&str> {
         self.tail.launch.as_deref()
     }
@@ -239,6 +283,7 @@ impl PanePreview {
         let mailbox = Arc::new(Mutex::new(self.tail.clone()));
         let output = mailbox.clone();
         let sender = Mutex::new(sender);
+        let provider = self.binding.pane.provider;
         self.runtime.pane_chat().set_pane_chat_subscriptions(
             self.owner,
             &[PaneChatSubscriptionRequest {
@@ -251,7 +296,7 @@ impl PanePreview {
                 cursor,
             }],
             Arc::new(move |event| {
-                output.lock().expect("graph preview").apply(event);
+                output.lock().expect("graph preview").apply(event, provider);
                 let _ = sender.lock().expect("graph signal").try_send(());
             }),
         );
@@ -281,6 +326,7 @@ impl PanePreview {
         cx.emit(BranchUpdate {
             launch: self.tail.launch.clone(),
             graph: self.graph.clone(),
+            last_activity: self.tail.last_activity,
             activity: self.tail.activity,
         });
     }
@@ -292,6 +338,7 @@ impl PanePreview {
         let scope_changed = (self.tail.launch.as_ref(), self.tail.session.as_ref())
             != (next.launch.as_ref(), next.session.as_ref());
         let status_changed = self.tail.activity != next.activity;
+        let topology_changed = self.tail.topology_seq != next.topology_seq;
         self.tail = next;
         if scope_changed {
             self.graph = None;
@@ -299,25 +346,33 @@ impl PanePreview {
         if scope_changed || status_changed {
             self.emit_branch(cx);
         }
-        if scope_changed {
+        if scope_changed || topology_changed {
             self.children = Task::ready(());
-            if let Some(session) = self.tail.session.clone() {
+            if self.tail.launch.is_some()
+                && let Some(session) = self.tail.session.clone()
+            {
                 let runtime = self.runtime.clone();
                 let binding = self.binding.clone();
                 let launch = self.tail.launch.clone();
-                let graph = cx.background_spawn(async move {
-                    runtime
-                        .project()
-                        .get_task_agent_call_graph(
-                            &binding.task_id,
-                            binding.pane.provider,
-                            &session,
-                        )
-                        .ok()
-                        .flatten()
-                });
                 self.children = cx.spawn(async move |view, cx| {
-                    let graph = graph.await;
+                    if topology_changed {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(300))
+                            .await;
+                    }
+                    let graph = cx
+                        .background_spawn(async move {
+                            runtime
+                                .project()
+                                .get_task_agent_call_graph(
+                                    &binding.task_id,
+                                    binding.pane.provider,
+                                    &session,
+                                )
+                                .ok()
+                                .flatten()
+                        })
+                        .await;
                     let _ = view.update(cx, |this, cx| {
                         if this.tail.launch == launch {
                             this.graph = graph;

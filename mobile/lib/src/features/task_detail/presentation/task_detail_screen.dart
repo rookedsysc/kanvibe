@@ -577,7 +577,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
             id: 'live-ai-sessions',
             label: context.tr('실행 중 AI 세션'),
             icon: Icons.smart_toy_outlined,
-            onPressed: () => setState(() => _tab=TaskDockTab.sessions),
+            onPressed: () => setState(() => _tab = TaskDockTab.sessions),
           ),
           (
             id: 'task-diff',
@@ -791,10 +791,18 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                 TaskDockTab.changes => DiffScreen(taskId: _task.id),
                 TaskDockTab.sessions => AgentSessionGraph(
                   tasks: [_task],
-                  onOpenPane: (_,window,paneId){
-                    final pane=surfaces.value?.surfaces.allPanes.where((p)=>p.tabId==window && p.id==paneId).firstOrNull;
-                    if(pane==null){_showNotice(context.tr('해당 터미널 탭을 찾지 못했습니다.'));return;}
-                    setState((){_selectedPaneId=pane.id;_tab=TaskDockTab.terminal;});
+                  onOpenPane: (_, window, paneId) {
+                    final pane = surfaces.value?.surfaces.allPanes
+                        .where((p) => p.tabId == window && p.id == paneId)
+                        .firstOrNull;
+                    if (pane == null) {
+                      _showNotice(context.tr('해당 터미널 탭을 찾지 못했습니다.'));
+                      return;
+                    }
+                    setState(() {
+                      _selectedPaneId = pane.id;
+                      _tab = TaskDockTab.terminal;
+                    });
                   },
                 ),
                 TaskDockTab.hooks => TaskHookStatuses(taskId: _task.id),

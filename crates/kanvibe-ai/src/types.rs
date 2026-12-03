@@ -241,6 +241,9 @@ pub struct LiveProviderSnapshot {
 #[serde(rename_all = "camelCase")]
 pub struct AgentCallNode {
     pub id: String,
+    /// Latest verified messages from this child's own transcript, in chronological order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preview: Vec<AggregatedAiMessage>,
     /// Explore, general-purpose 같은 에이전트 종류
     pub agent_type: Option<String>,
     /// 그 에이전트가 따르고 있는 skill
