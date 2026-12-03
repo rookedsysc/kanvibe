@@ -139,6 +139,12 @@ impl AppWindow {
         cx.new(|cx| LocaleShell::new(locale, navigator, window, cx))
     }
 
+    pub(crate) fn activate_task_terminal(&self, window: &mut Window, cx: &mut App) {
+        if let Ok(detail) = self.screen.clone().downcast::<TaskDetailView>() {
+            detail.update(cx, |detail, cx| detail.activate_terminal_tab(window, cx));
+        }
+    }
+
     /// 전역 덮개가 보드 처리기(포커스된 카드, 카드 이동, 새 작업)를 쓸 수 있게 지금 화면을 알린다
     fn attach_screen_to_shell(&self, cx: &mut Context<Self>) {
         let board = self

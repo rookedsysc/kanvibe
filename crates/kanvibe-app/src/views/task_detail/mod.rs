@@ -1,6 +1,6 @@
 //! `/:locale/task/:id` 작업 상세 화면(TS `TaskDetailRoute`).
 //!
-//! 왼쪽 dock, dock 옆 360px 패널(작업 정보·상태·실행 중 세션·사용량), 메인 영역(터미널 또는 AI 대화 기록)으로 이뤄진다.
+//! 가로 탭 아래에 선택한 작업 화면을 표시한다.
 //! dock·탭·사용량 단축키는 앱 키 가로채기가 터미널보다 먼저 이 화면의 동작으로 보낸다(`shortcuts.rs`).
 
 mod ai_provider_icon;
@@ -26,6 +26,7 @@ pub(crate) mod load_states;
 mod message_content;
 mod overview;
 pub mod pane_chat;
+mod pane_route;
 mod panel;
 pub(crate) mod project_icon;
 mod refresh;
@@ -43,7 +44,7 @@ use std::time::Duration;
 
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, Task, Window, div, px,
+    IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, Task, Window, div,
 };
 use kanvibe_domain::i18n::Translator;
 use kanvibe_domain::task::SessionType;
@@ -63,13 +64,11 @@ use crate::theme::{ThemeTokens, radius, spacing};
 use crate::views::ScreenContext;
 use chrome::{TaskContextProject, render_task_context};
 use data::{TaskDetailSnapshot, load_task_detail};
-use dock::{DockAction, DockLayout, DockModel, render_dock};
+use dock::{DockAction, DockModel, render_dock};
 use layout_state::{DetailPanel, DockBusyState, DockCommand, LayoutState, MainView, dock_entry_at};
 
 /// TS `INITIAL_DESKTOP_LOAD_TIMEOUT_MS`. 첫 조회가 이보다 길면 지연 안내를 띄운다
 const INITIAL_LOAD_TIMEOUT: Duration = Duration::from_millis(5_000);
-/// dock(48px) + 간격(8px) = `ml-14`
-const MAIN_LEFT_MARGIN: f32 = 56.0;
 
 /// 첫 조회 상태(TS `state === undefined | null | 값`과 `useRouteLoadStatus`)
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,6 +140,9 @@ pub struct TaskDetailView {
     has_marked_notifications_read: bool,
     /// AI 대화 기록 화면. 메인 영역을 기록으로 바꿨을 때만 있다
     chat_view: Option<Entity<chat_view::InlineAiChatView>>,
+    initial_dock: Option<DockCommand>,
+    pane_route: pane_route::PaneRoute,
+    changes_view: Option<Entity<crate::views::diff::TaskDiffView>>,
     /// AI 사용량 패널. 사용량 패널이 보이는 동안만 있다
     usage_panel: Option<Entity<usage_panel::AiUsagePanel>>,
     /// 상태 패널의 hooks 카드. 패널을 닫아도 읽은 상태를 남긴다
@@ -160,6 +162,22 @@ impl TaskDetailView {
             crate::routes::AppRoute::TaskDetail { task_id } => task_id.clone(),
             _ => String::new(),
         };
+        let initial_dock = screen
+            .route
+            .search
+            .split('&')
+            .filter_map(|part| part.split_once('='))
+            .find(|(key, _)| *key == "tab")
+            .and_then(|(_, tab)| match tab {
+                "overview" | "memo" => Some(DockCommand::TogglePanel(DetailPanel::Overview)),
+                "changes" | "files" => Some(DockCommand::ShowChanges),
+                "history" => Some(DockCommand::ToggleHistory),
+                "sessions" => Some(DockCommand::TogglePanel(DetailPanel::LiveSessions)),
+                "hooks" => Some(DockCommand::TogglePanel(DetailPanel::Status)),
+                "usage" => Some(DockCommand::TogglePanel(DetailPanel::Usage)),
+                _ => None,
+            });
+        let pane_route = pane_route::PaneRoute::from_query(&screen.route.search);
         let locale = screen.route.locale;
         let navigator = screen.navigator.clone();
         let notification_center =
@@ -223,6 +241,9 @@ impl TaskDetailView {
             is_window_active: false,
             has_marked_notifications_read: false,
             chat_view: None,
+            initial_dock,
+            pane_route,
+            changes_view: None,
             usage_panel: None,
             hooks_card: None,
             delete_task: delete_task::DeleteTaskState::default(),
@@ -388,7 +409,8 @@ impl TaskDetailView {
                 terminal
             }
         };
-        let is_history = self.layout.main_view == MainView::History;
+        let is_history = self.layout.main_view == MainView::History
+            || self.layout.visible_panel(self.has_task()).is_some();
         terminal.update(cx, |pane, cx| pane.set_hidden(is_history, cx));
         self._terminal_redraw = Some(cx.observe(&terminal, |_, _, cx| cx.notify()));
         self.terminal = Some(terminal);
@@ -471,7 +493,8 @@ impl TaskDetailView {
 
     /// 메인 영역이 채팅 기록이면 활성 터미널도 숨긴다. 연결은 그대로 두고 입력 포커스·재연결 예약만 멈춘다
     fn sync_terminal_visibility(&mut self, cx: &mut Context<Self>) {
-        let is_hidden = self.layout.main_view == MainView::History;
+        let is_hidden = self.layout.main_view == MainView::History
+            || self.layout.visible_panel(self.has_task()).is_some();
         if let Some(terminal) = self.terminal.clone() {
             terminal.update(cx, |pane, cx| pane.set_hidden(is_hidden, cx));
         }
@@ -499,6 +522,10 @@ impl TaskDetailView {
 
     /// 터미널 쪽으로 입력 포커스를 돌린다(TS `requestActiveTerminalFocusAfterUiSettles`)
     fn focus_terminal(&self, window: &mut Window, cx: &mut App) {
+        if self.pane_route.blocks_input() || self.layout.visible_panel(self.has_task()).is_some() {
+            window.focus(&self.focus_handle, cx);
+            return;
+        }
         match self.terminal.as_ref() {
             Some(_) if self.is_pane_chat_focused(cx) => self.focus_pane_chat(window, cx),
             Some(terminal) if self.layout.main_view == MainView::Terminal => {
@@ -506,6 +533,14 @@ impl TaskDetailView {
                 window.focus(&focus_handle, cx);
             }
             _ => window.focus(&self.focus_handle, cx),
+        }
+    }
+
+    pub(crate) fn activate_terminal_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.has_task() {
+            self.run_dock_command(DockCommand::ShowTerminal, window, cx);
+        } else {
+            self.initial_dock = Some(DockCommand::ShowTerminal);
         }
     }
 
@@ -522,10 +557,33 @@ impl TaskDetailView {
                 self.layout.toggle_history();
                 self.sync_chat_view(window, cx);
             }
-            DockCommand::OpenPullRequest => self.open_pull_request(window, cx),
-            DockCommand::OpenInVsCode => self.open_in_vscode(window, cx),
+            DockCommand::OpenPullRequest => {
+                self.layout.active_panel = Some(DetailPanel::PullRequest)
+            }
+            DockCommand::ShowChanges => {
+                self.layout.active_panel = Some(DetailPanel::Changes);
+                if self.changes_view.is_none() {
+                    let mut route = self.screen.route.clone();
+                    route.route = crate::routes::AppRoute::TaskDiff {
+                        task_id: self.task_id.clone(),
+                    };
+                    let screen = ScreenContext {
+                        route,
+                        navigator: self.screen.navigator.clone(),
+                    };
+                    self.changes_view =
+                        Some(cx.new(|cx| crate::views::diff::TaskDiffView::new(screen, cx)));
+                }
+            }
+            DockCommand::ShowTerminal => {
+                self.layout.close_panel();
+                self.return_to_terminal(window, cx);
+            }
         }
-        if self.layout.visible_panel(has_task).is_none() {
+        self.sync_terminal_visibility(cx);
+        if self.layout.visible_panel(has_task).is_some() {
+            window.focus(&self.focus_handle, cx);
+        } else {
             self.focus_terminal(window, cx);
         }
         cx.notify();
@@ -540,9 +598,6 @@ impl TaskDetailView {
         match action {
             DockAction::BackToBoard => self.screen.navigator.navigate("/", cx),
             DockAction::Activate(position) => self.activate_dock_position(position, window, cx),
-            DockAction::ToggleUsage => {
-                self.run_dock_command(DockCommand::TogglePanel(DetailPanel::Usage), window, cx)
-            }
         }
     }
 
@@ -570,6 +625,7 @@ impl TaskDetailView {
             return;
         }
         self.layout.close_panel();
+        self.sync_terminal_visibility(cx);
         self.focus_terminal(window, cx);
         cx.notify();
     }
@@ -663,6 +719,12 @@ impl Render for TaskDetailView {
             || self.description_edit.is_some()
             || self.create_task.is_some()
             || self.done_confirm.is_some();
+        if is_loaded {
+            self.resolve_pane_route(cx);
+        }
+        if is_loaded && let Some(command) = self.initial_dock.take() {
+            self.run_dock_command(command, window, cx);
+        }
         let has_shell_overlay = self
             .screen
             .navigator
@@ -770,25 +832,27 @@ impl TaskDetailView {
         self.sync_hooks_card(visible_panel == Some(DetailPanel::Status), cx);
         self.sync_diff_polling(visible_panel == Some(DetailPanel::Overview), window, cx);
         let viewport = window.viewport_size();
-        let panel =
-            visible_panel.map(|panel| self.render_panel(theme, panel, &snapshot, viewport, cx));
+        let content = match visible_panel {
+            Some(panel) => self.render_panel(theme, panel, &snapshot, viewport, cx),
+            None => self.render_main(theme, &snapshot, window, cx),
+        };
         div()
             .relative()
             .size_full()
             .overflow_hidden()
             .bg(theme.background.page)
-            .p(spacing(3.0))
-            .child(self.render_dock(theme, &snapshot, window, cx))
+            .flex()
+            .flex_col()
+            .child(self.render_dock(theme, &snapshot, cx))
             .child(
                 div()
-                    .ml(px(MAIN_LEFT_MARGIN))
-                    .h_full()
+                    .flex_1()
+                    .min_h_0()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(self.render_main(theme, &snapshot, window, cx)),
+                    .child(content),
             )
-            .children(panel)
             .children(self.render_refresh_failure_banner(theme, window.viewport_size().width, cx))
             .children(self.render_create_task(theme, window))
             .children(self.render_done_confirm(theme, window, cx))
@@ -799,7 +863,6 @@ impl TaskDetailView {
         &self,
         theme: &ThemeTokens,
         snapshot: &TaskDetailSnapshot,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let shortcut_state = cx.global::<ShortcutState>();
@@ -808,17 +871,9 @@ impl TaskDetailView {
             .dock_entries(true, snapshot.task.pr_url.as_deref(), self.busy);
         let model = DockModel {
             entries: &entries,
-            is_usage_active: self.layout.visible_panel(true) == Some(DetailPanel::Usage),
             bindings: &shortcut_state.bindings,
             platform: shortcut_state.platform,
             translator: &self.translator,
-            layout: if !cfg!(target_os = "macos") {
-                DockLayout::Standard
-            } else if window.is_fullscreen() {
-                DockLayout::MacFullscreen
-            } else {
-                DockLayout::MacWindowed
-            },
             is_spinner_animated: is_spinner_animated(cx),
         };
         let entity = cx.entity().downgrade();
@@ -835,6 +890,9 @@ impl TaskDetailView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.layout.main_view == MainView::Terminal && self.pane_route.blocks_input() {
+            return self.render_pending_pane(theme, cx);
+        }
         self.sync_pane_chat_layer(window, cx);
         if self.layout.main_view == MainView::History {
             return self.render_history_main(theme, cx);

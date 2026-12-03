@@ -32,7 +32,7 @@ fn open_status_panel(
     });
     let mut detail = open_detail(cx, &task.id);
     setup(&mut detail);
-    detail.keys("ctrl-2");
+    detail.keys("ctrl-6");
     detail
 }
 
@@ -147,11 +147,11 @@ fn reopened_panel_shows_the_statuses_already_read(cx: &mut TestAppContext) {
         let statuses = json!({ "claude": null, "gemini": null, "codex": null, "openCode": { "installed": true } });
         detail.substitute(STATUSES, statuses)
     });
-    detail.keys("ctrl-2");
+    detail.keys("ctrl-6");
     detail.clear_fault(STATUSES);
     detail.hang(STATUSES);
 
-    detail.keys("ctrl-2");
+    detail.keys("ctrl-6");
 
     // 다시 읽는 동안에도 읽는 중 표시 없이 이미 읽은 OpenCode 상태를 보인다
     assert!(detail.has_role_name("button", "재설치 OpenCode"));
@@ -200,7 +200,7 @@ fn slow_ai_sessions_do_not_hold_back_hook_statuses(cx: &mut TestAppContext) {
     detail.keys("ctrl-3");
     detail.substitute(STATUSES, statuses_with(&["codex"]));
 
-    detail.keys("ctrl-2");
+    detail.keys("ctrl-6");
 
     assert!(detail.has_role_name("button", "재설치 Codex"));
     assert!(!detail.has_text("로딩 중..."));
@@ -221,7 +221,7 @@ fn hook_statuses_are_read_only_while_the_status_panel_is_open(cx: &mut TestAppCo
     for _ in 0..3 {
         board_refresh(&mut detail);
     }
-    detail.keys("ctrl-2");
+    detail.keys("ctrl-6");
     assert!(detail.has_role_name("button", "재설치 Claude"));
 
     // 패널이 열려 있으면 보드 갱신이 백그라운드 설치 결과를 다시 읽는다(두 번째 조회)
@@ -231,13 +231,13 @@ fn hook_statuses_are_read_only_while_the_status_panel_is_open(cx: &mut TestAppCo
     assert!(detail.has_text("2/4"));
 
     // 패널을 닫은 뒤의 갱신은 읽지 않으므로, 다시 열 때가 세 번째 조회다
-    detail.keys("ctrl-2");
+    detail.keys("ctrl-6");
     detail.clear_fault(STATUSES);
     let every_tool = statuses_with(&["claude", "gemini", "codex", "openCode"]);
     detail.fault_after(STATUSES, FaultMode::Result, None, Some(every_tool), Some(3));
     detail.substitute(STATUSES, statuses_with(&["claude"]));
     board_refresh(&mut detail);
-    detail.keys("ctrl-2");
+    detail.keys("ctrl-6");
     assert!(detail.has_text("1/4"));
 }
 
@@ -249,7 +249,7 @@ fn the_status_card_says_loading_while_statuses_are_read(cx: &mut TestAppContext)
     detail.fault_after(STATUSES, FaultMode::Result, None, Some(gemini), Some(1));
     detail.hang(STATUSES);
 
-    detail.keys("ctrl-2");
+    detail.keys("ctrl-6");
     assert!(detail.has_text("로딩 중..."));
 
     // 열린 패널의 다시 읽기가 끝나면 읽는 중 표시가 사라진다
