@@ -225,7 +225,11 @@ class _Replay {
     return elements
         .map((e) => e.widget)
         .whereType<Focus>()
-        .where((w) => w.child is InteractiveViewer && w.onKeyEvent != null)
+        .where(
+          (w) =>
+              w.focusNode?.debugLabel == 'Session graph' &&
+              w.onKeyEvent != null,
+        )
         .firstOrNull
         ?.focusNode;
   }
