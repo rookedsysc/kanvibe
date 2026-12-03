@@ -5,10 +5,12 @@ class SessionPaneBinding {
     this.task,
     this.paneId,
     this.windowId,
-    this.provider,
-  );
+    this.provider, {
+    this.windowName,
+  });
   final BoardTask task;
   final String paneId, windowId, provider;
+  final String? windowName;
   (String, String, String) get key => (task.id, paneId, provider);
 }
 
@@ -46,6 +48,7 @@ class SessionGraphSnapshot {
             paneId,
             pane['windowId'] as String,
             pane['provider'] as String,
+            windowName: pane['windowName'] as String?,
           ),
         );
       }

@@ -17,20 +17,37 @@ class SessionGrid extends StatelessWidget {
     final muted =
         Theme.of(context).extension<AppPalette>()?.textMuted ??
         Theme.of(context).colorScheme.onSurfaceVariant;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        ExcludeSemantics(
-          child: RepaintBoundary(
-            child: CustomPaint(
-              painter: _Dots(camera, muted.withValues(alpha: .28)),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).scaffoldBackgroundColor,
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ExcludeSemantics(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _Dots(camera, muted.withValues(alpha: .28)),
+              ),
             ),
           ),
-        ),
-        child,
-      ],
+          child,
+          const Positioned.fill(child: IgnorePointer(child: _Frame())),
+        ],
+      ),
     );
   }
+}
+
+class _Frame extends StatelessWidget {
+  const _Frame();
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      border: Border.all(color: Theme.of(context).dividerColor),
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(7)),
+    ),
+  );
 }
 
 class _Dots extends CustomPainter {

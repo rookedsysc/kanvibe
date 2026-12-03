@@ -20,7 +20,7 @@ use kanvibe_services::kanban::TasksByStatus;
 
 use super::BoardView;
 use super::board_model::{ProjectCatalog, column, root_priorities};
-use super::column::{status_dot_color, status_label};
+use super::column::status_label;
 use super::header::{HeaderLabels, qa_button_layer, qa_text_layer};
 use super::task_card::TaskCardInput;
 use super::task_filters::{
@@ -40,7 +40,7 @@ use crate::views::window_controls::WINDOW_CONTROLS_WIDTH;
 const XTERM_BACKGROUND: u32 = 0x0a0a0a;
 
 /// 워크스페이스 왼쪽 열 폭(`w-80`)
-const TASK_LIST_WIDTH: f32 = 320.0;
+const TASK_LIST_WIDTH: f32 = 270.0;
 
 /// 세션이 붙은 작업인지
 pub(super) fn has_terminal_session(task: &KanbanTask) -> bool {
@@ -790,35 +790,43 @@ impl BoardView {
                 }
             })
             .collect();
+        let search_label = labels.translate("searchLabel");
         div()
             .flex()
             .flex_col()
-            .gap(spacing(2.0))
+            .gap(px(6.))
             .border_b_1()
             .border_color(theme.border.default)
-            .p(spacing(3.0))
+            .px(px(9.))
+            .py(px(10.5))
+            .child(
+                div()
+                    .h(px(18.))
+                    .text_scale(text_scale::XS)
+                    .text_color(theme.text.secondary)
+                    .child(search_label),
+            )
             .child(search)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(spacing(2.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .h(spacing(8.0))
-                            .rounded(radius::MD)
-                            .border_1()
-                            .border_color(theme.border.default)
-                            .bg(theme.background.page)
-                            .p(px(2.0))
-                            .children(segment),
-                    )
+                    .gap(px(5.))
+                    .child(div().flex_1().child(self.render_status_picker(theme, cx)))
                     .child(sort),
             )
+            .child(
+                div()
+                    .flex()
+                    .h(spacing(8.0))
+                    .rounded(radius::MD)
+                    .border_1()
+                    .border_color(theme.border.default)
+                    .bg(theme.background.page)
+                    .p(px(2.0))
+                    .children(segment),
+            )
             .child(project_filter)
-            .child(self.render_status_picker(theme, cx))
     }
 
     fn render_status_picker(
@@ -827,6 +835,21 @@ impl BoardView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let label = Translator::new(self.locale(), "board").translate("statusFilterLabel");
+        let selected = &self.filters.statuses;
+        let summary = match selected.first() {
+            Some(first) => {
+                let first = status_label(
+                    &Translator::new(self.locale(), "board.filterStatus"),
+                    *first,
+                );
+                if selected.len() == 1 {
+                    first
+                } else {
+                    format!("{first} +{}", selected.len() - 1)
+                }
+            }
+            None => Translator::new(self.locale(), "board").translate("allStatusesLabel"),
+        };
         let open = self.open_popover == Some(super::HeaderPopover::StatusFilter);
         let button = div()
             .id("workspace-status-picker")
@@ -834,20 +857,21 @@ impl BoardView {
             .tab_index(0)
             .cursor_pointer()
             .rounded(radius::MD)
-            .h(px(28.))
+            .h(px(29.))
             .px(px(8.))
             .bg(theme.background.surface)
             .text_color(theme.text.primary)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.toggle_popover(super::HeaderPopover::StatusFilter, window, cx)
             }))
-            .child(label.clone())
-            .child(qa_button_layer(&label, &label));
+            .child(summary.clone())
+            .child(qa_button_layer(&label, &summary));
         let panel = open.then(|| {
             gpui_kit::deferred(
                 gpui_kit::anchored().snap_to_window().child(
                     div()
                         .id("workspace-status-options")
+                        .mt(px(4.))
                         .track_focus(&self.popover_focus)
                         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                             if event.keystroke.key == "escape" {
@@ -859,7 +883,7 @@ impl BoardView {
                             cx.listener(|this, _, window, cx| this.close_popover(window, cx)),
                         )
                         .occlude()
-                        .w(px(210.))
+                        .w(px(184.))
                         .rounded(radius::MD)
                         .border_1()
                         .border_color(theme.border.default)
@@ -897,7 +921,11 @@ impl BoardView {
                 let label = status
                     .map(|s| status_label(&column_labels, s))
                     .unwrap_or_else(|| {
-                        Translator::new(self.locale(), "board").translate("allTasksLabel")
+                        Translator::new(self.locale(), "board").translate(if vertical {
+                            "allStatusesLabel"
+                        } else {
+                            "allTasksLabel"
+                        })
                     });
                 let is_active =
                     rank.is_some() || (status.is_none() && self.filters.statuses.is_empty());
@@ -912,8 +940,8 @@ impl BoardView {
                     .items_center()
                     .gap(px(6.0))
                     .rounded(radius::MD)
-                    .h(px(28.0))
-                    .px(px(8.0))
+                    .h(px(if vertical { 34. } else { 28. }))
+                    .px(px(if vertical || is_active { 8. } else { 8.5 }))
                     .py(spacing(1.0))
                     .text_scale(text_scale::XS)
                     .css_weight(500)
@@ -921,13 +949,10 @@ impl BoardView {
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.toggle_board_status(status, cx)),
                     )
-                    .children(status.filter(|_| vertical).map(|value| {
-                        div()
-                            .size(spacing(2.0))
-                            .rounded(radius::FULL)
-                            .bg(status_dot_color(theme, value))
-                    }))
+                    .children((!vertical && status.is_none() && is_active).then_some("✓"))
                     .child(label.clone())
+                    .children(vertical.then(|| div().flex_1()))
+                    .children((vertical && status.is_none() && is_active).then_some("✓"))
                     .children(rank.map(|position| {
                         div()
                             .flex()
@@ -957,10 +982,10 @@ impl BoardView {
             if vertical {
                 list.flex_col()
             } else {
-                list.flex_wrap().px(px(20.))
+                list.flex_wrap()
             }
         }
-        .gap(spacing(1.0))
+        .gap(px(if vertical { 0. } else { 5. }))
         .children(statuses)
     }
 

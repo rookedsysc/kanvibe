@@ -133,6 +133,7 @@
       "done": "Done"
     },
     "statusFilterLabel": "Task status",
+    "allStatusesLabel": "All statuses",
     "allTasksLabel": "All tasks",
     "shell": {
       "kanban": "Kanban",
@@ -162,6 +163,12 @@
       }
     },
     "sort": {
+      "title": "Sort tasks",
+      "defaultHint": "By default, recently updated tasks come first.",
+      "ruleHint": "Rules apply from the top. Ties use the next rule.",
+      "add": "＋ Add rule",
+      "reset": "Reset order",
+      "moveDown": "Move rule down",
       "moveUp": "Move criterion up",
       "label": "Sort",
       "hint": "Cards are sorted in the order you pick the criteria. You can stack several.",
@@ -452,6 +459,7 @@
   },
   "workspace": {
     "taskListLabel": "Tasks",
+    "searchLabel": "Search tasks",
     "searchPlaceholder": "Search title, branch, project",
     "statusFilterLabel": "Status filter",
     "noMatchingTasks": "No tasks match these filters",

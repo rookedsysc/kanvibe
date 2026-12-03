@@ -24,9 +24,12 @@ import '../application/board_pagination_controller.dart';
 import '../domain/board_view_options.dart';
 import '../domain/task_priority.dart';
 import 'task_quick_search_screen.dart';
-import 'widgets/board_sort_sheet.dart';
+import '../../../common/widgets/ordered_sort_editor.dart';
+import 'widgets/board_sort_dialog.dart';
 import 'widgets/board_status_filter.dart';
 import 'widgets/board_navigation.dart';
+import 'widgets/mobile_project_drawer.dart';
+import 'widgets/mobile_shell_theme.dart';
 import 'widgets/header_usage_indicators.dart';
 import 'widgets/board_session_destination.dart';
 import '../../ai_sessions/application/running_ai_panes.dart';
@@ -130,13 +133,11 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
   Future<void> _searchTasks() async {
     final task = await showDialog<BoardTask>(
       context: context,
-      builder: (_) => Dialog(
-        insetPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 620, maxHeight: 626),
-          child: const TaskQuickSearchScreen(),
-        ),
+      requestFocus: false,
+      builder: (_) => const ShellDialog(
+        maxWidth: 620,
+        maxHeight: 626,
+        child: TaskQuickSearchScreen(),
       ),
     );
     if (mounted && task != null) _openTask(task);
@@ -239,17 +240,98 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         }
       },
     );
+    Widget sortButton(bool showLabel) => Semantics(
+      identifier: 'board-sort',
+      child: Tooltip(
+        message: context.tr('보드 정렬'),
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            minimumSize: Size(showLabel ? 62 : 39, showLabel ? 36 : 34),
+            padding: EdgeInsets.symmetric(horizontal: showLabel ? 7 : 0),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(5),
+            ),
+          ),
+          onPressed: connection == null
+              ? null
+              : () => showOrderedSortDialog(
+                  context,
+                  (_) => const BoardSortDialog(),
+                ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.sort, size: 17),
+              if (showLabel) Text(context.tr('정렬')),
+            ],
+          ),
+        ),
+      ),
+    );
+    final boardDrawerControls = <Widget>[
+      ListTile(
+        leading: const Icon(Icons.find_in_page_outlined),
+        title: Text(context.tr('현재 보드에서 찾기')),
+        onTap: () {
+          Navigator.of(context).pop();
+          setState(() => _isFinding = !_isFinding);
+        },
+      ),
+      ListTile(
+        title: Text(context.tr('데스크톱 필터')),
+        trailing: const DesktopFilterButton(),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<BoardTaskKind>(
+            isExpanded: true,
+            value: ref.watch(boardTaskKindProvider),
+            items: [
+              for (final kind in BoardTaskKind.values)
+                DropdownMenuItem(
+                  value: kind,
+                  child: Text(
+                    context.tr(switch (kind) {
+                      BoardTaskKind.all => '전체',
+                      BoardTaskKind.project => '프로젝트 본체',
+                      BoardTaskKind.task => '일반 태스크',
+                    }),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (kind) {
+              if (kind != null) {
+                ref.read(boardTaskKindProvider.notifier).select(kind);
+              }
+            },
+          ),
+        ),
+      ),
+    ];
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 44,
+        backgroundColor: context.shellSide,
+        shape: Border(bottom: BorderSide(color: context.shellEdge, width: 1)),
         actionsIconTheme: const IconThemeData(size: 18),
         titleSpacing: 0,
         leadingWidth: 40,
-        title: Text(
-          context.tr(destination.label),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.titleSmall,
+        title: Row(
+          children: [
+            Icon(destination.icon, size: 16),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                context.tr(destination.label),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ),
+          ],
         ),
         actions: [
           IconButton(
@@ -259,205 +341,214 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
           ),
           const NotificationCenterButton(),
           const HeaderUsageIndicators(),
-          TextButton.icon(
-            onPressed: () => ref
-                .read(boardDestinationProvider.notifier)
-                .select(BoardDestination.sessions),
-            icon: const Icon(Icons.monitor_heart_outlined, size: 15),
-            label: Text(paneCount?.toString() ?? '—'),
-            style: TextButton.styleFrom(
-              minimumSize: const Size(40, 40),
-              padding: EdgeInsets.zero,
+          if (destination == BoardDestination.kanban)
+            TextButton.icon(
+              onPressed: () => ref
+                  .read(boardDestinationProvider.notifier)
+                  .select(BoardDestination.sessions),
+              icon: const Icon(Icons.monitor_heart_outlined, size: 15),
+              label: Text(paneCount?.toString() ?? '—'),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(40, 40),
+                padding: EdgeInsets.zero,
+              ),
             ),
-          ),
-          IconButton(
-            tooltip: context.tr('새 태스크'),
-            onPressed: board.value == null
-                ? null
-                : () => _createTask(context, board.requireValue),
-            icon: const Icon(Icons.add, size: 20),
-          ),
+          if (destination == BoardDestination.kanban ||
+              (destination == BoardDestination.list &&
+                  MediaQuery.sizeOf(context).width >=
+                      AppSizes.tabletBreakpoint))
+            IconButton(
+              tooltip: context.tr('새 태스크'),
+              onPressed: board.value == null
+                  ? null
+                  : () => _createTask(context, board.requireValue),
+              icon: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: const Color(0xff4569ca),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(Icons.add, size: 18, color: Colors.white),
+              ),
+            ),
         ],
       ),
-      drawer: Drawer(
-        child: SafeArea(
-          child: ListView(
-            children: [
-              for (final mode in BoardDestination.values)
-                ListTile(
-                  title: Text(context.tr(mode.label)),
-                  leading: Icon(mode.icon),
-                  selected: destination == mode,
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    ref.read(boardDestinationProvider.notifier).select(mode);
-                  },
-                ),
-              const Divider(),
-              ListTile(
-                title: Text(context.tr('프로젝트 필터')),
-                trailing: const ProjectFilterButton(),
-              ),
-              ListTile(
-                title: Text(context.tr('데스크톱 연결')),
-                subtitle: connection == null
-                    ? null
-                    : Text(connection.displayName),
-                leading: const Icon(Icons.devices),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const DesktopConnectionsScreen(),
+      drawer: MediaQuery.sizeOf(context).width <= 760
+          ? MobileProjectDrawer(boardControls: boardDrawerControls)
+          : Drawer(
+              child: SafeArea(
+                child: ListView(
+                  children: [
+                    for (final mode in BoardDestination.values)
+                      ListTile(
+                        title: Text(context.tr(mode.label)),
+                        leading: Icon(mode.icon),
+                        selected: destination == mode,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          ref
+                              .read(boardDestinationProvider.notifier)
+                              .select(mode);
+                        },
+                      ),
+                    const Divider(),
+                    ListTile(
+                      title: Text(context.tr('프로젝트 필터')),
+                      trailing: const ProjectFilterButton(),
                     ),
-                  );
-                },
-              ),
-              Semantics(
-                identifier: 'board-more',
-                child: PopupMenuButton<String>(
-                  key: const ValueKey('board-more'),
-                  tooltip: context.tr('보드 메뉴'),
-                  onSelected: (action) {
-                    Navigator.of(context).pop();
-                    if (action == 'refresh') ref.invalidate(boardProvider);
-                    final page = switch (action) {
-                      'pc-settings' => const PcSettingsScreen(),
-                      'ai-accounts' => const AiAccountsScreen(),
-                      'ai-usage' => const AiUsageScreen(),
-                      'pane-layouts' => const PaneLayoutsScreen(),
-                      _ => null,
-                    };
-                    if (page != null) {
-                      Navigator.of(context)
-                          .push(MaterialPageRoute<void>(builder: (_) => page));
-                    }
-                    if (action == 'preferences') {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const DevicePreferencesScreen(),
-                        ),
-                      );
-                    }
-                    if (action == 'register' && connection != null) {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              ProjectRegistryScreen(connection: connection),
-                        ),
-                      );
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'pc-settings',
-                      child: Text(context.tr('PC 설정')),
+                    ...boardDrawerControls,
+                    ListTile(
+                      title: Text(context.tr('데스크톱 연결')),
+                      subtitle: connection == null
+                          ? null
+                          : Text(connection.displayName),
+                      leading: const Icon(Icons.devices),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const DesktopConnectionsScreen(),
+                          ),
+                        );
+                      },
                     ),
-                    PopupMenuItem(
-                      value: 'ai-accounts',
-                      child: Text(context.tr('AI 계정')),
-                    ),
-                    PopupMenuItem(
-                      value: 'ai-usage',
-                      child: Text(context.tr('AI 사용량')),
-                    ),
-                    PopupMenuItem(
-                      value: 'pane-layouts',
-                      child: Text(context.tr('Pane 레이아웃')),
-                    ),
-                    PopupMenuItem(
-                      value: 'register',
-                      enabled: connection != null,
-                      child: Text(context.tr('프로젝트 등록')),
-                    ),
-                    PopupMenuItem(
-                      value: 'refresh',
-                      child: Text(context.tr('새로고침')),
-                    ),
-                    PopupMenuItem(
-                      value: 'preferences',
-                      child: Text(context.tr('기기 설정')),
+                    Semantics(
+                      identifier: 'board-more',
+                      child: PopupMenuButton<String>(
+                        key: const ValueKey('board-more'),
+                        tooltip: context.tr('보드 메뉴'),
+                        onSelected: (action) {
+                          Navigator.of(context).pop();
+                          if (action == 'refresh') {
+                            ref.invalidate(boardProvider);
+                          }
+                          final page = switch (action) {
+                            'pc-settings' => const PcSettingsScreen(),
+                            'ai-accounts' => const AiAccountsScreen(),
+                            'ai-usage' => const AiUsageScreen(),
+                            'pane-layouts' => const PaneLayoutsScreen(),
+                            _ => null,
+                          };
+                          if (page != null) {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(builder: (_) => page),
+                            );
+                          }
+                          if (action == 'preferences') {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const DevicePreferencesScreen(),
+                              ),
+                            );
+                          }
+                          if (action == 'register' && connection != null) {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => ProjectRegistryScreen(
+                                  connection: connection,
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'pc-settings',
+                            child: Text(context.tr('PC 설정')),
+                          ),
+                          PopupMenuItem(
+                            value: 'ai-accounts',
+                            child: Text(context.tr('AI 계정')),
+                          ),
+                          PopupMenuItem(
+                            value: 'ai-usage',
+                            child: Text(context.tr('AI 사용량')),
+                          ),
+                          PopupMenuItem(
+                            value: 'pane-layouts',
+                            child: Text(context.tr('Pane 레이아웃')),
+                          ),
+                          PopupMenuItem(
+                            value: 'register',
+                            enabled: connection != null,
+                            child: Text(context.tr('프로젝트 등록')),
+                          ),
+                          PopupMenuItem(
+                            value: 'refresh',
+                            child: Text(context.tr('새로고침')),
+                          ),
+                          PopupMenuItem(
+                            value: 'preferences',
+                            child: Text(context.tr('기기 설정')),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
+            ),
       bottomNavigationBar: const BoardNavigation(),
       body: SafeArea(
         child: Column(
           children: [
             if (destination != BoardDestination.sessions)
-              BoardStatusFilter(compact: _isWorkspace),
-            if (destination != BoardDestination.sessions)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
-                child: Row(
-                  children: [
-                    Semantics(
-                      identifier: 'board-find',
-                      child: IconButton(
-                        tooltip: context.tr('현재 보드에서 찾기'),
-                        onPressed: () =>
-                            setState(() => _isFinding = !_isFinding),
-                        isSelected: _isFinding,
-                        icon: const Icon(Icons.find_in_page_outlined),
-                      ),
-                    ),
-                    Semantics(
-                      identifier: 'board-sort',
-                      child: IconButton(
-                        tooltip: context.tr('보드 정렬'),
-                        onPressed: connection == null
-                            ? null
-                            : () => showModalBottomSheet<void>(
-                                context: context,
-                                isScrollControlled: true,
-                                useSafeArea: true,
-                                builder: (_) => const BoardSortSheet(),
-                              ),
-                        icon: const Icon(Icons.sort),
-                      ),
-                    ),
-                    Expanded(
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<BoardTaskKind>(
-                          isExpanded: true,
-                          value: ref.watch(boardTaskKindProvider),
-                          items: [
-                            for (final kind in BoardTaskKind.values)
-                              DropdownMenuItem(
-                                value: kind,
-                                child: Text(
-                                  context.tr(switch (kind) {
-                                    BoardTaskKind.all => '전체',
-                                    BoardTaskKind.project => '프로젝트 본체',
-                                    BoardTaskKind.task => '일반 태스크',
-                                  }),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: (kind) {
-                            if (kind != null) {
-                              ref
-                                  .read(boardTaskKindProvider.notifier)
-                                  .select(kind);
-                            }
-                          },
+              if (_isWorkspace)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 18),
+                        child: Text(
+                          context.tr('작업 검색'),
+                          style: Theme.of(context).textTheme.labelSmall,
                         ),
                       ),
-                    ),
-                    const DesktopFilterButton(),
-                  ],
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        height: 40,
+                        child: TextField(
+                          controller: _findController,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: context.tr('이름, 브랜치 또는 프로젝트'),
+                          ),
+                          onChanged: (value) => setState(() {
+                            _findQuery = value;
+                            _matchIndex = 0;
+                          }),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          const BoardStatusFilter(compact: true),
+                          const Spacer(),
+                          sortButton(true),
+                        ],
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Container(
+                  constraints: const BoxConstraints(minHeight: 37),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
+                    children: [
+                      const Expanded(child: BoardStatusFilter()),
+                      sortButton(false),
+                    ],
+                  ),
                 ),
-              ),
             // 이전 카드를 보여 주는 동안 갱신이 실패했으면 그 사실을 숨기지 않는다
             if (board.hasError && board.hasValue)
               _BoardStaleNotice(onRetry: () => ref.invalidate(boardProvider)),
-            if (_isFinding)
+            if (_isFinding && !_isWorkspace)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
                 child: Row(
@@ -505,28 +596,43 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                 error: (_, _) => _BoardLoadFailure(
                   onRetry: () => ref.invalidate(boardProvider),
                 ),
-                data: (snapshot) => destination == BoardDestination.sessions
-                    ? BoardSessionDestination(snapshot: snapshot)
-                    : RefreshIndicator(
-                        onRefresh: () => _refreshBoard(
-                          ProviderScope.containerOf(context, listen: false),
-                          ScaffoldMessenger.of(context),
-                        ),
-                        child: LayoutBuilder(
-                          builder: (context, constraints) =>
-                              _isWorkspace && isTabletLayout(constraints)
-                              ? _workspace(snapshot, connection?.id ?? '')
-                              : !_isWorkspace
-                              ? _KanbanBoard(
-                                  snapshot: snapshot,
-                                  cardBuilder: (task) => _card(task, snapshot),
-                                )
-                              : _StatusListView(
-                                  snapshot: snapshot,
-                                  cardBuilder: (task) => _card(task, snapshot),
-                                ),
-                        ),
-                      ),
+                data: (data) {
+                  final matches = _isWorkspace && _findQuery.trim().isNotEmpty
+                      ? _matches(data).map((task) => task.id).toSet()
+                      : null;
+                  final snapshot = matches == null
+                      ? data
+                      : data.withTasks({
+                          for (final entry in data.tasksByStatus.entries)
+                            entry.key: entry.value
+                                .where((task) => matches.contains(task.id))
+                                .toList(),
+                        });
+                  return destination == BoardDestination.sessions
+                      ? BoardSessionDestination(snapshot: snapshot)
+                      : RefreshIndicator(
+                          onRefresh: () => _refreshBoard(
+                            ProviderScope.containerOf(context, listen: false),
+                            ScaffoldMessenger.of(context),
+                          ),
+                          child: LayoutBuilder(
+                            builder: (context, constraints) =>
+                                _isWorkspace && isTabletLayout(constraints)
+                                ? _workspace(snapshot, connection?.id ?? '')
+                                : !_isWorkspace
+                                ? _KanbanBoard(
+                                    snapshot: snapshot,
+                                    cardBuilder: (task) =>
+                                        _card(task, snapshot),
+                                  )
+                                : _StatusListView(
+                                    snapshot: snapshot,
+                                    cardBuilder: (task) =>
+                                        _card(task, snapshot),
+                                  ),
+                          ),
+                        );
+                },
               ),
             ),
           ],

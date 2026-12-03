@@ -24,6 +24,7 @@ import 'session_sort_picker.dart';
 import 'widgets/ai_polling.dart';
 import 'widgets/graph_transcript_preview.dart';
 import 'widgets/session_grid.dart';
+import 'widgets/session_graph_chrome.dart';
 
 typedef OpenSessionPane = void Function(
   BoardTask task,
@@ -67,6 +68,7 @@ class _GraphNode {
     this.pane,
     this.projectIcon,
     this.child,
+    this.childProvider,
     this.parent,
   });
   final _NodeId id;
@@ -75,6 +77,7 @@ class _GraphNode {
   final String? projectIcon;
   final SessionPaneBinding? pane;
   final AgentCallNode? child;
+  final String? childProvider;
   final _GraphNode? parent;
   final List<_GraphNode> children = [];
   Rect box = Rect.zero;
@@ -119,6 +122,7 @@ class _VerticalIndex {
 
 class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
   final _camera = TransformationController();
+  bool _initialCameraSet = false;
   final _graphFocus = FocusNode(debugLabel: 'Session graph');
   final _selected = ValueNotifier<_NodeId?>(null);
   final _lineage = <_NodeId>[];
@@ -362,6 +366,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
             child.task ?? child.agentType ?? child.id,
             Icons.subdirectory_arrow_right,
             child: child,
+            childProvider: pane.provider,
             parent: parent,
           );
           node.sortProject = project.title;
@@ -458,7 +463,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
       _cachedFilter = _filter;
     }
     final roots = _roots;
-    return AiPolling(
+    final content = AiPolling(
       interval: const Duration(seconds: 5),
       onRefresh: () {
         if (!ref.read(sessionGraphProvider).isLoading) {
@@ -486,24 +491,17 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                           (PaneChatAgentActivity.working, '실행 중'),
                           (PaneChatAgentActivity.idle, '대기 중'),
                         ])
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 3),
-                            child: ChoiceChip(
-                              visualDensity: VisualDensity.compact,
-                              showCheckmark: false,
-                              label: Text(
+                          GraphFilterButton(
+                            label:
                                 '${context.tr(label)} ${matching(state).length}',
-                              ),
-                              selected: _filter == state,
-                              onSelected: (_) =>
-                                  setState(() => _filter = state),
-                            ),
+                            selected: _filter == state,
+                            onPressed: () => setState(() => _filter = state),
                           ),
                       ],
                     ),
                   ),
                 ),
-                const SessionSortPicker(),
+                const SessionSortPicker(showLabel: true),
               ],
             ),
           ),
@@ -558,6 +556,16 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                   )
                 : LayoutBuilder(
                     builder: (context, constraints) {
+                      final widths = [
+                        (.14 * constraints.maxWidth).clamp(130.0, 180.0),
+                        (.2 * constraints.maxWidth).clamp(168.0, 240.0),
+                        (.29 * constraints.maxWidth).clamp(244.0, 350.0),
+                        (.24 * constraints.maxWidth).clamp(218.0, 300.0),
+                      ];
+                      final gap = (.026 * constraints.maxWidth).clamp(
+                        20.0,
+                        34.0,
+                      );
                       final collapsed = Object.hashAllUnordered(_collapsed);
                       final geometryChanged =
                           !identical(roots, _geometryRoots) ||
@@ -568,16 +576,6 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                         _geometryWidth = constraints.maxWidth;
                         _collapseSignature = collapsed;
                         final nodes = <_GraphNode>[];
-                        final widths = [
-                          (.14 * constraints.maxWidth).clamp(130.0, 180.0),
-                          (.2 * constraints.maxWidth).clamp(168.0, 240.0),
-                          (.29 * constraints.maxWidth).clamp(244.0, 350.0),
-                          (.24 * constraints.maxWidth).clamp(218.0, 300.0),
-                        ];
-                        final gap = (.026 * constraints.maxWidth).clamp(
-                          20.0,
-                          34.0,
-                        );
                         var extent = Offset.zero;
                         double layout(
                           _GraphNode node,
@@ -589,9 +587,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                           final height = node.pane != null
                               ? (width <= 244 ? 420.0 : 366.0)
                               : (node.child != null
-                                    ? (node.child!.preview.isEmpty
-                                          ? 108.0
-                                          : 184.0)
+                                    ? (width <= 218 ? 134.0 : 184.0)
                                     : 68.0);
                           node.box = Rect.fromLTWH(x, y, width, height);
                           nodes.add(node);
@@ -615,9 +611,30 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                           return math.max(y + height, bottom - 10);
                         }
 
-                        var y = 12.0;
+                        var y = 40.5;
                         for (final root in roots) {
                           y = layout(root, 12, y, 0) + 18;
+                        }
+                        if (!_initialCameraSet && nodes.isNotEmpty) {
+                          _initialCameraSet = true;
+                          if (constraints.maxWidth <= 640) {
+                            final pane = nodes
+                                .where((n) => n.pane != null)
+                                .firstOrNull;
+                            if (pane != null) {
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (mounted &&
+                                    _selected.value == null &&
+                                    _camera.value.isIdentity()) {
+                                  _camera.value = Matrix4.translationValues(
+                                    12 - pane.box.left,
+                                    0,
+                                    0,
+                                  );
+                                }
+                              });
+                            }
+                          }
                         }
                         _cardIndex = _VerticalIndex(
                           nodes.map((n) => (n, n.box.top, n.box.bottom)),
@@ -696,6 +713,14 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                             Theme.of(context).dividerColor,
                                           ),
                                         ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      left: 12,
+                                      top: 14,
+                                      child: GraphColumnLabels(
+                                        widths: widths,
+                                        gap: gap,
                                       ),
                                     ),
                                     for (final node in cardIndex.candidates(
@@ -780,6 +805,13 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                                       dataUrl: node
                                                                           .projectIcon,
                                                                     )
+                                                                  else if (node
+                                                                          .childProvider
+                                                                      case final provider?)
+                                                                    _ProviderIcon(
+                                                                      provider:
+                                                                          provider,
+                                                                    )
                                                                   else
                                                                     Icon(
                                                                       node.icon,
@@ -855,10 +887,43 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                           ),
                                                         if (node.child
                                                             case final child?)
+                                                          Expanded(
+                                                            child: ListView(
+                                                              padding:
+                                                                  const EdgeInsets.symmetric(
+                                                                    horizontal:
+                                                                        8,
+                                                                  ),
+                                                              children: [
+                                                                if (child
+                                                                    .preview
+                                                                    .isEmpty)
+                                                                  Text(
+                                                                    context.tr(
+                                                                      '출력을 확인할 수 없습니다.',
+                                                                    ),
+                                                                    style: Theme.of(
+                                                                      context,
+                                                                    ).textTheme.labelSmall,
+                                                                  ),
+                                                                for (final row
+                                                                    in child
+                                                                        .preview)
+                                                                  GraphMessagePreview(
+                                                                    row,
+                                                                  ),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                        if (node.child
+                                                            case final child?)
                                                           Padding(
                                                             padding:
-                                                                const EdgeInsets.symmetric(
-                                                                  horizontal: 8,
+                                                                const EdgeInsets.fromLTRB(
+                                                                  8,
+                                                                  0,
+                                                                  8,
+                                                                  6,
                                                                 ),
                                                             child: Text(
                                                               [
@@ -875,34 +940,21 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                               ].nonNulls.join(
                                                                 ' · ',
                                                               ),
-                                                              maxLines: 2,
-                                                            ),
-                                                          ),
-                                                        if (node.child
-                                                            case final child?)
-                                                          Expanded(
-                                                            child: ListView(
-                                                              padding:
-                                                                  const EdgeInsets.symmetric(
-                                                                    horizontal:
-                                                                        8,
-                                                                  ),
-                                                              children: [
-                                                                if (child
-                                                                    .preview
-                                                                    .isEmpty)
-                                                                  Text(
-                                                                    context.tr(
-                                                                      '출력을 확인할 수 없습니다.',
-                                                                    ),
-                                                                  ),
-                                                                for (final row
-                                                                    in child
-                                                                        .preview)
-                                                                  GraphMessagePreview(
-                                                                    row,
-                                                                  ),
-                                                              ],
+                                                              maxLines: 1,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
+                                                              style:
+                                                                  Theme.of(
+                                                                        context,
+                                                                      )
+                                                                      .textTheme
+                                                                      .labelSmall
+                                                                      ?.copyWith(
+                                                                        color: Theme.of(
+                                                                          context,
+                                                                        ).colorScheme.onSurfaceVariant,
+                                                                      ),
                                                             ),
                                                           ),
                                                       ],
@@ -928,6 +980,15 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    context.tr('드래그로 이동'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ),
                 IconButton(
                   tooltip: context.tr('축소'),
                   icon: const Icon(Icons.remove, size: 18),
@@ -942,6 +1003,15 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                     '${(_camera.value.getMaxScaleOnAxis() * 100).round()}%',
                   ),
                 ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    context.tr('드래그로 이동'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ),
                 IconButton(
                   tooltip: context.tr('확대'),
                   icon: const Icon(Icons.add, size: 18),
@@ -949,6 +1019,15 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                     _centered = false;
                     _zoom(1.25);
                   },
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    context.tr('드래그로 이동'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
                 ),
                 IconButton(
                   tooltip: context.tr('그래프 맞춤'),
@@ -964,6 +1043,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
         ],
       ),
     );
+    return Theme(data: sessionGraphTheme(Theme.of(context)), child: content);
   }
 }
 
@@ -1163,7 +1243,7 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
     final screen = fullScreen.substring(math.max(0, fullScreen.length - 1024));
     final messages = verified?.transcript.messages.take(3).toList().reversed;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1257,40 +1337,61 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
               ],
             ),
           ),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${binding.windowId} · ${binding.paneId}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
-              ),
-              if (widget.childrenCount > 0)
-                InkWell(
+          Text(
+            [
+              if (binding.task.sessionType case final type?
+                  when type.isNotEmpty)
+                type,
+              binding.windowName ?? binding.windowId,
+              binding.paneId,
+            ].join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
+          if (verified?.transcript.messages.firstOrNull?.timestamp?.toLocal()
+              case final time?)
+            Text(
+              '${MaterialLocalizations.of(context).formatShortDate(time)}  ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(time))}',
+              style: Theme.of(context).textTheme.labelSmall,
+            ),
+          if (widget.childrenCount > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 6),
+              child: Material(
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(4),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(4),
                   onTap: widget.onToggle,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 5,
+                      horizontal: 7,
+                      vertical: 4,
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        const Icon(Icons.account_tree_outlined, size: 13),
+                        const SizedBox(width: 3),
+                        Text(
+                          context.tr('하위 세션 {count}개', {
+                            'count': widget.childrenCount,
+                          }),
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
                         Icon(
                           widget.collapsed
                               ? Icons.chevron_right
                               : Icons.expand_more,
                           size: 14,
                         ),
-                        Text('${widget.childrenCount}'),
                       ],
                     ),
                   ),
                 ),
-            ],
-          ),
+              ),
+            ),
         ],
       ),
     );

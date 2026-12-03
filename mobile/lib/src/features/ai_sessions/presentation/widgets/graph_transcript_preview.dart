@@ -28,13 +28,13 @@ class GraphMessagePreview extends StatelessWidget {
       style: theme.textTheme.bodySmall,
     );
     return Container(
-      margin: const EdgeInsets.only(bottom: 5),
+      margin: EdgeInsets.only(bottom: 5, left: message.role == 'user' ? 14 : 0),
       padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 7),
       decoration: BoxDecoration(
         color: tool
-            ? theme.scaffoldBackgroundColor
+            ? theme.colorScheme.surfaceContainerLow
             : message.role == 'user'
-            ? theme.colorScheme.primary.withValues(alpha: .12)
+            ? theme.colorScheme.primaryContainer
             : null,
         borderRadius: BorderRadius.circular(4),
         border: tool ? Border.all(color: theme.dividerColor) : null,
@@ -70,7 +70,7 @@ class GraphTerminalPreview extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(7),
       decoration: BoxDecoration(
-        color: theme.scaffoldBackgroundColor,
+        color: theme.colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(5),
         border: Border.all(color: theme.dividerColor),
       ),
@@ -84,7 +84,7 @@ class GraphTerminalPreview extends StatelessWidget {
               Text(context.tr('터미널 출력'), style: theme.textTheme.labelSmall),
             ],
           ),
-          const SizedBox(height: 6),
+          const Divider(height: 12),
           SelectableText(
             screen.isEmpty ? context.tr('출력을 확인할 수 없습니다.') : screen,
             maxLines: 5,

@@ -48,6 +48,74 @@ class GraphDesktop extends FakeDesktopClient {
 }
 
 void main() {
+  testWidgets('phone opens on the first pane and preserves a user pan', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = GraphDesktop();
+    final container = ProviderContainer(
+      overrides: [
+        desktopClientProvider.overrideWithValue(client),
+        connectionStoreProvider.overrideWithValue(
+          FakeConnectionStore(
+            initial: const SavedConnections(
+              connections: [_pc],
+              activeId: 'a:19746',
+            ),
+          ),
+        ),
+        sessionGraphProvider.overrideWith(
+          (_) => const SessionGraphSnapshot([
+            SessionPaneBinding(graphTask, '%21', '@7', 'codex'),
+          ]),
+        ),
+      ],
+    );
+    try {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: AgentSessionGraph(
+                tasks: const [graphTask],
+                onOpenPane: (_, _, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      for (var frame = 0; frame < 6; frame++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      final viewport = tester.getRect(find.byType(InteractiveViewer));
+      final card = tester.getRect(
+        find.byKey(const ValueKey(('pane', 'task', '%21', 'codex'))),
+      );
+      expect(card.left - viewport.left, closeTo(12, .01));
+      expect(card.top - viewport.top, closeTo(40.5, .01));
+      expect(card.width, 244);
+      expect(card.height, 420);
+      final camera = tester
+          .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+          .transformationController!;
+      camera.value = Matrix4.translationValues(-150, -100, 0);
+      await tester.pump();
+      container.invalidate(sessionGraphProvider);
+      await tester.pump();
+      await tester.pump();
+      expect(camera.value.getTranslation().x, -150);
+      expect(camera.value.getTranslation().y, -100);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+      client.close();
+      await tester.pump();
+    }
+  });
   testWidgets(
     'registered task scope, waiting preview, collapse and exact fresh launch',
     (tester) async {

@@ -6,8 +6,8 @@ import '../../../../common/l10n/app_localizations.dart';
 import '../../application/board_sort_controller.dart';
 import '../../domain/board_view_options.dart';
 
-class BoardSortSheet extends ConsumerWidget {
-  const BoardSortSheet({super.key});
+class BoardSortDialog extends ConsumerWidget {
+  const BoardSortDialog({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final preference = ref.watch(boardSortProvider);
@@ -21,7 +21,15 @@ class BoardSortSheet extends ConsumerWidget {
         child: Text(context.tr('정렬 설정을 불러오지 못했습니다.')),
       ),
       data: (keys) => OrderedSortEditor<BoardSortField>(
-        title: context.tr('보드 정렬'),
+        title: context.tr('작업 정렬'),
+        defaultHint: context.tr('기본 순서는 최근 수정순입니다.'),
+        directionLabel: (field, desc) => context.tr(switch (field) {
+          BoardSortField.priority => desc ? '낮은 순' : '높은 순',
+          BoardSortField.createdAt ||
+          BoardSortField.updatedAt => desc ? '최신순' : '오래된 순',
+          BoardSortField.title ||
+          BoardSortField.project => desc ? '역순' : '가나다순',
+        }),
         fields: BoardSortField.values,
         initial: [
           for (final key in keys)

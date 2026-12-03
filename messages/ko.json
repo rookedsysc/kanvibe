@@ -133,6 +133,7 @@
       "done": "완료"
     },
     "statusFilterLabel": "작업 상태",
+    "allStatusesLabel": "모든 상태",
     "allTasksLabel": "전체 작업",
     "shell": {
       "kanban": "칸반",
@@ -162,6 +163,12 @@
       }
     },
     "sort": {
+      "title": "작업 정렬",
+      "defaultHint": "기본 순서는 최근 수정순입니다.",
+      "ruleHint": "위에서부터 적용하며, 값이 같으면 다음 기준으로 정렬합니다.",
+      "add": "＋ 기준 추가",
+      "reset": "기본 순서로",
+      "moveDown": "기준을 아래로 이동",
       "moveUp": "기준을 위로 이동",
       "label": "정렬",
       "hint": "기준을 고른 순서대로 정렬해요. 여러 개를 겹칠 수 있어요.",
@@ -452,6 +459,7 @@
   },
   "workspace": {
     "taskListLabel": "작업 목록",
+    "searchLabel": "작업 검색",
     "searchPlaceholder": "제목, 브랜치, 프로젝트 검색",
     "statusFilterLabel": "상태 필터",
     "noMatchingTasks": "조건에 맞는 작업이 없습니다",
