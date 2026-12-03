@@ -158,7 +158,7 @@ impl ShortcutSettingsView {
         cx.notify();
     }
 
-    /// 이 창에서 재배정할 수 있는 키만 녹화한다. 고정 메뉴 키는 앱에 남긴다
+    /// 녹화 창에서 입력을 먼저 받아 고정 메뉴 키의 충돌도 표시한다.
     fn start_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let window_id = window.window_handle().window_id();
         begin_shortcut_capture(window_id, cx);
@@ -177,7 +177,10 @@ impl ShortcutSettingsView {
                         this.model.notice = Some(ShortcutNotice::Reserved);
                         this.model.draft = None;
                         cx.notify();
-                    } else if event.keystroke.key == "enter" && this.model.draft.is_some() {
+                    } else if event.keystroke.key == "enter"
+                        && event.keystroke.modifiers == gpui_kit::Modifiers::default()
+                        && this.model.draft.is_some()
+                    {
                         this.apply_recording(window, cx);
                     } else {
                         this.handle_recording_keystroke(event, cx);
@@ -364,36 +367,86 @@ impl ShortcutSettingsView {
             .as_ref()
             .map(|input| input.read(cx).value().trim().to_lowercase())
             .unwrap_or_default();
-        [
-            ("kanbanKeys", "← ↑ ↓ → · Enter"),
-            ("listKeys", "↑ ↓ · Enter"),
+        type FixedGroup = (&'static str, &'static [(&'static str, &'static str)]);
+        let groups: &[FixedGroup] = &[
+            (
+                "kanbanKeys",
+                &[
+                    ("cardVertical", "↑ / ↓"),
+                    ("cardHorizontal", "← / →"),
+                    ("cardOpen", "Enter"),
+                    ("cardWindow", "Shift+Enter"),
+                    ("cardMenu", "Shift+F10"),
+                    ("vimMove", "H / J / K / L"),
+                    ("vimCreate", "N"),
+                    ("vimPalette", ":"),
+                    ("vimFind", "/"),
+                    ("vimDelete", "D D"),
+                ],
+            ),
+            (
+                "listKeys",
+                &[
+                    ("listVertical", "↑ / ↓"),
+                    ("listOpen", "Enter"),
+                    ("listSelect", "Space"),
+                ],
+            ),
             (
                 "graphKeys",
-                "← ↑ ↓ → · Home / End · Space · Enter · + / − · 0",
+                &[
+                    ("graphVertical", "↑ / ↓"),
+                    ("graphHorizontal", "← / →"),
+                    ("graphBounds", "Home / End"),
+                    ("graphToggle", "Space"),
+                    ("graphOpen", "Enter"),
+                    ("graphZoom", "+ / −"),
+                    ("graphFit", "0"),
+                ],
             ),
-        ]
-        .into_iter()
-        .filter_map(|(key, chords)| {
-            let label = settings.translate(&format!("shortcuts.{key}"));
-            if !label.to_lowercase().contains(&query) && !chords.to_lowercase().contains(&query) {
-                return None;
-            }
-            Some(
-                div()
-                    .border_t_1()
-                    .border_color(theme.border.subtle)
-                    .px(spacing(4.))
-                    .py(spacing(2.))
-                    .child(visible_text(label).text_scale(text_scale::SM))
-                    .child(
-                        visible_text(chords)
-                            .text_scale(text_scale::XS)
-                            .text_color(theme.text.muted),
-                    )
-                    .into_any_element(),
-            )
-        })
-        .collect()
+        ];
+        groups
+            .iter()
+            .filter_map(|(group, commands)| {
+                let context = settings.translate(&format!("shortcuts.{group}"));
+                let matches_context = context.to_lowercase().contains(&query);
+                let rows = commands
+                    .iter()
+                    .filter_map(|(action, chord)| {
+                        let label = settings.translate(&format!("shortcuts.fixed.{action}"));
+                        (matches_context
+                            || label.to_lowercase().contains(&query)
+                            || chord.to_lowercase().contains(&query))
+                        .then(|| {
+                            div()
+                                .min_h(px(45.))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(8.))
+                                .px(px(2.))
+                                .border_b_1()
+                                .border_color(theme.border.subtle)
+                                .child(visible_text(label).text_scale(text_scale::SM))
+                                .child(render_shortcut_code(theme, chord.to_string()))
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                (!rows.is_empty()).then(|| {
+                    div()
+                        .mb(px(22.))
+                        .child(
+                            visible_text(context)
+                                .py(px(8.))
+                                .border_b_1()
+                                .border_color(theme.border.strong)
+                                .text_scale(text_scale::SM),
+                        )
+                        .children(rows)
+                        .into_any_element()
+                })
+            })
+            .collect()
     }
 
     fn render_dialog(

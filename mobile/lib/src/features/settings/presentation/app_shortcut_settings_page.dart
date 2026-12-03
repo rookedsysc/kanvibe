@@ -5,6 +5,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../common/l10n/app_localizations.dart';
 import '../application/app_shortcuts.dart';
 
+const _focusedKeys = <(String, String, String)>[
+  ('칸반', '열 안의 이전·다음 카드', '↑ / ↓'),
+  ('칸반', '이전·다음 열의 카드', '← / →'),
+  ('에이전트 세션', '이전·다음 형제 노드', '↑ / ↓'),
+  ('에이전트 세션', '부모·첫 자식 노드', '← / →'),
+  ('에이전트 세션', '첫·마지막 표시 노드', 'Home / End'),
+  ('에이전트 세션', '하위 노드 접기 또는 펼치기', 'Space'),
+  ('에이전트 세션', '세션 pane 열기 또는 노드 펼치기', 'Enter'),
+  ('에이전트 세션', '그래프 확대·축소', '+ / −'),
+  ('에이전트 세션', '그래프를 캔버스에 맞추기', '0'),
+];
+
 class AppShortcutSettingsPage extends ConsumerStatefulWidget {
   const AppShortcutSettingsPage({super.key, this.terminalProfilesBuilder});
   final WidgetBuilder? terminalProfilesBuilder;
@@ -166,6 +178,20 @@ class _AppShortcutSettingsPageState
                         ),
                       ],
                     ),
+                  ),
+              for (final (scope, label, chord) in _focusedKeys)
+                if ([
+                  context.tr(scope),
+                  context.tr(label),
+                  chord,
+                ].any((value) => value.toLowerCase().contains(query)))
+                  ListTile(
+                    minTileHeight: 45,
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(context.tr(label)),
+                    subtitle: Text(context.tr(scope)),
+                    trailing: Text(chord),
                   ),
             ],
           ),
