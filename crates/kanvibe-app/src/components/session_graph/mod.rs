@@ -479,17 +479,17 @@ impl SessionGraph {
                     })),
             );
         }
-        if let Some(binding) = &node.pane {
-            if let Some(preview) = self.preview(node, binding, cx) {
-                card = card.child(
-                    div()
-                        .id(("graph-pane-preview", index))
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .child(preview),
-                );
-            }
+        if let Some(binding) = &node.pane
+            && let Some(preview) = self.preview(node, binding, cx)
+        {
+            card = card.child(
+                div()
+                    .id(("graph-pane-preview", index))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(preview),
+            );
         }
         card.into_any_element()
     }
