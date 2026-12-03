@@ -45,6 +45,7 @@ use std::time::Duration;
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
     IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, Task, Window, div,
+    prelude::FluentBuilder, px,
 };
 use kanvibe_domain::i18n::Translator;
 use kanvibe_domain::task::SessionType;
@@ -855,7 +856,14 @@ impl TaskDetailView {
         );
         self.sync_usage_panel(visible_panel == Some(DetailPanel::Usage), window, cx);
         self.sync_hooks_card(visible_panel == Some(DetailPanel::Status), cx);
-        self.sync_diff_polling(visible_panel == Some(DetailPanel::Overview), window, cx);
+        self.sync_diff_polling(
+            matches!(
+                visible_panel,
+                Some(DetailPanel::Overview | DetailPanel::PullRequest)
+            ),
+            window,
+            cx,
+        );
         let viewport = window.viewport_size();
         let content = match visible_panel {
             Some(panel) => self.render_panel(theme, panel, &snapshot, viewport, cx),
@@ -876,6 +884,10 @@ impl TaskDetailView {
                     .min_w_0()
                     .flex()
                     .flex_col()
+                    .when(
+                        visible_panel.is_none() && self.layout.main_view == MainView::Terminal,
+                        |body| body.px(px(4.0)).pt(px(4.0)).pb(px(3.0)),
+                    )
                     .child(content),
             )
             .children(self.render_refresh_failure_banner(theme, window.viewport_size().width, cx))
@@ -943,6 +955,14 @@ impl TaskDetailView {
             .child(self.notification_center.clone());
         let entity = cx.entity().downgrade();
         div()
+            .relative()
+            .child(crate::qa::targets::qa_target_layer(
+                crate::qa::targets::QaTargetDescription {
+                    role: "region",
+                    name: self.translator.translate("terminal").into(),
+                    text: String::new().into(),
+                },
+            ))
             .flex_1()
             .flex()
             .flex_col()

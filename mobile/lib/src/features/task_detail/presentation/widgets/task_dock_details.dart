@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../common/l10n/app_localizations.dart';
 import '../../../../common/providers.dart';
 import '../../data/task_details_api.dart';
+import '../../../board/domain/board_task.dart';
+import '../../../diff/application/diff_controller.dart';
 
 final _api = Provider.autoDispose<TaskDetailsApi?>((ref) {
   final connection = ref
@@ -98,11 +100,13 @@ class _MemoFormState extends State<_MemoForm> {
       TextField(
         controller: _text,
         enabled: !_saving,
-        minLines: 2,
-        maxLines: 5,
+        minLines: 5,
+        maxLines: 10,
         maxLength: 16000,
         decoration: InputDecoration(
           labelText: context.tr('메모'),
+          alignLabelWithHint: true,
+          counterText: '',
           errorText: _failed ? context.tr('저장하지 못했어요. 다시 시도해 주세요.') : null,
         ),
       ),
@@ -139,4 +143,67 @@ class TaskHookStatuses extends ConsumerWidget {
           ],
         ),
       );
+}
+
+class TaskPullRequestPanel extends ConsumerWidget {
+  const TaskPullRequestPanel({
+    required this.task,
+    required this.openPullRequest,
+    required this.showChanges,
+    super.key,
+  });
+  final BoardTask task;
+  final VoidCallback openPullRequest;
+  final VoidCallback showChanges;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final files = ref.watch(diffFilesProvider(task.id)).value;
+    final head = task.branchName;
+    final base = task.baseBranch;
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      children: [
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  context.tr('풀 리퀘스트'),
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+                const SizedBox(height: 8),
+                Text(task.title, style: Theme.of(context).textTheme.titleLarge),
+                if (head != null) Text(base == null ? head : '$head → $base'),
+                if (files != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      context.tr('작업 변경 파일 {count}개', {'count': files.length}),
+                    ),
+                  ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: showChanges,
+                      icon: const Icon(Icons.difference_outlined, size: 16),
+                      label: Text(context.tr('변경 사항')),
+                    ),
+                    TextButton.icon(
+                      onPressed: openPullRequest,
+                      icon: const Icon(Icons.open_in_new, size: 16),
+                      label: Text(context.tr('PR 열기')),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

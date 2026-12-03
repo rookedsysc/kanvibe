@@ -912,10 +912,22 @@ impl BoardView {
             )
             .children((!subtitle.is_empty()).then(|| {
                 div()
-                    .truncate()
-                    .text_color(theme.text.muted)
-                    .text_scale(text_scale::XS)
-                    .child(subtitle)
+                    .relative()
+                    .flex()
+                    .min_w_0()
+                    .items_center()
+                    .gap(px(4.))
+                    .children(project.map(|display| super::task_card::project_marker(display, 12.)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(theme.text.muted)
+                            .text_scale(text_scale::XS)
+                            .child(subtitle),
+                    )
+                    .children(project.map(|display| qa_text_layer("text", &display.name)))
             }));
         if selected {
             row.bg(theme.brand.subtle)

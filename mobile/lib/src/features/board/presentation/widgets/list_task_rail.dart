@@ -4,7 +4,6 @@ import '../../../../common/l10n/app_localizations.dart';
 import '../../data/board_snapshot.dart';
 import '../../domain/board_task.dart';
 import '../../domain/task_status.dart';
-import 'board_sort_sheet.dart';
 import 'board_status_filter.dart';
 import 'done_pagination_control.dart';
 
@@ -18,6 +17,7 @@ class ListTaskRail extends StatelessWidget {
     required this.selectedFocus,
     required this.onSelect,
     required this.onSearch,
+    required this.sortButton,
   });
 
   final BoardSnapshot snapshot;
@@ -27,6 +27,7 @@ class ListTaskRail extends StatelessWidget {
   final FocusNode selectedFocus;
   final ValueChanged<BoardTask> onSelect;
   final VoidCallback onSearch;
+  final Widget sortButton;
 
   static bool matches(BoardTask task, String query) {
     final term = query.trim().toLowerCase();
@@ -49,47 +50,44 @@ class ListTaskRail extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-          child: Text(context.tr('작업 검색'), style: style.labelMedium),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 6, 14, 3),
-          child: TextField(
-            key: const ValueKey('list-task-query'),
-            controller: query,
-            onChanged: (_) => onSearch(),
-            decoration: InputDecoration(
-              isDense: true,
-              prefixIcon: const Icon(Icons.search, size: 17),
-              hintText: context.tr('작업, 브랜치, 프로젝트 검색'),
-              suffixIcon: query.text.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: context.tr('검색 지우기'),
-                      icon: const Icon(Icons.close, size: 16),
-                      onPressed: () {
-                        query.clear();
-                        onSearch();
-                      },
-                    ),
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const BoardStatusFilter(compact: true),
-              const Spacer(),
-              IconButton(
-                tooltip: context.tr('보드 정렬'),
-                icon: const Icon(Icons.sort, size: 18),
-                onPressed: () => showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  useSafeArea: true,
-                  builder: (_) => const BoardSortSheet(),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 18),
+                child: Text(context.tr('작업 검색'), style: style.labelSmall),
+              ),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 40,
+                child: TextField(
+                  key: const ValueKey('list-task-query'),
+                  controller: query,
+                  onChanged: (_) => onSearch(),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: context.tr('이름, 브랜치 또는 프로젝트'),
+                    suffixIcon: query.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: context.tr('검색 지우기'),
+                            icon: const Icon(Icons.close, size: 16),
+                            onPressed: () {
+                              query.clear();
+                              onSearch();
+                            },
+                          ),
+                  ),
                 ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  const BoardStatusFilter(compact: true),
+                  const Spacer(),
+                  sortButton,
+                ],
               ),
             ],
           ),

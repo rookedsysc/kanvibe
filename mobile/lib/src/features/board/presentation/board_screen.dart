@@ -206,7 +206,12 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         visible.firstOrNull;
   }
 
-  Widget _workspace(BoardSnapshot snapshot, String connectionId, bool wide) {
+  Widget _workspace(
+    BoardSnapshot snapshot,
+    String connectionId,
+    bool wide,
+    Widget sortButton,
+  ) {
     final selected = _listSelection(snapshot);
     if (wide && selected?.id != _selectedTaskId) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -221,6 +226,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
       selectedId: selected?.id,
       selectedFocus: _listRowFocus,
       onSelect: _openTask,
+      sortButton: sortButton,
       onSearch: () => setState(() {}),
     );
     if (!wide) return rail;
@@ -624,6 +630,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                                   snapshot,
                                   connection?.id ?? '',
                                   isTabletLayout(constraints),
+                                  sortButton(true),
                                 )
                               : _KanbanBoard(
                                   snapshot: snapshot,

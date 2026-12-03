@@ -516,6 +516,8 @@
     "configure": "설정"
   },
   "taskDetail": {
+    "taskProperties": "작업 속성",
+    "recentActivity": "최근 활동",
     "paneRouteUnavailable": "요청한 터미널 창 또는 pane을 찾지 못했습니다.",
     "findPullRequest": "PR 찾기",
     "memo": "메모",

@@ -140,7 +140,9 @@ impl TaskDetailView {
     ) -> AnyElement {
         let description =
             self.render_task_text(theme, snapshot.task.description.as_deref(), false, cx);
-        div()
+        let story = div()
+            .flex_1()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap(spacing(3.0))
@@ -182,7 +184,38 @@ impl TaskDetailView {
             )
             .child(self.translator.translate("memo"))
             .child(self.render_task_text(theme, Some(&snapshot.memo), true, cx))
-            .child(self.render_info_card(theme, snapshot, viewport, cx))
+            .child(
+                div()
+                    .mt(px(12.))
+                    .text_scale(text_scale::SM)
+                    .css_weight(600)
+                    .child(self.translator.translate("recentActivity")),
+            )
+            .child(
+                visible_text(
+                    format!(
+                        "{} · {}",
+                        self.translator.translate("createdAt"),
+                        format_date(&snapshot.task.created_at)
+                    ),
+                    text_scale::XS,
+                )
+                .text_color(theme.text.secondary),
+            );
+        let wide = f32::from(viewport.width) >= 900.;
+        let mut layout = div().flex().gap(px(24.)).items_start();
+        if !wide {
+            layout = layout.flex_col();
+        }
+        let mut properties = div().flex_none();
+        properties = if wide {
+            properties.w(relative(0.39))
+        } else {
+            properties.w_full()
+        };
+        layout
+            .child(story)
+            .child(properties.child(self.render_info_card(theme, snapshot, viewport, cx)))
             .children(self.render_branch_tasks_modal(theme, viewport, cx))
             .into_any_element()
     }
@@ -277,13 +310,10 @@ impl TaskDetailView {
         card(theme)
             .p(spacing(5.0))
             .child(
-                visible_text(
-                    self.translator.translate("info").to_uppercase(),
-                    text_scale::XS,
-                )
-                .mb(spacing(4.0))
-                .css_weight(600)
-                .text_color(theme.text.muted),
+                visible_text(self.translator.translate("taskProperties"), text_scale::XS)
+                    .mb(spacing(4.0))
+                    .css_weight(600)
+                    .text_color(theme.text.muted),
             )
             .child(rows)
             .into_any_element()
@@ -437,7 +467,11 @@ impl TaskDetailView {
     }
 
     /// `TaskDiffSummary`: 접어 둔 집계와 diff 화면 링크, 추가·삭제 비율 막대, 펼치면 파일 목록
-    fn render_diff_summary(&self, theme: &ThemeTokens, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_diff_summary(
+        &self,
+        theme: &ThemeTokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let summary = &self.editors.diff_summary;
         let stats = summarize_diff_files(&summary.files);
         let has_changes = stats.file_count > 0;

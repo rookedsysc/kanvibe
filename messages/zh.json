@@ -515,6 +515,8 @@
     "configure": "设置"
   },
   "taskDetail": {
+    "taskProperties": "任务属性",
+    "recentActivity": "近期活动",
     "paneRouteUnavailable": "无法找到请求的终端窗口或窗格。",
     "findPullRequest": "查找拉取请求",
     "memo": "备注",

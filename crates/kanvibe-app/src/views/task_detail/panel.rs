@@ -71,17 +71,52 @@ impl TaskDetailView {
                     .children(self.changes_view.clone())
                     .into_any_element();
             }
-            DetailPanel::PullRequest => div()
-                .id("task-pr-detail")
-                .cursor_pointer()
-                .child(snapshot.task.pr_url.clone().unwrap_or_default())
-                .child(qa_target_layer(QaTargetDescription {
-                    role: "link",
-                    name: snapshot.task.pr_url.clone().unwrap_or_default().into(),
-                    text: String::new().into(),
-                }))
-                .on_click(cx.listener(|view, _, window, cx| view.open_pull_request(window, cx)))
-                .into_any_element(),
+            DetailPanel::PullRequest => {
+                let task = &snapshot.task;
+                let branches = task
+                    .branch_name
+                    .as_ref()
+                    .map(|head| match &task.base_branch {
+                        Some(base) => format!("{head} → {base}"),
+                        None => head.clone(),
+                    });
+                let url = task.pr_url.clone().unwrap_or_default();
+                div()
+                    .max_w(gpui_kit::px(920.))
+                    .p(spacing(4.))
+                    .rounded(radius::MD)
+                    .border_1()
+                    .border_color(theme.border.default)
+                    .bg(theme.background.surface)
+                    .flex()
+                    .flex_col()
+                    .gap(spacing(3.))
+                    .child(
+                        div()
+                            .text_scale(text_scale::LG)
+                            .css_weight(600)
+                            .child(task.title.clone()),
+                    )
+                    .children(branches.map(|value| div().text_color(theme.text.muted).child(value)))
+                    .child(self.render_diff_summary(theme, cx))
+                    .child(
+                        div()
+                            .relative()
+                            .id("task-pr-detail")
+                            .cursor_pointer()
+                            .text_color(theme.text.brand)
+                            .child(url.clone())
+                            .child(qa_target_layer(QaTargetDescription {
+                                role: "link",
+                                name: url.into(),
+                                text: String::new().into(),
+                            }))
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.open_pull_request(window, cx)
+                            })),
+                    )
+                    .into_any_element()
+            }
             DetailPanel::Overview => self.render_overview(theme, snapshot, viewport, cx),
             DetailPanel::Status => self.render_status_panel(theme, snapshot, cx),
             DetailPanel::LiveSessions => self.render_live_sessions_body(theme, cx),
@@ -95,8 +130,16 @@ impl TaskDetailView {
             .size_full()
             .overflow_y_scroll()
             .bg(theme.background.page)
-            .p(spacing(3.0))
-            .child(self.render_panel_header(theme, title, cx))
+            .px(if f32::from(viewport.width) >= 900. {
+                gpui_kit::px(30.)
+            } else {
+                gpui_kit::px(12.)
+            })
+            .py(gpui_kit::px(18.))
+            .children(
+                (panel != DetailPanel::Overview)
+                    .then(|| self.render_panel_header(theme, title, cx)),
+            )
             .child(body)
             .into_any_element()
     }
