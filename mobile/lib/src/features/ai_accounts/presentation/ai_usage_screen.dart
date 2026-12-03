@@ -14,6 +14,7 @@ class AiUsageScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final usage = ref.watch(aiUsageProvider);
+    final identities = ref.watch(aiAccountsProvider).value;
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -46,42 +47,63 @@ class AiUsageScreen extends ConsumerWidget {
                 error: error,
                 onRetry: () => ref.invalidate(aiUsageProvider),
               ),
-              data: (snapshot) => RefreshIndicator(
-                onRefresh: () async {
-                  await AsyncValue.guard(
-                    () => ref.refresh(aiUsageProvider.future),
-                  );
-                },
-                child: ListView(
-                  padding: const EdgeInsets.all(AppSizes.p16),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  children: [
-                    if (snapshot.fetchedAt != null)
-                      Text(
-                        context.tr('조회 {time}', {
-                          'time': snapshot.fetchedAt!
-                              .toLocal()
-                              .toString()
-                              .split('.')
-                              .first,
-                        }),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    if (!snapshot.accounts.any(
-                      (a) => provider == null || a.provider == provider,
-                    ))
-                      Padding(
-                        padding: EdgeInsets.all(AppSizes.p24),
-                        child: Text(
-                          context.tr('사용량을 조회할 계정이 없습니다. AI 계정에서 로그인해 주세요.'),
+              data: (snapshot) {
+                final visible = snapshot.accounts
+                    .where((sample) {
+                      if (provider != null && sample.provider != provider)
+                        return false;
+                      if (identities == null) return true;
+                      final sameProvider = identities.where(
+                        (account) => account.provider.name == sample.provider,
+                      );
+                      final matching = sameProvider.where(
+                        (account) =>
+                            account.usageAccountIds.contains(sample.accountId),
+                      );
+                      if (matching.isNotEmpty)
+                        return matching.any((account) => account.isLoggedIn);
+                      // Older desktops send quota samples without join IDs.
+                      return sameProvider.any(
+                        (account) =>
+                            account.isLoggedIn &&
+                            account.usageAccountIds.isEmpty,
+                      );
+                    })
+                    .toList(growable: false);
+                return RefreshIndicator(
+                  onRefresh: () async {
+                    await AsyncValue.guard(
+                      () => ref.refresh(aiUsageProvider.future),
+                    );
+                  },
+                  child: ListView(
+                    padding: const EdgeInsets.all(AppSizes.p16),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      if (snapshot.fetchedAt != null)
+                        Text(
+                          context.tr('조회 {time}', {
+                            'time': snapshot.fetchedAt!
+                                .toLocal()
+                                .toString()
+                                .split('.')
+                                .first,
+                          }),
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
-                      ),
-                    for (final account in snapshot.accounts)
-                      if (provider == null || provider == account.provider)
+                      if (visible.isEmpty)
+                        Padding(
+                          padding: EdgeInsets.all(AppSizes.p24),
+                          child: Text(
+                            context.tr('사용량을 조회할 계정이 없습니다. AI 계정에서 로그인해 주세요.'),
+                          ),
+                        ),
+                      for (final account in visible)
                         UsageAccountCard(account: account),
-                  ],
-                ),
-              ),
+                    ],
+                  ),
+                );
+              },
             ),
           ),
         ),

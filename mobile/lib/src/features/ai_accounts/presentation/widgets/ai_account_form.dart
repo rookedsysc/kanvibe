@@ -8,7 +8,11 @@ import '../../domain/ai_account.dart';
 import 'ai_request_failure.dart';
 
 class AiAccountForm extends ConsumerStatefulWidget {
-  const AiAccountForm({super.key});
+  const AiAccountForm({
+    this.initialProvider = AiAccountProvider.claude,
+    super.key,
+  });
+  final AiAccountProvider initialProvider;
   @override
   ConsumerState<AiAccountForm> createState() => _AiAccountFormState();
 }
@@ -16,7 +20,7 @@ class AiAccountForm extends ConsumerStatefulWidget {
 class _AiAccountFormState extends ConsumerState<AiAccountForm> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
-  AiAccountProvider _provider = AiAccountProvider.claude;
+  late AiAccountProvider _provider = widget.initialProvider;
   @override
   void dispose() {
     _name.dispose();

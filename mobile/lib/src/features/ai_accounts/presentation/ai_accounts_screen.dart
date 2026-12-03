@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'package:flutter_svg/flutter_svg.dart';
+
+import '../../board/presentation/widgets/board_navigation.dart';
 import 'widgets/usage_account_card.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,10 +39,14 @@ class AiAccountsScreen extends ConsumerWidget {
         });
   }
 
-  Future<void> _add(BuildContext context, WidgetRef ref) async {
+  Future<void> _add(
+    BuildContext context,
+    WidgetRef ref, [
+    AiAccountProvider provider = AiAccountProvider.claude,
+  ]) async {
     final account = await showDialog<AiAccount>(
       context: context,
-      builder: (_) => const AiAccountForm(),
+      builder: (_) => AiAccountForm(initialProvider: provider),
     );
     if (context.mounted && account != null) _openLogin(context, ref, account);
   }
@@ -95,12 +102,16 @@ class AiAccountsScreen extends ConsumerWidget {
         .value
         ?.activeConnection;
     return Scaffold(
+      bottomNavigationBar: const BoardNavigation(),
       appBar: AppBar(
         title: Text(context.tr('AI 계정')),
         actions: [
           IconButton(
             tooltip: context.tr('새로고침'),
-            onPressed: () => ref.invalidate(aiAccountsProvider),
+            onPressed: () {
+              ref.invalidate(aiAccountsProvider);
+              ref.invalidate(aiUsageProvider);
+            },
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -127,6 +138,7 @@ class AiAccountsScreen extends ConsumerWidget {
               ),
               data: (values) => RefreshIndicator(
                 onRefresh: () async {
+                  ref.invalidate(aiUsageProvider);
                   await AsyncValue.guard(
                     () => ref.refresh(aiAccountsProvider.future),
                   );
@@ -167,102 +179,139 @@ class AiAccountsScreen extends ConsumerWidget {
                           context.tr('등록된 AI 계정이 없습니다. 계정을 추가해 주세요.'),
                         ),
                       ),
-                    for (final account in values)
-                      Card(
-                        margin: const EdgeInsets.only(top: AppSizes.p12),
-                        child: Padding(
-                          padding: const EdgeInsets.all(AppSizes.p16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                account.label,
+                    for (final provider in [
+                      AiAccountProvider.codex,
+                      AiAccountProvider.claude,
+                      AiAccountProvider.gemini,
+                    ]) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 14),
+                        child: Row(
+                          children: [
+                            SvgPicture.asset(
+                              'assets/providers/${provider.name}-color.svg',
+                              width: 22,
+                              height: 22,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                provider.label,
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
-                              Text(
-                                '${account.provider.label} · ${account.accountName ?? context.tr('기본 계정')}',
-                              ),
-                              const SizedBox(height: AppSizes.p8),
-                              Wrap(
-                                spacing: AppSizes.p8,
-                                children: [
-                                  Chip(
-                                    avatar: Icon(
-                                      account.isLoggedIn
-                                          ? Icons.check_circle_outline
-                                          : Icons.login,
-                                      size: AppSizes.p16,
-                                    ),
-                                    label: Text(
-                                      account.isLoggedIn
-                                          ? context.tr('로그인됨')
-                                          : context.tr('로그인 필요'),
-                                    ),
-                                  ),
-                                  if (account.planName != null)
-                                    Chip(label: Text(account.planName!)),
-                                ],
-                              ),
-                              if (account.isLoggedIn)
-                                if (samples
-                                        ?.where(
-                                          (sample) =>
-                                              sample.provider ==
-                                                  account.provider.name &&
-                                              account.usageAccountIds.contains(
-                                                sample.accountId,
-                                              ),
-                                        )
-                                        .firstOrNull
-                                    case final sample?)
-                                  UsageAccountCard(
-                                    account: sample,
-                                    inline: true,
-                                  )
-                                else
-                                  Text(context.tr('계정 사용량 미제공')),
-                              Wrap(
-                                spacing: AppSizes.p12,
-                                children: [
-                                  Semantics(
-                                    identifier: 'ai-account-login',
-                                    child: TextButton.icon(
-                                      onPressed: action.isLoading
-                                          ? null
-                                          : () => _openLogin(
-                                              context,
-                                              ref,
-                                              account,
-                                            ),
-                                      icon: const Icon(Icons.terminal),
+                            ),
+                            TextButton.icon(
+                              icon: const Icon(Icons.add, size: 16),
+                              label: Text(context.tr('계정 연결')),
+                              onPressed: action.isLoading || connection == null
+                                  ? null
+                                  : () => _add(context, ref, provider),
+                            ),
+                          ],
+                        ),
+                      ),
+                      for (final account in values.where(
+                        (a) => a.provider == provider,
+                      ))
+                        Card(
+                          margin: const EdgeInsets.only(top: AppSizes.p12),
+                          child: Padding(
+                            padding: const EdgeInsets.all(AppSizes.p16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  account.label,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium,
+                                ),
+                                Text(
+                                  '${account.provider.label} · ${account.accountName ?? context.tr('기본 계정')}',
+                                ),
+                                const SizedBox(height: AppSizes.p8),
+                                Wrap(
+                                  spacing: AppSizes.p8,
+                                  children: [
+                                    Chip(
+                                      avatar: Icon(
+                                        account.isLoggedIn
+                                            ? Icons.check_circle_outline
+                                            : Icons.login,
+                                        size: AppSizes.p16,
+                                      ),
                                       label: Text(
                                         account.isLoggedIn
-                                            ? context.tr('다시 로그인')
-                                            : context.tr('로그인'),
+                                            ? context.tr('로그인됨')
+                                            : context.tr('로그인 필요'),
                                       ),
                                     ),
-                                  ),
-                                  if (account.isRemovable)
+                                    if (account.planName != null)
+                                      Chip(label: Text(account.planName!)),
+                                  ],
+                                ),
+                                if (account.isLoggedIn)
+                                  if (samples
+                                          ?.where(
+                                            (sample) =>
+                                                sample.provider ==
+                                                    account.provider.name &&
+                                                account.usageAccountIds
+                                                    .contains(sample.accountId),
+                                          )
+                                          .firstOrNull
+                                      case final sample?)
+                                    UsageAccountCard(
+                                      account: sample,
+                                      inline: true,
+                                    )
+                                  else
+                                    Text(context.tr('계정 사용량 미제공')),
+                                Wrap(
+                                  spacing: AppSizes.p12,
+                                  children: [
                                     Semantics(
-                                      identifier: 'ai-account-delete',
+                                      identifier: 'ai-account-login',
                                       child: TextButton.icon(
                                         onPressed: action.isLoading
                                             ? null
-                                            : () => _remove(
+                                            : () => _openLogin(
                                                 context,
                                                 ref,
                                                 account,
                                               ),
-                                        icon: const Icon(Icons.delete_outline),
-                                        label: Text(context.tr('계정 삭제')),
+                                        icon: const Icon(Icons.terminal),
+                                        label: Text(
+                                          account.isLoggedIn
+                                              ? context.tr('다시 로그인')
+                                              : context.tr('로그인'),
+                                        ),
                                       ),
                                     ),
-                                ],
-                              ),
-                            ],
+                                    if (account.isRemovable)
+                                      Semantics(
+                                        identifier: 'ai-account-delete',
+                                        child: TextButton.icon(
+                                          onPressed: action.isLoading
+                                              ? null
+                                              : () => _remove(
+                                                  context,
+                                                  ref,
+                                                  account,
+                                                ),
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                          ),
+                                          label: Text(context.tr('계정 삭제')),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
+                    ],
                   ],
                 ),
               ),
