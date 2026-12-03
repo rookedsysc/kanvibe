@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, AppContext, Context, Div, Entity, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Rgba, StatefulInteractiveElement, Styled, Window, div, img, px, rgb,
@@ -183,15 +184,6 @@ fn badge_label_layer(role: &'static str, name: &str, text: &str) -> impl IntoEle
         name: name.to_string().into(),
         text: text.to_string().into(),
     })
-}
-
-fn agent_colors(theme: &ThemeTokens, agent_type: &str) -> ColorPair {
-    match agent_type {
-        "claude" => theme.tag.claude,
-        "gemini" => theme.tag.gemini,
-        "codex" => theme.tag.codex,
-        _ => theme.tag.neutral,
-    }
 }
 
 fn priority_badge(
@@ -679,7 +671,9 @@ impl BoardView {
         }
         if let Some(agent_type) = &task.agent_type {
             badges.push(
-                badge(theme, agent_colors(theme, agent_type))
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme.text.secondary)
                     .relative()
                     .flex()
                     .items_center()
@@ -689,13 +683,16 @@ impl BoardView {
                             .map(|provider| super::live_sessions::provider_icon(provider, 14.)),
                     )
                     .child(agent_type.clone())
+                    .when(task.session_type.is_some(), |row| row.child("·"))
                     .child(badge_label_layer("status", "agent", agent_type))
                     .into_any_element(),
             );
         }
         if let Some(session_type) = task.session_type {
             badges.push(
-                badge(theme, theme.tag.session)
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme.text.secondary)
                     .relative()
                     .child(session_type.as_str())
                     .child(badge_label_layer(

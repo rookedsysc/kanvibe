@@ -4,7 +4,6 @@ import '../../ai_sessions/presentation/live_ai_sessions_screen.dart';
 import '../../ai_accounts/presentation/ai_accounts_screen.dart';
 import '../../ai_accounts/presentation/ai_usage_screen.dart';
 import '../../diff/presentation/widgets/task_diff_summary.dart';
-import '../../diff/presentation/diff_screen.dart';
 import '../../pane_layouts/presentation/pane_layouts_screen.dart';
 
 import 'dart:async';
@@ -815,7 +814,7 @@ class _KanbanBoardState extends State<_KanbanBoard> {
         .toDouble();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(13, 12, 13, 12),
+      padding: const EdgeInsets.fromLTRB(13, 2, 13, 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1140,12 +1139,7 @@ class _TaskCard extends ConsumerWidget {
             constraints: const BoxConstraints(
               minHeight: AppSizes.minTouchTarget,
             ),
-            padding: EdgeInsets.fromLTRB(
-              AppSizes.p12,
-              AppSizes.p12,
-              AppSizes.p12,
-              hasFooter ? AppSizes.p4 : AppSizes.p12,
-            ),
+            padding: const EdgeInsets.all(11),
             decoration: BoxDecoration(
               border: Border.all(
                 width: isFindMatch || isSelected ? 2 : 1,
@@ -1165,7 +1159,11 @@ class _TaskCard extends ConsumerWidget {
                         task.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodyMedium,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          height: 1.55,
+                        ),
                       ),
                     ),
                     if (unreadCount > 0) ...[
@@ -1189,12 +1187,13 @@ class _TaskCard extends ConsumerWidget {
                 ),
                 if (task.description?.isNotEmpty ?? false)
                   Padding(
-                    padding: const EdgeInsets.only(top: AppSizes.p4),
+                    padding: const EdgeInsets.only(top: AppSizes.p8),
                     child: Text(
                       task.description!,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(fontSize: 11, height: 1.55),
                     ),
                   ),
                 const SizedBox(height: AppSizes.p8),
@@ -1247,26 +1246,23 @@ class _TaskCard extends ConsumerWidget {
                   ),
                 if (task.branchName case final branch?
                     when branch.trim().isNotEmpty)
-                  Tooltip(
-                    message: context.tr('변경 검토'),
-                    child: InkWell(
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => DiffScreen(taskId: task.id),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.account_tree_outlined, size: 14),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              branch,
-                              style: Theme.of(context).textTheme.bodySmall,
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.account_tree_outlined, size: 13),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            branch,
+                            overflow: TextOverflow.ellipsis,
+                            style: monoStyle(
+                              fontSize: 11,
+                              color: context.colors.textSecondary,
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 const SizedBox(height: 4),
