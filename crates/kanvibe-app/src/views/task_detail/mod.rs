@@ -118,6 +118,7 @@ pub struct TaskDetailView {
     done_confirm: Option<status_move::DoneConfirmState>,
     done_confirm_focus: FocusHandle,
     live_sessions: live_sessions::LiveSessionsState,
+    session_sort: Entity<crate::components::session_sort_picker::SessionSortPicker>,
     _refresh_signal: Option<gpui_kit::Subscription>,
     /// 터미널 위 띠의 알림 센터(TS `NotificationCenterButton`)
     notification_center: Entity<NotificationCenterButton>,
@@ -205,6 +206,9 @@ impl TaskDetailView {
             done_confirm: None,
             done_confirm_focus: cx.focus_handle(),
             live_sessions: live_sessions::LiveSessionsState::default(),
+            session_sort: cx.new(|cx| {
+                crate::components::session_sort_picker::SessionSortPicker::new(locale, cx)
+            }),
             _refresh_signal: None,
             notification_center,
             _notification_panel_closed: notification_panel_closed,
@@ -227,6 +231,8 @@ impl TaskDetailView {
             pane_chat: None,
             _pane_chat_events: None,
         };
+        cx.observe(&view.session_sort, |_, _, cx| cx.notify())
+            .detach();
         view.subscribe_to_refresh_signal(cx);
         view.begin_load(cx);
         view

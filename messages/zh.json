@@ -1,5 +1,6 @@
 {
   "common": {
+    "apply": "应用",
     "cancel": "取消",
     "delete": "删除",
     "create": "创建",
@@ -107,7 +108,31 @@
     "notificationOpenFailed": "无法打开通知：{reason}",
     "notificationMarkReadFailed": "无法标为已读：{reason}"
   },
+  "sessionSort": {
+    "label": "会话排序",
+    "lastActivityAt": "最近活动",
+    "title": "任务名称",
+    "project": "项目",
+    "agent": "代理",
+    "status": "会话状态",
+    "ascending": "升序",
+    "descending": "降序",
+    "moveUp": "上移",
+    "remove": "移除",
+    "reset": "重置",
+    "saveFailure": "无法保存会话排序。"
+  },
   "board": {
+    "noProjectsSelected": "未选择项目",
+    "filterStatus": {
+      "todo": "待办",
+      "progress": "进行中",
+      "pending": "等待中",
+      "review": "审核中",
+      "done": "已完成"
+    },
+    "statusFilterLabel": "任务状态",
+    "allTasksLabel": "全部任务",
     "title": "",
     "newTask": "+ 新任务",
     "allProjects": "所有项目",
@@ -128,6 +153,7 @@
       }
     },
     "sort": {
+      "moveUp": "上移排序条件",
       "label": "排序",
       "hint": "按选择顺序依次排序，可以叠加多个条件。",
       "fieldListLabel": "排序条件",

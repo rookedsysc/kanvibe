@@ -67,9 +67,10 @@ pub fn matches_task_kind_filter(
 
 /// 선택한 메인 프로젝트와 그 worktree 프로젝트의 ID 집합. 선택이 없으면 `None`이라 전체를 보여 준다
 pub fn build_project_filter_set(
-    selected_project_ids: &[String],
+    selected_project_ids: Option<&[String]>,
     projects: &[Project],
 ) -> Option<HashSet<String>> {
+    let selected_project_ids = selected_project_ids?;
     let mut matching_ids = HashSet::new();
     for selected_id in selected_project_ids {
         let Some(main_project) = projects.iter().find(|project| &project.id == selected_id) else {
@@ -78,12 +79,14 @@ pub fn build_project_filter_set(
         matching_ids.insert(main_project.id.clone());
         let worktree_prefix = format!("{}__worktrees", main_project.repo_path);
         for project in projects {
-            if project.repo_path.starts_with(&worktree_prefix) {
+            if project.ssh_host == main_project.ssh_host
+                && project.repo_path.starts_with(&worktree_prefix)
+            {
                 matching_ids.insert(project.id.clone());
             }
         }
     }
-    (!matching_ids.is_empty()).then_some(matching_ids)
+    Some(matching_ids)
 }
 
 pub fn matches_project_filter(task: &KanbanTask, filter_set: Option<&HashSet<String>>) -> bool {
@@ -263,6 +266,7 @@ pub fn sort_tasks_for_board(
     sorted.sort_by(|left, right| {
         compare_by_sort_keys(left, right, &preference.keys, context)
             .then_with(|| timestamp_key(&right.updated_at).cmp(&timestamp_key(&left.updated_at)))
+            .then_with(|| left.id.cmp(&right.id))
     });
     sorted
 }
