@@ -783,6 +783,7 @@
     "closeTerminalTab": "{name} 탭 닫기",
     "renameTerminalTab": "탭 이름 변경",
     "liveSessions": {
+      "terminalOutput": "터미널 출력",
       "all": "전체",
       "unknown": "상태 미확인",
       "noPreview": "미리보기 없음",

@@ -463,6 +463,37 @@ impl Render for PanePreview {
             _ => labels.translate("liveSessions.unknown"),
         };
         let empty = labels.translate("liveSessions.noPreview");
+        let z = self.zoom;
+        let history = Translator::new(self.locale, "taskDetail");
+        let rows = self.tail.rows.values().map(|line| {
+            let (role, body) = line.split_once(" · ").unwrap_or(("", line));
+            let generic = matches!(
+                role,
+                "User" | "Assistant" | "System" | "Developer" | "Tool" | "Reasoning" | "Unknown"
+            );
+            let label = if generic {
+                history.translate(&format!("aiSessions.roles.{}", role.to_lowercase()))
+            } else {
+                role.to_string()
+            };
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2. * z))
+                .p(px(5. * z))
+                .bg(if role == "User" {
+                    theme.background.overlay
+                } else {
+                    theme.background.surface
+                })
+                .child(
+                    div()
+                        .text_size(px(10. * z))
+                        .text_color(theme.text.muted)
+                        .child(label),
+                )
+                .child(div().text_color(theme.text.primary).child(body.to_owned()))
+        });
         div()
             .flex()
             .flex_col()
@@ -470,12 +501,23 @@ impl Render for PanePreview {
             .w_full()
             .text_size(px(11. * self.zoom))
             .text_color(theme.text.secondary)
-            .child(status)
-            .children(self.tail.rows.values().cloned().map(|s| div().child(s)))
+            .gap(px(3. * z))
+            .child(div().text_color(theme.text.brand).child(status))
+            .children(rows)
             .child(
                 div()
                     .mt(px(4. * self.zoom))
                     .bg(theme.background.page)
+                    .rounded(px(4. * z))
+                    .p(px(6. * z))
+                    .border_1()
+                    .border_color(theme.border.subtle)
+                    .child(
+                        div()
+                            .text_size(px(10. * z))
+                            .text_color(theme.text.muted)
+                            .child(labels.translate("liveSessions.terminalOutput")),
+                    )
                     .child(if self.tail.screen.is_empty() {
                         empty
                     } else {

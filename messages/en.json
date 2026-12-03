@@ -783,6 +783,7 @@
     "closeTerminalTab": "Close {name} tab",
     "renameTerminalTab": "Rename tab",
     "liveSessions": {
+      "terminalOutput": "Terminal output",
       "all": "All",
       "unknown": "State unavailable",
       "noPreview": "Preview unavailable",
