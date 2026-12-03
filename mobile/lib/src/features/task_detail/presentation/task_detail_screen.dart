@@ -1,3 +1,5 @@
+import '../../board/presentation/widgets/board_navigation.dart';
+
 import 'dart:async';
 
 import '../../ai_sessions/presentation/session_graph.dart';
@@ -673,6 +675,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
         .toList();
     final active = tabs.contains(_tab) ? _tab : TaskDockTab.terminal;
     final content = Scaffold(
+      bottomNavigationBar: widget.embedded ? null : const BoardNavigation(),
       appBar: AppBar(
         automaticallyImplyLeading: !widget.embedded,
         titleSpacing: AppSizes.p8,
