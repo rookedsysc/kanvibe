@@ -509,8 +509,9 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                   onToggle: () => setState(() {
                                                     if (!_collapsed.remove(
                                                       node.id,
-                                                    ))
+                                                    )) {
                                                       _collapsed.add(node.id);
+                                                    }
                                                   }),
                                                   onOpen: widget.onOpenPane,
                                                   onActivity: (time) =>
