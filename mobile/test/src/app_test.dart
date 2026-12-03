@@ -36,7 +36,9 @@ Future<FakeConnectionStore> pumpApp(
 }
 
 Future<void> openConnections(WidgetTester tester) async {
-  tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+  await tester.tap(find.byKey(const ValueKey('nav-settings')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byTooltip('설정 메뉴'));
   await tester.pumpAndSettle();
   await tester.tap(find.text('데스크톱 연결'));
   await tester.pumpAndSettle();
