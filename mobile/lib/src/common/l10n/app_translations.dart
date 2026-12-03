@@ -1,6 +1,15 @@
 const appTranslations = <String, (String, String)>{
   "최근 활동": ("Recent activity", "近期活动"),
   "작업 속성": ("Task properties", "任务属性"),
+  "이미지를 열 수 없습니다.": ("Could not open the image.", "无法打开图片。"),
+  "편집": ("Edit", "编辑"),
+  "칸반 열기": ("Open Kanban", "打开看板"),
+  "프로젝트 관리": ("Project management", "项目管理"),
+  "일반": ("General", "常规"),
+  "커맨드 팔레트": ("Command palette", "命令面板"),
+  "동기화": ("Sync", "同步"),
+  "데스크톱 연결": ("Desktop connections", "桌面连接"),
+  "단축키": ("Shortcuts", "快捷键"),
   "개요": ("Overview", "概览"),
   "풀 리퀘스트": ("Pull request", "拉取请求"),
   "변경 사항": ("Changes", "更改"),
@@ -1114,6 +1123,13 @@ const appTranslations = <String, (String, String)>{
   "잔여 리셋권 · 미제공": ("Reset passes · Unreported", "剩余重置次数 · 未提供"),
   "잔여 리셋권 · {count}개": ("Reset passes · {count}", "剩余重置次数 · {count}"),
   "계정 사용량 미제공": ("Account usage unavailable", "未提供账户用量"),
+  "프로젝트 편집": ("Edit project", "编辑项目"),
+  "프로젝트 이름": ("Project name", "项目名称"),
+  "아이콘 선택됨": ("Icon selected", "已选择图标"),
+  "아이콘 선택": ("Choose icon", "选择图标"),
+  "아이콘 제거": ("Remove icon", "移除图标"),
+  "작은 이미지 파일을 선택해 주세요.": ("Choose a smaller image.", "请选择较小的图片。"),
+  "데스크톱": ("Desktop", "桌面端"),
 };
 
 final englishTranslations = appTranslations.map(

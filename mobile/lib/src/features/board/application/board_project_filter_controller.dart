@@ -61,6 +61,9 @@ class BoardProjectFilterController extends Notifier<Set<String>> {
     return _save(Set.unmodifiable(selected));
   }
 
+  Future<void> showProject(String projectId) =>
+      _save(Set.unmodifiable({projectId}));
+
   Future<void> showAllProjects() => _save(const {});
 
   /// 데스크톱 필터를 바꾸면 다른 데스크톱 프로젝트의 선택을 지워, 숨은 선택이 보드를 비우지 않게 한다

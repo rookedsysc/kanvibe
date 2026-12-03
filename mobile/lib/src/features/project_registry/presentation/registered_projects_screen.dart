@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,6 +8,11 @@ import '../../../common/constants/app_sizes.dart';
 import '../../../common/l10n/app_localizations.dart';
 import '../../../common/network/desktop_connection.dart';
 import '../../board/domain/board_project.dart';
+import '../../board/application/board_project_filter_controller.dart';
+import '../../board/application/board_desktop_filter_controller.dart';
+import '../../board/presentation/widgets/board_navigation.dart';
+import 'project_registry_screen.dart';
+import '../../board/presentation/widgets/task_project_icon.dart';
 import '../application/registered_projects_controller.dart';
 
 class RegisteredProjectsScreen extends ConsumerWidget {
@@ -47,7 +55,7 @@ class RegisteredProjectsScreen extends ConsumerWidget {
     final projects = ref.watch(provider);
     return Scaffold(
       appBar: AppBar(
-        title: Text(context.tr('등록된 프로젝트')),
+        title: Text(context.tr('프로젝트 관리')),
         actions: [
           IconButton(
             tooltip: context.tr('새로고침'),
@@ -56,6 +64,7 @@ class RegisteredProjectsScreen extends ConsumerWidget {
           ),
         ],
       ),
+      bottomNavigationBar: const BoardNavigation(),
       body: SafeArea(
         child: projects.when(
           loading: () => const Center(child: CircularProgressIndicator()),
@@ -72,8 +81,13 @@ class RegisteredProjectsScreen extends ConsumerWidget {
             ),
           ),
           data: (value) => ListView(
-            padding: const EdgeInsets.all(AppSizes.p16),
+            padding: const EdgeInsets.fromLTRB(14, 24, 14, 24),
             children: [
+              Text(
+                context.tr('등록된 프로젝트'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 12),
               if (value.error != null)
                 Text(
                   context.tr('프로젝트 등록을 삭제하지 못했습니다. 다시 시도해 주세요.'),
@@ -81,34 +95,247 @@ class RegisteredProjectsScreen extends ConsumerWidget {
                 ),
               if (value.projects.isEmpty) Text(context.tr('등록된 프로젝트가 없습니다.')),
               for (final project in value.projects)
-                Card(
-                  child: ListTile(
-                    title: Text(project.name),
-                    subtitle: Text(
-                      '${project.sshHost ?? context.tr('로컬')} · ${project.repoPath ?? ''}',
-                    ),
-                    trailing: Semantics(
-                      identifier: 'project-delete-${project.id}',
-                      child: IconButton(
-                        tooltip: context.tr('프로젝트 등록 삭제'),
-                        onPressed: value.deletingId != null
-                            ? null
-                            : () => _remove(context, ref, project),
-                        icon: value.deletingId == project.id
-                            ? const SizedBox(
-                                width: AppSizes.p16,
-                                height: AppSizes.p16,
-                                child: CircularProgressIndicator(),
-                              )
-                            : const Icon(Icons.delete_outline),
-                      ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainer,
+                    border: Border.all(color: Theme.of(context).dividerColor),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            TaskProjectIcon(dataUrl: project.iconDataUrl),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                project.name,
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${project.sshHost ?? connection.displayName} · ${project.repoPath ?? ''}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          children: [
+                            OutlinedButton.icon(
+                              icon: const Icon(
+                                Icons.view_kanban_outlined,
+                                size: 14,
+                              ),
+                              label: Text(context.tr('칸반 열기')),
+                              onPressed: () {
+                                ref
+                                    .read(
+                                      boardDesktopFilterProvider(connection.id)
+                                          .notifier,
+                                    )
+                                    .showAllDesktops();
+                                ref
+                                    .read(
+                                      boardProjectFilterProvider(connection.id)
+                                          .notifier,
+                                    )
+                                    .showProject(project.id);
+                                ref
+                                    .read(boardDestinationProvider.notifier)
+                                    .select(BoardDestination.kanban);
+                                Navigator.of(context)
+                                    .popUntil((route) => route.isFirst);
+                              },
+                            ),
+                            Tooltip(
+                              message: context.tr('프로젝트 편집'),
+                              child: OutlinedButton(
+                                onPressed: value.deletingId != null
+                                    ? null
+                                    : () => showDialog<void>(
+                                        context: context,
+                                        builder: (_) => _ProjectEditor(
+                                          project: project,
+                                          save: (name, icon) => ref
+                                              .read(provider.notifier)
+                                              .edit(project, name, icon),
+                                        ),
+                                      ),
+                                child: Text(context.tr('편집')),
+                              ),
+                            ),
+                            Semantics(
+                              identifier: 'project-delete-${project.id}',
+                              child: Tooltip(
+                                message: context.tr('프로젝트 등록 삭제'),
+                                child: OutlinedButton(
+                                  onPressed: value.deletingId != null
+                                      ? null
+                                      : () => _remove(context, ref, project),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Theme.of(context)
+                                        .colorScheme
+                                        .error,
+                                  ),
+                                  child: value.deletingId == project.id
+                                      ? const SizedBox.square(
+                                          dimension: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : Text(context.tr('삭제')),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ),
+              const SizedBox(height: 20),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.add, size: 16),
+                  label: Text(context.tr('프로젝트 등록')),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          ProjectRegistryScreen(connection: connection),
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+class _ProjectEditor extends StatefulWidget {
+  const _ProjectEditor({required this.project, required this.save});
+  final BoardProject project;
+  final Future<bool> Function(String name, String? icon) save;
+  @override
+  State<_ProjectEditor> createState() => _ProjectEditorState();
+}
+
+class _ProjectEditorState extends State<_ProjectEditor> {
+  late final _name = TextEditingController(text: widget.project.name);
+  String? _icon;
+  String? _error;
+  bool _busy = false;
+
+  Future<void> _pickIcon() async {
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp', 'gif'],
+      );
+      if (!mounted || files.isEmpty) return;
+      final file = files.single;
+      if ((file.lengthSync() ?? 0) > 750000) {
+        setState(() => _error = '작은 이미지 파일을 선택해 주세요.');
+        return;
+      }
+      final bytes = <int>[];
+      await for (final chunk in file.readAsByteStream()) {
+        if (bytes.length + chunk.length > 750000) {
+          if (mounted) setState(() => _error = '작은 이미지 파일을 선택해 주세요.');
+          return;
+        }
+        bytes.addAll(chunk);
+      }
+      if (!mounted) return;
+      final ext = file.name.split('.').last.toLowerCase();
+      final mime = ext == 'jpg' ? 'jpeg' : ext;
+      setState(() {
+        _icon = 'data:image/$mime;base64,${base64Encode(bytes)}';
+        _error = null;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = '이미지를 열 수 없습니다.');
+    }
+  }
+
+  Future<void> _submit() async {
+    final name = _name.text.trim();
+    if (_busy || name.isEmpty) return;
+    setState(() => _busy = true);
+    final saved = await widget.save(name, _icon);
+    if (!mounted) return;
+    if (saved) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() {
+        _busy = false;
+        _error = '저장하지 못했어요. 다시 시도해 주세요.';
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: Text(context.tr('프로젝트 편집')),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(widget.project.repoPath ?? ''),
+        TextField(
+          controller: _name,
+          enabled: !_busy,
+          maxLength: 48,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(labelText: context.tr('프로젝트 이름')),
+        ),
+        Wrap(
+          children: [
+            TextButton(
+              onPressed: _busy ? null : _pickIcon,
+              child: Text(
+                context.tr(_icon?.isNotEmpty == true ? '아이콘 선택됨' : '아이콘 선택'),
+              ),
+            ),
+            if ((_icon ?? widget.project.iconDataUrl ?? '').isNotEmpty)
+              TextButton(
+                onPressed: _busy ? null : () => setState(() => _icon = ''),
+                child: Text(context.tr('아이콘 제거')),
+              ),
+          ],
+        ),
+        if (_error case final error?) Text(context.tr(error)),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: _busy ? null : () => Navigator.of(context).pop(),
+        child: Text(context.tr('취소')),
+      ),
+      FilledButton(
+        onPressed: _busy || _name.text.trim().isEmpty ? null : _submit,
+        child: Text(context.tr('저장')),
+      ),
+    ],
+  );
 }

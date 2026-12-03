@@ -278,6 +278,54 @@ impl MobileFeatures {
             .scan_and_register_projects(&root_path, Some(&ssh_host))?)
     }
 
+    pub fn register_mobile_project(
+        &self,
+        input: &Value,
+    ) -> MobileResult<kanvibe_domain::project::Project> {
+        let name = read_mobile_text(input.get("name"), "프로젝트 이름", 48)?;
+        let path = read_mobile_text(input.get("path"), "저장소 경로", DEFAULT_TEXT_MAX_LENGTH)?;
+        if !(path.starts_with('/') || path.starts_with("~/")) || path.chars().any(char::is_control)
+        {
+            return Err(MobileError::feature(
+                400,
+                "절대 경로 또는 ~/로 시작하는 경로를 입력해 주세요.",
+            ));
+        }
+        let host = input
+            .get("sshHost")
+            .map(|host| self.read_mobile_ssh_host(Some(host)))
+            .transpose()?;
+        let result = self
+            .projects
+            .clone()
+            .register_project(&name, &path, host.as_deref())?;
+        result.project.ok_or_else(|| {
+            MobileError::feature(
+                400,
+                result
+                    .error
+                    .unwrap_or_else(|| "프로젝트를 등록하지 못했습니다".into()),
+            )
+        })
+    }
+
+    pub fn edit_mobile_project(&self, project_id: &str, input: &Value) -> MobileResult<()> {
+        self.require_mobile_project(project_id)?;
+        let name = read_mobile_text(input.get("name"), "프로젝트 이름", 48)?;
+        let icon = input
+            .get("iconDataUrl")
+            .map(|value| {
+                value
+                    .as_str()
+                    .ok_or_else(|| MobileError::feature(400, "아이콘 형식을 확인해 주세요"))
+            })
+            .transpose()?;
+        if !self.projects.edit_project(project_id, &name, icon)? {
+            return Err(MobileError::feature(404, "없는 프로젝트입니다"));
+        }
+        Ok(())
+    }
+
     pub fn delete_mobile_project(&self, project_id: &str) -> MobileResult<()> {
         self.require_mobile_project(project_id)?;
         if !self.projects.delete_project(project_id)? {

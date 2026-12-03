@@ -76,6 +76,7 @@ impl DesktopServices {
             | FeatureCall::UpdateProjectColor { .. }
             | FeatureCall::ProjectTasks { .. }
             | FeatureCall::ProjectBranchTask { .. }
+            | FeatureCall::EditProject { .. }
             | FeatureCall::DeleteProject { .. } => self.run_board_feature(call),
             FeatureCall::DiffStats
             | FeatureCall::TaskDiff { .. }
@@ -119,6 +120,12 @@ impl DesktopServices {
             FeatureCall::ProjectBranchTask { project_id, branch } => features
                 .get_mobile_project_branch_task(&project_id, branch.as_deref())
                 .map(|task| field("task", task)),
+            FeatureCall::RegisterProject { body } => features
+                .register_mobile_project(&body)
+                .map(|project| field("project", project)),
+            FeatureCall::EditProject { project_id, body } => features
+                .edit_mobile_project(&project_id, &body)
+                .map(|()| Ok(Map::new())),
             FeatureCall::DeleteProject { project_id } => features
                 .delete_mobile_project(&project_id)
                 .map(|()| Ok(Map::new())),

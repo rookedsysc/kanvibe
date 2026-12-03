@@ -220,6 +220,37 @@ impl ProjectService {
         });
     }
 
+    /// Edit registry metadata without changing a repository or its task ownership.
+    /// An omitted icon preserves the current image. An empty value clears it.
+    pub fn edit_project(
+        &self,
+        project_id: &str,
+        name: &str,
+        icon: Option<&str>,
+    ) -> ServiceResult<bool> {
+        use crate::error::ServiceError;
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 48 || name.chars().any(char::is_control) {
+            return Err(ServiceError::new("프로젝트 이름은 1~48자로 입력해 주세요"));
+        }
+        if let Some(data) = icon.filter(|s| !s.is_empty()) {
+            if data.len() > 1024 * 1024 {
+                return Err(ServiceError::new("프로젝트 아이콘이 너무 큽니다"));
+            }
+            let image = crate::attachment_content::decode_attachment_data_url(data, None)?;
+            if crate::attachment_content::detect_image_mime_type(&image.bytes)
+                != Some(image.mime_type.as_str())
+            {
+                return Err(ServiceError::new("프로젝트 아이콘 형식을 확인해 주세요"));
+            }
+        }
+        if !records::edit_project_metadata(&self.database, project_id, name, icon)? {
+            return Ok(false);
+        }
+        self.board.broadcast_board_update();
+        Ok(true)
+    }
+
     /// 프로젝트와 그 task 레코드를 지운다. git 브랜치와 worktree는 건드리지 않는다
     pub fn delete_project(&self, project_id: &str) -> ServiceResult<bool> {
         self.root_repair_blocks

@@ -25,10 +25,10 @@ use kanvibe_services::kanban::{
     TaskWithProject, TasksByStatus, TasksByStatusWithMeta,
 };
 use kanvibe_services::notification_store::{DatabaseNotificationListStorage, NotificationStore};
-use kanvibe_services::project::ScanResult;
 use kanvibe_services::project::ports::{
     AiSessionAttachmentRequest, AiSessionDetailRequest, AiSessionListRequest,
 };
+use kanvibe_services::project::{ProjectRegistrationResult, ScanResult};
 use tempfile::TempDir;
 
 use crate::error::MobileResult;
@@ -385,6 +385,26 @@ impl ProjectCatalog for FakeProjectCatalog {
         lock(&self.subdirectories).clone()
     }
 
+    fn register_project(
+        self: Arc<Self>,
+        name: &str,
+        path: &str,
+        ssh_host: Option<&str>,
+    ) -> ServiceResult<ProjectRegistrationResult> {
+        self.calls
+            .record(format!("register_project {name} {path} {ssh_host:?}"));
+        let mut registered = project("registered");
+        registered.name = name.into();
+        registered.repo_path = path.into();
+        registered.ssh_host = ssh_host.map(str::to_owned);
+        lock(&self.projects).push(registered.clone());
+        Ok(ProjectRegistrationResult {
+            is_success: true,
+            project: Some(registered),
+            error: None,
+        })
+    }
+
     fn scan_and_register_projects(
         &self,
         root_path: &str,
@@ -394,6 +414,19 @@ impl ProjectCatalog for FakeProjectCatalog {
             "scan_and_register_projects {root_path} {ssh_host:?}"
         ));
         Ok(lock(&self.scan_result).clone())
+    }
+
+    fn edit_project(
+        &self,
+        project_id: &str,
+        name: &str,
+        icon: Option<&str>,
+    ) -> ServiceResult<bool> {
+        self.calls.record(format!(
+            "edit_project {project_id} {name} {}",
+            icon.is_some()
+        ));
+        Ok(true)
     }
 
     fn delete_project(&self, project_id: &str) -> ServiceResult<bool> {

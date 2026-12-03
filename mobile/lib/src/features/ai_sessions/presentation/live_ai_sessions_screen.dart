@@ -1,3 +1,5 @@
+import '../../settings/presentation/pc_settings_screen.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -29,6 +31,15 @@ class LiveAiSessionsScreen extends ConsumerWidget {
         appBar: AppBar(
           title: Text(context.tr('실행 중 AI 세션')),
           actions: [
+            IconButton(
+              tooltip: context.tr('설정'),
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const PcSettingsScreen(),
+                ),
+              ),
+            ),
             IconButton(
               tooltip: context.tr('새로고침'),
               onPressed: () => ref.invalidate(provider),

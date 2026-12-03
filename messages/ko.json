@@ -252,6 +252,24 @@
     "delete": "삭제"
   },
   "settings": {
+    "registryEditor": {
+      "manage": "프로젝트 관리",
+      "unregister": "등록 삭제",
+      "name": "프로젝트 이름",
+      "register": "프로젝트 등록",
+      "edit": "편집",
+      "pick": "아이콘 선택",
+      "clear": "아이콘 제거",
+      "picked": "아이콘 선택됨",
+      "save": "저장",
+      "cancel": "취소",
+      "badIcon": "이미지 파일을 확인해 주세요.",
+      "saveError": "저장하지 못했습니다. 다시 시도해 주세요."
+    },
+    "registryCategory": "프로젝트 및 데스크톱",
+    "returnLabel": "돌아가기",
+    "generalCategory": "일반",
+    "commandCategory": "명령",
     "title": "설정",
     "pageDescription": "프로젝트, 테마, 알림, 작업 생성 흐름을 관리합니다.",
     "appearanceSection": "외관",
