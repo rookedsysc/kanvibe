@@ -222,7 +222,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
       snapshot: snapshot,
       query: _listQuery,
       scroll: _listScroll,
-      selectedId: selected?.id,
+      selectedId: wide ? selected?.id : _selectedTaskId,
       selectedFocus: _listRowFocus,
       onSelect: _openTask,
       sortButton: sortButton,
