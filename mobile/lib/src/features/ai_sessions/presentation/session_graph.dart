@@ -35,13 +35,18 @@ class AgentSessionGraph extends ConsumerStatefulWidget {
   const AgentSessionGraph({
     required this.tasks,
     required this.onOpenPane,
+    this.showSummary = false,
     super.key,
   });
   final List<BoardTask> tasks;
   final OpenSessionPane onOpenPane;
+  final bool showSummary;
   @override
   ConsumerState<AgentSessionGraph> createState() => _AgentSessionGraphState();
 }
+
+int _countChildren(List<AgentCallNode> nodes) =>
+    nodes.fold(0, (n, child) => n + 1 + _countChildren(child.children));
 
 typedef _BindingKey = (String, String, String);
 typedef _ChildTree = ({
@@ -500,6 +505,25 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
               ],
             ),
           ),
+          if (widget.showSummary)
+            SizedBox(
+              height: 31.5,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  context.tr('에이전트 세션 {sessions}개 · 서브에이전트 {children}개', {
+                    'sessions': matching(_filter).length,
+                    'children': matching(_filter).fold<int>(
+                      0,
+                      (n, pane) =>
+                          n +
+                          _countChildren(_trees[pane.key]?.nodes ?? const []),
+                    ),
+                  }),
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ),
+            ),
           Expanded(
             child: roots.isEmpty
                 ? Center(

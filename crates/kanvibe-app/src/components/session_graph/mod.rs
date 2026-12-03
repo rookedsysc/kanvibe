@@ -54,6 +54,7 @@ impl SessionFilter {
 }
 
 pub struct SessionGraph {
+    show_summary: bool,
     locale: Locale,
     runtime: Option<Arc<DesktopRuntime>>,
     preview_source: Option<PreviewSource>,
@@ -186,6 +187,7 @@ impl SessionGraph {
             }
         });
         Self {
+            show_summary: false,
             sort_picker,
             sort_keys,
             _sort_subscription: sort_subscription,
@@ -218,6 +220,9 @@ impl SessionGraph {
             _poll: poll,
             open: Task::ready(()),
         }
+    }
+    pub fn show_summary(&mut self) {
+        self.show_summary = true;
     }
     pub fn set_scope(&mut self, scope: Option<HashSet<String>>, cx: &mut Context<Self>) {
         if self.scope != scope {
@@ -762,6 +767,21 @@ impl Render for SessionGraph {
             .bg(theme.background.surface)
             .text_color(theme.text.primary)
             .child(filters.child(self.sort_picker.clone()))
+            .children(self.show_summary.then(|| {
+                let sessions = layout.session_count.to_string();
+                let children = layout.child_count.to_string();
+                div()
+                    .h(px(31.5))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .text_size(px(11.))
+                    .text_color(theme.text.muted)
+                    .child(labels.translate_with(
+                        "liveSessions.graphCounts",
+                        &[("sessions", &sessions), ("children", &children)],
+                    ))
+            }))
             .child(graph)
             .child(bar)
     }

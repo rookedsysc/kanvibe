@@ -1,7 +1,7 @@
 use super::{BoardView, board_model};
 use crate::components::session_graph::{OpenSessionPane, SessionGraph};
 use crate::windows::TaskNavigationRequest;
-use gpui_kit::{AppContext, Context, IntoElement, Window};
+use gpui_kit::{AppContext, Context, IntoElement, ParentElement, Styled, Window, div, px};
 
 impl BoardView {
     pub(super) fn render_agent_sessions(
@@ -17,7 +17,11 @@ impl BoardView {
             .collect();
         let locale = self.locale();
         let (graph, _) = self.session_graph.get_or_insert_with(|| {
-            let graph = cx.new(|cx| SessionGraph::new(locale, window, cx));
+            let graph = cx.new(|cx| {
+                let mut graph = SessionGraph::new(locale, window, cx);
+                graph.show_summary();
+                graph
+            });
             let open = cx.subscribe_in(
                 &graph,
                 window,
@@ -43,7 +47,11 @@ impl BoardView {
             (graph, open)
         });
         graph.update(cx, |graph, cx| graph.set_scope(Some(allowed), cx));
-        graph.clone()
+        div()
+            .size_full()
+            .px(px(15.))
+            .pb(px(25.))
+            .child(graph.clone())
     }
 
     /// Release native feed subscriptions on leaving the global session destination.
