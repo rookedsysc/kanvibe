@@ -212,7 +212,7 @@ fn task_information_does_not_repeat_the_pr_link(cx: &mut TestAppContext) {
         task.pr_url = Some("https://github.com/example/repo/pull/1".into());
     });
 
-    assert!(detail.has_text("작업 정보"));
+    assert!(detail.has_role_name("heading", "작업 속성"));
     assert!(!detail.has_text("PR 링크"));
     assert!(!detail.has_text("PR"));
 }

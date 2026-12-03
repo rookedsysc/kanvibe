@@ -35,7 +35,7 @@ use kanvibe_domain::terminal_tabs::TerminalTabShortcutCommand;
 use serde_json::{Value, json};
 
 const CONNECTING: &str = "터미널에 연결하고 있습니다…";
-const INFO_PANEL: &str = "작업 정보";
+const INFO_PANEL: &str = "작업 속성";
 const BACK_TO_TERMINAL: &str = "← 터미널";
 
 fn init_app(cx: &mut TestAppContext, data_dir: PathBuf) -> Arc<Database> {

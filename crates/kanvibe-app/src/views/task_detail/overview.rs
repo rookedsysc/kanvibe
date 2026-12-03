@@ -307,10 +307,19 @@ impl TaskDetailView {
             info_row(theme, self.translator.translate("sshHost"), host)
         }));
         rows = rows.child(self.render_dates(theme, task));
+        let heading = self.translator.translate("taskProperties");
         card(theme)
             .p(spacing(5.0))
             .child(
-                visible_text(self.translator.translate("taskProperties"), text_scale::XS)
+                div()
+                    .relative()
+                    .child(heading.clone())
+                    .child(qa_target_layer(QaTargetDescription {
+                        role: "heading",
+                        name: heading.clone().into(),
+                        text: heading.into(),
+                    }))
+                    .text_scale(text_scale::XS)
                     .mb(spacing(4.0))
                     .css_weight(600)
                     .text_color(theme.text.muted),
