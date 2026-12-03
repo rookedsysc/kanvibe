@@ -134,7 +134,7 @@ impl Replay {
             this.update(cx,|root,cx|{root.graph=None;cx.notify();}).unwrap();
             cx.background_executor().timer(Duration::from_secs(1)).await;
             println!("KANVIBE_GRAPH {}",json!({"phase":"retention","rssBytes":samples.borrow().rss,"closedSubscriptions":closed,"reopenedSubscriptions":reopened,"finalSubscriptions":feeds.active()}));
-            cx.update(|cx|cx.quit()).unwrap();
+            cx.update(|_,cx|cx.quit()).unwrap();
         }).detach();
         Self { graph: Some(graph) }
     }

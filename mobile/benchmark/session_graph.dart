@@ -377,13 +377,14 @@ class _Replay {
         sendKey(k.$1, k.$2);
       }
       if (tick % 10 == 9) panZoom(tick ~/ 10);
-      if (tick == 100)
+      if (tick == 100) {
         emit({
           'phase': 'calibration',
           'focused': targetFocus?.hasPrimaryFocus,
           'painted': paintedInputs.length,
           'rastered': inputs.length,
         });
+      }
       if (tick % 20 == 0) sample();
       tick++;
     });
