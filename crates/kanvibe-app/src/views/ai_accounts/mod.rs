@@ -35,8 +35,7 @@ use backend::{AiAccountsBackend, runtime_backend};
 use login_terminal::{AiAccountLoginTerminal, LoginExited};
 use model::{AiAccountsModel, UsageRefreshSchedule, provider_index, provider_title};
 
-/// `max-w-2xl`
-const CONTENT_MAX_WIDTH: f32 = 672.0;
+const CONTENT_MAX_WIDTH: f32 = 920.0;
 
 pub struct AiAccountsView {
     screen: ScreenContext,
@@ -394,15 +393,37 @@ impl Render for AiAccountsView {
             return self.render_first_load(&theme, cx).into_any_element();
         }
         self.ensure_name_inputs(window, cx);
-        let page = self.render_page(&theme, cx);
-        div()
-            .size_full()
-            .child(overflow_scroll_area(
-                "ai-accounts-scroll",
-                &self.scroll_handle,
-                scrollbar_color(&theme),
-                page,
-            ))
+        let is_wide = f32::from(window.viewport_size().width)
+            >= crate::views::settings::page::WIDE_LAYOUT_MIN_WIDTH;
+        let selected_provider = self.screen.route.search.split('&').find_map(|part| {
+            part.strip_prefix("provider=")
+                .and_then(AiUsageProvider::parse)
+        });
+        let page = overflow_scroll_area(
+            "ai-accounts-scroll",
+            &self.scroll_handle,
+            scrollbar_color(&theme),
+            self.render_page(&theme, selected_provider, is_wide, cx),
+        );
+        let mut body = div().size_full().flex().bg(theme.background.page);
+        if !is_wide {
+            body = body.flex_col();
+        }
+        if selected_provider.is_none() {
+            body = body.child(crate::views::settings::page::render_category_nav(
+                &self.translator("settings"),
+                "accounts",
+                &theme,
+                is_wide,
+                |view: &mut Self, category, cx| {
+                    if category != "accounts" {
+                        view.screen.navigator.open_settings_category(category, cx);
+                    }
+                },
+                cx,
+            ));
+        }
+        body.child(div().flex_1().min_w_0().min_h_0().child(page))
             .into_any_element()
     }
 }
@@ -430,16 +451,21 @@ impl AiAccountsView {
         self.name_inputs = Some(inputs);
     }
 
-    /// `min-h-screen bg-bg-page p-6`, 본문 `mx-auto max-w-2xl space-y-8`
-    fn render_page(&self, theme: &ThemeTokens, cx: &mut Context<Self>) -> Div {
-        let selected_provider = self.screen.route.search.split('&').find_map(|part| {
-            part.strip_prefix("provider=")
-                .and_then(AiUsageProvider::parse)
-        });
+    fn render_page(
+        &self,
+        theme: &ThemeTokens,
+        selected_provider: Option<AiUsageProvider>,
+        is_wide: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut provider_cards = Vec::new();
-        for provider in AiUsageProvider::ALL
-            .into_iter()
-            .filter(|provider| selected_provider.is_none_or(|selected| selected == *provider))
+        for provider in [
+            AiUsageProvider::Codex,
+            AiUsageProvider::Claude,
+            AiUsageProvider::Gemini,
+        ]
+        .into_iter()
+        .filter(|provider| selected_provider.is_none_or(|selected| selected == *provider))
         {
             provider_cards.push(self.render_provider_card(theme, provider, cx));
         }
@@ -447,23 +473,22 @@ impl AiAccountsView {
             .flex()
             .flex_col()
             .gap(spacing(3.0))
-            .child(self.render_usage_header(theme, cx))
+            .child(self.render_usage_header(theme, selected_provider, cx))
             .children(self.render_usage_failure(theme))
             .children(provider_cards);
         div()
             .w_full()
             .min_h_full()
             .bg(theme.background.page)
-            .p(spacing(6.0))
+            .px(px(if is_wide { 30. } else { 14. }))
+            .py(px(14.))
             .child(
                 div()
-                    .mx_auto()
                     .w_full()
                     .max_w(px(CONTENT_MAX_WIDTH))
                     .flex()
                     .flex_col()
-                    .gap(spacing(8.0))
-                    .child(self.render_header(theme))
+                    .gap(spacing(3.0))
                     .children(self.render_refresh_failure(theme, cx))
                     .children(self.render_login_section(theme, cx))
                     .child(usage_section),
@@ -486,38 +511,6 @@ impl AiAccountsView {
             None => div().child("Loading...").into_any_element(),
         };
         centered_message(theme, content).p(spacing(6.0))
-    }
-
-    fn render_header(&self, theme: &ThemeTokens) -> impl IntoElement {
-        let accounts = self.translator("aiAccounts");
-        let navigator = self.screen.navigator.clone();
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .child(
-                div()
-                    .child(
-                        div()
-                            .text_scale(text_scale::XL)
-                            .css_weight(700)
-                            .text_color(theme.text.primary)
-                            .child(accounts.translate("title")),
-                    )
-                    .child(
-                        div()
-                            .mt(spacing(1.0))
-                            .text_scale(text_scale::SM)
-                            .text_color(theme.text.secondary)
-                            .child(accounts.translate("description")),
-                    ),
-            )
-            .child(text_link(
-                theme,
-                "ai-accounts-back",
-                accounts.translate("backToSettings"),
-                move |_, _, cx| navigator.navigate("/settings", cx),
-            ))
     }
 
     /// 이미 보이던 목록을 다시 읽다 실패하면 목록 위에 사유와 재시도
@@ -597,7 +590,12 @@ impl AiAccountsView {
             .child(close)
     }
 
-    fn render_usage_header(&self, theme: &ThemeTokens, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_usage_header(
+        &self,
+        theme: &ThemeTokens,
+        selected_provider: Option<AiUsageProvider>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let accounts = self.translator("aiAccounts");
         let usage = Translator::new(self.screen.route.locale, "taskDetail.aiUsage");
         let now_ms = cx.global::<AppServices>().clock.now_ms();
@@ -624,7 +622,11 @@ impl AiAccountsView {
                     .text_scale(text_scale::SM)
                     .css_weight(600)
                     .text_color(theme.text.primary)
-                    .child(accounts.translate("usageSection")),
+                    .child(accounts.translate(if selected_provider.is_some() {
+                        "usageSection"
+                    } else {
+                        "title"
+                    })),
             )
             .child(
                 div()
@@ -637,7 +639,16 @@ impl AiAccountsView {
                             .text_color(theme.text.muted)
                             .child(text)
                     }))
-                    .child(refresh),
+                    .child(refresh)
+                    .child(text_link(
+                        theme,
+                        "ai-accounts-back",
+                        accounts.translate("backToSettings"),
+                        {
+                            let navigator = self.screen.navigator.clone();
+                            move |_, _, cx| navigator.open_settings_category("general", cx)
+                        },
+                    )),
             )
     }
 
@@ -689,6 +700,14 @@ impl AiAccountsView {
     ) -> AnyElement {
         let body = self.render_provider_accounts(theme, provider, cx);
         div()
+            .relative()
+            .child(crate::qa::targets::qa_target_layer(
+                crate::qa::targets::QaTargetDescription {
+                    role: "region",
+                    name: provider_title(provider).into(),
+                    text: String::new().into(),
+                },
+            ))
             .rounded(radius::XL)
             .border_1()
             .border_color(theme.border.default)
