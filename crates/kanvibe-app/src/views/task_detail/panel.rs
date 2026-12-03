@@ -93,12 +93,7 @@ impl TaskDetailView {
         if panel == DetailPanel::LiveSessions && self.live_sessions.canvas.is_some() {
             return div()
                 .id("task-detail-panel")
-                .occlude()
-                .absolute()
-                .top(spacing(3.))
-                .bottom(spacing(3.))
-                .left(px(PANEL_LEFT))
-                .right(spacing(3.))
+                .size_full()
                 .flex()
                 .flex_col()
                 .overflow_hidden()
