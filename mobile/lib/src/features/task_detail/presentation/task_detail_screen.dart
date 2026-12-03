@@ -684,9 +684,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
         : context.colors.bgPage;
     final content = Scaffold(
       backgroundColor: pageColor,
-      bottomNavigationBar: widget.embedded
-          ? null
-          : const BoardNavigation(notificationsInHeader: true),
+      bottomNavigationBar: widget.embedded ? null : const BoardNavigation(),
       appBar: AppBar(
         backgroundColor: pageColor,
         toolbarHeight: widget.embedded ? 44 : 42,

@@ -92,27 +92,23 @@ void main() {
     await tester.tap(find.byTooltip('알림'));
     await tester.pumpAndSettle();
     expect(find.text('알림이 없습니다.'), findsOneWidget);
-    expect(find.text('안 읽음'), findsOneWidget);
+    expect(find.text('알림 센터'), findsOneWidget);
+    expect(find.text('알림 설정'), findsOneWidget);
   });
 
-  testWidgets('미읽음 배지와 안 읽음 필터는 데스크톱 목록에서 계산한다', (tester) async {
+  testWidgets('모두 읽음을 누르면 데스크톱의 알림과 헤더의 배지를 갱신한다', (tester) async {
     final client = InboxDesktopClient();
     client.notificationsByConnection[_connectionId] = [
       inboxNotice(),
       inboxNotice(id: 'read', isRead: true),
     ];
     await _openInbox(tester, client);
-    await tester.tap(find.text('안 읽음'));
-    await tester.pumpAndSettle();
     expect(find.text('알림 n1'), findsOneWidget);
-    expect(find.text('알림 read'), findsNothing);
-    await tester.ensureVisible(find.byTooltip('읽음 처리'));
+    expect(find.text('알림 read'), findsOneWidget);
+    await tester.tap(find.text('모두 읽음'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('읽음 처리'));
-    await tester.pumpAndSettle();
-    expect(find.text('읽지 않은 알림이 없습니다.'), findsOneWidget);
-    expect(client.readCalls.single.id, 'n1');
-    await tester.pageBack();
+    expect(client.readAllCalls, [_connectionId]);
+    await tester.tap(find.byType(CloseButton));
     await tester.pumpAndSettle();
     final badge = tester.widget<Badge>(
       find.descendant(of: find.byTooltip('알림'), matching: find.byType(Badge)),
@@ -160,12 +156,12 @@ void main() {
       inboxNotice(id: 'n2'),
     ];
     await _openInbox(tester, client);
-    expect(find.text('데스크톱에서 확인'), findsOneWidget);
+    expect(find.text('알림 n1'), findsOneWidget);
     await tester.tap(find.text('알림 n1'));
     await tester.pumpAndSettle();
     expect(find.byType(TaskDetailScreen), findsNothing);
     expect(client.fetchedTasks, isEmpty);
-    await tester.tap(find.byTooltip('모두 읽음'));
+    await tester.tap(find.text('모두 읽음'));
     await tester.pumpAndSettle();
     expect(client.readAllCalls, [_connectionId]);
     expect(
@@ -192,15 +188,17 @@ void main() {
 
   testWidgets('읽음 실패 시 미읽음을 유지하고 안내한다', (tester) async {
     final client = InboxDesktopClient();
-    client.notificationsByConnection[_connectionId] = [inboxNotice()];
+    client.notificationsByConnection[_connectionId] = [
+      inboxNotice(taskId: null),
+    ];
     client.onRead = () async => throw const DesktopRequestException(500);
     await _openInbox(tester, client);
-    await tester.ensureVisible(find.byTooltip('읽음 처리'));
+    await tester.ensureVisible(find.text('알림 n1'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('읽음 처리'));
+    await tester.tap(find.text('알림 n1'));
     await tester.pumpAndSettle();
     expect(find.text('읽음 처리하지 못했습니다. 다시 시도해 주세요.'), findsOneWidget);
-    expect(find.byTooltip('읽음 처리'), findsOneWidget);
+    expect(find.text('알림 n1'), findsOneWidget);
     expect(
       client.notificationsByConnection[_connectionId]!.single.isRead,
       isFalse,

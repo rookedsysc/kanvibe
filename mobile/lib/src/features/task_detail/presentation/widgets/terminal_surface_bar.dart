@@ -115,6 +115,9 @@ class TerminalSurfaceBar extends StatelessWidget {
                 Semantics(
                   identifier: 'close-terminal-tab-${pane.id}',
                   child: IconButton(
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size.square(AppSizes.minTouchTarget),
+                    ),
                     tooltip:
                         closingTab?.paneId == pane.id &&
                             closingTab?.progressLabel != null
