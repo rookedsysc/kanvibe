@@ -507,16 +507,30 @@ impl SessionGraph {
             } else {
                 &node.preview
             };
-            card = card.children(rows.iter().map(|row| {
+            card = card.child(
                 div()
-                    .text_size(px(11. * z))
-                    .text_color(theme.text.secondary)
-                    .child(row.clone())
-            }));
+                    .id(("graph-child-preview", index))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .children(rows.iter().map(|row| {
+                        div()
+                            .text_size(px(11. * z))
+                            .text_color(theme.text.secondary)
+                            .child(row.clone())
+                    })),
+            );
         }
         if let Some(binding) = &node.pane {
             if let Some(preview) = self.preview(node, binding, cx) {
-                card = card.child(div().flex_1().min_h_0().overflow_hidden().child(preview));
+                card = card.child(
+                    div()
+                        .id(("graph-pane-preview", index))
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(preview),
+                );
             }
             let key = node.id.clone();
             let binding = binding.clone();
