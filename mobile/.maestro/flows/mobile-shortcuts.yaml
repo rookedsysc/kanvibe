@@ -59,16 +59,16 @@ env:
     id: shortcut-expand
 - tapOn:
     id: shortcut-settings
-- assertVisible: "tmux 단축키"
-- assertVisible: "(?s)단축키 바 표시.*"
+- assertVisible: "터미널 콤보"
+- assertVisible: "(?s)입력 바 표시.*"
 - takeScreenshot: shortcut-settings
-- tapOn: "(?s)단축키 바 표시.*"
-- tapOn: "적용"
+- tapOn: "(?s)입력 바 표시.*"
+- tapOn: "설정 저장"
 - assertVisible: "tmux · 단축키 꺼짐"
 - tapOn:
     id: shortcut-settings
-- tapOn: "(?s)단축키 바 표시.*"
-- tapOn: "적용"
+- tapOn: "(?s)입력 바 표시.*"
+- tapOn: "설정 저장"
 - assertVisible: "단축키 추가"
 - takeScreenshot: shortcut-restored
 # 빠른 패널을 없앴으므로 바 왼쪽 세션 이름은 눌러도 다른 키를 꺼내지 않는다
@@ -76,14 +76,14 @@ env:
 - assertNotVisible: "좌우 분할"
 - tapOn:
     id: shortcut-settings
-- assertVisible: "단축키 바 미리보기"
+- assertVisible: "입력 바 미리보기"
 - takeScreenshot: shortcut-settings-page
 - scrollUntilVisible:
     element:
       id: combo-add
 - tapOn:
     id: combo-add
-- assertVisible: "(?s).*고른 키를 모두 한 번에 눌러요.*"
+- assertVisible: "키 조합"
 - tapOn:
     id: combo-name
 - inputText: "Split"
@@ -107,13 +107,14 @@ env:
     direction: UP
 - assertVisible: 'Ctrl\+Shift\+↑\+a\+b'
 - takeScreenshot: shortcut-combo-editor
-- tapOn: "저장"
-- scrollUntilVisible:
-    element: "(?s)다른 세션에서 가져오기.*"
-- assertVisible:
-    id: combo-import-zellij
-- takeScreenshot: shortcut-settings-import
 - tapOn: "적용"
+- scrollUntilVisible:
+    element: "다른 세션 설정 가져오기"
+- tapOn: "다른 세션 설정 가져오기"
+- assertVisible: "zellij"
+- takeScreenshot: shortcut-settings-import
+- pressKey: Back
+- tapOn: "설정 저장"
 - assertVisible: "Split"
 - tapOn: "Split"
 - assertVisible:
@@ -121,12 +122,15 @@ env:
 - takeScreenshot: shortcut-saved-combo
 - tapOn:
     id: shortcut-settings
-# 기본 세팅도 콤보와 같은 목록에서 체크하면 바에 오른다. 타일 메뉴는 체크 타일에 합쳐져 노드로 드러나지 않아
-# 기본 세팅 삭제·복원은 위젯 테스트가 맡는다
-- assertVisible: "(?s)Esc\n기본.*"
-- tapOn: "(?s)Esc\n기본.*"
+# 기본 키를 입력 바 구성에서 활성화한다.
+- scrollUntilVisible:
+    element: "표시할 키와 순서"
+- tapOn: "표시할 키와 순서"
+- scrollUntilVisible:
+    element: "Esc"
+- tapOn: "Esc"
 - takeScreenshot: shortcut-default-checked
-- tapOn: "적용"
+- tapOn: "설정 저장"
 - assertVisible:
     id: shortcut-escape
 - assertVisible:
