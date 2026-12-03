@@ -1,0 +1,40 @@
+[
+  {
+    "phase": "start",
+    "build": "candidate",
+    "indexedNodes": 1000,
+    "availableFeeds": 900,
+    "keyboardTarget": true,
+    "driver": "android",
+    "configFile": "/data/user/0/com.kanvibe.kanvibe_mobile/code_cache/session-graph-profile.json",
+    "activeSeconds": 60,
+    "retentionSeconds": 300,
+    "rssBytes": 233603072
+  },
+  {
+    "phase": "calibration",
+    "focused": true,
+    "painted": 22,
+    "rastered": 20
+  },
+  {
+    "phase": "active",
+    "frames": 2236,
+    "frameP95us": 19685,
+    "frameP99us": 24938,
+    "keys": 297,
+    "focusSamples": 253,
+    "paintedFocusSamples": 293,
+    "inputToPaintP95us": 18686,
+    "maxCenterDx": 0.0,
+    "maxCenterDy": 0.0,
+    "focusSupersededByGesture": 5,
+    "inputP95us": 49417,
+    "inputP99us": 55742,
+    "updates": 11990,
+    "maxMountedNodes": 6,
+    "maxSubscriptions": 3,
+    "rssBytes": 252379136,
+    "build": "candidate"
+  }
+]
