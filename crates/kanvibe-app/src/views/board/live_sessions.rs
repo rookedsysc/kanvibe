@@ -2,13 +2,13 @@
 //! 배지는 보드 전체가 5초마다 한 번 읽는 tmux pane 목록만 보고 그린다. 세션과 서브태스크를 담은 패널은 카드에
 //! 포커스·마우스가 잠시 머무른 뒤에만 열고, 열려 있는 동안 그 작업의 세션을 2초마다 다시 읽는다.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui_kit::{
-    AnyElement, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, StatefulInteractiveElement, Styled, Subscription, Task, Window, deferred, div,
-    img, px, relative,
+    AnyElement, Context, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, Subscription, Task, Window, deferred, div, img, px,
+    relative,
 };
 use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_ai::running_agent_panes::{count_by_provider, filter_panes_by_worktree};
@@ -18,7 +18,6 @@ use kanvibe_domain::task::KanbanTask;
 
 use super::BoardView;
 use crate::assets::provider_icon_paths;
-use crate::components::session_graph::{OpenSessionPane, SessionGraph};
 use crate::components::{TailwindText, box_shadows};
 use crate::polled_value::{PollingSubscription, start_polling};
 use crate::qa::options::parse_iso_utc_ms;
@@ -42,7 +41,6 @@ struct OpenLivePanel {
 #[derive(Default)]
 pub(super) struct LiveSessionState {
     pub running_panes: Vec<RunningAgentPane>,
-    graph: Option<(Entity<SessionGraph>, Subscription)>,
     open_timers: HashMap<String, Task<()>>,
     open_panels: HashMap<String, OpenLivePanel>,
     focus_watches: HashMap<String, [Subscription; 2]>,
@@ -88,49 +86,6 @@ fn test_id_layer(test_id: String, text: String) -> impl IntoElement {
 }
 
 impl BoardView {
-    /// The board shell passes its filtered task IDs whenever the global destination is visible.
-    pub fn session_graph(
-        &mut self,
-        task_ids: HashSet<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<SessionGraph> {
-        let locale = self.locale();
-        let (graph, _) = self.live_sessions.graph.get_or_insert_with(|| {
-            let graph = cx.new(|cx| SessionGraph::new(locale, window, cx));
-            let open = cx.subscribe_in(
-                &graph,
-                window,
-                |this, _, event: &OpenSessionPane, window, cx| {
-                    let event = event.clone();
-                    let locale = this.locale();
-                    let origin_window = Some(window.window_handle().window_id());
-                    window.defer(cx, move |_, cx| {
-                        crate::windows::navigate_to_task_pane(
-                            &event.task_id,
-                            locale,
-                            TaskNavigationRequest {
-                                origin_window,
-                                should_open_new_window: false,
-                            },
-                            &event.window_id,
-                            &event.pane_id,
-                            cx,
-                        );
-                    });
-                },
-            );
-            (graph, open)
-        });
-        graph.update(cx, |graph, cx| graph.set_scope(Some(task_ids), cx));
-        graph.clone()
-    }
-
-    /// Release native feed subscriptions on leaving the global session destination.
-    pub fn close_session_graph(&mut self) {
-        self.live_sessions.graph = None;
-    }
-
     /// 카드 포커스가 들어오고 나갈 때 패널 열기·닫기를 건다(카드마다 한 번)
     pub(super) fn watch_card_focus(
         &mut self,

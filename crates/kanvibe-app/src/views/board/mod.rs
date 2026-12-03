@@ -229,6 +229,10 @@ pub struct BoardView {
     /// 카드 변경 집계 숫자(파일 수·추가·삭제). 값이 바뀌면 굴려 보인다
     diff_counters: HashMap<String, [Entity<count_up::CountUpNumber>; 3]>,
     live_sessions: live_sessions::LiveSessionState,
+    session_graph: Option<(
+        Entity<crate::components::session_graph::SessionGraph>,
+        Subscription,
+    )>,
     _subscriptions: Vec<Subscription>,
     _app_event_subscriptions: Vec<Subscription>,
     /// 작업 종류·프로젝트 필터를 기억할 창(첫 렌더에서 정한다)
@@ -330,6 +334,7 @@ impl BoardView {
             column_reflows: HashMap::new(),
             diff_counters: HashMap::new(),
             live_sessions: Default::default(),
+            session_graph: None,
             _subscriptions: Vec::new(),
             _app_event_subscriptions: Vec::new(),
             task_kind_window: None,
