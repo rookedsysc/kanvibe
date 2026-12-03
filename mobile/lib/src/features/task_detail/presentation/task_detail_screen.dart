@@ -1,6 +1,9 @@
 import '../../settings/presentation/pc_settings_screen.dart';
 import '../../board/presentation/widgets/board_navigation.dart';
 import '../../settings/application/app_shortcuts.dart';
+import '../../board/presentation/widgets/header_usage_indicators.dart';
+import '../../notifications/presentation/notification_center_screen.dart';
+import '../../board/presentation/task_quick_search_screen.dart';
 
 import 'dart:async';
 
@@ -666,6 +669,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     final content = Scaffold(
       bottomNavigationBar: widget.embedded ? null : const BoardNavigation(),
       appBar: AppBar(
+        toolbarHeight: widget.embedded ? 44 : 42,
         automaticallyImplyLeading: !widget.embedded && !widget.returnToList,
         leading: widget.returnToList
             ? TextButton.icon(
@@ -678,8 +682,38 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
             : null,
         titleSpacing: AppSizes.p8,
         leadingWidth: widget.returnToList ? 78 : AppSizes.minTouchTarget,
-        title: TerminalChromeHeader(task: _task),
+        title: widget.embedded ? TerminalChromeHeader(task: _task) : null,
         actions: [
+          if (!widget.embedded) ...[
+            IconButton(
+              tooltip: context.tr('전체 태스크 검색'),
+              icon: const Icon(Icons.search, size: 18),
+              onPressed: () async {
+                final found = await showDialog<BoardTask>(
+                  context: context,
+                  builder: (_) => Dialog(
+                    insetPadding: const EdgeInsets.all(16),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: 620,
+                        maxHeight: 626,
+                      ),
+                      child: const TaskQuickSearchScreen(),
+                    ),
+                  ),
+                );
+                if (context.mounted && found != null && found.id != _task.id) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => TaskDetailScreen(task: found),
+                    ),
+                  );
+                }
+              },
+            ),
+            const NotificationCenterButton(),
+            const HeaderUsageIndicators(),
+          ],
           Semantics(
             identifier: 'task-more',
             child: PopupMenuButton<VoidCallback>(
@@ -717,6 +751,14 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
       body: SafeArea(
         child: Column(
           children: [
+            if (!widget.embedded)
+              SizedBox(
+                height: 30,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: TerminalChromeHeader(task: _task),
+                ),
+              ),
             SizedBox(
               height: 38,
               child: ListView(
@@ -770,6 +812,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
             ),
             Expanded(
               child: Stack(
+                key: const ValueKey('task-dock-content'),
                 fit: StackFit.expand,
                 children: [
                   if (_visitedTerminal || active == TaskDockTab.terminal)
