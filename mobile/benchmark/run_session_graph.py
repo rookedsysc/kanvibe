@@ -61,9 +61,16 @@ def main():
     adb("shell", "run-as", PACKAGE, "sh", "-c",
         "'cat > code_cache/session-graph-profile.json'", data=json.dumps(options).encode())
     # Only this launch is relevant. Filter by its PID instead of clearing device-wide logs.
-    adb("shell", "monkey", "-p", PACKAGE, "1")
-    pid = device_value("pidof", "-s", PACKAGE)
-    if not pid:
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        result = subprocess.run(["adb", "-s", args.serial, "shell", "pidof", "-s", PACKAGE],
+                                capture_output=True, text=True, timeout=5)
+        if result.returncode == 0 and result.stdout.strip():
+            pid = result.stdout.strip()
+            break
+        time.sleep(0.2)
+    else:
         raise RuntimeError("The profile APK did not launch.")
 
     stop = threading.Event()
