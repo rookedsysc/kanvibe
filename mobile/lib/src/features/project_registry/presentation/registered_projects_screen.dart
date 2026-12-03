@@ -411,7 +411,7 @@ class _ProjectEditorState extends State<_ProjectEditor> {
   Widget build(BuildContext context) => AlertDialog(
     scrollable: true,
     insetPadding: const EdgeInsets.symmetric(horizontal: 17, vertical: 20),
-    constraints: const BoxConstraints(maxWidth: 470),
+    constraints: const BoxConstraints.tightFor(width: 470),
     backgroundColor: context.managementCard,
     titleTextStyle: Theme.of(context).textTheme.titleMedium,
     shape: RoundedRectangleBorder(

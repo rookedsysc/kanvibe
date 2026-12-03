@@ -64,7 +64,16 @@ void main() {
     expect(find.text('일치하는 폴더가 없습니다.'), findsOneWidget);
     await tester.tap(find.byTooltip('닫기').last);
     await tester.pumpAndSettle();
-    expect(find.byTooltip('프로젝트 편집'), findsOneWidget);
+    await tester.tap(find.byTooltip('프로젝트 편집'));
+    await tester.pumpAndSettle();
+    final editorSurface = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Material && widget.type == MaterialType.card,
+      ),
+    );
+    expect(tester.getRect(editorSurface).left, 17);
+    expect(tester.getSize(editorSurface).width, 356);
   });
 
   testWidgets('홈 메뉴에서 등록 화면을 열고 하위 폴더를 탐색한 뒤 등록한다', (tester) async {
