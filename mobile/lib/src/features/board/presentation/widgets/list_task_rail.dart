@@ -188,10 +188,7 @@ class ListTaskRail extends StatelessWidget {
   Widget _taskRow(BuildContext context, BoardTask task) {
     final selected = selectedId == task.id;
     final theme = Theme.of(context);
-    final subtitle = [
-      if (task.projectName case final name?) name,
-      if (task.branchName case final branch?) branch,
-    ].join(' · ');
+    final subtitle = [?task.projectName, ?task.branchName].join(' · ');
     return Semantics(
       key: ValueKey('list-task-${task.id}'),
       identifier: 'list-task-${task.id}',

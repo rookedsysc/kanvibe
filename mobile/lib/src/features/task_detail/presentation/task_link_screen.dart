@@ -13,8 +13,9 @@ Route<void>? taskLinkRoute(RouteSettings settings) {
       (uri.hasScheme && (uri.scheme != 'kanvibe' || uri.host != 'app')) ||
       uri.pathSegments.length != 2 ||
       uri.pathSegments.first != 'task' ||
-      uri.pathSegments.last.isEmpty)
+      uri.pathSegments.last.isEmpty) {
     return null;
+  }
   return MaterialPageRoute<void>(
     settings: settings,
     builder: (_) => _TaskLinkScreen(
@@ -40,10 +41,11 @@ class _TaskLinkState extends ConsumerState<_TaskLinkScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted)
+      if (mounted) {
         ref
             .read(boardDestinationProvider.notifier)
             .select(BoardDestination.list);
+      }
     });
   }
 

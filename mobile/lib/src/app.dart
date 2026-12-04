@@ -164,7 +164,7 @@ class _KanvibeMobileAppState extends ConsumerState<KanvibeMobileApp>
           settings: const RouteSettings(name: '/'),
           builder: (_) => const _ConnectionHome(),
         ),
-        if (taskLinkRoute(RouteSettings(name: name)) case final link?) link,
+        ?taskLinkRoute(RouteSettings(name: name)),
       ],
       scaffoldMessengerKey: _messengerKey,
       title: 'kanvibe',

@@ -207,8 +207,9 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
     final selected = _listSelection(snapshot);
     if (wide && selected?.id != _selectedTaskId) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _isWorkspace)
+        if (mounted && _isWorkspace) {
           setState(() => _selectedTaskId = selected?.id);
+        }
       });
     }
     final rail = ListTaskRail(
@@ -273,8 +274,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                 TaskStatus.pending,
                 TaskStatus.done,
               ])
-                if (snapshot.tasksByStatus[status] case final tasks?)
-                  status: tasks,
+                status: ?snapshot.tasksByStatus[status],
             }),
           )
         : filtered;
@@ -395,7 +395,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                   [
                     context.tr(destination.label),
                     if (focusedTask != null) ...[
-                      if (focusedTask.projectName case final name?) name,
+                      ?focusedTask.projectName,
                       focusedTask.title,
                     ],
                   ].join(' · '),
@@ -829,8 +829,9 @@ class _KanbanBoardState extends State<_KanbanBoard> {
   }
 
   KeyEventResult _move(KeyEvent event, String id) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent)
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
+    }
     final columns = _columns(widget.snapshot);
     final col = columns.indexWhere((c) => c.any((t) => t.id == id));
     if (col < 0) return KeyEventResult.ignored;
@@ -848,8 +849,9 @@ class _KanbanBoardState extends State<_KanbanBoard> {
       } while (nextColumn >= 0 &&
           nextColumn < columns.length &&
           columns[nextColumn].isEmpty);
-      if (nextColumn < 0 || nextColumn >= columns.length)
+      if (nextColumn < 0 || nextColumn >= columns.length) {
         return KeyEventResult.handled;
+      }
     } else {
       return KeyEventResult.ignored;
     }
@@ -903,8 +905,9 @@ class _KanbanBoardState extends State<_KanbanBoard> {
                           Expanded(
                             child: InkWell(
                               onTap: () => setState(() {
-                                if (!_collapsed.remove(status))
+                                if (!_collapsed.remove(status)) {
                                   _collapsed.add(status);
+                                }
                               }),
                               child: _StatusHeading(
                                 status: status,
