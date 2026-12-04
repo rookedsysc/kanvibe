@@ -443,8 +443,21 @@ fn broadcasts_one_review_event_for_all_review_targets() {
 fn manual_sync_runs_the_same_cycle_even_when_disabled() {
     let fixture = fixture_with(false);
 
+    assert!(
+        fixture
+            .service
+            .get_background_task_sync_status()
+            .last_completed_at
+            .is_none()
+    );
     fixture.service.run_background_task_sync_now().unwrap();
 
+    let completed = fixture
+        .service
+        .get_background_task_sync_status()
+        .last_completed_at
+        .unwrap();
+    assert!(chrono::DateTime::parse_from_rfc3339(&completed).is_ok());
     assert_eq!(fixture.settings.enabled_reads.load(Ordering::SeqCst), 0);
     for stage in ["worktree:start", "pr:start", "pull:start"] {
         assert_eq!(fixture.stages.count(stage), 1, "{stage}");

@@ -1,5 +1,6 @@
 {
   "common": {
+    "apply": "Apply",
     "cancel": "Cancel",
     "delete": "Delete",
     "create": "Create",
@@ -108,7 +109,36 @@
     "notificationOpenFailed": "Could not open the notification: {reason}",
     "notificationMarkReadFailed": "Could not mark as read: {reason}"
   },
+  "sessionSort": {
+    "label": "Sort sessions",
+    "lastActivityAt": "Last activity",
+    "title": "Title",
+    "project": "Project",
+    "agent": "Agent",
+    "status": "State",
+    "newestFirst": "Newest first",
+    "oldestFirst": "Oldest first",
+    "runningFirst": "Running first",
+    "idleFirst": "Idle first",
+    "alphabetical": "Alphabetical",
+    "reverseAlphabetical": "Reverse alphabetical",
+    "moveUp": "Move up",
+    "remove": "Remove",
+    "reset": "Reset",
+    "saveFailure": "Could not save the session sort."
+  },
   "board": {
+    "noProjectsSelected": "No projects selected",
+    "filterStatus": {
+      "todo": "To do",
+      "progress": "In progress",
+      "pending": "Pending",
+      "review": "In review",
+      "done": "Done"
+    },
+    "statusFilterLabel": "Task status",
+    "allStatusesLabel": "All statuses",
+    "allTasksLabel": "All tasks",
     "shell": {
       "kanban": "Kanban",
       "workspace": "List",
@@ -137,6 +167,13 @@
       }
     },
     "sort": {
+      "title": "Sort tasks",
+      "defaultHint": "By default, recently updated tasks come first.",
+      "ruleHint": "Rules apply from the top. Ties use the next rule.",
+      "add": "＋ Add rule",
+      "reset": "Reset order",
+      "moveDown": "Move rule down",
+      "moveUp": "Move criterion up",
       "label": "Sort",
       "hint": "Cards are sorted in the order you pick the criteria. You can stack several.",
       "fieldListLabel": "Sort criteria",
@@ -252,6 +289,10 @@
     "delete": "Delete"
   },
   "settings": {
+    "registryCategory": "Projects and desktops",
+    "returnLabel": "Back",
+    "generalCategory": "General",
+    "commandCategory": "Commands",
     "title": "Settings",
     "pageDescription": "Manage projects, appearance, notifications, and task creation defaults.",
     "appearanceSection": "Appearance",
@@ -337,11 +378,20 @@
     "mobileLanPlaintextAllow": "Keep LAN plaintext port open",
     "mobileLanPlaintextDescription": "Temporary setting for remote hosts that cannot use the tunnel and devices not yet re-paired. When off, the port closes after 14 days without LAN plaintext requests. Applies from the next launch.",
     "mobileLanPlaintextUpdateFailed": "Could not change the LAN plaintext setting.",
+    "appInformation": "App information",
+    "releaseNotesLink": "Release notes",
+    "syncWorktrees": "Worktree sync",
+    "syncLast": "Last sync",
+    "syncNever": "No sync has completed yet.",
+    "syncResults": "Sync results",
+    "syncReviewLink": "Review worktrees and merged PRs",
+    "syncReviewEmpty": "No items to review.",
     "backgroundSyncSection": "Background Sync",
     "backgroundSyncEnabled": "Background Sync",
     "backgroundSyncEnabledDescription": "Periodically sync project worktrees and PR status in the background.",
     "backgroundSyncInterval": "Sync interval",
     "backgroundSyncIntervalDescription": "How often to run background sync. (1–1440 min)",
+    "backgroundSyncIntervalError": "Enter a whole number from 1 to 1,440.",
     "backgroundSyncIntervalUnit": "min",
     "keyboardSection": "Keyboard",
     "vimModeEnabled": "Vim-style board controls",
@@ -426,6 +476,7 @@
   },
   "workspace": {
     "taskListLabel": "Tasks",
+    "searchLabel": "Search tasks",
     "searchPlaceholder": "Search title, branch, project",
     "statusFilterLabel": "Status filter",
     "noMatchingTasks": "No tasks match these filters",

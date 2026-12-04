@@ -16,21 +16,23 @@ struct ProjectFilterSessions(HashMap<WindowId, Vec<String>>);
 
 impl Global for ProjectFilterSessions {}
 
+#[derive(Default)]
+struct StatusFilterSessions(HashMap<WindowId, Vec<kanvibe_domain::task::TaskStatus>>);
+impl Global for StatusFilterSessions {}
+
 /// 쿼리의 `projects=a,b`를 ID 목록으로 읽는다
-pub(super) fn parse_selected_project_ids(search: &str) -> Vec<String> {
-    super::query_value(search, PROJECTS_QUERY_KEY)
-        .map(|value| {
-            value
-                .split(',')
-                .filter(|id| !id.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
+pub(super) fn parse_selected_project_ids(search: &str) -> Option<Vec<String>> {
+    super::query_value(search, PROJECTS_QUERY_KEY).map(|value| {
+        value
+            .split(',')
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .collect()
+    })
 }
 
 /// `key=value&...` 검색 문자열에서 `projects`만 바꾸거나 뺀다
-fn search_with_selected_projects(search: &str, project_ids: &[String]) -> String {
+fn search_with_selected_projects(search: &str, project_ids: Option<&[String]>) -> String {
     let mut pairs: Vec<String> = search
         .trim_start_matches('?')
         .split('&')
@@ -38,7 +40,7 @@ fn search_with_selected_projects(search: &str, project_ids: &[String]) -> String
         .filter(|pair| pair.split('=').next() != Some(PROJECTS_QUERY_KEY))
         .map(str::to_string)
         .collect();
-    if !project_ids.is_empty() {
+    if let Some(project_ids) = project_ids {
         pairs.push(format!("{PROJECTS_QUERY_KEY}={}", project_ids.join(",")));
     }
     pairs.join("&")
@@ -51,13 +53,28 @@ impl BoardView {
         window_id: WindowId,
         cx: &mut Context<Self>,
     ) {
+        self.filters.get_mut().statuses = cx
+            .try_global::<StatusFilterSessions>()
+            .and_then(|session| session.0.get(&window_id))
+            .cloned()
+            .unwrap_or_default();
         if super::query_value(&self.screen.route.search, PROJECTS_QUERY_KEY).is_none() {
             self.filters.get_mut().selected_project_ids = cx
                 .try_global::<ProjectFilterSessions>()
-                .and_then(|sessions| sessions.0.get(&window_id).cloned())
-                .unwrap_or_default();
+                .and_then(|sessions| sessions.0.get(&window_id).cloned());
         }
         self.sync_project_filter_query(cx);
+    }
+
+    pub(super) fn remember_status_filter(&self, cx: &mut Context<Self>) {
+        if let Some(window_id) = self.task_kind_window {
+            let sessions = &mut cx.default_global::<StatusFilterSessions>().0;
+            if self.filters.statuses.is_empty() {
+                sessions.remove(&window_id);
+            } else {
+                sessions.insert(window_id, self.filters.statuses.clone());
+            }
+        }
     }
 
     /// 프로젝트 선택이 바뀌면 쿼리와 창 기억도 바꾼다(TS `setSelectedProjectIds`)
@@ -67,12 +84,12 @@ impl BoardView {
         };
         let selected = self.filters.selected_project_ids.clone();
         let sessions = &mut cx.default_global::<ProjectFilterSessions>().0;
-        if selected.is_empty() {
-            sessions.remove(&window_id);
+        if let Some(ids) = &selected {
+            sessions.insert(window_id, ids.clone());
         } else {
-            sessions.insert(window_id, selected.clone());
+            sessions.remove(&window_id);
         }
-        let search = search_with_selected_projects(&self.screen.route.search, &selected);
+        let search = search_with_selected_projects(&self.screen.route.search, selected.as_deref());
         if search != self.screen.route.search {
             self.replace_board_search(search, cx);
         }
@@ -84,12 +101,13 @@ impl BoardView {
             return;
         };
         let known_projects = &board.catalog.by_id;
-        let selected_count = self.filters.selected_project_ids.len();
-        self.filters
-            .get_mut()
-            .selected_project_ids
-            .retain(|project_id| known_projects.contains_key(project_id));
-        if self.filters.selected_project_ids.len() != selected_count {
+        if let Some(ids) = self.filters.selected_project_ids.as_deref()
+            && ids.iter().any(|id| !known_projects.contains_key(id))
+        {
+            let mut retained = ids.to_vec();
+            retained.retain(|id| known_projects.contains_key(id));
+            self.filters.get_mut().selected_project_ids =
+                (!retained.is_empty()).then_some(retained);
             self.sync_project_filter_query(cx);
         }
     }
@@ -103,20 +121,20 @@ mod tests {
     fn selected_projects_are_read_from_the_query() {
         assert_eq!(
             parse_selected_project_ids("taskKind=task&projects=p1,p2"),
-            ["p1", "p2"]
+            Some(vec!["p1".into(), "p2".into()])
         );
-        assert!(parse_selected_project_ids("taskKind=task").is_empty());
+        assert!(parse_selected_project_ids("taskKind=task").is_none());
     }
 
     #[test]
     fn changing_the_selection_keeps_other_query_values() {
         let selected = ["p1".to_string(), "p2".to_string()];
         assert_eq!(
-            search_with_selected_projects("taskKind=task&projects=old", &selected),
+            search_with_selected_projects("taskKind=task&projects=old", Some(&selected)),
             "taskKind=task&projects=p1,p2"
         );
         assert_eq!(
-            search_with_selected_projects("taskKind=task&projects=p1", &[]),
+            search_with_selected_projects("taskKind=task&projects=p1", None),
             "taskKind=task"
         );
     }

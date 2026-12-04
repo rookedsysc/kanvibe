@@ -1,12 +1,8 @@
 //! 설정 화면 그리기. TS `ProjectSettings variant="page"`의 Tailwind 클래스를 문서 주석에 적었다.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::Rc;
-
 use gpui_kit::{
-    AnyElement, Bounds, Context, Div, InteractiveElement, IntoElement, ParentElement, Pixels,
-    ScrollHandle, Styled, Window, canvas, div, point, px,
+    AnyElement, Context, Div, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use kanvibe_domain::i18n::Translator;
 
@@ -27,11 +23,11 @@ use crate::views::settings::text_field::themed_text_field;
 use crate::views::settings::{LoadedSettings, SettingsView};
 
 /// Tailwind `lg` 경계. 이보다 좁으면 nav가 위쪽 가로 줄이 된다
-const WIDE_LAYOUT_MIN_WIDTH: f32 = 1024.0;
+pub(crate) const WIDE_LAYOUT_MIN_WIDTH: f32 = 761.0;
 /// Tailwind `sm` 경계. 이보다 좁으면 본문 여백이 줄어든다
 const SMALL_LAYOUT_MIN_WIDTH: f32 = 640.0;
 /// `lg:grid-cols-[240px_minmax(0,1fr)]`
-const ASIDE_WIDTH: f32 = 240.0;
+const ASIDE_WIDTH: f32 = 187.0;
 /// 테마 선택 묶음 높이(테두리 2 + `p-0.5` 4 + 항목 `py-1` 8 + `text-xs` 16)
 const THEME_CHOICES_HEIGHT: f32 = 30.0;
 /// `min-h-11`
@@ -39,70 +35,66 @@ const PANE_CHAT_ROW_MIN_HEIGHT: f32 = 44.0;
 /// 갱신 실패 배너 최대 폭(`w-[min(32rem,calc(100%-2rem))]`)
 const BANNER_MAX_WIDTH: f32 = 512.0;
 
-/// nav 위쪽 여백. macOS 데스크톱은 신호등 버튼 아래로 Board 링크를 내린다(`pt-16`), 그 밖은 `pt-4 lg:pt-6`
-pub fn aside_top_padding(is_mac: bool, is_wide: bool) -> gpui_kit::Pixels {
-    match (is_mac, is_wide) {
-        (true, _) => spacing(16.0),
-        (false, true) => spacing(6.0),
-        (false, false) => spacing(4.0),
-    }
+/// 공통 제목 표시줄 다음에 시작하는 설정 범주의 위 여백.
+pub fn aside_top_padding(is_wide: bool) -> gpui_kit::Pixels {
+    px(if is_wide { 10. } else { 1. })
 }
 
-/// 섹션 nav 항목: (섹션 id, 라벨 키)
-const SECTION_NAV: [(&str, &str); 7] = [
-    ("appearance", "appearanceSection"),
-    ("detail", "detailPageSection"),
-    ("creation", "taskCreationSection"),
-    ("mobile", "mobilePairingSection"),
+const SECTION_NAV: [(&str, &str); 9] = [
+    ("general", "generalCategory"),
     ("notifications", "notificationSection"),
     ("background-sync", "backgroundSyncSection"),
+    ("mobile", "mobilePairingSection"),
+    ("accounts", "aiAccountsLink"),
     ("keyboard", "keyboardSection"),
+    ("layout", "paneLayoutLink"),
+    ("commands", "commandCategory"),
+    ("connections", "registryCategory"),
 ];
-
-/// 섹션 위치. nav를 누르면 그 섹션이 스크롤 영역 맨 위에 오도록 옮긴다(`scrollIntoView({block: "start"})`)
-#[derive(Clone, Default)]
-pub struct SectionPositions(Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>);
-
-impl SectionPositions {
-    fn marker(&self, section_id: &'static str) -> impl IntoElement {
-        let positions = self.clone();
-        div().absolute().inset_0().child(
-            canvas(
-                move |bounds, _, _| {
-                    positions.0.borrow_mut().insert(section_id, bounds);
-                },
-                |_, _, _, _| {},
-            )
-            .size_full(),
-        )
-    }
-
-    fn scroll_to(&self, section_id: &str, scroll_handle: &ScrollHandle) {
-        let Some(section) = self.0.borrow().get(section_id).copied() else {
-            return;
-        };
-        let viewport = scroll_handle.bounds();
-        let offset = scroll_handle.offset();
-        let content_top = section.origin.y - viewport.origin.y - offset.y;
-        let max_scroll = scroll_handle.max_offset().y;
-        let target = content_top.max(px(0.0)).min(max_scroll);
-        scroll_handle.set_offset(point(offset.x, -target));
-    }
-}
 
 pub fn render_settings_page(
     view: &mut SettingsView,
     window: &mut Window,
     cx: &mut Context<SettingsView>,
 ) -> AnyElement {
-    let theme = *cx.global::<ThemeTokens>();
+    let mut theme = *cx.global::<ThemeTokens>();
+    if theme.mode == crate::theme::ThemeMode::Dark {
+        theme.background.page = gpui_kit::rgb(0x151619);
+        theme.background.surface = gpui_kit::rgb(0x1b1c20);
+        theme.border.default = gpui_kit::rgb(0x2d2f36);
+    }
     if view.loaded.is_none() {
-        return render_first_load(view, &theme, cx).into_any_element();
+        return div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(theme.background.page)
+            .children(
+                view.screen
+                    .navigator
+                    .locale_shell(cx)
+                    .is_none()
+                    .then(|| settings_toolbar(view, &theme)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(render_first_load(view, &theme, cx)),
+            )
+            .into_any_element();
     }
     let width = f32::from(window.viewport_size().width);
     let is_wide = width >= WIDE_LAYOUT_MIN_WIDTH;
     let content = render_content(view, &theme, width, window, cx);
-    let aside = render_aside(view, &theme, is_wide, cx);
+    let aside = render_category_nav(
+        &view.translator("settings"),
+        view.category,
+        &theme,
+        is_wide,
+        SettingsView::select_category,
+        cx,
+    );
     let color = scrollbar_color(&theme);
     let body = if is_wide {
         div()
@@ -134,10 +126,33 @@ pub fn render_settings_page(
     div()
         .relative()
         .size_full()
+        .flex()
+        .flex_col()
         .text_color(theme.text.primary)
-        .child(body)
+        .children(
+            view.screen
+                .navigator
+                .locale_shell(cx)
+                .is_none()
+                .then(|| settings_toolbar(view, &theme)),
+        )
+        .child(div().flex_1().min_h_0().child(body))
         .children(render_refresh_banner(view, &theme, width, cx))
         .into_any_element()
+}
+
+fn settings_toolbar(view: &SettingsView, theme: &ThemeTokens) -> Div {
+    div()
+        .flex_none()
+        .h(px(42.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .px(px(16.))
+        .border_b_1()
+        .border_color(theme.border.default)
+        .child(render_board_link(view, theme))
+        .child(view.translator("settings").translate("title"))
 }
 
 /// 첫 조회 전: `Loading...`(5초가 지나면 지연 안내), 실패면 사유와 재시도
@@ -207,19 +222,20 @@ fn render_refresh_banner(
 
 /// 왼쪽(넓은 창) 또는 위쪽(좁은 창) 섹션 nav.
 /// `border-b border-border-default bg-bg-surface/80 px-4 pb-4 pt-4 lg:h-screen lg:border-b-0 lg:border-r lg:pb-6 lg:pt-6`
-fn render_aside(
-    view: &SettingsView,
+pub(crate) fn render_category_nav<V: 'static>(
+    settings: &Translator,
+    selected: &'static str,
     theme: &ThemeTokens,
     is_wide: bool,
-    cx: &mut Context<SettingsView>,
+    select: fn(&mut V, &'static str, &mut Context<V>),
+    cx: &mut Context<V>,
 ) -> Div {
-    let settings = view.translator("settings");
     let aside = div()
         .flex_none()
         .bg(fade(theme.background.surface, 0.8))
         .border_color(theme.border.default)
-        .px(spacing(4.0));
-    let top_padding = aside_top_padding(cfg!(target_os = "macos"), is_wide);
+        .px(px(if is_wide { 12. } else { 8. }));
+    let top_padding = aside_top_padding(is_wide);
     let aside = if is_wide {
         aside
             .w(px(ASIDE_WIDTH))
@@ -229,32 +245,40 @@ fn render_aside(
             .pb(spacing(6.0))
     } else {
         // 좁은 창의 가로 nav 줄은 Chromium에서 1px 더 높다(overflow-x 스크롤 상자)
-        aside.w_full().border_b_1().pt(top_padding).pb(px(17.0))
+        aside.w_full().border_b_1().pt(top_padding).pb(px(1.))
     };
     let mut buttons = Vec::new();
     for (section_id, label_key) in SECTION_NAV {
         buttons.push(
-            render_nav_button(view, theme, section_id, settings.translate(label_key), cx)
-                .into_any_element(),
+            render_nav_button(
+                selected,
+                theme,
+                section_id,
+                settings.translate(label_key),
+                cx.listener(move |this, _, _, cx| select(this, section_id, cx)),
+            )
+            .into_any_element(),
         );
     }
-    let nav = div().flex().gap(spacing(1.0)).text_scale(text_scale::SM);
+    let nav = div()
+        .id("settings-categories")
+        .flex()
+        .gap(px(if is_wide { 2. } else { 3. }))
+        .text_scale(text_scale::SM);
     let nav = if is_wide {
         nav.flex_col()
     } else {
-        nav.overflow_hidden()
+        nav.overflow_x_scroll()
     };
-    aside
-        .child(render_board_link(view, theme))
-        .child(nav.children(buttons))
+    aside.child(nav.children(buttons))
 }
 
 /// `mb-8 inline-flex items-center gap-3 text-xs font-medium text-text-muted hover:text-text-primary`
 fn render_board_link(view: &SettingsView, theme: &ThemeTokens) -> impl IntoElement {
     let hover = theme.text.primary;
     let navigator = view.screen.navigator.clone();
-    let link = pressable("settings-board-link", "link", "Board", "Board")
-        .mb(spacing(8.0))
+    let back = view.translator("settings").translate("returnLabel");
+    let link = pressable("settings-board-link", "link", back.clone(), back.clone())
         .flex()
         .items_center()
         .gap(spacing(3.0))
@@ -263,13 +287,13 @@ fn render_board_link(view: &SettingsView, theme: &ThemeTokens) -> impl IntoEleme
         .text_color(theme.text.muted)
         .hover(move |style| style.text_color(hover))
         .child("←")
-        .child("Board");
+        .child(back);
     // 링크는 body 줄(21px) 안의 inline-flex라 기준선을 맞추느라 3px 내려앉는다
     div()
         .flex()
         .pt(px(3.0))
         .child(make_pressable(link, theme, false, move |_, _, cx| {
-            navigator.navigate("/", cx)
+            navigator.leave_settings(cx)
         }))
 }
 
@@ -282,12 +306,24 @@ fn fractional_width_label(label: String) -> Div {
 
 /// `block shrink-0 rounded-md px-3 py-2 text-text-secondary hover:bg-bg-page hover:text-text-primary`
 fn render_nav_button(
-    view: &SettingsView,
+    selected: &str,
     theme: &ThemeTokens,
     section_id: &'static str,
     label: String,
-    cx: &mut Context<SettingsView>,
+    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> impl IntoElement {
+    use gpui_kit::assets::IconName;
+    let icon = match section_id {
+        "notifications" => IconName::Bell,
+        "background-sync" => IconName::RefreshCw,
+        "mobile" => IconName::Smartphone,
+        "accounts" => IconName::Users,
+        "keyboard" => IconName::Keyboard,
+        "layout" => IconName::PanelsTopLeft,
+        "commands" => IconName::SquareTerminal,
+        "connections" => IconName::Monitor,
+        _ => IconName::Settings,
+    };
     let (hover_background, hover_text) = (theme.background.page, theme.text.primary);
     let button = pressable(
         keyed_id("settings-nav", section_id),
@@ -298,20 +334,32 @@ fn render_nav_button(
     .flex_none()
     .rounded(radius::MD)
     .px(spacing(3.0))
-    .py(spacing(2.0))
+    .min_h(px(38.))
+    .flex()
+    .items_center()
+    .gap(px(9.))
     .text_color(theme.text.secondary)
     .hover(move |style| style.bg(hover_background).text_color(hover_text))
-    .child(fractional_width_label(label));
-    let positions = view.section_positions.clone();
-    make_pressable(
-        button,
-        theme,
-        false,
-        cx.listener(move |this, _, _, cx| {
-            positions.scroll_to(section_id, &this.scroll_handle);
-            cx.notify();
-        }),
+    .child(
+        gpui_kit::svg()
+            .path(icon.path())
+            .size(px(16.))
+            .flex_none()
+            .text_color(if selected == section_id {
+                theme.brand.primary
+            } else {
+                theme.text.secondary
+            }),
     )
+    .child(fractional_width_label(label));
+    let button = if selected == section_id {
+        button
+            .bg(theme.background.page)
+            .text_color(theme.text.primary)
+    } else {
+        button
+    };
+    make_pressable(button, theme, false, on_click)
 }
 
 /// `min-h-screen min-w-0 px-4 py-5 sm:px-8 sm:py-6`
@@ -323,84 +371,122 @@ fn render_content(
     cx: &mut Context<SettingsView>,
 ) -> Div {
     let is_small = window_width < SMALL_LAYOUT_MIN_WIDTH;
-    let content = div().flex().flex_col().min_w_0();
+    let content = div().flex().flex_col().min_w_0().max_w(px(980.));
     let content = if is_small {
-        content.px(spacing(4.0)).py(spacing(5.0))
+        content.px(px(14.)).pt(px(10.)).pb(px(50.))
     } else {
-        content.px(spacing(8.0)).py(spacing(6.0))
+        content.px(px(30.)).pt(px(14.)).pb(px(50.))
     };
     let settings = view.translator("settings");
-    content
-        .child(render_header(theme, &settings))
-        .children(render_upper_sections(view, theme, &settings, cx))
-        .children(render_lower_sections(view, theme, &settings, window, cx))
-}
-
-/// 외관, AI 계정·Pane 레이아웃 링크, 상세 페이지, 작업 생성
-fn render_upper_sections(
-    view: &SettingsView,
-    theme: &ThemeTokens,
-    settings: &Translator,
-    cx: &mut Context<SettingsView>,
-) -> [AnyElement; 5] {
-    let positions = view.section_positions.clone();
-    let ai_accounts_label = settings.translate("aiAccountsLink");
-    let pane_layout_label = settings.translate("paneLayoutLink");
-    [
-        section(&positions, "appearance", theme)
-            .child(render_appearance(view, theme, settings, cx))
-            .into_any_element(),
-        link_section(
+    let body = match view.category {
+        "notifications" => section(theme).child(render_notifications(view, theme, &settings, cx)),
+        "background-sync" => render_background_sync(view, theme, &settings, window, cx),
+        "mobile" => {
+            section(theme).children(loaded(view).map(|loaded| loaded.mobile_pairing.clone()))
+        }
+        "accounts" => section(theme).child(link_section(
             view,
             theme,
             "settings-ai-accounts",
-            ai_accounts_label,
+            settings.translate("aiAccountsLink"),
             "/ai-accounts",
-        )
-        .into_any_element(),
-        link_section(
+        )),
+        "layout" => section(theme).child(link_section(
             view,
             theme,
             "settings-pane-layout",
-            pane_layout_label,
+            settings.translate("paneLayoutLink"),
             "/pane-layout",
-        )
-        .into_any_element(),
-        section(&positions, "detail", theme)
-            .child(render_detail(view, theme, settings, cx))
-            .into_any_element(),
-        section(&positions, "creation", theme)
-            .child(render_creation(view, theme, settings, cx))
-            .into_any_element(),
-    ]
-}
-
-/// 모바일 연결, 알림, 백그라운드 Sync, 키보드
-fn render_lower_sections(
-    view: &SettingsView,
-    theme: &ThemeTokens,
-    settings: &Translator,
-    window: &mut Window,
-    cx: &mut Context<SettingsView>,
-) -> [AnyElement; 4] {
-    let positions = view.section_positions.clone();
-    let mobile_pairing = loaded(view).map(|loaded| loaded.mobile_pairing.clone());
-    [
-        div()
-            .relative()
-            .child(positions.marker("mobile"))
-            .children(mobile_pairing)
-            .into_any_element(),
-        section(&positions, "notifications", theme)
-            .child(render_notifications(view, theme, settings, cx))
-            .into_any_element(),
-        section(&positions, "background-sync", theme)
-            .child(render_background_sync(view, theme, settings, window, cx))
-            .into_any_element(),
-        section(&positions, "keyboard", theme)
-            .child(render_keyboard(view, theme, settings, cx))
-            .into_any_element(),
-    ]
+        )),
+        "keyboard" => section(theme).child(link_section(
+            view,
+            theme,
+            "settings-shortcuts",
+            settings.translate("shortcutsLink"),
+            "/settings/shortcuts",
+        )),
+        "connections" => section(theme).child(link_section(
+            view,
+            theme,
+            "settings-registry",
+            settings.translate("registryCategory"),
+            "/?manageProjects=1",
+        )),
+        "commands" => {
+            let navigator = view.screen.navigator.clone();
+            section(theme).child(navigation_row(
+                theme,
+                "settings-commands",
+                view.translator("commandPalette").translate("title"),
+                move |_, window, cx| {
+                    if let Some(shell) = navigator.locale_shell(cx) {
+                        shell.update(cx, |shell, cx| shell.open_command_palette(window, cx));
+                    }
+                },
+            ))
+        }
+        _ => div()
+            .child(settings_group(
+                theme,
+                settings.translate("appearanceSection"),
+                settings_card(theme).child(
+                    settings_card_row(theme, false)
+                        .child(render_appearance(view, theme, &settings, cx)),
+                ),
+            ))
+            .child(settings_group(
+                theme,
+                settings.translate("taskCreationSection"),
+                settings_card(theme)
+                    .child(render_creation(view, theme, &settings, cx))
+                    .child(
+                        settings_card_row(theme, true)
+                            .child(render_vim_setting(view, theme, &settings, cx)),
+                    )
+                    .child(
+                        settings_card_row(theme, true)
+                            .child(render_pane_chat_setting(view, theme, &settings, cx)),
+                    ),
+            ))
+            .child(settings_group(
+                theme,
+                settings.translate("appInformation"),
+                settings_card(theme).child(
+                    settings_card_row(theme, false).child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(format!("KanVibe {}", env!("CARGO_PKG_VERSION")))
+                            .child(make_pressable(
+                                pressable(
+                                    "settings-releases",
+                                    "link",
+                                    settings.translate("releaseNotesLink"),
+                                    settings.translate("releaseNotesLink"),
+                                )
+                                .px(px(8.))
+                                .py(px(5.))
+                                .border_1()
+                                .border_color(theme.border.default)
+                                .rounded(px(4.))
+                                .child(settings.translate("releaseNotesLink")),
+                                theme,
+                                false,
+                                |_, _, cx| {
+                                    cx.open_url("https://github.com/rookedsysc/kanvibe/releases")
+                                },
+                            )),
+                    ),
+                ),
+            )),
+    };
+    let title = SECTION_NAV
+        .into_iter()
+        .find(|(id, _)| *id == view.category)
+        .map(|(_, key)| settings.translate(key))
+        .unwrap_or_default();
+    content.child(render_header(theme, title)).child(body)
 }
 
 fn loaded(view: &SettingsView) -> Option<&LoadedSettings> {
@@ -408,32 +494,21 @@ fn loaded(view: &SettingsView) -> Option<&LoadedSettings> {
 }
 
 /// `p-4 border-b border-border-default` 섹션 상자. 위치를 nav 이동용으로 남긴다
-fn section(positions: &SectionPositions, section_id: &'static str, theme: &ThemeTokens) -> Div {
+fn section(theme: &ThemeTokens) -> Div {
     div()
         .relative()
         .p(spacing(4.0))
         .border_b_1()
         .border_color(theme.border.default)
-        .child(positions.marker(section_id))
 }
 
 /// `flex items-center justify-between border-b px-4 py-4`, 제목 `text-sm font-semibold`, 설명 `mt-1 text-xs text-text-muted`
-fn render_header(theme: &ThemeTokens, settings: &Translator) -> impl IntoElement {
-    div()
-        .border_b_1()
-        .border_color(theme.border.default)
-        .px(spacing(4.0))
-        .py(spacing(4.0))
-        .child(
-            baseline_text(settings.translate("title"), text_scale::SM)
-                .css_weight(600)
-                .text_color(theme.text.primary),
-        )
-        .child(
-            baseline_text(settings.translate("pageDescription"), text_scale::XS)
-                .mt(spacing(1.0))
-                .text_color(theme.text.muted),
-        )
+fn render_header(theme: &ThemeTokens, title: String) -> impl IntoElement {
+    div().py(px(10.)).child(
+        baseline_text(title, text_scale::SM)
+            .css_weight(600)
+            .text_color(theme.text.primary),
+    )
 }
 
 fn link_section(
@@ -496,10 +571,6 @@ fn render_appearance(
     cx: &mut Context<SettingsView>,
 ) -> Div {
     div()
-        .child(section_heading(
-            theme,
-            settings.translate("appearanceSection"),
-        ))
         .child(toggle_row(
             setting_label(
                 theme,
@@ -584,44 +655,6 @@ fn render_theme_choice(
     }
 }
 
-fn render_detail(
-    view: &SettingsView,
-    theme: &ThemeTokens,
-    settings: &Translator,
-    cx: &mut Context<SettingsView>,
-) -> Div {
-    let Some(loaded) = loaded(view) else {
-        return div();
-    };
-    let is_collapsed = loaded.form.values.is_sidebar_default_collapsed;
-    let toggle = toggle_switch(
-        theme,
-        "sidebar-default-collapsed",
-        settings.translate("sidebarDefaultCollapsed"),
-        is_collapsed,
-        loaded.form.is_saving(SettingKey::Sidebar),
-        cx.listener(move |this, _, _, cx| {
-            this.save_setting(SettingChange::SidebarDefaultCollapsed(!is_collapsed), cx)
-        }),
-    );
-    div()
-        .child(section_heading(
-            theme,
-            settings.translate("detailPageSection"),
-        ))
-        .child(toggle_row(
-            setting_label(
-                theme,
-                settings.translate("sidebarDefaultCollapsed"),
-                settings.translate("sidebarDefaultCollapsedDescription"),
-            ),
-            toggle,
-            SWITCH_HEIGHT,
-        ))
-        .children(render_save_failure(view, theme, SettingKey::Sidebar, cx))
-        .child(render_pane_chat_setting(view, theme, settings, cx))
-}
-
 /// TS `PaneChatSettings`: `mt-4 border-t border-border-subtle pt-4`, 줄 `flex min-h-11 items-center justify-between gap-4`,
 /// 체크박스 `h-5 w-5 accent-brand-primary`
 fn render_pane_chat_setting(
@@ -682,11 +715,7 @@ fn render_creation(
         .default_session_type
         .update(cx, |select, cx| select.set_disabled(is_saving, cx));
     div()
-        .child(section_heading(
-            theme,
-            settings.translate("taskCreationSection"),
-        ))
-        .child(toggle_row(
+        .child(settings_card_row(theme, false).child(toggle_row(
             setting_label(
                 theme,
                 settings.translate("defaultSessionType"),
@@ -694,14 +723,14 @@ fn render_creation(
             ),
             loaded.default_session_type.clone(),
             SELECT_HEIGHT,
-        ))
+        )))
         .children(render_save_failure(
             view,
             theme,
             SettingKey::SessionType,
             cx,
         ))
-        .child(loaded.bulk_change.clone())
+        .child(settings_card_row(theme, true).child(loaded.bulk_change.clone()))
 }
 
 fn render_notifications(
@@ -790,7 +819,6 @@ fn render_interval_row(
     cx: &mut Context<SettingsView>,
 ) -> Div {
     div()
-        .mt(spacing(4.0))
         .flex()
         .items_center()
         .justify_between()
@@ -875,6 +903,36 @@ fn render_status_chips(
     div().flex().flex_wrap().gap(spacing(1.5)).children(chips)
 }
 
+fn settings_card(theme: &ThemeTokens) -> Div {
+    div()
+        .w_full()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.border.default)
+        .bg(theme.background.surface)
+}
+fn settings_card_row(theme: &ThemeTokens, divided: bool) -> Div {
+    let row = div().w_full().px(px(16.)).py(px(15.));
+    if divided {
+        row.border_t_1().border_color(theme.border.default)
+    } else {
+        row
+    }
+}
+fn settings_group(theme: &ThemeTokens, title: String, rows: Div) -> Div {
+    div()
+        .mb(px(23.))
+        .child(
+            div()
+                .mb(px(9.))
+                .text_scale(text_scale::SM)
+                .css_weight(600)
+                .text_color(theme.text.primary)
+                .child(title),
+        )
+        .child(rows)
+}
+
 fn render_background_sync(
     view: &SettingsView,
     theme: &ThemeTokens,
@@ -902,14 +960,110 @@ fn render_background_sync(
             this.save_setting(SettingChange::BackgroundSyncEnabled(!is_enabled), cx)
         }),
     );
+    let store = crate::views::locale_shell::background_sync::background_sync_store(cx);
+    let state = store.read(cx).state().clone();
+    let label = state.button_label(view.screen.route.locale);
+    let last = state
+        .status
+        .as_ref()
+        .and_then(|state| state.last_completed_at.as_deref())
+        .map(crate::locale_format::format_date_time)
+        .unwrap_or_else(|| settings.translate("syncNever"));
+    let status = state.message(view.screen.route.locale);
+    let disabled = state.is_button_disabled();
+    let review = cx
+        .try_global::<crate::notifications::NotificationCenter>()
+        .and_then(|center| {
+            center
+                .notifications()
+                .iter()
+                .find(|note| note.action.as_ref().and_then(Option::as_ref).is_some())
+        })
+        .cloned();
+    let run = make_pressable(
+        pressable("settings-run-sync", "button", label.clone(), label.clone())
+            .rounded(radius::MD)
+            .bg(theme.background.surface)
+            .p(spacing(2.0))
+            .child(label),
+        theme,
+        disabled,
+        move |_, _, cx| store.update(cx, |store, cx| store.press_button(cx)),
+    );
     let interval = render_interval_row(loaded, theme, settings, is_enabled, window, cx);
+    let mut interval = div().child(interval);
+    if is_enabled && super::form::parse_sync_interval_minutes(&loaded.form.interval_input).is_none()
+    {
+        let message = settings.translate("backgroundSyncIntervalError");
+        interval = interval.child(
+            div()
+                .text_scale(text_scale::SM)
+                .text_color(theme.status.error)
+                .child(message.clone())
+                .child(crate::qa::targets::qa_text_layer("status", &message)),
+        );
+    }
+    let last_row = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(15.))
+        .child(setting_label(theme, settings.translate("syncLast"), last))
+        .child(run);
+    let info = review
+        .as_ref()
+        .map(|n| crate::locale_format::format_date_time(&n.created_at));
+    let review_title = settings.translate("syncReviewLink");
+    let review_label = setting_label(
+        theme,
+        review_title.clone(),
+        info.unwrap_or_else(|| settings.translate("syncReviewEmpty")),
+    );
+    let review_missing = review.is_none();
+    let review_control = pressable(
+        "settings-sync-review",
+        "link",
+        review_title.clone(),
+        review_title,
+    )
+    .w_full()
+    .flex()
+    .items_center()
+    .justify_between()
+    .child(review_label)
+    .child(div().text_color(theme.text.muted).child("›"));
+    let review_control = make_pressable(
+        review_control,
+        theme,
+        review_missing,
+        move |_, window, cx| {
+            if let Some(review) = review.clone() {
+                let store = crate::views::locale_shell::sync_review::sync_review_store(cx);
+                store.update(cx, |s, cx| {
+                    s.open(review, window.window_handle().window_id(), cx)
+                });
+            }
+        },
+    );
+    let rows = settings_card(theme)
+        .child(settings_card_row(theme, false).child(toggle))
+        .child(settings_card_row(theme, true).child(interval))
+        .child(settings_card_row(theme, true).child(last_row));
     div()
-        .child(section_heading(
+        .child(settings_group(
             theme,
-            settings.translate("backgroundSyncSection"),
+            settings.translate("syncWorktrees"),
+            rows,
         ))
-        .child(toggle)
-        .child(dimmed_unless(interval, is_enabled))
+        .child(settings_group(
+            theme,
+            settings.translate("syncResults"),
+            settings_card(theme).child(settings_card_row(theme, false).child(review_control)),
+        ))
+        .children(
+            (state.is_running() || state.is_failed())
+                .then(|| div().text_scale(text_scale::SM).child(status)),
+        )
         .children(render_save_failure(
             view,
             theme,
@@ -927,7 +1081,15 @@ fn render_interval_input(
     _: &mut Window,
     cx: &mut Context<SettingsView>,
 ) -> impl IntoElement {
-    let field = themed_text_field(&loaded.interval_input, theme, theme.text.primary, cx);
+    let field = if is_enabled {
+        themed_text_field(&loaded.interval_input, theme, theme.text.primary, cx).into_any_element()
+    } else {
+        div()
+            .child(super::format_sync_interval_minutes(
+                loaded.form.values.background_sync.interval_ms,
+            ))
+            .into_any_element()
+    };
     let input = div()
         .w(px(80.0))
         .px(spacing(2.0))
@@ -957,7 +1119,7 @@ fn render_interval_input(
         )
 }
 
-fn render_keyboard(
+fn render_vim_setting(
     view: &SettingsView,
     theme: &ThemeTokens,
     settings: &Translator,
@@ -977,12 +1139,7 @@ fn render_keyboard(
             this.save_setting(SettingChange::VimModeEnabled(!is_enabled), cx)
         }),
     );
-    let navigator = view.screen.navigator.clone();
     div()
-        .child(section_heading(
-            theme,
-            settings.translate("keyboardSection"),
-        ))
         .child(toggle_row(
             setting_label(
                 theme,
@@ -993,10 +1150,4 @@ fn render_keyboard(
             SWITCH_HEIGHT,
         ))
         .children(render_save_failure(view, theme, SettingKey::VimMode, cx))
-        .child(div().mt(spacing(4.0)).child(navigation_row(
-            theme,
-            "settings-shortcuts",
-            settings.translate("shortcutsLink"),
-            move |_, _, cx| navigator.navigate("/settings/shortcuts", cx),
-        )))
 }

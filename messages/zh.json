@@ -1,5 +1,6 @@
 {
   "common": {
+    "apply": "应用",
     "cancel": "取消",
     "delete": "删除",
     "create": "创建",
@@ -107,7 +108,36 @@
     "notificationOpenFailed": "无法打开通知：{reason}",
     "notificationMarkReadFailed": "无法标为已读：{reason}"
   },
+  "sessionSort": {
+    "label": "会话排序",
+    "lastActivityAt": "最近活动",
+    "title": "任务名称",
+    "project": "项目",
+    "agent": "代理",
+    "status": "会话状态",
+    "newestFirst": "最新优先",
+    "oldestFirst": "最早优先",
+    "runningFirst": "运行优先",
+    "idleFirst": "等待优先",
+    "alphabetical": "按名称升序",
+    "reverseAlphabetical": "按名称降序",
+    "moveUp": "上移",
+    "remove": "移除",
+    "reset": "重置",
+    "saveFailure": "无法保存会话排序。"
+  },
   "board": {
+    "noProjectsSelected": "未选择项目",
+    "filterStatus": {
+      "todo": "待办",
+      "progress": "进行中",
+      "pending": "等待中",
+      "review": "审核中",
+      "done": "已完成"
+    },
+    "statusFilterLabel": "任务状态",
+    "allStatusesLabel": "所有状态",
+    "allTasksLabel": "全部任务",
     "shell": {
       "kanban": "看板",
       "workspace": "列表",
@@ -136,6 +166,13 @@
       }
     },
     "sort": {
+      "title": "任务排序",
+      "defaultHint": "默认按最近修改时间排序。",
+      "ruleHint": "从上到下依次排序，值相同时应用下一条规则。",
+      "add": "＋ 添加条件",
+      "reset": "恢复默认顺序",
+      "moveDown": "向下移动条件",
+      "moveUp": "上移排序条件",
       "label": "排序",
       "hint": "按选择顺序依次排序，可以叠加多个条件。",
       "fieldListLabel": "排序条件",
@@ -251,6 +288,10 @@
     "delete": "删除"
   },
   "settings": {
+    "registryCategory": "项目和桌面",
+    "returnLabel": "返回",
+    "generalCategory": "常规",
+    "commandCategory": "命令",
     "title": "设置",
     "pageDescription": "管理项目、外观、通知和任务创建默认值。",
     "appearanceSection": "外观",
@@ -336,11 +377,20 @@
     "mobileLanPlaintextAllow": "保持 LAN 明文端口开放",
     "mobileLanPlaintextDescription": "用于无法使用隧道的远程主机和尚未重新配对的设备的临时设置。关闭后，如 14 天内没有 LAN 明文请求，端口将关闭。下次启动时生效。",
     "mobileLanPlaintextUpdateFailed": "无法更改 LAN 明文设置。",
+    "appInformation": "应用信息",
+    "releaseNotesLink": "发行说明",
+    "syncWorktrees": "工作树同步",
+    "syncLast": "上次同步",
+    "syncNever": "尚未完成同步。",
+    "syncResults": "同步结果",
+    "syncReviewLink": "查看工作树与已合并的 PR",
+    "syncReviewEmpty": "没有待查看的项目。",
     "backgroundSyncSection": "后台同步",
     "backgroundSyncEnabled": "后台同步",
     "backgroundSyncEnabledDescription": "定期在后台同步项目 worktree 和 PR 状态。",
     "backgroundSyncInterval": "同步间隔",
     "backgroundSyncIntervalDescription": "后台同步的执行间隔。（1–1440 分钟）",
+    "backgroundSyncIntervalError": "请输入 1 到 1,440 之间的整数。",
     "backgroundSyncIntervalUnit": "分钟",
     "keyboardSection": "键盘",
     "vimModeEnabled": "Vim 风格看板控制",
@@ -425,6 +475,7 @@
   },
   "workspace": {
     "taskListLabel": "任务列表",
+    "searchLabel": "搜索任务",
     "searchPlaceholder": "搜索标题、分支、项目",
     "statusFilterLabel": "状态筛选",
     "noMatchingTasks": "没有符合条件的任务",
