@@ -106,11 +106,7 @@ void main() {
     );
     expect(detail.task.id, 'cold');
     expect(detail.initialPaneId, 'p2');
-    await tester.tap(
-      find
-          .descendant(of: find.byType(AppBar), matching: find.text('리스트'))
-          .first,
-    );
+    await tester.tap(find.byKey(const ValueKey('back-to-task-list')));
     await tester.pumpAndSettle();
     expect(find.byType(TaskDetailScreen), findsNothing);
     expect(find.byKey(const ValueKey('list-task-query')), findsOneWidget);
