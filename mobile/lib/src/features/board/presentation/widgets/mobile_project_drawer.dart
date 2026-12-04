@@ -158,8 +158,14 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
                   tooltip: context.tr('프로젝트 등록'),
                   onPressed: connection == null
                       ? null
-                      : () =>
-                            open(ProjectRegistryScreen(connection: connection)),
+                      : () {
+                          final navigator = Navigator.of(context);
+                          navigator.pop();
+                          showProjectRegistrationDialog(
+                            navigator.context,
+                            connection,
+                          );
+                        },
                   icon: const Icon(Icons.add, size: 16),
                 ),
               ],

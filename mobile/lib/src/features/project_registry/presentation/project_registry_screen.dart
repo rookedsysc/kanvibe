@@ -12,6 +12,22 @@ import '../../../common/l10n/app_localizations.dart';
 import 'registered_projects_screen.dart';
 import '../data/project_scan_result.dart';
 
+Future<void> showProjectRegistrationDialog(
+  BuildContext context,
+  DesktopConnection connection,
+) => showDialog<void>(
+  context: context,
+  builder: (_) => Dialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 17, vertical: 16),
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 470, maxHeight: 674),
+      child: ProjectRegistryScreen(connection: connection, dialog: true),
+    ),
+  ),
+);
+
 class ProjectRegistryScreen extends ConsumerStatefulWidget {
   const ProjectRegistryScreen({
     required this.connection,

@@ -338,6 +338,10 @@ void main() {
     expect(find.text('전체 프로젝트'), findsOneWidget);
     expect(find.text('프로젝트 관리'), findsOneWidget);
     expect(find.byTooltip('보드 메뉴'), findsNothing);
+    await tester.tap(find.byTooltip('프로젝트 등록'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byTooltip('닫기'), findsOneWidget);
   });
 
   testWidgets('폰 리스트에서는 상태가 세로 구획으로 쌓인다', (tester) async {

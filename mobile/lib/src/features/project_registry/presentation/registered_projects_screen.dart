@@ -306,29 +306,8 @@ class RegisteredProjectsScreen extends ConsumerWidget {
                   ),
                   icon: const Icon(Icons.add, size: 16),
                   label: Text(context.tr('프로젝트 등록')),
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => Dialog(
-                      insetPadding: const EdgeInsets.symmetric(
-                        horizontal: 17,
-                        vertical: 16,
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: 470,
-                          maxHeight: 674,
-                        ),
-                        child: ProjectRegistryScreen(
-                          connection: connection,
-                          dialog: true,
-                        ),
-                      ),
-                    ),
-                  ),
+                  onPressed: () =>
+                      showProjectRegistrationDialog(context, connection),
                 ),
               ),
             ],

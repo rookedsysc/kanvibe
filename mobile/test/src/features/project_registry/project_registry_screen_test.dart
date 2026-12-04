@@ -105,7 +105,7 @@ void main() {
     expect(client.scannedPaths, ['~/Documents']);
     expect(find.text('프로젝트 1개 등록'), findsOneWidget);
     expect(find.text('new-project'), findsOneWidget);
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('닫기'));
     await tester.pumpAndSettle();
     expect(client.boardCalls.length, greaterThan(boardCalls));
   });
