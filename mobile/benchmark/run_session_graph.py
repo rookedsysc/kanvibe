@@ -109,6 +109,7 @@ def main():
     worker = None
     started = False
     expected_rss = None
+    measurement_error = None
     deadline = time.monotonic() + args.active_seconds + args.retention_seconds + 60
     try:
         while time.monotonic() < deadline:
@@ -116,11 +117,8 @@ def main():
             rows = [json.loads(line.split(MARKER, 1)[1]) for line in log.splitlines()
                     if MARKER in line]
             for row in rows:
-                if require_focus and (reason := missing_focus_measurement(row)):
-                    stop.set()
-                    save(rows, "unmeasured", reason)
-                    adb("shell", "am", "force-stop", PACKAGE)
-                    raise RuntimeError(f"{reason} Diagnostic saved to {args.output}")
+                if require_focus and measurement_error is None:
+                    measurement_error = missing_focus_measurement(row)
                 if row["phase"] == "start" and not started:
                     if any(row.get(key) != value for key, value in options.items()):
                         raise RuntimeError(f"Profile configuration did not apply: {row}")
@@ -135,6 +133,9 @@ def main():
             if expected_rss is not None and expected_rss == received_rss:
                 if input_errors:
                     raise RuntimeError(input_errors[0])
+                if measurement_error:
+                    save(rows, "unmeasured", measurement_error)
+                    raise RuntimeError(f"{measurement_error} Diagnostic saved to {args.output}")
                 save(rows, "complete")
                 return
             time.sleep(0.5)

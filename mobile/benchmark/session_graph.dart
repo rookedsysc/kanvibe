@@ -205,9 +205,7 @@ class _Replay {
         rasters.add(frame.rasterDuration.inMicroseconds);
         waits.add(frame.vsyncOverhead.inMicroseconds);
       }
-      final start = pending.remove(
-        frame.timestampInMicroseconds(FramePhase.vsyncStart),
-      );
+      final start = pending.remove(frame.frameNumber);
       if (start != null) {
         final latency =
             frame.timestampInMicroseconds(FramePhase.rasterFinishWallTime) -
@@ -300,13 +298,14 @@ class _Replay {
           viewport.localToGlobal(viewport.size.center(Offset.zero));
       maxCenterDx = math.max(maxCenterDx, error.dx.abs());
       maxCenterDy = math.max(maxCenterDy, error.dy.abs());
-      final vsync = binding.currentSystemFrameTimeStamp.inMicroseconds;
-      if (pending.containsKey(vsync)) {
+      final frameNumber = ui.PlatformDispatcher.instance.frameData.frameNumber;
+      if (frameNumber < 0) return;
+      if (pending.containsKey(frameNumber)) {
         coalescedKeys++;
         return;
       }
       paintedInputs.add(DateTime.now().microsecondsSinceEpoch - at);
-      pending[vsync] = at;
+      pending[frameNumber] = at;
     }
 
     // Opening a collapsed branch selects the child after layout of the first frame.
@@ -420,7 +419,7 @@ class _Replay {
             },
           ],
         });
-        updates++;
+        if (measuring) updates++;
       }
       if (driver == 'engine' && tick % 4 == 0) {
         final k = keysToSend[(tick ~/ 4) % keysToSend.length];
@@ -440,7 +439,7 @@ class _Replay {
     });
     await Future<void>.delayed(Duration(seconds: activeSeconds));
     // FrameTiming reports are batched in profile builds. Let the last inputs drain.
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await Future<void>.delayed(const Duration(seconds: 1));
     final eligible = navigationKeys - noOpKeys;
     final inputP95 = p(inputs, .95);
     final frameP95 = p(frames, .95);
