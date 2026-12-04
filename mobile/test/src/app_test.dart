@@ -34,6 +34,15 @@ Future<FakeConnectionStore> pumpApp(
   return store;
 }
 
+Future<void> openConnections(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('nav-settings')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byTooltip('설정 메뉴'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('데스크톱 연결'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   const pcA = DesktopConnection(
     host: '127.0.0.1',
@@ -78,7 +87,7 @@ void main() {
       );
       expect(find.text('A의 태스크'), findsOneWidget);
 
-      await tester.tap(find.text('작업실'));
+      await openConnections(tester);
       await tester.pumpAndSettle();
       expect(find.byType(DesktopConnectionsScreen), findsOneWidget);
       await tester.tap(find.text('집 PC'));
@@ -99,7 +108,7 @@ void main() {
         initialStore: FakeConnectionStore(initial: twoPcs),
         size: size,
       );
-      await tester.tap(find.text('작업실'));
+      await openConnections(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('집 PC 이름 수정'));
       await tester.pumpAndSettle();
@@ -128,7 +137,7 @@ void main() {
       client: FakeDesktopClient(boardsByHost: boards),
       initialStore: _FailingConnectionStore(initial: twoPcs),
     );
-    await tester.tap(find.text('작업실'));
+    await openConnections(tester);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('작업실 이름 수정'));
     await tester.pumpAndSettle();
@@ -147,7 +156,7 @@ void main() {
         initial: SavedConnections(connections: [pcA], activeId: pcA.id),
       ),
     );
-    await tester.tap(find.text('작업실'));
+    await openConnections(tester);
     await tester.pumpAndSettle();
     await tester.tap(find.text('PC 추가'));
     await tester.pumpAndSettle();
@@ -173,7 +182,7 @@ void main() {
       client: client,
       initialStore: FakeConnectionStore(initial: twoPcs),
     );
-    await tester.tap(find.text('작업실'));
+    await openConnections(tester);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('작업실 삭제'));
     await tester.pumpAndSettle();
@@ -196,7 +205,7 @@ void main() {
         unpairError: const DesktopRequestException(503),
       ),
     );
-    await tester.tap(find.text('127.0.0.1'));
+    await openConnections(tester);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('127.0.0.1 삭제'));
     await tester.pumpAndSettle();

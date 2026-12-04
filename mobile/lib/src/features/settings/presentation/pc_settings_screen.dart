@@ -2,6 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/constants/app_sizes.dart';
+import '../../ai_accounts/presentation/ai_accounts_screen.dart';
+import '../../ai_accounts/presentation/ai_usage_screen.dart';
+import '../../pane_layouts/presentation/pane_layouts_screen.dart';
+import 'device_preferences_screen.dart';
+import '../../board/presentation/widgets/board_navigation.dart';
+import '../../connection/presentation/desktop_connections_screen.dart';
 import '../../../common/l10n/app_localizations.dart';
 import '../../../common/providers.dart';
 import '../../task_create/domain/session_type.dart';
@@ -62,9 +68,27 @@ class _PcSettingsScreenState extends ConsumerState<PcSettingsScreen> {
         .value
         ?.activeConnection;
     return Scaffold(
+      bottomNavigationBar: const BoardNavigation(settingsSelected: true),
       appBar: AppBar(
         title: Text(context.tr('PC 설정')),
         actions: [
+          PopupMenuButton<Widget>(
+            tooltip: context.tr('설정 메뉴'),
+            icon: const Icon(Icons.more_horiz),
+            onSelected: (page) =>
+                Navigator.of(context)
+                    .push(MaterialPageRoute<void>(builder: (_) => page)),
+            itemBuilder: (_) => [
+              for (final (label, page) in const [
+                ('데스크톱 연결', DesktopConnectionsScreen()),
+                ('AI 계정', AiAccountsScreen()),
+                ('AI 사용량', AiUsageScreen()),
+                ('Pane 레이아웃', PaneLayoutsScreen()),
+                ('기기 설정', DevicePreferencesScreen()),
+              ])
+                PopupMenuItem(value: page, child: Text(context.tr(label))),
+            ],
+          ),
           IconButton(
             tooltip: context.tr('새로고침'),
             onPressed: () => ref.invalidate(pcSettingsProvider),

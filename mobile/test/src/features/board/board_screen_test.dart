@@ -1,3 +1,6 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:kanvibe_mobile/src/features/board/presentation/task_quick_search_screen.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -31,6 +34,107 @@ Map<String, dynamic> boardWith({
 };
 
 void main() {
+  testWidgets('휴대폰 목록 위에서 검색을 닫으면 같은 목록에 돌아온다', (tester) async {
+    const size = Size(320, 568);
+    await tester.binding.setSurfaceSize(size);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      wrapWithApp(
+        const BoardScreen(),
+        client: FakeDesktopClient(board: boardWith()),
+        size: size,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final boardTitle = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text('칸반'),
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(boardTitle).didExceedMaxLines,
+      isFalse,
+    );
+    await tester.tap(find.byKey(const ValueKey('nav-list')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('전체 태스크 검색'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.text('빠른 검색'), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse);
+    final searchDialog = find.byType(TaskQuickSearchScreen);
+    expect(
+      tester.getSize(searchDialog).height,
+      closeTo(178.5 + size.height * .53, 1),
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('할 일 하나'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-list')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final tab in ['kanban', 'list']) {
+    testWidgets('세션으로 전환하면 $tab 보드 검색과 키보드가 닫힌다', (tester) async {
+      await tester.binding.setSurfaceSize(phoneSize);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        wrapWithApp(
+          const BoardScreen(),
+          client: FakeDesktopClient(
+            board: boardWith(
+              progress: const [
+                {
+                  'id': 't2',
+                  'title': '진행 중 작업',
+                  'status': 'progress',
+                  'projectId': 'p1',
+                },
+              ],
+            ),
+          ),
+          size: phoneSize,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final boardTab = find.byKey(ValueKey('nav-$tab'));
+      await tester.tap(boardTab);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('현재 보드에서 찾기'));
+      await tester.pumpAndSettle();
+      final searchField = find.byType(TextField);
+      await tester.enterText(searchField, '진행 중 작업');
+      await tester.pumpAndSettle();
+      expect(find.text('1/1'), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isTrue);
+      final resultBefore = tester.getTopLeft(
+        find.byWidgetPredicate((w) => w is Text && w.data == '진행 중 작업'),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('nav-sessions')));
+      await tester.pumpAndSettle();
+      expect(searchField, findsNothing);
+      expect(find.text('1/1'), findsNothing);
+      expect(find.byTooltip('다음 결과'), findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+
+      await tester.tap(boardTab);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .getTopLeft(
+              find.byWidgetPredicate((w) => w is Text && w.data == '진행 중 작업'),
+            )
+            .dx,
+        closeTo(resultBefore.dx, 1),
+      );
+      expect(tester.widget<TextField>(searchField).controller!.text, '진행 중 작업');
+      expect(find.text('1/1'), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+  }
+
   for (final size in [const Size(320, 844), phoneSize, tabletSize]) {
     testWidgets('변경량이 있는 카드의 배지는 제목 옆에, PR은 오른쪽 아래에 둔다: $size', (tester) async {
       await tester.binding.setSurfaceSize(size);
@@ -272,7 +376,7 @@ void main() {
     expect(find.text('최신 보드를 불러오지 못해 이전 내용을 보여 줍니다.'), findsNothing);
   });
 
-  testWidgets('홈 상단은 알림과 더보기로 줄이고 등록과 새로고침을 메뉴에 둔다', (tester) async {
+  testWidgets('프로젝트 서랍은 검색, 다중 선택, 등록과 관리를 제공한다', (tester) async {
     await tester.binding.setSurfaceSize(phoneSize);
     final client = FakeDesktopClient(board: boardWith());
     await tester.pumpWidget(
@@ -288,17 +392,16 @@ void main() {
       find.descendant(of: appBar, matching: find.byTooltip('새로고침')),
       findsNothing,
     );
-    expect(find.byTooltip('프로젝트 필터'), findsOneWidget);
-    await tester.tap(find.byTooltip('보드 메뉴'));
+    tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
     await tester.pumpAndSettle();
-    expect(find.text('프로젝트 등록'), findsOneWidget);
-    final previousCalls = client.boardCalls.length;
-    await tester.tap(find.text('새로고침'));
-    await tester.pumpAndSettle();
-    expect(client.boardCalls.length, greaterThan(previousCalls));
+    expect(find.text('프로젝트 검색'), findsOneWidget);
+    expect(find.byTooltip('프로젝트 등록'), findsOneWidget);
+    expect(find.text('전체 프로젝트'), findsOneWidget);
+    expect(find.text('프로젝트 관리'), findsOneWidget);
+    expect(find.byTooltip('보드 메뉴'), findsNothing);
   });
 
-  testWidgets('폰에서는 상태가 세로 구획으로 쌓인다', (tester) async {
+  testWidgets('폰 리스트에서는 상태가 세로 구획으로 쌓인다', (tester) async {
     await tester.binding.setSurfaceSize(phoneSize);
     final client = FakeDesktopClient(board: boardWith());
 
@@ -307,6 +410,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byKey(const ValueKey('nav-list')));
+    await tester.pumpAndSettle();
     expect(find.byType(CustomScrollView), findsOneWidget);
     for (final label in ['Todo', 'Progress', 'Pending', 'Review', 'Done']) {
       expect(find.text(label), findsOneWidget, reason: '$label 구획 머리글이 보여야 한다');
@@ -358,7 +463,7 @@ void main() {
     expect(find.text('이 상태에는 태스크가 없습니다.'), findsWidgets);
   });
 
-  testWidgets('보드의 현재 PC를 누르면 전환 목록이 열린다', (tester) async {
+  testWidgets('설정에서 데스크톱 연결을 열면 전환 목록이 열린다', (tester) async {
     await tester.binding.setSurfaceSize(phoneSize);
     await tester.pumpWidget(
       wrapWithApp(
@@ -369,7 +474,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('127.0.0.1'));
+    await tester.tap(find.byKey(const ValueKey('nav-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('설정 메뉴'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('데스크톱 연결'));
     await tester.pumpAndSettle();
 
     expect(find.byType(DesktopConnectionsScreen), findsOneWidget);
@@ -494,10 +603,9 @@ void main() {
 
       (board['tasks'] as Map<String, dynamic>)['todo'] =
           <Map<String, dynamic>>[];
-      await tester.tap(find.byTooltip('보드 메뉴'));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await tester.tap(find.text('새로고침'));
+      await tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .onRefresh();
       await tester.pumpAndSettle();
       expect(find.text('할 일 하나'), findsNothing);
 

@@ -44,10 +44,10 @@ use crate::window_open::{
 };
 use crate::windows::{TaskNavigationRequest, WindowRegistry, navigate_to_task_detail};
 
-/// 패널 폭(`w-96`)
-const PANEL_WIDTH: f32 = 384.0;
+/// 데스크톱 알림 대화상자의 폭.
+const PANEL_WIDTH: f32 = 470.0;
 /// 목록 최대 높이(`max-h-[28rem]`)
-const LIST_MAX_HEIGHT: f32 = 448.0;
+const PANEL_MAX_HEIGHT: f32 = 323.0;
 
 /// 최신 알림이 위로(`createdAt` 내림차순)
 pub fn newest_first(notifications: &[AppNotification]) -> Vec<AppNotification> {
@@ -540,7 +540,7 @@ impl EventEmitter<NotificationPanelClosed> for NotificationCenterButton {}
 impl Render for NotificationCenterButton {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<ThemeTokens>();
-        let panel = self.is_open.then(|| self.render_panel(&theme, cx));
+        let panel = self.is_open.then(|| self.render_panel(&theme, window, cx));
         let missing_notice = self
             .missing_task_notification
             .is_some()
@@ -609,12 +609,13 @@ impl NotificationCenterButton {
             .children(badge)
     }
 
-    fn render_panel(&mut self, theme: &ThemeTokens, cx: &mut Context<Self>) -> AnyElement {
+    fn render_panel(
+        &mut self,
+        theme: &ThemeTokens,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let labels = Translator::new(self.locale, "common");
-        let panel_gap = match self.is_terminal_chrome {
-            true => spacing(3.0),
-            false => spacing(2.0),
-        };
         let all = self.all_notifications(cx);
         let unread_count = all.iter().filter(|item| !item.is_read).count();
         let visible = visible_notifications(&all, self.is_unread_only);
@@ -692,43 +693,54 @@ impl NotificationCenterButton {
                     }
                 }),
             )
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.close(window, cx)))
             .occlude()
             .relative()
-            .mt(panel_gap)
-            .w(px(PANEL_WIDTH))
+            .w(px(PANEL_WIDTH).min(window.viewport_size().width - px(32.)))
+            .max_h(px(PANEL_MAX_HEIGHT).min(window.viewport_size().height - px(24.)))
+            .flex()
+            .flex_col()
             .overflow_hidden()
             .rounded(radius::XL)
             .when_focus_ring(self.is_keyboard_opened, theme)
             .bg(theme.background.surface)
-            .child(self.render_background_sync_status(theme, cx))
             .child(self.render_header(theme, &labels, unread_count, cx))
+            .child(self.render_background_sync_status(theme, cx))
             .children(mark_all_failure)
             .children(load_failure)
             .child(
                 div()
                     .id("notification-rows")
-                    .max_h(px(LIST_MAX_HEIGHT))
+                    .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.notification_rows_scroll)
                     .children(rows),
             )
             .child(qa_text_layer("dialog", &labels.translate("notifications")));
-        div()
+        let viewport = window.viewport_size();
+        let backdrop = div()
+            .id("notification-backdrop")
             .absolute()
-            .top_full()
-            .right_0()
-            .w_0()
-            .child(
-                deferred(
-                    gpui_kit::anchored()
-                        .anchor(gpui_kit::Anchor::TopRight)
-                        .snap_to_window()
+            .inset_0()
+            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)));
+        deferred(
+            gpui_kit::anchored()
+                .position(gpui_kit::point(px(0.), px(0.)))
+                .child(
+                    div()
+                        .relative()
+                        .occlude()
+                        .w(viewport.width)
+                        .h(viewport.height)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(fade(gpui_kit::rgb(0), 0.58))
+                        .child(backdrop)
                         .child(panel),
-                )
-                .with_priority(POPOVER_LAYER_PRIORITY),
-            )
-            .into_any_element()
+                ),
+        )
+        .with_priority(POPOVER_LAYER_PRIORITY)
+        .into_any_element()
     }
 
     fn render_header(
@@ -778,6 +790,26 @@ impl NotificationCenterButton {
                 base.text_color(theme.text.secondary)
             }
         };
+        let settings_label = labels.translate("settings");
+        let settings = div()
+            .id("notification-settings")
+            .relative()
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.close(window, cx);
+                let nav = this.navigator.clone();
+                cx.defer(move |cx| nav.navigate("/settings", cx));
+            }))
+            .child(settings_label.clone())
+            .child(qa_button_layer(&settings_label, &settings_label));
+        let close_label = labels.translate("close");
+        let close = div()
+            .id("notification-close")
+            .relative()
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
+            .child("×")
+            .child(qa_button_layer(&close_label, ""));
         let mark_all = div()
             .id("notification-mark-all")
             .relative()
@@ -818,7 +850,9 @@ impl NotificationCenterButton {
                                     .child(summary),
                             ),
                     )
-                    .child(mark_all),
+                    .child(settings)
+                    .child(mark_all)
+                    .child(close),
             )
             .child(
                 div().mt(spacing(3.0)).flex().child(

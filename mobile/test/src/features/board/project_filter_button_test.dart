@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'dart:ui' show CheckedState;
+
 import 'package:flutter/material.dart';
 import 'package:kanvibe_mobile/src/features/board/data/board_snapshot.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -91,12 +93,19 @@ Widget _app({
 Finder _control(String id) => find.byKey(ValueKey(id));
 
 Future<void> _openFilter(WidgetTester tester) async {
-  await tester.tap(_control('project-filter'));
+  tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
   await tester.pumpAndSettle();
+  if (_control('project-filter').evaluate().isNotEmpty) {
+    await tester.ensureVisible(_control('project-filter'));
+    await tester.tap(_control('project-filter'));
+    await tester.pumpAndSettle();
+  }
 }
 
 Future<void> _closeFilter(WidgetTester tester) async {
   await tester.tap(_control('project-filter-close'));
+  await tester.pumpAndSettle();
+  tester.state<ScaffoldState>(find.byType(Scaffold).first).closeDrawer();
   await tester.pumpAndSettle();
 }
 
@@ -261,6 +270,9 @@ void main() {
     );
     pending.complete(BoardSnapshot.fromJson(_filterBoard()));
     await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    container.dispose();
   });
 
   testWidgets('본 프로젝트와 같은 호스트의 worktree를 복수 선택하고 전체로 복원한다', (tester) async {
@@ -304,8 +316,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _openFilter(tester);
-    expect(find.text('로컬 · /code/kanvibe'), findsOneWidget);
-    expect(find.text('devbox · /code/kanvibe'), findsOneWidget);
+    expect(_control('project-filter-option-local'), findsOneWidget);
+    expect(_control('project-filter-option-remote'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'DEVBOX');
     await tester.pump(const Duration(milliseconds: 300));
@@ -329,13 +341,14 @@ void main() {
       '',
     );
     expect(_control('project-filter-option-local'), findsOneWidget);
-    final selected = tester.widget<CheckboxListTile>(
-      find.descendant(
-        of: _control('project-filter-option-remote'),
-        matching: find.byType(CheckboxListTile),
-      ),
+    expect(
+      tester
+          .getSemantics(_control('project-filter-option-remote'))
+          .getSemanticsData()
+          .flagsCollection
+          .isChecked,
+      CheckedState.isTrue,
     );
-    expect(selected.value, isTrue);
   });
 
   testWidgets('필터를 적용해도 생성 화면은 전체 본 프로젝트와 기본 세션 종류를 받는다', (tester) async {
