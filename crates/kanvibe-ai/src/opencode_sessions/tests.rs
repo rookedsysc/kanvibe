@@ -457,6 +457,33 @@ fn call_graph_nests_children_and_ends_idle_sessions() {
     };
     insert("child", "root", 1_700_000_000_000, 1_700_000_001_000);
     insert("grandchild", "child", 1_700_000_002_000, 1_700_000_009_500);
+    connection
+        .execute(
+            "INSERT INTO message VALUES (?, ?)",
+            params!["child-message", stringify(&json!({"role": "assistant"}))],
+        )
+        .unwrap();
+    for (offset, text) in [
+        "older child output".to_string(),
+        "previous child output".to_string(),
+        "가".repeat(200),
+        "child output".to_string(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        connection
+            .execute(
+                "INSERT INTO part VALUES (?, ?, ?, ?)",
+                params![
+                    "child",
+                    "child-message",
+                    stringify(&json!({"type": "text", "text": text})),
+                    1_700_000_000_000_i64 + offset as i64,
+                ],
+            )
+            .unwrap();
+    }
     let context = context_for(&home, SCOPED_WORKTREE);
     let windows = LiveAiSessionWindows {
         running_window_ms: 1_000,
@@ -470,6 +497,12 @@ fn call_graph_nests_children_and_ends_idle_sessions() {
         roots[0].ended_at.as_deref(),
         Some("2023-11-14T22:13:21.000Z")
     );
+    assert_eq!(roots[0].preview.len(), 3);
+    assert_eq!(roots[0].preview[0].text, "child output");
+    assert!(roots[0].preview[1].is_truncated);
+    assert!(roots[0].preview[1].text.chars().count() <= 180);
+    assert_eq!(roots[0].preview[2].text, "previous child output");
     assert_eq!(roots[0].children[0].id, "grandchild");
+    assert!(roots[0].children[0].preview.is_empty());
     assert_eq!(roots[0].children[0].ended_at, None);
 }

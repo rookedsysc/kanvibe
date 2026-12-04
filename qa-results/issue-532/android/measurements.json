@@ -1,31 +1,49 @@
 {
   "issue": 532,
   "pr": 548,
-  "appSourceCommit": "f361cf5ce5a5f8ac8e3a03f34bff6a4cba7adb99",
-  "previousAppSourceCommit": "c160d8f3b89e1c639d33c967781601ad5d17b442",
-  "sharedShellCommit": "245fc0ec968964ab38f8ea35b89f2c04c24eca45",
-  "sharedFilterCommit": "e6226d01ec29308722b6c60feed0072991b2249c",
+  "appSourceCommit": "8b3266cee2826dbf3ded993197441464a2d2a760",
+  "diffFingerprint": "69496bdd3f7f575137375c9504969a1f194cdba0",
   "designCommit": "f0509a98f75e63192632bfa51284fb1819cbc96d",
-  "fixture": "A Flutter profile APK uses the production BoardScreen and task dock with a deterministic desktop source providing 4 pane bindings and three children. The fixture injects controlled responses without a live desktop server.",
-  "fixtureDataChanges": "The candidate fixture supplies explicit window names, session type and distinct transcript dates for a reproducible recency sort. The prior fixture supplied identical timestamps. Scope and pane/child identities are the same.",
-  "capture": "Uncropped ADB screencap on Android 15 API 35, emulator-5582 x86_64 using software rendering, override 390x844 at 160 dpi. Camera is untouched in the global and task initial states. QA sets the camera transform directly for activity/child crops.",
-  "androidSafeArea": "The emulator declares a top display cutout. Its 45 logical pixel inset is included in the native screenshots. Compare native card placement to the native viewport origin. Source and overlay use full device coordinates.",
-  "geometry": "At 390dp the initial pane starts 12px from the usable canvas left and 40.5px from its top; its physical logical size is 244x420. The corresponding reference initial pane starts at x21,y158 in the browser canvas with origin 9,117.5.",
-  "scope": "This pass covers visual composition and entry routes. Keyboard focus and 1,000-node frame/input measurements are owned by issue 533.",
-  "observedData": "The first paint shows 4 registered panes. Running/waiting and child totals are computed from verified snapshots seen by this graph. Offscreen never-observed groups are discovered as the canvas is traversed.",
-  "fixtureSourceSha256": "3ddda0ea0e2d8393dc4c14069788c2d2bf380893d76db74f9425fb842bf4381d",
-  "profileApkSha256": "14d725cabca3fa00ece17da20e9b0f1ce4785db2d80ecc57ad0ad62e46550834",
-  "overlays": "50% straight RGB blend at original 390x844 resolution; comparison JPEGs use before/reference/after column order and are not source screenshots.",
+  "profileApkSha256": "9ab6c863947daf4d050a2cc1370d7b9e368faafb118c37a7114c08c99e0b1f02",
+  "fixtureSha256": "3ddda0ea0e2d8393dc4c14069788c2d2bf380893d76db74f9425fb842bf4381d",
+  "beforeAndroidRepair": "f361cf5ce5a5f8ac8e3a03f34bff6a4cba7adb99",
+  "capture": {
+    "device": "emulator-5582",
+    "android": "15",
+    "model": "sdk_gphone64_x86_64",
+    "viewport": [
+      390,
+      844
+    ],
+    "dpi": 160,
+    "renderer": "swiftshader_indirect",
+    "controlledDesktopFixture": true,
+    "camera": "Default on canvas and task. Same pan as captured browser in activity and child."
+  },
+  "filter": {
+    "global": {
+      "running": 3,
+      "waiting": 1
+    },
+    "afterTappingWaiting": "Design System, task 126, pane %4, Claude",
+    "Maestro": "waiting-filter.junit.xml",
+    "screen": "waiting-filter-390.png",
+    "video": "waiting-filter.mp4",
+    "flow": "waiting-filter.yaml"
+  },
   "states": [
     {
-      "file": "canvas-390.png",
+      "issue": 532,
+      "state": "canvas",
+      "platform": "Android 15, 390 × 844",
+      "design": "design/sessions/canvas-390.png",
+      "native": "canvas-390.png",
+      "sha": "8b3266cee2826dbf3ded993197441464a2d2a760",
+      "native_sha256": "393cd8c77ed39b03b6f9dea8e1f01543b32f211a22616c8baaf1736f66090ffd",
+      "design_sha256": "124b2bc825a38b9b29a199809a67a1ab4bab85aa3e5a4830b3d1258406bbb62c",
+      "reference_sha": "f0509a98f75e63192632bfa51284fb1819cbc96d",
       "overlay": "canvas-390-overlay.png",
-      "reference": "design/sessions/canvas-390.png",
-      "fixtureState": "canvas",
-      "nativeScreenSha256": "f7bafdd2b71b64db13125c84ada03ff301ddeece84b851ec83b7965ed02be0f8",
-      "designScreenSha256": "124b2bc825a38b9b29a199809a67a1ab4bab85aa3e5a4830b3d1258406bbb62c",
-      "priorScreenSha256": "b6838c425a3782dd8c1e6a1f13533adf3986d11c7b15d66c08b7ba3d3816189b",
-      "native": {
+      "actual_geometry_dp": {
         "state": "canvas",
         "viewport": [
           9.0,
@@ -55,31 +73,20 @@
         ],
         "zoom": 1.0,
         "name": "canvas-390.png"
-      },
-      "priorViewport": [
-        9.0,
-        162.5,
-        372.0,
-        572.5
-      ],
-      "browserCanvas": [
-        {
-          "x": 9,
-          "y": 117.5,
-          "w": 372,
-          "h": 617.5
-        }
-      ]
+      }
     },
     {
-      "file": "activity-390.png",
+      "issue": 532,
+      "state": "activity",
+      "platform": "Android 15, 390 × 844",
+      "design": "issue-532/design-same-pan/activity-390.png",
+      "native": "activity-390.png",
+      "sha": "8b3266cee2826dbf3ded993197441464a2d2a760",
+      "native_sha256": "3a70bda21850e8012920e7149d8c23cb50c60cb47b45f45a26f2f2220e965b70",
+      "design_sha256": "a27d5ee5fc33ba5163392d413f0aa8a68bad9bd0aaefa3c8da4decce82c8b735",
+      "reference_sha": "f0509a98f75e63192632bfa51284fb1819cbc96d",
       "overlay": "activity-390-overlay.png",
-      "reference": "design/sessions/activity-390.png",
-      "fixtureState": "activity",
-      "nativeScreenSha256": "24f603fa987dcf009e85e98d7d4f5c10b1fff0cb3ed5036bf25a9a6e51e1ec5f",
-      "designScreenSha256": "124b2bc825a38b9b29a199809a67a1ab4bab85aa3e5a4830b3d1258406bbb62c",
-      "priorScreenSha256": "242bf0d948729ef34ba349ad995cc43c20039dec8c8adf1ba30fe5ab42734f00",
-      "native": {
+      "actual_geometry_dp": {
         "state": "activity",
         "viewport": [
           9.0,
@@ -109,31 +116,20 @@
         ],
         "zoom": 1.0,
         "name": "activity-390.png"
-      },
-      "priorViewport": [
-        9.0,
-        162.5,
-        372.0,
-        572.5
-      ],
-      "browserCanvas": [
-        {
-          "x": 9,
-          "y": 117.5,
-          "w": 372,
-          "h": 617.5
-        }
-      ]
+      }
     },
     {
-      "file": "child-390.png",
+      "issue": 532,
+      "state": "child",
+      "platform": "Android 15, 390 × 844",
+      "design": "issue-532/design-same-pan/child-390.png",
+      "native": "child-390.png",
+      "sha": "8b3266cee2826dbf3ded993197441464a2d2a760",
+      "native_sha256": "fd2f40c758305fe44306908590138ce3c8838c6ef554500e8b5069b3d6b5c46a",
+      "design_sha256": "8fee9e1e9bec5df42b13d8d9e0ac46c11f936faf3dd8ab4179dc1bfa96a728c1",
+      "reference_sha": "f0509a98f75e63192632bfa51284fb1819cbc96d",
       "overlay": "child-390-overlay.png",
-      "reference": "design/sessions/child-390.png",
-      "fixtureState": "child-preview",
-      "nativeScreenSha256": "371667b44e86bc9602027d95ba63c22699964b6dc8d1161220cecf17cafb8c4b",
-      "designScreenSha256": "124b2bc825a38b9b29a199809a67a1ab4bab85aa3e5a4830b3d1258406bbb62c",
-      "priorScreenSha256": "a27f2e4def5342cfc41902a67a0e2784858a81c02777f03d7a7c258899d986fb",
-      "native": {
+      "actual_geometry_dp": {
         "state": "child-preview",
         "viewport": [
           9.0,
@@ -163,31 +159,20 @@
         ],
         "zoom": 1.0,
         "name": "child-390.png"
-      },
-      "priorViewport": [
-        9.0,
-        162.5,
-        372.0,
-        572.5
-      ],
-      "browserCanvas": [
-        {
-          "x": 9,
-          "y": 117.5,
-          "w": 372,
-          "h": 617.5
-        }
-      ]
+      }
     },
     {
-      "file": "task-390.png",
+      "issue": 532,
+      "state": "task",
+      "platform": "Android 15, 390 × 844",
+      "design": "design/sessions/task-390.png",
+      "native": "task-390.png",
+      "sha": "8b3266cee2826dbf3ded993197441464a2d2a760",
+      "native_sha256": "03a1b58c1fca5bc6e5a3da0fc7c3edc1f7201dce5d5a12fea5a8d70cb8fe6666",
+      "design_sha256": "b5292855963a8cb5b8a9c568cb9d67c09dfe5ab11f8b6f02de71aba65add6a32",
+      "reference_sha": "f0509a98f75e63192632bfa51284fb1819cbc96d",
       "overlay": "task-390-overlay.png",
-      "reference": "design/sessions/task-390.png",
-      "fixtureState": "task",
-      "nativeScreenSha256": "d5795ae2b86aaa0c478fcab784059b8c18cae5ad7d2ffc32738989717233d2a8",
-      "designScreenSha256": "b5292855963a8cb5b8a9c568cb9d67c09dfe5ab11f8b6f02de71aba65add6a32",
-      "priorScreenSha256": "968dadca84eddc73e773607312d89b418c9e561781aa7d1d74ffcfcb5734ef66",
-      "native": {
+      "actual_geometry_dp": {
         "state": "task",
         "viewport": [
           0.0,
@@ -208,21 +193,7 @@
         ],
         "zoom": 1.0,
         "name": "task-390.png"
-      },
-      "priorViewport": [
-        0.0,
-        181.0,
-        390.0,
-        569.0
-      ],
-      "browserCanvas": [
-        {
-          "x": 13,
-          "y": 191.5,
-          "w": 364,
-          "h": 525.5
-        }
-      ]
+      }
     }
   ]
 }

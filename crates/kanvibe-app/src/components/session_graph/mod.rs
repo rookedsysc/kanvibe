@@ -86,6 +86,7 @@ pub struct SessionGraph {
     selection: camera::Selection,
     previews: HashMap<NodeId, (Entity<PanePreview>, Subscription)>,
     _poll: Option<PollingSubscription<Result<SessionGraphSnapshot, String>>>,
+    status_read: Option<Task<()>>,
     open: Task<()>,
 }
 impl EventEmitter<OpenSessionPane> for SessionGraph {}
@@ -141,6 +142,7 @@ impl SessionGraph {
                                     .collect();
                                 this.branches
                                     .retain(|id, _| bindings.get(id) == previous.get(id));
+                                this.status_read = None;
                                 this.source = source;
                                 this.counts = None;
                                 this.layout = None;
@@ -166,6 +168,7 @@ impl SessionGraph {
                                 cx.notify();
                             }
                             this.error = false;
+                            this.refresh_hidden_status(cx);
                         }
                         Err(_) => {
                             this.error = true;
@@ -219,6 +222,7 @@ impl SessionGraph {
             selection: Default::default(),
             previews: HashMap::new(),
             _poll: poll,
+            status_read: None,
             open: Task::ready(()),
         }
     }
@@ -228,10 +232,117 @@ impl SessionGraph {
     pub fn set_scope(&mut self, scope: Option<HashSet<String>>, cx: &mut Context<Self>) {
         if self.scope != scope {
             self.scope = scope;
+            self.status_read = None;
+            self.refresh_hidden_status(cx);
             self.counts = None;
             self.layout = None;
             cx.notify();
         }
+    }
+    // Offscreen status drives filters and sorting without retaining screen feeds.
+    fn refresh_hidden_status(&mut self, cx: &mut Context<Self>) {
+        let Some(runtime) = self.runtime.clone() else {
+            return;
+        };
+        if self.status_read.is_some() {
+            return;
+        }
+        let hidden: Vec<_> = self
+            .source
+            .bindings
+            .iter()
+            .filter_map(|binding| {
+                let key = NodeId::Pane(binding.task_id.clone(), binding.pane.pane_id.clone()?);
+                (!self.previews.contains_key(&key)
+                    && self
+                        .scope
+                        .as_ref()
+                        .is_none_or(|scope| scope.contains(&binding.task_id)))
+                .then(|| (key, binding.clone()))
+            })
+            .collect();
+        if hidden.is_empty() {
+            return;
+        }
+        self.status_read = Some(cx.spawn(async move |view, cx| {
+            // Bound each batch so a large graph can publish partial results.
+            for chunk in hidden.chunks(8) {
+                let bindings = chunk.to_vec();
+                let runtime = runtime.clone();
+                let states = cx
+                    .background_spawn(async move {
+                        bindings
+                            .into_iter()
+                            .filter_map(|(key, binding)| {
+                                let snapshot = runtime
+                                    .pane_chat()
+                                    .get_sequenced_pane_chat_snapshot(
+                                        &binding.task_id,
+                                        binding.pane.pane_id.as_deref(),
+                                        false,
+                                    )
+                                    .ok()?;
+                                let matches = snapshot.pane_id == binding.pane.pane_id
+                                    && snapshot.provider == Some(binding.pane.provider);
+                                let (launch, session, activity, time) = if matches {
+                                    (
+                                        snapshot.target_token,
+                                        snapshot.transcript.session_id,
+                                        Some(snapshot.agent_activity),
+                                        snapshot
+                                            .transcript
+                                            .messages
+                                            .first()
+                                            .and_then(|m| m.timestamp.as_deref())
+                                            .and_then(crate::qa::options::parse_iso_utc_ms),
+                                    )
+                                } else {
+                                    (None, None, None, None)
+                                };
+                                Some((key, launch, session, activity, time))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .await;
+                if view
+                    .update(cx, |this, cx| {
+                        let mut changed = false;
+                        for (key, launch, session, activity, time) in states {
+                            if this.previews.contains_key(&key) {
+                                continue;
+                            }
+                            let branch = this.branches.entry(key).or_default();
+                            let stale_graph = branch.graph.as_ref().is_some_and(|graph| {
+                                branch.launch != launch
+                                    || Some(&graph.session_id) != session.as_ref()
+                            });
+                            if stale_graph
+                                || branch.launch != launch
+                                || branch.activity != activity
+                                || branch.last_activity != time
+                            {
+                                if stale_graph {
+                                    branch.graph = None;
+                                }
+                                branch.launch = launch;
+                                branch.activity = activity;
+                                branch.last_activity = time;
+                                changed = true;
+                            }
+                        }
+                        if changed {
+                            this.counts = None;
+                            this.layout = None;
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let _ = view.update(cx, |this, _| this.status_read = None);
+        }));
     }
     fn scene(&mut self) -> Rc<Layout> {
         self.layout
@@ -250,12 +361,11 @@ impl SessionGraph {
     }
     fn preview(
         &mut self,
-        node: &Node,
+        key: NodeId,
         binding: &SessionGraphBinding,
         cx: &mut Context<Self>,
     ) -> Option<Entity<PanePreview>> {
         let source = self.preview_source.clone()?;
-        let key = node.id.clone();
         let zoom = self.zoom;
         let (entity, _) = self.previews.entry(key.clone()).or_insert_with(|| {
             let preview =
@@ -278,6 +388,8 @@ impl SessionGraph {
                     .iter()
                     .any(|k| k.field == kanvibe_domain::session_sort::SessionSortField::Status);
                 let layout_changed = old_children != children
+                    || (previous.and_then(|b| b.launch.as_ref()) != branch.launch.as_ref()
+                        && !children.is_empty())
                     || this.filter.includes(previous_activity)
                         != this.filter.includes(branch.activity)
                     || (status_changed && sort_status);
@@ -566,7 +678,7 @@ impl SessionGraph {
             );
         }
         if let Some(binding) = &node.pane
-            && let Some(preview) = self.preview(node, binding, cx)
+            && let Some(preview) = self.preview(node.id.clone(), binding, cx)
         {
             card = card.child(
                 div()

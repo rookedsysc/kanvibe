@@ -307,10 +307,10 @@ impl PanePreview {
         if self.refreshing {
             return;
         }
-        self.refreshing = true;
         let Some(runtime) = self.source.runtime().cloned() else {
             return;
         };
+        self.refreshing = true;
         let binding = self.binding.clone();
         let read = cx.background_spawn(async move {
             let snap = runtime
@@ -412,44 +412,49 @@ impl PanePreview {
             self.emit_branch(cx);
         }
         if scope_changed || topology_changed {
-            self.children = Task::ready(());
-            if self.tail.launch.is_some()
-                && let Some(session) = self.tail.session.clone()
-            {
-                let Some(runtime) = self.source.runtime().cloned() else {
-                    return;
-                };
-                let binding = self.binding.clone();
-                let launch = self.tail.launch.clone();
-                self.children = cx.spawn(async move |view, cx| {
-                    if topology_changed {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(300))
-                            .await;
-                    }
-                    let graph = cx
-                        .background_spawn(async move {
-                            runtime
-                                .project()
-                                .get_task_agent_call_graph(
-                                    &binding.task_id,
-                                    binding.pane.provider,
-                                    &session,
-                                )
-                                .ok()
-                                .flatten()
-                        })
-                        .await;
-                    let _ = view.update(cx, |this, cx| {
-                        if this.tail.launch == launch {
-                            this.graph = graph;
-                            this.emit_branch(cx);
-                        }
-                    });
-                });
-            }
+            self.refresh_graph(topology_changed, cx);
         }
         cx.notify();
+    }
+    fn refresh_graph(&mut self, topology_changed: bool, cx: &mut Context<Self>) {
+        self.children = Task::ready(());
+        let (Some(launch), Some(session)) = (self.tail.launch.clone(), self.tail.session.clone())
+        else {
+            return;
+        };
+        let Some(runtime) = self.source.runtime().cloned() else {
+            return;
+        };
+        let binding = self.binding.clone();
+        let requested_session = session.clone();
+        self.children = cx.spawn(async move |view, cx| {
+            if topology_changed {
+                cx.background_executor()
+                    .timer(Duration::from_millis(300))
+                    .await;
+            }
+            let graph = cx
+                .background_spawn(async move {
+                    runtime
+                        .project()
+                        .get_task_agent_call_graph(
+                            &binding.task_id,
+                            binding.pane.provider,
+                            &requested_session,
+                        )
+                        .ok()
+                        .flatten()
+                })
+                .await;
+            let _ = view.update(cx, |this, cx| {
+                if this.tail.launch.as_ref() == Some(&launch)
+                    && this.tail.session.as_ref() == Some(&session)
+                {
+                    this.graph = graph;
+                    this.emit_branch(cx);
+                }
+            });
+        });
     }
 }
 

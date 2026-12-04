@@ -4,7 +4,7 @@
 //! 로컬은 읽기 전용 rusqlite 연결로 읽고, 그 연결이 실패하면 TS처럼 Python `sqlite3`로 한 번 더 읽는다.
 //! 원격은 같은 Python 스크립트를 SSH 명령으로 돌린다.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
@@ -500,7 +500,7 @@ fn read_empty_session_detail(
     Ok(Some(detail))
 }
 
-fn to_detail_message(row: &Value, context: &AiSessionReaderContext) -> Option<AggregatedAiMessage> {
+fn part_content(row: &Value) -> (AiMessageRole, String) {
     let part_data = row_text(row, "part_data").unwrap_or_default();
     let message_role = row_text(row, "message_data")
         .and_then(parse_json)
@@ -510,8 +510,14 @@ fn to_detail_message(row: &Value, context: &AiSessionReaderContext) -> Option<Ag
                 .and_then(Value::as_str)
                 .map(str::to_string)
         });
-    let role = resolve_opencode_role(message_role.as_deref(), part_data);
-    let text = extract_opencode_part_text(part_data);
+    (
+        resolve_opencode_role(message_role.as_deref(), part_data),
+        extract_opencode_part_text(part_data),
+    )
+}
+
+fn to_detail_message(row: &Value, context: &AiSessionReaderContext) -> Option<AggregatedAiMessage> {
+    let (role, text) = part_content(row);
     if context
         .roles
         .as_ref()
@@ -578,6 +584,58 @@ pub fn read_opencode_agent_call_graph(
     read_opencode_agent_call_graph_with(native_database(context), session_id, windows, now_ms)
 }
 
+const CHILD_PREVIEW_ROWS_SQL: &str = "SELECT child.value AS session_id,
+        p.data AS part_data, p.time_created, m.data AS message_data
+    FROM json_each(@childIds) child
+    JOIN part p ON p.rowid IN (
+        SELECT recent.rowid FROM part recent
+        WHERE recent.session_id = child.value
+        ORDER BY recent.time_created DESC, recent.rowid DESC
+        LIMIT 24
+    )
+    JOIN message m ON m.id = p.message_id
+    ORDER BY p.time_created DESC, p.rowid DESC;";
+
+fn read_child_previews(
+    database: OpenCodeDatabase<'_>,
+    descendants: &[Value],
+) -> HashMap<String, Vec<AggregatedAiMessage>> {
+    let ids: HashSet<_> = descendants
+        .iter()
+        .filter_map(|row| row_text(row, "id"))
+        .collect();
+    if ids.is_empty() {
+        return HashMap::new();
+    }
+    let mut parameters = SqlParameters::new();
+    parameters.insert("childIds".into(), Value::String(json!(ids).to_string()));
+    let rows = database
+        .query_rows(CHILD_PREVIEW_ROWS_SQL, &parameters)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let mut previews = HashMap::<String, Vec<AggregatedAiMessage>>::new();
+    for row in &rows {
+        let Some(id) = row_text(row, "session_id") else {
+            continue;
+        };
+        let preview = previews.entry(id.to_string()).or_default();
+        if preview.len() == 3 {
+            continue;
+        }
+        let (role, text) = part_content(row);
+        if text.trim().is_empty() {
+            continue;
+        }
+        let snippet = text.chars().take(180).collect::<String>();
+        let timestamp = to_iso_string(row_value(row, "time_created"));
+        let mut message = AggregatedAiMessage::plain(role, timestamp.as_deref(), &snippet);
+        message.is_truncated = snippet.len() < text.len();
+        preview.push(message);
+    }
+    previews
+}
+
 pub(crate) fn read_opencode_agent_call_graph_with(
     database: OpenCodeDatabase<'_>,
     session_id: &str,
@@ -592,6 +650,7 @@ pub(crate) fn read_opencode_agent_call_graph_with(
         .flatten()
         .unwrap_or_default();
     let mut graph = OpenCodeGraph {
+        previews: read_child_previews(database, &rows),
         rows: &rows,
         running_since: now_ms - windows.running_window_ms as f64,
         visited_session_ids: HashSet::new(),
@@ -600,6 +659,7 @@ pub(crate) fn read_opencode_agent_call_graph_with(
 }
 
 struct OpenCodeGraph<'a> {
+    previews: HashMap<String, Vec<AggregatedAiMessage>>,
     rows: &'a [Value],
     running_since: f64,
     /// 세션이 서로를 부모로 가리켜도 재귀가 멈추도록 이미 그린 세션을 기억한다
@@ -629,7 +689,7 @@ impl OpenCodeGraph<'_> {
         self.visited_session_ids.insert(id.clone());
         let is_running = row_number(row, "time_updated") >= self.running_since;
         AgentCallNode {
-            preview: vec![],
+            preview: self.previews.remove(&id).unwrap_or_default(),
             children: self.children_of(&id),
             id,
             agent_type: None,

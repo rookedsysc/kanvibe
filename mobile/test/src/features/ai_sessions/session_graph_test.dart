@@ -28,6 +28,7 @@ const graphTask = BoardTask(
 class GraphDesktop extends FakeDesktopClient {
   String launch = 'first-pane-launch';
   String? session;
+  final activities = <String, String>{};
   @override
   Future<PaneChatSnapshot> fetchPaneChat(
     DesktopConnection connection,
@@ -38,7 +39,7 @@ class GraphDesktop extends FakeDesktopClient {
     'paneId': target.paneId,
     'provider': 'codex',
     'targetToken': launch,
-    'agentActivity': 'idle',
+    'agentActivity': activities[target.paneId] ?? 'idle',
     'screen': 'actual terminal tail',
     'transcript': {
       'status': session == null ? 'unavailable' : 'available',
@@ -117,6 +118,86 @@ void main() {
       await tester.pump();
     }
   });
+  testWidgets('status filter tracks panes outside the canvas and results', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = GraphDesktop()
+      ..activities['%22'] = 'working'
+      ..onPaneChatSubscription = (_) => {'panes': []};
+    final container = ProviderContainer(
+      overrides: [
+        desktopClientProvider.overrideWithValue(client),
+        connectionStoreProvider.overrideWithValue(
+          FakeConnectionStore(
+            initial: const SavedConnections(
+              connections: [_pc],
+              activeId: 'a:19746',
+            ),
+          ),
+        ),
+        sessionGraphProvider.overrideWith(
+          (_) => const SessionGraphSnapshot([
+            SessionPaneBinding(graphTask, '%21', '@7', 'codex'),
+            SessionPaneBinding(graphTask, '%22', '@7', 'codex'),
+            SessionPaneBinding(graphTask, '%23', '@7', 'codex'),
+            SessionPaneBinding(graphTask, '%24', '@7', 'codex'),
+            SessionPaneBinding(graphTask, '%25', '@7', 'codex'),
+          ]),
+        ),
+      ],
+    );
+    try {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: AgentSessionGraph(
+                tasks: const [graphTask],
+                onOpenPane: (_, _, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      const firstPane = ValueKey(('pane', 'task', '%21', 'codex'));
+      const secondPane = ValueKey(('pane', 'task', '%22', 'codex'));
+      for (var frame = 0; frame < 6; frame++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(find.byKey(firstPane), findsOneWidget);
+      expect(find.byKey(secondPane), findsNothing);
+      expect(find.text('대기 중 4'), findsOneWidget);
+      await tester.tap(find.text('실행 중 1'));
+      await tester.pump();
+      expect(find.byKey(secondPane), findsOneWidget);
+      expect(find.byKey(firstPane), findsNothing);
+      client.activities['%21'] = 'working';
+      await tester.pump(const Duration(seconds: 6));
+      for (var frame = 0; frame < 6; frame++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(find.text('실행 중 2'), findsOneWidget);
+      expect(find.byKey(firstPane), findsOneWidget);
+      expect(client.paneChatSubscriptionCalls, isNotEmpty);
+      expect(
+        client.paneChatSubscriptionCalls.map(
+          (command) => (command.fields['panes']! as List).length,
+        ),
+        everyElement(lessThanOrEqualTo(4)),
+      );
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+      client.close();
+      await tester.pump();
+    }
+  });
+
   testWidgets(
     'registered task scope, waiting preview, collapse and exact fresh launch',
     (tester) async {
@@ -457,7 +538,7 @@ void main() {
         await key(LogicalKeyboardKey.end);
         assertCentered(nested);
         final child = find.byKey(const ValueKey(nested));
-        expect(tester.getSize(child), const Size(218, 107.4));
+        expect(tester.getSize(child), const Size(218, 108));
         expect(
           find.descendant(of: child, matching: find.text('Read')),
           findsOneWidget,

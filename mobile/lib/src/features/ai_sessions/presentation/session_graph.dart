@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show listEquals, setEquals;
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -11,6 +11,7 @@ import '../../../common/l10n/app_localizations.dart';
 import '../../../common/constants/app_colors.dart';
 import '../../../common/providers.dart';
 import '../../../common/network/desktop_client.dart';
+import '../../../common/network/desktop_connection.dart';
 import '../../board/domain/board_task.dart';
 import '../../board/presentation/widgets/task_project_icon.dart';
 import '../../chat_history/domain/chat_history.dart';
@@ -58,11 +59,11 @@ int _countChildren(List<AgentCallNode> nodes) =>
     nodes.fold(0, (n, child) => n + 1 + _countChildren(child.children));
 
 typedef _BindingKey = (String, String, String);
+typedef _PaneState = ({PaneChatAgentActivity activity, DateTime? lastActivity});
 typedef _ChildTree = ({
   String? launch,
   String? session,
   List<AgentCallNode> nodes,
-  PaneChatAgentActivity? activity,
 });
 typedef _NodeId = (String, String, String, String);
 
@@ -89,6 +90,18 @@ class _GraphNode {
   Rect box = Rect.zero;
   DateTime? lastActivity;
   String sortProject = '', sortAgent = '', sortStatus = 'unknown';
+  double heightFor(double width) {
+    if (pane != null) return width <= 244 ? 420 : 366;
+    final preview = child?.preview;
+    if (preview == null) return 68;
+    if (width > 218) return 184;
+    if (preview.length == 1 &&
+        (preview.first.role == 'tool' || preview.first.toolName != null)) {
+      return 108;
+    }
+    return 134;
+  }
+
   SessionSortValues get sortValues => (
     id: id.toString(),
     title: title,
@@ -320,7 +333,6 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
 
   final _collapsed = <_NodeId>{};
   final _trees = <_BindingKey, _ChildTree>{};
-  final _latestActivity = <_BindingKey, DateTime?>{};
   final _statusRevision = ValueNotifier<int>(0);
   bool _treeDirty = true, _recentTimeChanged = false;
   int? _sourceSignature;
@@ -333,6 +345,74 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
   int? _collapseSignature;
   late _VerticalIndex _cardIndex, _edgeIndex;
   Offset _graphExtent = Offset.zero;
+  static const _statusBatchSize = 4;
+
+  final _paneStates = <_BindingKey, _PaneState?>{};
+  Set<_BindingKey> _statusKeys = {};
+  Set<_BindingKey> _visibleKeys = {};
+  DesktopConnection? _statusConnection;
+  Object? _statusRequest;
+
+  Future<void> _readPaneStates(
+    DesktopConnection? connection,
+    List<SessionPaneBinding> bindings,
+  ) async {
+    if (!mounted || connection == null || _statusRequest != null) return;
+    final request = Object();
+    _statusRequest = request;
+    final client = ref.read(desktopClientProvider);
+    final states = <_BindingKey, _PaneState?>{};
+    final panesToCheck = bindings
+        .where(
+          (binding) =>
+              !_visibleKeys.contains(binding.key) ||
+              !_paneStates.containsKey(binding.key),
+        )
+        .toList();
+    try {
+      for (var i = 0; i < panesToCheck.length; i += _statusBatchSize) {
+        if (!mounted || _statusRequest != request) return;
+        await Future.wait(
+          panesToCheck.skip(i).take(_statusBatchSize).map((binding) async {
+            try {
+              final snapshot = await client.fetchPaneChat(connection, (
+                taskId: binding.task.id,
+                paneId: binding.paneId,
+              ), includeScreen: false);
+              states[binding.key] = _stateFor(binding, snapshot);
+            } on Exception {
+              // Keep the last observed status until the next successful read.
+            }
+          }),
+        );
+      }
+      if (!mounted || _statusRequest != request) return;
+      states.removeWhere(
+        (key, _) => _visibleKeys.contains(key) && _paneStates.containsKey(key),
+      );
+      if (states.entries.any(
+        (entry) => _paneStates[entry.key] != entry.value,
+      )) {
+        setState(() {
+          _paneStates.addAll(states);
+          _treeDirty = true;
+        });
+      }
+    } finally {
+      if (_statusRequest == request) _statusRequest = null;
+    }
+  }
+
+  _PaneState? _stateFor(SessionPaneBinding binding, PaneChatSnapshot snapshot) {
+    if (snapshot.provider != binding.provider ||
+        snapshot.paneId != binding.paneId) {
+      return null;
+    }
+    return (
+      activity: snapshot.agentActivity,
+      lastActivity: snapshot.transcript.messages.firstOrNull?.timestamp,
+    );
+  }
 
   @override
   void dispose() {
@@ -346,6 +426,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
   List<_GraphNode> _buildForest(
     List<SessionPaneBinding> panes,
     List<SessionSortKey> sort,
+    Map<_BindingKey, _PaneState?> paneStates,
   ) {
     final projects = <String, _GraphNode>{};
     final tasks = <String, _GraphNode>{};
@@ -383,12 +464,12 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
       taskNode.sortProject = project.title;
       paneNode.sortProject = project.title;
       paneNode.sortAgent = pane.provider;
-      paneNode.sortStatus = switch (tree?.activity) {
+      paneNode.sortStatus = switch (paneStates[pane.key]?.activity) {
         PaneChatAgentActivity.working => 'running',
         PaneChatAgentActivity.idle => 'waiting',
         _ => 'unknown',
       };
-      paneNode.lastActivity = _latestActivity[pane.key];
+      paneNode.lastActivity = paneStates[pane.key]?.lastActivity;
       taskNode.children.add(paneNode);
       final seen = <String>{};
       void append(_GraphNode parent, List<AgentCallNode> children) {
@@ -440,20 +521,32 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
     return roots..sort(compare);
   }
 
-  void _receiveTree(SessionPaneBinding binding, _ChildTree tree) {
-    if (_trees[binding.key] == tree) return;
+  void _receiveTree(
+    SessionPaneBinding binding,
+    _ChildTree tree,
+    PaneChatSnapshot snapshot,
+  ) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final old = _trees[binding.key];
-      if (old == tree) return;
-      _trees[binding.key] = tree;
-      final changedChildren =
-          (old?.nodes.isNotEmpty ?? false) || tree.nodes.isNotEmpty;
+      final key = binding.key;
+      if (!mounted || !_visibleKeys.contains(key)) return;
+      final status = _stateFor(binding, snapshot);
+      final old = _trees[key];
+      final previous = _paneStates[key];
+      if (old == tree && previous == status) return;
+      _trees[key] = tree;
+      _paneStates[key] = status;
+      if (previous?.lastActivity != status?.lastActivity) {
+        _recentTimeChanged = true;
+      }
+      final childrenChanged =
+          !listEquals(old?.nodes ?? const [], tree.nodes) ||
+          tree.nodes.isNotEmpty &&
+              (old?.session != tree.session || old?.launch != tree.launch);
+      final statusChanged = previous?.activity != status?.activity;
       final membershipChanged =
           _filter != null &&
-          ((old?.activity == _filter) != (tree.activity == _filter));
-      final statusChanged = old?.activity != tree.activity;
-      if (changedChildren ||
+          ((previous?.activity == _filter) != (status?.activity == _filter));
+      if (childrenChanged ||
           membershipChanged ||
           statusChanged &&
               _cachedSort.any((k) => k.field == SessionSortField.status)) {
@@ -505,13 +598,37 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
     final ids = widget.tasks.map((t) => t.id).toSet();
     final all = graph.value?.bindings ?? const <SessionPaneBinding>[];
     final bindings = all.where((b) => ids.contains(b.task.id)).toList();
-    final liveKeys = all.map((b) => b.key).toSet();
-    _trees.removeWhere((key, _) => !liveKeys.contains(key));
+    final connection = ref
+        .watch(connectionControllerProvider)
+        .value
+        ?.activeConnection;
+    final statusKeys = bindings.map((binding) => binding.key).toSet();
+    if (_statusConnection != connection ||
+        !setEquals(_statusKeys, statusKeys)) {
+      if (_statusConnection != connection) {
+        _paneStates.clear();
+        _trees.clear();
+        _treeDirty = true;
+      } else {
+        _paneStates.removeWhere((key, _) => !statusKeys.contains(key));
+      }
+      _statusConnection = connection;
+      _statusKeys = statusKeys;
+      _statusRequest = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_statusConnection == connection &&
+            identical(_statusKeys, statusKeys)) {
+          unawaited(_readPaneStates(connection, bindings));
+        }
+      });
+    }
+    _trees.removeWhere((key, _) => !statusKeys.contains(key));
     List<SessionPaneBinding> matching(PaneChatAgentActivity? status) =>
         status == null
         ? bindings
-        : bindings.where((b) => _trees[b.key]?.activity == status).toList();
-    _latestActivity.removeWhere((key, _) => !liveKeys.contains(key));
+        : bindings
+              .where((b) => _paneStates[b.key]?.activity == status)
+              .toList();
     final sort =
         ref.watch(sessionSortProvider).value ?? const <SessionSortKey>[];
     final signature = Object.hashAll(
@@ -530,7 +647,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
         !setEquals(ids, _cachedScope) ||
         !listEquals(sort, _cachedSort) ||
         _cachedFilter != _filter) {
-      _roots = _buildForest(matching(_filter), sort);
+      _roots = _buildForest(matching(_filter), sort, _paneStates);
       _treeDirty = false;
       _sourceSignature = signature;
       _cachedScope = ids;
@@ -538,9 +655,11 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
       _cachedFilter = _filter;
     }
     final roots = _roots;
+    if (roots.isEmpty) _visibleKeys = {};
     final content = AiPolling(
       interval: const Duration(seconds: 5),
       onRefresh: () {
+        unawaited(_readPaneStates(connection, bindings));
         if (!ref.read(sessionGraphProvider).isLoading) {
           if (_recentTimeChanged) {
             _treeDirty = true;
@@ -659,21 +778,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                           int depth,
                         ) {
                           final width = widths[math.min(3, depth)];
-                          final preview = node.child?.preview;
-                          final singleTool =
-                              preview != null &&
-                              preview.length == 1 &&
-                              (preview.single.role == 'tool' ||
-                                  preview.single.toolName != null);
-                          final height = node.pane != null
-                              ? (width <= 244 ? 420.0 : 366.0)
-                              : node.child == null
-                              ? 68.0
-                              : width > 218
-                              ? 184.0
-                              : singleTool
-                              ? 107.4
-                              : 134.0;
+                          final height = node.heightFor(width);
                           node.box = Rect.fromLTWH(x, y, width, height);
                           nodes.add(node);
                           extent = Offset(
@@ -781,6 +886,17 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                 viewport.point2.x,
                                 viewport.point2.y,
                               ).inflate(60);
+                              final cards = cardIndex
+                                  .candidates(seen)
+                                  .where((node) => node.box.overlaps(seen))
+                                  .toList();
+                              _visibleKeys = {
+                                for (final node in cards)
+                                  if (node.pane case final pane?
+                                      when !overview ||
+                                          _selected.value == node.id)
+                                    pane.key,
+                              };
                               return SizedBox(
                                 width: math.max(
                                   extent.dx + 12,
@@ -812,11 +928,8 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                         gap: gap,
                                       ),
                                     ),
-                                    for (final node in cardIndex.candidates(
-                                      seen,
-                                    ))
-                                      if (node.box.overlaps(seen) &&
-                                          overview &&
+                                    for (final node in cards)
+                                      if (overview &&
                                           _selected.value != node.id)
                                         Positioned.fromRect(
                                           key: ValueKey(node.id),
@@ -825,7 +938,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                             color: dividerColor,
                                           ),
                                         )
-                                      else if (node.box.overlaps(seen))
+                                      else
                                         Positioned.fromRect(
                                           key: ValueKey(node.id),
                                           rect: node.box,
@@ -905,6 +1018,24 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                                           .ellipsis,
                                                                 ),
                                                               ),
+                                                              if (node.child
+                                                                  case final child?)
+                                                                _GraphStatusBadge(
+                                                                  label: context.tr(
+                                                                    child.endedAt ==
+                                                                            null
+                                                                        ? '실행 중'
+                                                                        : '완료',
+                                                                  ),
+                                                                  color:
+                                                                      child.endedAt ==
+                                                                          null
+                                                                      ? AppColors
+                                                                            .statusDone
+                                                                      : Theme.of(
+                                                                          context,
+                                                                        ).colorScheme.onSurfaceVariant,
+                                                                ),
                                                               if (node
                                                                   .children
                                                                   .isNotEmpty)
@@ -941,21 +1072,14 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                               }),
                                                           onOpen:
                                                               widget.onOpenPane,
-                                                          onActivity: (time) {
-                                                            if (_latestActivity[pane
-                                                                    .key] !=
-                                                                time) {
-                                                              _latestActivity[pane
-                                                                      .key] =
-                                                                  time;
-                                                              _recentTimeChanged =
-                                                                  true;
-                                                            }
-                                                          },
-                                                          onTree: (tree) =>
-                                                              _receiveTree(
+                                                          onTree:
+                                                              (
+                                                                tree,
+                                                                snapshot,
+                                                              ) => _receiveTree(
                                                                 pane,
                                                                 tree,
+                                                                snapshot,
                                                               ),
                                                         ),
                                                       ),
@@ -1002,14 +1126,12 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                           [
                                                             child.agentType,
                                                             child.skill,
-                                                            child.endedAt ==
-                                                                    null
-                                                                ? context.tr(
-                                                                    '실행 중',
-                                                                  )
-                                                                : context.tr(
-                                                                    '완료',
-                                                                  ),
+                                                            if ((child.endedAt ??
+                                                                        child
+                                                                            .startedAt)
+                                                                    ?.toLocal()
+                                                                case final time?)
+                                                              '${MaterialLocalizations.of(context).formatShortMonthDay(time)}  ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(time))}',
                                                           ].nonNulls.join(
                                                             ' · ',
                                                           ),
@@ -1087,6 +1209,30 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
   }
 }
 
+class _GraphStatusBadge extends StatelessWidget {
+  const _GraphStatusBadge({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 10, color: color),
+      ),
+    ),
+  );
+}
+
 class _ProviderIcon extends StatelessWidget {
   const _ProviderIcon({required this.provider});
   final String provider;
@@ -1151,15 +1297,13 @@ class _PanePreview extends ConsumerStatefulWidget {
     required this.onToggle,
     required this.onOpen,
     required this.onTree,
-    required this.onActivity,
   });
   final SessionPaneBinding binding;
   final int childrenCount;
   final bool collapsed;
   final VoidCallback onToggle;
   final OpenSessionPane onOpen;
-  final ValueChanged<_ChildTree> onTree;
-  final ValueChanged<DateTime?> onActivity;
+  final void Function(_ChildTree, PaneChatSnapshot) onTree;
   @override
   ConsumerState<_PanePreview> createState() => _PanePreviewState();
 }
@@ -1222,7 +1366,6 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
     final binding = widget.binding;
     final onOpen = widget.onOpen;
     final onTree = widget.onTree;
-    final onActivity = widget.onActivity;
     final target = (taskId: binding.task.id, paneId: binding.paneId);
     final chat = ref.watch(paneChatProvider(target)).value?.snapshot;
     final verified =
@@ -1266,13 +1409,11 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
                   ?.roots ??
               const <AgentCallNode>[];
     if (chat != null) {
-      onActivity(verified?.transcript.messages.firstOrNull?.timestamp);
       onTree((
         launch: verified?.targetToken,
         session: session,
         nodes: nodes,
-        activity: verified?.agentActivity,
-      ));
+      ), chat);
     }
     final status = switch (verified?.agentActivity) {
       PaneChatAgentActivity.working => context.tr('실행 중'),
@@ -1322,34 +1463,15 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
                     Expanded(
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).scaffoldBackgroundColor,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 2,
-                            ),
-                            child: Text(
-                              status,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: switch (verified?.agentActivity) {
-                                  PaneChatAgentActivity.working =>
-                                    AppColors.statusDone,
-                                  PaneChatAgentActivity.idle =>
-                                    AppColors.statusProgress,
-                                  _ => Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
-                                },
-                              ),
-                            ),
-                          ),
+                        child: _GraphStatusBadge(
+                          label: status,
+                          color: switch (verified?.agentActivity) {
+                            PaneChatAgentActivity.working =>
+                              AppColors.statusDone,
+                            PaneChatAgentActivity.idle =>
+                              AppColors.statusProgress,
+                            _ => Theme.of(context).colorScheme.onSurfaceVariant,
+                          },
                         ),
                       ),
                     ),
@@ -1392,7 +1514,7 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
           if (verified?.transcript.messages.firstOrNull?.timestamp?.toLocal()
               case final time?)
             Text(
-              '${MaterialLocalizations.of(context).formatShortDate(time)}  ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(time))}',
+              '${MaterialLocalizations.of(context).formatShortMonthDay(time)}  ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(time))}',
               style: Theme.of(context).textTheme.labelSmall,
             ),
           if (widget.childrenCount > 0)
