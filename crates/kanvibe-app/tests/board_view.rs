@@ -1709,6 +1709,26 @@ fn clearing_the_project_filter_is_not_restored_on_return(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn toggle_all_projects_keeps_empty_distinct_from_all_across_reopening(cx: &mut TestAppContext) {
+    let (mut board, _database) = host_board(cx);
+    board.click_text("전체 프로젝트");
+    board.click(role_name("option", "local-app"));
+    assert!(!board.has_text("로컬 작업") && board.has_text("원격 작업"));
+    board.click(role_name("option", "전체 프로젝트"));
+    assert!(board.has_text("로컬 작업") && board.has_text("원격 작업"));
+    board.click(role_name("option", "전체 프로젝트"));
+    assert!(!board.has_text("로컬 작업") && !board.has_text("원격 작업"));
+    board.keys("escape");
+    board.return_to_board_via("/ko/pane-layout");
+    assert!(board.current_path().ends_with("projects="));
+    board.click_text("선택한 프로젝트 없음");
+    board.keys("enter");
+    board.keys("escape");
+    assert!(board.has_text("로컬 작업") && board.has_text("원격 작업"));
+    assert!(!board.current_path().contains("projects="));
+}
+
+#[gpui::test]
 fn an_unknown_project_in_the_query_is_dropped_from_the_filter(cx: &mut TestAppContext) {
     let dir = temp_dir();
     let database = init_app(cx, dir.path().to_path_buf(), true);

@@ -108,11 +108,16 @@ impl BoardView {
         let labels = Translator::new(self.locale(), "task.cardStatus");
         let label = status_label(&labels, status).to_uppercase();
         let count = match status {
-            TaskStatus::Done => self
-                .board
-                .as_ref()
-                .map(|board| board.done.total)
-                .unwrap_or(0),
+            TaskStatus::Done
+                if self.filters.selected_project_ids.is_none()
+                    && self.filters.selected_desktops.is_empty()
+                    && self.filters.task_kind == super::TaskKindFilter::All =>
+            {
+                self.board
+                    .as_ref()
+                    .map(|board| board.done.total)
+                    .unwrap_or(0)
+            }
             _ => tasks.len(),
         };
         let viewport_height = f32::from(window.viewport_size().height);
@@ -246,7 +251,13 @@ impl BoardView {
                 elements.extend(cards);
             }
         }
-        if status == TaskStatus::Done {
+        if status == TaskStatus::Done
+            && !self
+                .filters
+                .selected_project_ids
+                .as_ref()
+                .is_some_and(Vec::is_empty)
+        {
             elements.extend(self.render_load_more_done(theme, cx));
         }
         elements

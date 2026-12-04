@@ -10,7 +10,7 @@ use super::BoardView;
 
 const PROJECTS_QUERY_KEY: &str = "projects";
 
-/// 창마다 마지막으로 고른 프로젝트 ID들. 빈 선택은 남기지 않는다
+/// 창마다 마지막으로 고른 프로젝트 ID들. 빈 목록은 명시적인 전체 해제다
 #[derive(Default)]
 struct ProjectFilterSessions(HashMap<WindowId, Vec<String>>);
 

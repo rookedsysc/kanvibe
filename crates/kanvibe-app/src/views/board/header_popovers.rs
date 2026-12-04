@@ -371,7 +371,7 @@ impl BoardView {
                 .unwrap_or_default(),
             &query,
         );
-        let highlight = self.popover_highlight.min(options.len().saturating_sub(1));
+        let highlight = self.popover_highlight.min(options.len());
         let displays = self
             .board
             .as_ref()
@@ -403,8 +403,12 @@ impl BoardView {
                 .collect()
         };
         let all_label = Translator::new(self.locale(), "board").translate("allProjects");
+        let all_checked = self.all_projects_checked();
         let all = div()
             .id("all-project-options")
+            .role(gpui_kit::Role::CheckBox)
+            .aria_label(all_label.clone())
+            .aria_toggled(all_checked.into())
             .relative()
             .flex()
             .items_center()
@@ -412,13 +416,13 @@ impl BoardView {
             .px(px(12.))
             .py(px(6.))
             .cursor_pointer()
-            .on_click(cx.listener(|this, _, _, cx| this.select_all_projects(cx)))
-            .child(checkbox(
-                theme,
-                self.filters.selected_project_ids.is_none(),
-                16.,
-                radius::BASE,
-            ))
+            .bg(if highlight == 0 {
+                fade(theme.brand.primary, 0.1)
+            } else {
+                theme.background.surface
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_all_projects(cx)))
+            .child(checkbox(theme, all_checked, 16., radius::BASE))
             .child(all_label.clone())
             .child(qa_target_layer(QaTargetDescription {
                 role: "option",
@@ -482,6 +486,9 @@ impl BoardView {
                 "project-option-{}",
                 project.id
             )))
+            .role(gpui_kit::Role::CheckBox)
+            .aria_label(project.name.clone())
+            .aria_toggled(is_checked.into())
             .relative()
             .flex()
             .items_center()
@@ -530,26 +537,29 @@ impl BoardView {
         }
     }
 
-    fn select_all_projects(&mut self, cx: &mut Context<Self>) {
+    fn all_projects_checked(&self) -> bool {
+        self.filters
+            .selected_project_ids
+            .as_ref()
+            .is_none_or(|ids| {
+                let projects = self.filterable_projects();
+                !projects.is_empty() && projects.iter().all(|p| ids.contains(&p.id))
+            })
+    }
+
+    fn toggle_all_projects(&mut self, cx: &mut Context<Self>) {
         self.workspace.hidden_selection_id = self.workspace.selected_task_id.clone();
-        self.filters.get_mut().selected_project_ids = None;
+        self.filters.get_mut().selected_project_ids = self.all_projects_checked().then(Vec::new);
         self.sync_project_filter_query(cx);
         cx.notify();
     }
 
     pub(super) fn toggle_project_selection(&mut self, project_id: &str, cx: &mut Context<Self>) {
-        let all = self
-            .board
-            .as_ref()
-            .map(|board| {
-                board
-                    .catalog
-                    .filterable_projects(&[])
-                    .into_iter()
-                    .map(|p| p.id)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let all: Vec<_> = self
+            .filterable_projects()
+            .into_iter()
+            .map(|p| p.id)
+            .collect();
         let mut selected = self
             .filters
             .selected_project_ids
@@ -602,7 +612,7 @@ impl BoardView {
             }
             "enter" => {
                 if self.popover_highlight == 0 {
-                    self.select_all_projects(cx);
+                    self.toggle_all_projects(cx);
                 } else if let Some(project) = options.get(self.popover_highlight - 1) {
                     self.toggle_project_selection(&project.id, cx);
                 }
