@@ -2,13 +2,15 @@
 
 use regex::Regex;
 use serde_json::Value;
-use std::sync::LazyLock;
+use std::{collections::HashMap, sync::LazyLock};
 
 use crate::javascript::{
     JS_WHITESPACE_CLASS, is_present_truthy, iso_string_from_ms, js_trim, js_trim_end,
     parse_date_ms, utf16_length, utf16_prefix,
 };
-use crate::types::{AggregatedAiMessage, AggregatedAiSession, AiMessageAttachment, AiMessageRole};
+use crate::types::{
+    AggregatedAiMessage, AggregatedAiSession, AiMessageAttachment, AiMessageRole, ToolStatus,
+};
 
 pub const MAX_PREVIEW_TEXT_LENGTH: usize = 240;
 const SESSION_TITLE_MAX_LENGTH: usize = 80;
@@ -242,8 +244,46 @@ pub fn make_preview_message(
         is_truncated: truncated.is_truncated,
         attachments: (!attachments.is_empty()).then_some(attachments),
         tool_name: None,
+        tool_status: None,
+        tool_call: None,
         files: None,
     })
+}
+
+/// Assemble calls and results within one provider session, before sorting or paging.
+pub(crate) fn record_transcript_message(
+    messages: &mut Vec<AggregatedAiMessage>,
+    pending_tools: &mut HashMap<String, usize>,
+    message: AggregatedAiMessage,
+) {
+    if let Some((_, call_id)) = &message.tool_call {
+        match message.tool_status {
+            Some(ToolStatus::Running) => {
+                pending_tools.insert(call_id.clone(), messages.len());
+            }
+            Some(ToolStatus::Completed | ToolStatus::Failed) => {
+                if let Some(index) = pending_tools.remove(call_id) {
+                    let call = &mut messages[index];
+                    let combined = create_truncated_text(&format!(
+                        "{}\n\n{}",
+                        call.full_text, message.full_text
+                    ));
+                    call.full_text = combined.full_text;
+                    call.text = combined.preview_text;
+                    call.is_truncated = combined.is_truncated;
+                    call.tool_status = message.tool_status;
+                    if let Some(attachments) = message.attachments {
+                        call.attachments
+                            .get_or_insert_with(Vec::new)
+                            .extend(attachments);
+                    }
+                    return;
+                }
+            }
+            None => {}
+        }
+    }
+    messages.push(message);
 }
 
 /// 목록에 내보내기 전에 첫 프롬프트와 제목을 미리보기 길이로 자른다

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../common/l10n/app_localizations.dart';
 import '../../ai_accounts/presentation/ai_accounts_screen.dart';
+import '../../ai_accounts/presentation/widgets/usage_provider_card.dart';
 import '../../board/presentation/board_screen.dart';
 import '../../board/presentation/widgets/board_navigation.dart';
 import '../../board/presentation/widgets/header_usage_indicators.dart';
@@ -35,8 +36,8 @@ enum _Category {
       sync: true,
       onBackToSettings: onBackToSettings,
     ),
-    _Category.connections => const DesktopConnectionsScreen(),
-    _Category.accounts => const AiAccountsScreen(),
+    _Category.connections => const DesktopConnectionsScreen(embedded: true),
+    _Category.accounts => const AiAccountsScreen(embedded: true),
     _Category.shortcuts => const TerminalShortcutSettingsPage(
       sessionType: SessionType.tmux,
       fromSettings: true,
@@ -46,13 +47,16 @@ enum _Category {
 }
 
 class PcSettingsScreen extends StatefulWidget {
-  const PcSettingsScreen({super.key});
+  const PcSettingsScreen({super.key}) : _initial = _Category.general;
+  const PcSettingsScreen.accounts({super.key}) : _initial = _Category.accounts;
+
+  final _Category _initial;
   @override
   State<PcSettingsScreen> createState() => _PcSettingsScreenState();
 }
 
 class _PcSettingsScreenState extends State<PcSettingsScreen> {
-  _Category selected = _Category.general;
+  late _Category selected = widget._initial;
   final phoneNavigator = GlobalKey<NavigatorState>();
   final navigators = {
     for (final category in _Category.values)
@@ -121,7 +125,7 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
       ('터미널', [_Category.shortcuts, _Category.layout]),
     ];
     return Scaffold(
-      drawer: const MobileProjectDrawer(),
+      drawer: const MobileProjectDrawer(boardControls: []),
       backgroundColor: theme.brightness == Brightness.dark
           ? const Color(0xff151619)
           : colors.surface,
@@ -134,15 +138,7 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
         titleSpacing: 4,
         leadingWidth: 48,
         title: const Text('KanVibe', style: TextStyle(fontSize: 12)),
-        actions: [
-          IconButton(
-            tooltip: context.tr('커맨드 팔레트'),
-            icon: const Icon(Icons.search, size: 18),
-            onPressed: _commands,
-          ),
-          const NotificationCenterButton(),
-          const HeaderUsageIndicators(),
-        ],
+        actions: _phoneActions(context),
       ),
       body: SafeArea(
         top: false,
@@ -233,25 +229,42 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
     );
   }
 
+  List<Widget> _phoneActions(BuildContext context) => [
+    IconButton(
+      tooltip: context.tr('커맨드 팔레트'),
+      icon: const Icon(Icons.search, size: 18),
+      onPressed: _commands,
+    ),
+    const NotificationCenterButton(),
+    const HeaderUsageIndicators(),
+  ];
+
   void _openPhoneCategory(_Category category) {
     final navigator = phoneNavigator.currentState;
     if (navigator == null) return;
-    navigator.push(
+    navigator.popUntil((route) => route.isFirst);
+    navigator.push(_phoneCategoryRoute(category));
+  }
+
+  MaterialPageRoute<void> _phoneCategoryRoute(_Category category) =>
       MaterialPageRoute<void>(
         builder: (routeContext) {
           void back() => Navigator.of(routeContext).pop();
           if (category == _Category.general || category == _Category.sync) {
             return category.page(onBackToSettings: back);
           }
+          final showShellActions =
+              category == _Category.shortcuts || category == _Category.accounts;
           return Scaffold(
-            drawer: category == _Category.shortcuts
-                ? const MobileProjectDrawer()
-                : null,
+            drawer: showShellActions ? const MobileProjectDrawer() : null,
             appBar: _categoryHeader(
               routeContext,
               '설정',
               key: const ValueKey('settings-index-back'),
-              showShellActions: category == _Category.shortcuts,
+              showShellActions: showShellActions,
+              backgroundColor: category == _Category.accounts
+                  ? routeContext.quotaPage
+                  : null,
             ),
             body: category == _Category.shortcuts
                 ? TerminalShortcutSettingsPage(
@@ -264,19 +277,19 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
                       showShellActions: true,
                     ),
                   )
-                : _categoryNavigator(category),
+                : category.page(),
           );
         },
-      ),
-    );
-  }
+      );
 
   AppBar _categoryHeader(
     BuildContext context,
     String label, {
     required Key key,
     required bool showShellActions,
+    Color? backgroundColor,
   }) => AppBar(
+    backgroundColor: backgroundColor,
     automaticallyImplyLeading: showShellActions,
     toolbarHeight: 44,
     titleSpacing: 6,
@@ -286,17 +299,7 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
       label: Text(context.tr(label), overflow: TextOverflow.ellipsis),
       onPressed: () => Navigator.of(context).pop(),
     ),
-    actions: showShellActions
-        ? [
-            IconButton(
-              tooltip: context.tr('커맨드 팔레트'),
-              icon: const Icon(Icons.search, size: 18),
-              onPressed: _commands,
-            ),
-            const NotificationCenterButton(),
-            const HeaderUsageIndicators(),
-          ]
-        : null,
+    actions: showShellActions ? _phoneActions(context) : null,
   );
 
   Widget _categoryNavigator(_Category category) {
@@ -347,8 +350,11 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
                   onPopWithResult: (_) => phoneNavigator.currentState?.pop(),
                   child: Navigator(
                     key: phoneNavigator,
-                    onGenerateRoute: (_) =>
-                        MaterialPageRoute<void>(builder: _phoneIndex),
+                    onGenerateInitialRoutes: (_, _) => [
+                      MaterialPageRoute<void>(builder: _phoneIndex),
+                      if (widget._initial == _Category.accounts)
+                        _phoneCategoryRoute(widget._initial),
+                    ],
                   ),
                 ),
         );

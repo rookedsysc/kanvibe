@@ -228,6 +228,16 @@
     "loadingMore": "加载中..."
   },
   "task": {
+    "updated": "更新",
+    "cardStatus": {
+      "todo": "待办",
+      "progress": "进行中",
+      "pending": "等待中",
+      "review": "审核中",
+      "done": "完成"
+    },
+    "name": "任务名称",
+    "statusLabel": "状态",
     "descriptionLabel": "描述",
     "descriptionPlaceholder": "任务描述（可选）",
     "project": "项目",
@@ -288,6 +298,29 @@
     "delete": "删除"
   },
   "settings": {
+    "registryEditor": {
+      "editTitle": "编辑项目",
+      "repositoryPath": "仓库路径",
+      "removeTitle": "移除项目注册？",
+      "selected": "所选仓库",
+      "list": "已注册项目",
+      "openKanban": "打开看板",
+      "desktop": "桌面端",
+      "folder": "搜索仓库和文件夹",
+      "projectName": "项目名称",
+      "manage": "项目管理",
+      "unregister": "取消注册",
+      "name": "项目名称",
+      "register": "注册项目",
+      "edit": "编辑",
+      "pick": "选择图标",
+      "clear": "移除图标",
+      "picked": "已选择图标",
+      "save": "保存",
+      "cancel": "取消",
+      "badIcon": "请检查图片文件。",
+      "saveError": "保存失败，请重试。"
+    },
     "registryCategory": "项目和桌面",
     "returnLabel": "返回",
     "generalCategory": "常规",
@@ -560,7 +593,10 @@
     "configure": "设置"
   },
   "taskDetail": {
+    "taskProperties": "任务属性",
+    "recentActivity": "近期活动",
     "paneRouteUnavailable": "无法找到请求的终端窗口或窗格。",
+    "paneRouteRetry": "无法打开请求的终端。请重试。",
     "findPullRequest": "查找拉取请求",
     "memo": "备注",
     "memoTooLong": "最多输入 16,000 个字符，不可包含 NUL。",
@@ -725,6 +761,11 @@
     "taskNotFound": "未找到任务。",
     "goBack": "返回",
     "aiSessions": {
+      "toolStatus": {
+        "running": "运行中",
+        "failed": "失败",
+        "completed": "已完成"
+      },
       "attachmentLoading": "正在加载附件…",
       "attachmentUnavailable": "无法加载附件。",
       "downloadAttachment": "下载",
@@ -833,6 +874,8 @@
       }
     },
     "aiUsage": {
+      "resetPassCount": "剩余重置次数 · {count}",
+      "resetPassUnknown": "剩余重置次数 · 未提供",
       "title": "AI 用量",
       "refresh": "刷新",
       "loading": "正在加载用量",
@@ -898,6 +941,10 @@
     "unsavedChanges": "未保存的更改"
   },
   "aiAccounts": {
+    "profileConnectTitle": "连接 {provider} 配置文件",
+    "connect": "连接账户",
+    "cancelConnect": "取消",
+    "noConnectedAccounts": "无已连接的账户",
     "title": "AI 账号",
     "description": "在应用内登录 Claude、Codex 和 Gemini 账号，并一并查看订阅与用量。",
     "backToSettings": "返回设置",

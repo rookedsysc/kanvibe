@@ -85,6 +85,10 @@ class ChatHistoryController extends AsyncNotifier<ChatHistoryState> {
               ...page.sessions.where((session) => seen.add(session.key)),
             ],
             providers: page.providers,
+            providerCounts: {
+              ...previous.page.providerCounts,
+              ...page.providerCounts,
+            },
             nextCursor: page.nextCursor,
           ),
         ),
@@ -114,6 +118,10 @@ class ChatMessageRolesController extends Notifier<Set<String>> {
   Set<String> build() => const {};
 
   void toggle(String role) {
+    if (role.isEmpty) {
+      state = const {};
+      return;
+    }
     final selected = {...state};
     if (!selected.remove(role)) selected.add(role);
     state = Set.unmodifiable(selected);

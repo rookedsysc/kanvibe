@@ -130,7 +130,12 @@ pub fn read_codex_usage(context: &UsageContext, account: &AiUsageAccount) -> AiU
         .get("plan_type")
         .and_then(Value::as_str)
         .map(str::to_string);
-    finish_usage_result(context, account, order_codex_windows(&payload), plan_name)
+    let mut result =
+        finish_usage_result(context, account, order_codex_windows(&payload), plan_name);
+    result.remaining_reset_passes = payload
+        .get("remaining_reset_passes")
+        .and_then(Value::as_u64);
+    result
 }
 
 #[cfg(test)]
@@ -177,6 +182,22 @@ mod tests {
 
     fn reset_iso(seconds: f64) -> Option<String> {
         iso_string_from_ms(seconds * 1000.0)
+    }
+
+    #[test]
+    fn reset_passes_require_an_explicit_nonnegative_balance() {
+        for (reported, expected) in [
+            (Value::Null, None),
+            (json!(0), Some(0)),
+            (json!(3), Some(3)),
+            (json!(-1), None),
+        ] {
+            let snapshot = read_with(
+                json!({"remaining_reset_passes": reported, "credits": {"balance": 30},
+                "rate_limit": {"primary_window":{"used_percent":5,"limit_window_seconds":18000}}}),
+            );
+            assert_eq!(snapshot.remaining_reset_passes, expected);
+        }
     }
 
     #[test]

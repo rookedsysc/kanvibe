@@ -214,6 +214,9 @@ impl AiUsagePanel {
     }
 
     fn finish_fetch(&mut self, result: Result<AiUsageSnapshot, String>, cx: &mut Context<Self>) {
+        if result.is_ok() {
+            cx.set_global(crate::views::ai_accounts::UsageSnapshotUpdated);
+        }
         match self.polling.finish_fetch(result, now_ms(cx)) {
             Some(fetch) => self.start_fetch(fetch, cx),
             None => {
@@ -373,6 +376,7 @@ mod tests {
         AiUsageSnapshot {
             fetched_at: "2026-08-10T06:00:00.000Z".into(),
             accounts: vec![AiUsageAccountResult {
+                remaining_reset_passes: None,
                 provider: AiUsageProvider::Claude,
                 account_id: "account".into(),
                 label: "me@example.com".into(),

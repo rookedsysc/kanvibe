@@ -289,6 +289,17 @@ const TERMINAL: TerminalChromeColors = TerminalChromeColors {
 };
 
 impl ThemeTokens {
+    pub(crate) fn project_management(&self) -> Self {
+        let mut colors = *self;
+        if self.mode == ThemeMode::Dark {
+            colors.background.page = hex(0x151619);
+            colors.background.surface = hex(0x1b1c20);
+            colors.border.default = hex(0x2d2f35);
+            colors.brand.primary = hex(0x4569ca);
+        }
+        colors
+    }
+
     pub fn for_mode(mode: ThemeMode) -> Self {
         match mode {
             ThemeMode::Dark => Self::dark(),

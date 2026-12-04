@@ -216,10 +216,18 @@ fn estimated_size_bytes(source: &AttachmentSource) -> Option<i64> {
 
 /// 메시지 본문에서 첨부 메타데이터를 뽑는다. id는 기록 경로·순서·원천으로 만든 sha256이다
 pub fn extract_message_attachments(content: &Value, source_ref: &str) -> Vec<AiMessageAttachment> {
+    extract_message_attachments_at_offset(content, source_ref, 0)
+}
+
+pub(crate) fn extract_message_attachments_at_offset(
+    content: &Value,
+    source_ref: &str,
+    offset: usize,
+) -> Vec<AiMessageAttachment> {
     recorded_attachments(content)
         .iter()
         .enumerate()
-        .map(|(index, record)| attachment_metadata(record, source_ref, index))
+        .map(|(index, record)| attachment_metadata(record, source_ref, offset + index))
         .collect()
 }
 

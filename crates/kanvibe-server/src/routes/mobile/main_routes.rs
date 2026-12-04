@@ -54,13 +54,22 @@ async fn handle_device_and_board(mobile: &mut MobileRequest<'_>) -> RouteResult 
             .url
             .has_param("sshHost")
             .then(|| mobile.url.param("sshHost").unwrap_or("").to_string());
-        let directories = mobile
-            .bridge(move |bridge| match ssh_host {
-                Some(ssh_host) => bridge.get_mobile_remote_directories(&path, &ssh_host),
-                None => bridge.get_mobile_directories(&path),
+        let include_home = mobile.url.param("includeHome") == Some("1");
+        let result = mobile
+            .bridge(move |bridge| {
+                let directories = match ssh_host.as_deref() {
+                    Some(host) => bridge.get_mobile_remote_directories(&path, host)?,
+                    None => bridge.get_mobile_directories(&path)?,
+                };
+                let mut result = json!({ "success": true, "directories": directories });
+                if include_home {
+                    result["homeDirectory"] =
+                        json!(bridge.project_home_directory(ssh_host.as_deref())?);
+                }
+                Ok(result)
             })
             .await?;
-        return Ok(Some(success_with("directories", directories)));
+        return Ok(Some(json_response(200, &result)));
     }
     if mobile.is(Method::POST, "/api/mobile/projects/scan") {
         return handle_project_scan(mobile).await.map(Some);

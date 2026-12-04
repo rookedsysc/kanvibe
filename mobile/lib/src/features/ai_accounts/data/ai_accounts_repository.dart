@@ -25,6 +25,10 @@ class AiAccountsRepository {
         }
         return AiAccount(
           accountId: value['accountId'] as String,
+          hasUsageAccountIds: value.containsKey('usageAccountIds'),
+          usageAccountIds: (value['usageAccountIds'] as List? ?? [])
+              .whereType<String>()
+              .toList(growable: false),
           provider: provider,
           label: value['label'] as String? ?? provider.label,
           accountName: value['accountName'] as String?,
@@ -91,6 +95,10 @@ class AiAccountsRepository {
             status: account['status'] as String,
             planName: account['planName'] as String?,
             reason: account['reason'] as String?,
+            remainingResetPasses: switch (account['remainingResetPasses']) {
+              int n when n >= 0 => n,
+              _ => null,
+            },
             fetchedAt: DateTime.tryParse(
               account['fetchedAt']?.toString() ?? '',
             ),

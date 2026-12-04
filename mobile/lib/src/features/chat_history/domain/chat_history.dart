@@ -35,6 +35,7 @@ class ChatMessage {
     this.timestamp,
     this.attachments = const [],
     this.toolName,
+    this.toolStatus,
     this.files = const [],
   });
   final String role;
@@ -44,6 +45,7 @@ class ChatMessage {
 
   /// 도구 실행 메시지에서 AI가 부른 도구 이름. 오래된 데스크탑은 보내지 않는다
   final String? toolName;
+  final String? toolStatus;
 
   /// 이 메시지에서 AI가 만들거나 고친 파일
   final List<ChatMessageFile> files;
@@ -55,6 +57,9 @@ class ChatMessage {
     attachments: (value['attachments'] as List? ?? [])
         .map((entry) => ChatAttachment.fromJson(entry as Map<String, dynamic>))
         .toList(),
+    toolStatus: value['toolStatus'] is String
+        ? value['toolStatus'] as String
+        : null,
     toolName: value['toolName'] is String ? value['toolName'] as String : null,
     files: [
       if (value['files'] case final List<dynamic> entries)
@@ -90,10 +95,12 @@ class ChatHistoryPage {
   const ChatHistoryPage({
     required this.sessions,
     required this.providers,
+    this.providerCounts = const {},
     this.nextCursor,
   });
   final List<ChatSession> sessions;
   final List<String> providers;
+  final Map<String, int> providerCounts;
   final String? nextCursor;
 
   factory ChatHistoryPage.fromJson(Map<String, dynamic> value) =>
@@ -105,6 +112,11 @@ class ChatHistoryPage {
             .where((entry) => entry['available'] == true)
             .map((entry) => entry['provider'] as String)
             .toList(),
+        providerCounts: {
+          for (final source in (value['sources'] as List).whereType<Map>())
+            if (source['provider'] is String && source['sessionCount'] is int)
+              source['provider'] as String: source['sessionCount'] as int,
+        },
         nextCursor: value['nextCursor'] as String?,
       );
 }
