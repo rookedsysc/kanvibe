@@ -22,7 +22,7 @@ jobs:
           fetch-depth: 0
       - name: Verify measured product and toolchain
         run: |
-          git diff --exit-code badc8c5c965c370cc1c54f9ecab1a482e76d0835 HEAD -- crates Cargo.toml Cargo.lock packaging
+          git diff --exit-code a5684b6f2d88dae6cf653b6bfc6532766eb543f2 HEAD -- crates Cargo.toml Cargo.lock packaging
           rustup update stable --no-self-update
           rustup default stable
       - name: Build the existing release benchmark

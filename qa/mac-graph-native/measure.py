@@ -24,7 +24,7 @@ with (bundle / "Info.plist").open("wb") as f:
         "LSUIElement": False,
         "NSHighResolutionCapable": True,
     }, f)
-product = "badc8c5c965c370cc1c54f9ecab1a482e76d0835"
+product = "a5684b6f2d88dae6cf653b6bfc6532766eb543f2"
 (out / "product.sha").write_text(product + "\n")
 display = subprocess.check_output(["system_profiler", "SPDisplaysDataType"], text=True)
 display = [x.strip() for x in display.splitlines() if any(k in x for k in ("Chipset Model", "Metal Support", "Resolution", "Refresh Rate", "UI Looks like", "Main Display"))]
