@@ -329,6 +329,19 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(client.loginSegments, ['ai', 'accounts', 'opaque-id', 'login']);
+    client.frames.add('{"type":"ready"}');
+    final loginRoute = ModalRoute.of(
+      tester.element(find.byType(AiAccountLoginScreen)),
+    )!;
+    for (
+      var frame = 0;
+      frame < 20 && !loginRoute.animation!.isCompleted;
+      frame++
+    ) {
+      await tester.pump(const Duration(milliseconds: 32));
+    }
+    expect(loginRoute.isCurrent && loginRoute.animation!.isCompleted, isTrue);
+    await tester.pump();
     expectSettingsTabs();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
