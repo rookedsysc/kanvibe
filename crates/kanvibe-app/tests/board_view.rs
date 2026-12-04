@@ -155,32 +155,51 @@ fn open_board_header_reloads_usage_after_provider_refresh(cx: &mut TestAppContex
 
     let data = tempfile::tempdir().expect("data directory");
     init_app(cx, data.path().to_path_buf(), true);
-    let cache_target = "aiUsage.getCachedAiUsageSnapshot";
-    cx.update(|cx| {
-        cx.global::<AppServices>()
-            .faults()
-            .expect("qa faults")
-            .add(result_fault(cache_target, serde_json::Value::Null));
-    });
-    let mut board = open_board(cx, "/ko");
-    assert!(board.has_role_name("button", "Codex · —"));
-
-    let snapshot = serde_json::json!({
-        "fetchedAt": "2026-11-13T00:00:00Z",
-        "accounts": [{
-            "provider": "codex",
-            "accountId": "fixture",
-            "label": "Codex",
-            "status": "ok",
+    let snapshot = |percent| {
+        serde_json::json!({
             "fetchedAt": "2026-11-13T00:00:00Z",
-            "windows": [{"kind": "session", "usedPercent": 28}]
-        }]
-    });
+            "accounts": [{
+                "provider": "codex", "accountId": "fixture", "label": "Codex",
+                "status": "ok", "fetchedAt": "2026-11-13T00:00:00Z",
+                "windows": [{"kind": "session", "usedPercent": percent}]
+            }, {
+                "provider": "codex", "accountId": "default", "label": "Codex",
+                "status": "ok", "fetchedAt": "2026-11-13T00:00:00Z",
+                "windows": [{"kind": "session", "usedPercent": 0}]
+            }, {
+                "provider": "codex", "accountId": "unknown", "label": "Other",
+                "status": "ok", "fetchedAt": "2026-11-13T00:00:00Z",
+                "windows": [{"kind": "session", "usedPercent": 99}]
+            }]
+        })
+    };
+    let target = "aiUsage.getAiUsageSnapshot";
     cx.update(|cx| {
         let faults = cx.global::<AppServices>().faults().expect("qa faults");
-        faults.clear(cache_target);
-        faults.add(result_fault(cache_target, snapshot.clone()));
-        faults.add(result_fault("aiUsage.getAiUsageSnapshot", snapshot));
+        faults.add(result_fault(
+            "aiAccounts.listAiAccounts",
+            serde_json::json!([{
+                "provider":"codex","accountId":"team","accountName":"team","cachedAccountId":"fixture",
+                "accountRoot":"team","label":"Codex Team","isLoggedIn":true,"isRemovable":true
+            }, {
+                "provider":"codex","accountId":"default","cachedAccountId":"cached-default",
+                "accountRoot":"default","label":"Codex","isLoggedIn":true,"isRemovable":false
+            }]),
+        ));
+        faults.add(result_fault(
+            "aiUsage.getCachedAiUsageSnapshot",
+            serde_json::Value::Null,
+        ));
+        faults.add(result_fault(target, snapshot(0)));
+    });
+    let mut board = open_board(cx, "/ko");
+    assert!(board.has_role_name("button", "Claude · 미연결"));
+    assert!(board.has_role_name("button", "Codex · 0%"));
+
+    cx.update(|cx| {
+        let faults = cx.global::<AppServices>().faults().expect("qa faults");
+        faults.clear(target);
+        faults.add(result_fault(target, snapshot(28)));
     });
     let (details, details_cx) = cx
         .add_window_view(|window, cx| AppWindow::new("/ko/ai-accounts?provider=codex", window, cx));

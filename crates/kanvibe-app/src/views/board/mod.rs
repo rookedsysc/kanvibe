@@ -12,6 +12,7 @@ mod flip_reflow;
 mod folder_search;
 mod header;
 mod header_popovers;
+mod header_usage;
 pub(crate) mod icons;
 pub mod kanban;
 mod keyboard;
@@ -163,8 +164,7 @@ pub struct BoardView {
     services: Option<Arc<BoardServices>>,
     view_mode: BoardViewMode,
     sidebar_folded: bool,
-    header_usage: Option<kanvibe_ai::usage::types::AiUsageSnapshot>,
-    _header_usage_load: Option<Task<()>>,
+    header_usage: header_usage::HeaderUsage,
     load_status: RouteLoadStatus,
     board: RevisionTracked<Option<KanbanBoard>>,
     filters: RevisionTracked<BoardFilters>,
@@ -285,8 +285,7 @@ impl BoardView {
             services,
             view_mode,
             sidebar_folded: false,
-            header_usage: None,
-            _header_usage_load: None,
+            header_usage: Default::default(),
             load_status: RouteLoadStatus::default(),
             board: RevisionTracked::new(None),
             filters: RevisionTracked::new(filters),
@@ -357,10 +356,10 @@ impl BoardView {
         view.load_unknown_view_mode(cx);
         view._app_event_subscriptions.push(
             cx.observe_global::<crate::views::ai_accounts::UsageSnapshotUpdated>(
-                Self::load_header_usage,
+                Self::receive_header_usage,
             ),
         );
-        view.load_header_usage(cx);
+        view.load_header_usage(None, cx);
         // 같은 창에서 보드로 돌아오면 마지막 데이터로 바로 그리고 뒤에서 새로 읽는다(TS route cache)
         match view.remembered_board_snapshot(cx) {
             Some(snapshot) => {

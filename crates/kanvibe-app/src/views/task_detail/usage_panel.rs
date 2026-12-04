@@ -214,8 +214,10 @@ impl AiUsagePanel {
     }
 
     fn finish_fetch(&mut self, result: Result<AiUsageSnapshot, String>, cx: &mut Context<Self>) {
-        if result.is_ok() {
-            cx.set_global(crate::views::ai_accounts::UsageSnapshotUpdated);
+        if let Ok(snapshot) = &result {
+            cx.set_global(crate::views::ai_accounts::UsageSnapshotUpdated(
+                snapshot.clone(),
+            ));
         }
         match self.polling.finish_fetch(result, now_ms(cx)) {
             Some(fetch) => self.start_fetch(fetch, cx),

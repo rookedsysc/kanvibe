@@ -137,6 +137,14 @@
     },
     "statusFilterLabel": "任务状态",
     "allStatusesLabel": "所有状态",
+    "headerUsage": {
+      "previous": "上次 {value}",
+      "period": "5小时用量",
+      "loading": "加载中",
+      "disconnected": "未连接",
+      "noLimit": "无5小时限额",
+      "failed": "查询失败"
+    },
     "allTasksLabel": "全部任务",
     "shell": {
       "showList": "展开任务列表",
