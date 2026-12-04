@@ -66,6 +66,8 @@ class TaskDetailScreen extends ConsumerStatefulWidget {
   const TaskDetailScreen({
     required this.task,
     this.embedded = false,
+    this.returnToList = false,
+    this.onDockTabChanged,
     this.onTaskDeleted,
     this.initialWindowId,
     this.initialPaneId,
@@ -79,6 +81,8 @@ class TaskDetailScreen extends ConsumerStatefulWidget {
   final String? initialPaneId;
   final TaskDockTab initialTab;
   final bool embedded;
+  final bool returnToList;
+  final ValueChanged<TaskDockTab>? onDockTabChanged;
   final VoidCallback? onTaskDeleted;
 
   @override
@@ -782,19 +786,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
               tooltip: context.tr('전체 태스크 검색'),
               icon: const Icon(Icons.search, size: 18),
               onPressed: () async {
-                final found = await showDialog<BoardTask>(
-                  context: context,
-                  builder: (_) => Dialog(
-                    insetPadding: const EdgeInsets.all(16),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: 620,
-                        maxHeight: 626,
-                      ),
-                      child: const TaskQuickSearchScreen(),
-                    ),
-                  ),
-                );
+                final found = await showTaskQuickSearch(context);
                 if (context.mounted && found != null && found.id != _task.id) {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -820,7 +812,10 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: TerminalChromeHeader(
                     task: _task,
-                    boardLabel: ref.watch(boardDestinationProvider).label,
+                    boardLabel: widget.returnToList
+                        ? context.tr('목록으로')
+                        : ref.watch(boardDestinationProvider).label,
+                    returnToList: widget.returnToList,
                   ),
                 ),
               ),
@@ -838,12 +833,15 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                         selected: tab == active,
                         child: InkWell(
                           key: ValueKey('task-dock-${tab.name}'),
-                          onTap: () => setState(() {
-                            _tab = tab;
-                            if (tab == TaskDockTab.terminal) {
-                              _visitedTerminal = true;
-                            }
-                          }),
+                          onTap: () {
+                            setState(() {
+                              _tab = tab;
+                              if (tab == TaskDockTab.terminal) {
+                                _visitedTerminal = true;
+                              }
+                            });
+                            widget.onDockTabChanged?.call(tab);
+                          },
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               border: Border(

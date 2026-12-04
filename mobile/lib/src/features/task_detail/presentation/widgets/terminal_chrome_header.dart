@@ -6,10 +6,16 @@ import '../../../board/domain/board_task.dart';
 import '../../../board/presentation/widgets/task_project_icon.dart';
 
 class TerminalChromeHeader extends StatelessWidget {
-  const TerminalChromeHeader({required this.task, this.boardLabel, super.key});
+  const TerminalChromeHeader({
+    required this.task,
+    this.boardLabel,
+    this.returnToList = false,
+    super.key,
+  });
 
   final BoardTask task;
   final String? boardLabel;
+  final bool returnToList;
 
   @override
   Widget build(BuildContext context) {
@@ -26,13 +32,16 @@ class TerminalChromeHeader extends StatelessWidget {
             Tooltip(
               message: MaterialLocalizations.of(context).backButtonTooltip,
               child: InkWell(
+                key: returnToList ? const ValueKey('back-to-task-list') : null,
                 onTap: Navigator.canPop(context)
                     ? () => Navigator.maybePop(context)
                     : null,
                 child: Row(
                   children: [
                     Icon(
-                      Icons.view_kanban_outlined,
+                      returnToList
+                          ? Icons.arrow_back
+                          : Icons.view_kanban_outlined,
                       size: 14,
                       color: style.color,
                     ),
