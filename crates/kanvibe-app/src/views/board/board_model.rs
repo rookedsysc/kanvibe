@@ -215,16 +215,41 @@ impl DonePagination {
 /// 헤더 필터 선택
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoardFilters {
+    pub statuses: Vec<TaskStatus>,
     pub task_kind: TaskKindFilter,
-    pub selected_project_ids: Vec<String>,
+    /// None includes all registered projects and unregistered tasks. Some([]) is an explicit empty selection.
+    pub selected_project_ids: Option<Vec<String>>,
     pub selected_desktops: Vec<String>,
+}
+
+impl BoardFilters {
+    pub fn status_order(&self) -> &[TaskStatus] {
+        if self.statuses.is_empty() {
+            &TASK_STATUS_ORDER
+        } else {
+            &self.statuses
+        }
+    }
+
+    pub fn toggle_status(&mut self, status: TaskStatus) {
+        if let Some(index) = self
+            .statuses
+            .iter()
+            .position(|selected| *selected == status)
+        {
+            self.statuses.remove(index);
+        } else {
+            self.statuses.push(status);
+        }
+    }
 }
 
 impl Default for BoardFilters {
     fn default() -> Self {
         Self {
+            statuses: Vec::new(),
             task_kind: TaskKindFilter::All,
-            selected_project_ids: Vec::new(),
+            selected_project_ids: None,
             selected_desktops: Vec::new(),
         }
     }
@@ -300,7 +325,8 @@ pub fn displayed_tasks(
     sort_preference: &BoardSortPreference,
     collator: &LocaleCollator,
 ) -> TasksByStatus {
-    let filter_set = build_project_filter_set(&filters.selected_project_ids, &catalog.projects);
+    let filter_set =
+        build_project_filter_set(filters.selected_project_ids.as_deref(), &catalog.projects);
     let active_desktops = pick_available_desktops(&filters.selected_desktops, desktop_hosts);
     let root_priorities = root_priorities(tasks, catalog);
     let context = BoardSortContext {
@@ -320,7 +346,7 @@ pub fn displayed_tasks(
             && is_on_desktops(host.as_deref(), &active_desktops)
     };
     let mut displayed = TasksByStatus::default();
-    for status in TASK_STATUS_ORDER {
+    for &status in filters.status_order() {
         let visible: Vec<KanbanTask> = column(tasks, status)
             .iter()
             .filter(is_visible)
@@ -532,6 +558,25 @@ mod tests {
             ..TasksByStatus::default()
         };
         (tasks, catalog)
+    }
+
+    #[test]
+    fn statuses_follow_selection_order_after_removal_and_reselection() {
+        let mut filters = BoardFilters::default();
+        filters.toggle_status(TaskStatus::Todo);
+        filters.toggle_status(TaskStatus::Progress);
+        assert_eq!(
+            filters.status_order(),
+            &[TaskStatus::Todo, TaskStatus::Progress]
+        );
+        filters.toggle_status(TaskStatus::Todo);
+        filters.toggle_status(TaskStatus::Todo);
+        assert_eq!(
+            filters.status_order(),
+            &[TaskStatus::Progress, TaskStatus::Todo]
+        );
+        filters.statuses.clear();
+        assert_eq!(filters.status_order(), &TASK_STATUS_ORDER);
     }
 
     fn displayed_todo_ids(kind: TaskKindFilter) -> Vec<String> {

@@ -560,6 +560,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
               MaterialPageRoute<void>(
                 builder: (_) => LiveAiSessionsScreen(
                   taskId: _task.id,
+                  project: _task.projectName ?? _task.projectId ?? '',
                   onSelectWindow: (windowId) {
                     final panes =
                         ref

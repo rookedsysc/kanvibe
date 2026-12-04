@@ -92,14 +92,25 @@ Widget _app({
 
 Finder _control(String id) => find.byKey(ValueKey(id));
 
-Future<void> _openFilter(WidgetTester tester) async {
+Future<void> _openDrawer(WidgetTester tester) async {
   tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
   await tester.pumpAndSettle();
-  if (_control('project-filter').evaluate().isNotEmpty) {
-    await tester.ensureVisible(_control('project-filter'));
-    await tester.tap(_control('project-filter'));
-    await tester.pumpAndSettle();
-  }
+}
+
+Future<void> _openFilter(WidgetTester tester) async {
+  await _openDrawer(tester);
+  if (_control('project-filter').evaluate().isEmpty) return;
+  final drawer = find
+      .descendant(of: find.byType(Drawer), matching: find.byType(Scrollable))
+      .first;
+  await tester.scrollUntilVisible(
+    _control('project-filter').hitTestable(),
+    100,
+    scrollable: drawer,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(_control('project-filter').hitTestable());
+  await tester.pumpAndSettle();
 }
 
 Future<void> _closeFilter(WidgetTester tester) async {
@@ -115,6 +126,7 @@ void main() {
       _app(client: FakeDesktopClient(board: _filterBoard())),
     );
     await tester.pumpAndSettle();
+    await _openDrawer(tester);
     final trigger = find.descendant(
       of: _control('desktop-filter'),
       matching: find.byType(IconButton),
@@ -125,6 +137,8 @@ void main() {
       matching: find.byType(Badge),
     );
     expect(tester.widget<Badge>(desktopBadge).isLabelVisible, isFalse);
+    await _openDrawer(tester);
+    await tester.ensureVisible(_control('desktop-filter'));
     await tester.tap(_control('desktop-filter'));
     await tester.pumpAndSettle();
     await tester.tap(_control('desktop-filter-ssh-devbox'));
@@ -138,6 +152,8 @@ void main() {
       find.descendant(of: desktopBadge, matching: find.text('1')),
       findsOneWidget,
     );
+    await _openDrawer(tester);
+    await tester.ensureVisible(_control('desktop-filter'));
     await tester.tap(_control('desktop-filter'));
     await tester.pumpAndSettle();
     await tester.tap(_control('desktop-filter-local'));
@@ -160,15 +176,17 @@ void main() {
     await _openFilter(tester);
     await tester.tap(_control('project-filter-option-remote'));
     await _closeFilter(tester);
-    expect(find.text('remote 태스크'), findsOneWidget);
+    expect(find.text('remote 태스크'), findsNothing);
+    await _openDrawer(tester);
+    await tester.ensureVisible(_control('desktop-filter'));
     await tester.tap(_control('desktop-filter'));
     await tester.pumpAndSettle();
     await tester.tap(_control('desktop-filter-all'));
     await tester.pumpAndSettle();
     await tester.tap(_control('desktop-filter-close'));
     await tester.pumpAndSettle();
-    expect(find.text('local 태스크'), findsNothing);
-    expect(find.text('remote 태스크'), findsOneWidget);
+    expect(find.text('local 태스크'), findsOneWidget);
+    expect(find.text('remote 태스크'), findsNothing);
     expect(tester.widget<Badge>(desktopBadge).isLabelVisible, isFalse);
     expect(tester.takeException(), isNull);
   });
@@ -181,10 +199,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _openFilter(tester);
-    await tester.tap(_control('project-filter-option-local'));
-    await tester.tap(_control('project-filter-option-remote'));
+    await tester.tap(_control('project-filter-option-other'));
     await _closeFilter(tester);
 
+    await _openDrawer(tester);
+    await tester.ensureVisible(_control('desktop-filter'));
     await tester.tap(_control('desktop-filter'));
     await tester.pumpAndSettle();
     await tester.tap(_control('desktop-filter-ssh-devbox'));
@@ -200,6 +219,8 @@ void main() {
     expect(find.text('remote 태스크'), findsOneWidget);
     expect(find.text('local 태스크'), findsNothing);
 
+    await _openDrawer(tester);
+    await tester.ensureVisible(_control('desktop-filter'));
     await tester.tap(_control('desktop-filter'));
     await tester.pumpAndSettle();
     await tester.tap(_control('desktop-filter-all'));
@@ -286,7 +307,8 @@ void main() {
     await _openFilter(tester);
     expect(_control('project-filter-option-worktree'), findsNothing);
     expect(_control('project-filter-option-remote-worktree'), findsNothing);
-    await tester.tap(_control('project-filter-option-local'));
+    await tester.tap(_control('project-filter-option-remote'));
+    await tester.tap(_control('project-filter-option-other'));
     await _closeFilter(tester);
 
     expect(find.text('local 태스크'), findsOneWidget);
@@ -347,7 +369,7 @@ void main() {
           .getSemanticsData()
           .flagsCollection
           .isChecked,
-      CheckedState.isTrue,
+      CheckedState.isFalse,
     );
   });
 
@@ -414,15 +436,15 @@ void main() {
     await _openFilter(tester);
     await tester.tap(_control('project-filter-option-other'));
     await _closeFilter(tester);
-    expect(find.text('local 태스크'), findsNothing);
-    expect(find.text('other 태스크'), findsOneWidget);
+    expect(find.text('local 태스크'), findsOneWidget);
+    expect(find.text('other 태스크'), findsNothing);
 
     await container
         .read(connectionControllerProvider.notifier)
         .select(first.id);
     await tester.pumpAndSettle();
-    expect(find.text('local 태스크'), findsOneWidget);
-    expect(find.text('other 태스크'), findsNothing);
+    expect(find.text('local 태스크'), findsNothing);
+    expect(find.text('other 태스크'), findsOneWidget);
   });
 
   for (final size in [_smallPhone, const Size(812, 375), tabletSize]) {
@@ -455,7 +477,8 @@ void main() {
       );
       await tester.tap(_control('project-filter-option-local'));
       await _closeFilter(tester);
-      expect(find.text('local 태스크'), findsOneWidget);
+      expect(find.text('local 태스크'), findsNothing);
+      expect(find.text('other 태스크'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

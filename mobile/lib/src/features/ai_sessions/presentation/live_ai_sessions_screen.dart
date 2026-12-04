@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+
+import '../domain/session_sort.dart';
+import 'session_sort_picker.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/constants/app_sizes.dart';
@@ -12,14 +16,18 @@ class LiveAiSessionsScreen extends ConsumerWidget {
   const LiveAiSessionsScreen({
     required this.taskId,
     this.onSelectWindow,
+    this.project = '',
     super.key,
   });
   final String taskId;
+  final String project;
   final ValueChanged<String>? onSelectWindow;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = liveAiSessionsProvider(taskId);
     final sessions = ref.watch(provider);
+    final keys =
+        ref.watch(sessionSortProvider).value ?? const <SessionSortKey>[];
     return AiPolling(
       interval: const Duration(seconds: 2),
       onRefresh: () {
@@ -29,6 +37,7 @@ class LiveAiSessionsScreen extends ConsumerWidget {
         appBar: AppBar(
           title: Text(context.tr('실행 중 AI 세션')),
           actions: [
+            const SessionSortPicker(),
             IconButton(
               tooltip: context.tr('새로고침'),
               onPressed: () => ref.invalidate(provider),
@@ -89,7 +98,14 @@ class LiveAiSessionsScreen extends ConsumerWidget {
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: AppSizes.p16),
-                        for (final session in snapshot.sessions)
+                        for (final session
+                            in ([...snapshot.sessions]..sort(
+                              (a, b) => compareSessions(
+                                a.sortValues(taskId: taskId, project: project),
+                                b.sortValues(taskId: taskId, project: project),
+                                keys,
+                              ),
+                            )))
                           _LiveSessionCard(
                             taskId: taskId,
                             session: session,
