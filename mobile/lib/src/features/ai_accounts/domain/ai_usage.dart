@@ -41,6 +41,39 @@ class AiUsageSnapshot {
   final List<AiUsageAccount> accounts;
   final DateTime? fetchedAt;
 
+  /// 현재 PC에서 소유자가 확인된 5시간 창만 공급자 요약에 포함한다.
+  ({double? percent, bool previous, bool failed}) sessionUsage(
+    AiAccountProvider provider,
+    Iterable<AiAccount> identities,
+  ) {
+    final matched = ownersFor(provider, identities);
+    double? current;
+    double? previous;
+    var failed = identities.any(
+      (a) =>
+          a.provider == provider && a.isLoggedIn && !matched.containsValue(a),
+    );
+    for (final sample in matched.keys) {
+      if (sample.status != 'ok' && sample.reason != 'empty-response') {
+        failed = true;
+      }
+      for (final window in sample.windows) {
+        if (window.kind != 'session' || !window.usedPercent.isFinite) continue;
+        final used = window.usedPercent.clamp(0.0, 100.0).toDouble();
+        if (sample.status == 'ok') {
+          if (current == null || used > current) current = used;
+        } else if (previous == null || used > previous) {
+          previous = used;
+        }
+      }
+    }
+    return (
+      percent: current ?? previous,
+      previous: current == null && previous != null,
+      failed: failed,
+    );
+  }
+
   Map<AiUsageAccount, AiAccount> ownersFor(
     AiAccountProvider provider,
     Iterable<AiAccount> identities,

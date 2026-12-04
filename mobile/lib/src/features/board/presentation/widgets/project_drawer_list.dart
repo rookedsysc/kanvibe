@@ -37,6 +37,8 @@ class _ProjectDrawerListState extends ConsumerState<ProjectDrawerList> {
         const [];
     final filter = boardProjectFilterProvider(connection.id);
     final selected = ref.watch(filter);
+    final controller = ref.read(filter.notifier);
+    final ids = projects.map((p) => p.id);
     Widget option(
       String label,
       Widget icon,
@@ -101,8 +103,8 @@ class _ProjectDrawerListState extends ConsumerState<ProjectDrawerList> {
           option(
             context.tr('전체 프로젝트'),
             const Icon(Icons.view_column_outlined, size: 16),
-            selected == null,
-            () => ref.read(filter.notifier).showAllProjects(),
+            controller.allProjectsSelected(ids),
+            () => controller.toggleAllProjects(ids),
           ),
           for (final project in projects.where((p) => p.matchesSearch(_query)))
             option(
@@ -111,10 +113,7 @@ class _ProjectDrawerListState extends ConsumerState<ProjectDrawerList> {
               selected == null || selected.contains(project.id),
               () => ref
                   .read(filter.notifier)
-                  .toggleProject(
-                    project.id,
-                    allIds: projects.map((project) => project.id),
-                  ),
+                  .toggleProject(project.id, allIds: ids),
             ),
           ListTile(
             key: const ValueKey('drawer-project-manager'),

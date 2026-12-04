@@ -718,7 +718,7 @@ impl BoardView {
             .child(self.workspace_search.clone())
             .child(qa_text_layer("searchbox", &search_placeholder));
         let sort = self
-            .render_sort_button(theme, header_labels, cx)
+            .render_sort_button(theme, header_labels, false, cx)
             .into_any_element();
         div()
             .flex()
@@ -851,7 +851,18 @@ impl BoardView {
                         "workspace-status-{}",
                         status.map(|s| s.as_str()).unwrap_or("all")
                     )))
+                    .role(gpui_kit::Role::Button)
+                    .aria_label(match rank {
+                        Some(rank) => format!("{label} {rank}"),
+                        None => label.clone(),
+                    })
+                    .aria_toggled(is_active.into())
                     .tab_index(0)
+                    .focus_visible({
+                        let ring = crate::components::focus_ring(theme);
+                        move |s| s.shadow(ring)
+                    })
+                    .flex_none()
                     .relative()
                     .flex()
                     .items_center()
@@ -880,27 +891,23 @@ impl BoardView {
                             .rounded(px(4.))
                             .border_1()
                             .border_color(theme.border.default)
-                            .bg(theme.background.page)
+                            .bg(crate::components::fade(theme.brand.accent_text, 0.16))
                             .text_scale(text_scale::PX_11)
                             .child(position.to_string())
                     }))
                     .child(qa_button_layer(&label, &label));
                 if is_active {
-                    chip.bg(theme.brand.subtle)
-                        .text_color(theme.text.primary)
+                    chip.bg(crate::components::fade(theme.brand.accent_text, 0.16))
+                        .text_color(theme.brand.accent_text)
                         .border_1()
-                        .border_color(theme.border.brand)
+                        .border_color(crate::components::fade(theme.brand.accent_text, 0.45))
                 } else {
                     chip.text_color(theme.text.secondary)
                 }
             });
         {
             let list = div().flex();
-            if vertical {
-                list.flex_col()
-            } else {
-                list.flex_wrap()
-            }
+            if vertical { list.flex_col() } else { list }
         }
         .gap(px(if vertical { 0. } else { 5. }))
         .children(statuses)

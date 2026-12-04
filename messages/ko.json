@@ -138,6 +138,14 @@
     },
     "statusFilterLabel": "작업 상태",
     "allStatusesLabel": "모든 상태",
+    "headerUsage": {
+      "previous": "이전 {value}",
+      "period": "5시간 사용량",
+      "loading": "조회 중",
+      "disconnected": "미연결",
+      "noLimit": "한도 미제공",
+      "failed": "조회 실패"
+    },
     "allTasksLabel": "전체 작업",
     "shell": {
       "showList": "작업 목록 펼치기",

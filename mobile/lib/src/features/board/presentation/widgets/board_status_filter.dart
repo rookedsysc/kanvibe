@@ -5,6 +5,7 @@ import '../../../../common/l10n/app_localizations.dart';
 import '../../../../common/constants/app_colors.dart';
 import '../../application/board_sort_controller.dart';
 import '../../domain/task_status.dart';
+import 'mobile_shell_theme.dart';
 
 class BoardStatusFilter extends ConsumerWidget {
   const BoardStatusFilter({super.key, this.compact = false});
@@ -26,19 +27,18 @@ class BoardStatusFilter extends ConsumerWidget {
           ? controller.clear
           : () => controller.toggle(status);
       final style = TextButton.styleFrom(
-        foregroundColor: active ? palette.textPrimary : palette.textSecondary,
+        foregroundColor: active ? context.shellAccent : palette.textSecondary,
         backgroundColor: active
-            ? Theme.of(context).colorScheme.primaryContainer
-                  .withValues(alpha: .45)
+            ? context.shellAccent.withValues(alpha: .16)
             : null,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(5),
           side: active
-              ? BorderSide(color: palette.borderDefault)
+              ? BorderSide(color: context.shellAccent.withValues(alpha: .45))
               : BorderSide.none,
         ),
         textStyle: TextStyle(
-          fontSize: 11,
+          fontSize: 12,
           letterSpacing: 0,
           fontWeight: active ? FontWeight.w600 : FontWeight.w400,
         ),
@@ -63,7 +63,7 @@ class BoardStatusFilter extends ConsumerWidget {
                 for (final word in label.split(' '))
                   Text(
                     word,
-                    style: const TextStyle(fontSize: 11, letterSpacing: 0),
+                    style: const TextStyle(fontSize: 12, letterSpacing: 0),
                   ),
               ],
             ),

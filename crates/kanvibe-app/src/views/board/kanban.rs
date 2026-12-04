@@ -1,6 +1,9 @@
 //! 칸반 보드 페이지 배치와 로딩 스켈레톤(`Board.tsx`, `BoardRoute.tsx`의 `BoardRouteSkeleton`).
 
-use gpui_kit::{AnyElement, Div, IntoElement, ParentElement, Rgba, Styled, div, px, relative};
+use gpui_kit::{
+    AnyElement, Div, InteractiveElement, IntoElement, ParentElement, Rgba,
+    StatefulInteractiveElement, Styled, div, px, relative,
+};
 use kanvibe_domain::i18n::Translator;
 
 use crate::components::scroll_area::page_scrollbar;
@@ -342,23 +345,40 @@ impl super::BoardView {
             theme.background.page
         };
         let displayed = self.displayed_tasks();
-        let header = self.render_board_header(&theme, super::header::content_width(window), cx);
+        let width = f32::from(window.viewport_size().width);
+        let header = self.render_board_header(&theme, width, cx);
         let ids = self.visible_card_ids();
         self.restore_hidden_card_focus(ids, window, cx);
+        let empty = self
+            .filters
+            .status_order()
+            .iter()
+            .all(|&s| super::board_model::column(&displayed, s).is_empty());
         let columns = self.render_columns(&theme, &displayed, window, cx);
         let page = div()
             .min_h_full()
             .flex()
             .flex_col()
             .bg(page_color)
-            .child(header)
+            .p(px(if width <= 760. { 6. } else { 12. }))
             .child(
                 div()
-                    .px(px(12.))
-                    .pt(px(7.))
-                    .pb(px(8.))
-                    .child(div().flex().gap(px(8.)).pb(spacing(2.0)).children(columns)),
-            );
+                    .id("kanban-columns")
+                    .overflow_x_scroll()
+                    .flex()
+                    .gap(px(9.))
+                    .pb(spacing(2.))
+                    .children(columns),
+            )
+            .children(empty.then(|| {
+                let label =
+                    Translator::new(self.locale(), "workspace").translate("noMatchingTasks");
+                div()
+                    .text_color(theme.text.muted)
+                    .text_size(px(13.))
+                    .child(label.clone())
+                    .child(super::header::qa_text_layer("status", &label))
+            }));
         let overlays: Vec<AnyElement> = [
             self.render_refresh_failure_banner(&theme, cx),
             self.render_find_bar(&theme, window, cx),
@@ -373,12 +393,17 @@ impl super::BoardView {
             .relative()
             .size_full()
             .bg(page_color)
-            .child(crate::components::scroll_area::scroll_area_with_gutter(
-                "board-page",
-                &self.page_scroll,
-                theme.border.strong.into(),
-                px(4.),
-                page,
+            .flex()
+            .flex_col()
+            .child(header)
+            .child(div().flex_1().min_h_0().child(
+                crate::components::scroll_area::scroll_area_with_gutter(
+                    "board-page",
+                    &self.page_scroll,
+                    theme.border.strong.into(),
+                    px(4.),
+                    page,
+                ),
             ))
             .children(overlays)
     }

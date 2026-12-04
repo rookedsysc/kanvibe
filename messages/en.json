@@ -138,6 +138,14 @@
     },
     "statusFilterLabel": "Task status",
     "allStatusesLabel": "All statuses",
+    "headerUsage": {
+      "previous": "Last {value}",
+      "period": "5h usage",
+      "loading": "Loading",
+      "disconnected": "Disconnected",
+      "noLimit": "No 5h limit",
+      "failed": "Unavailable"
+    },
     "allTasksLabel": "All tasks",
     "shell": {
       "showList": "Show task list",

@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../../../common/l10n/app_localizations.dart';
 import '../../../ai_accounts/application/ai_accounts_controller.dart';
 import '../../../ai_accounts/domain/ai_account.dart';
+import '../../../ai_accounts/domain/ai_usage.dart';
 import '../../../ai_accounts/presentation/ai_usage_screen.dart';
 
 class HeaderUsageIndicators extends ConsumerWidget {
@@ -13,12 +14,9 @@ class HeaderUsageIndicators extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final accounts = ref.watch(aiAccountsProvider).asData?.value;
-    final signedIn =
-        accounts?.where((account) => account.isLoggedIn).toList() ?? [];
-    final usage = signedIn.isEmpty
-        ? null
-        : ref.watch(aiUsageProvider).asData?.value;
+    final accounts = ref.watch(aiAccountsProvider);
+    final connected = accounts.asData?.value.any((a) => a.isLoggedIn) ?? false;
+    final usage = connected ? ref.watch(aiUsageProvider) : null;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -26,29 +24,25 @@ class HeaderUsageIndicators extends ConsumerWidget {
           Builder(
             builder: (context) {
               final provider = kind.name;
-              final identities = signedIn
-                  .where((account) => account.provider == kind)
-                  .toList();
-              final current =
-                  identities
-                      .where((account) => account.accountName == null)
-                      .firstOrNull ??
-                  (identities.length == 1 ? identities.single : null);
-              final sample = usage
-                  ?.ownersFor(kind, accounts ?? const <AiAccount>[])
-                  .entries
-                  .where((entry) => entry.value == current)
-                  .firstOrNull
-                  ?.key;
-              final window = sample?.windows
-                  .where((w) => w.kind == 'session')
-                  .firstOrNull;
-              final value = window == null
-                  ? (accounts != null && identities.isEmpty
-                        ? context.tr('미연결')
-                        : '—')
-                  : '${window.usedPercent.round()}%';
+              final value = _label(context, kind, accounts, usage);
               final label = '${kind.label} · ${context.tr('5시간 사용량')} · $value';
+              final icon = SvgPicture.asset(
+                'assets/providers/$provider-color.svg',
+                width: 15,
+                height: 15,
+              );
+              final text = FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  style: const TextStyle(fontSize: 10),
+                ),
+              );
+              final stacked =
+                  !value.endsWith('%') ||
+                  value.length > 4 ||
+                  MediaQuery.textScalerOf(context).scale(10) > 12;
               return Tooltip(
                 message: label,
                 child: Semantics(
@@ -71,25 +65,24 @@ class HeaderUsageIndicators extends ConsumerWidget {
                               navigator.pushReplacement(route);
                             }
                           },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minWidth: 36,
-                          minHeight: 44,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SvgPicture.asset(
-                              'assets/providers/$provider-color.svg',
-                              width: 15,
-                              height: 15,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(value, style: const TextStyle(fontSize: 10)),
-                          ],
-                        ),
+                    child: SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: stacked
+                            ? Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [icon, text],
+                              )
+                            : Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  icon,
+                                  const SizedBox(width: 3),
+                                  Flexible(child: text),
+                                ],
+                              ),
                       ),
                     ),
                   ),
@@ -99,5 +92,32 @@ class HeaderUsageIndicators extends ConsumerWidget {
           ),
       ],
     );
+  }
+
+  String _label(
+    BuildContext context,
+    AiAccountProvider kind,
+    AsyncValue<List<AiAccount>> identities,
+    AsyncValue<AiUsageSnapshot>? usage,
+  ) {
+    final accounts = identities.asData?.value;
+    if (accounts == null) {
+      return context.tr(identities.hasError ? '조회 실패' : '조회 중');
+    }
+    if (!accounts.any((a) => a.provider == kind && a.isLoggedIn)) {
+      return context.tr('미연결');
+    }
+    final snapshot = usage?.asData?.value;
+    if (snapshot == null) {
+      return context.tr(usage?.hasError == true ? '조회 실패' : '조회 중');
+    }
+    final result = snapshot.sessionUsage(kind, accounts);
+    if (result.percent case final value?) {
+      final percent = '${value.round()}%';
+      return result.previous
+          ? context.tr('이전 {value}', {'value': percent})
+          : percent;
+    }
+    return context.tr(result.failed ? '조회 실패' : '한도 미제공');
   }
 }

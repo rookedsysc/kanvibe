@@ -145,7 +145,7 @@ impl AiAccountsView {
 }
 
 /// 사용량 조회(TS `useAiUsage`)
-pub(crate) struct UsageSnapshotUpdated;
+pub(crate) struct UsageSnapshotUpdated(pub kanvibe_ai::usage::types::AiUsageSnapshot);
 
 impl gpui_kit::Global for UsageSnapshotUpdated {}
 
@@ -153,6 +153,7 @@ impl AiAccountsView {
     /// 새로고침 버튼과 계정 변경 뒤. 조회 중이면 끝난 뒤 한 번 더 읽는다(사람이 방금 바꾼 상태를 보려는 것이라
     /// 나눠 쓰는 결과로 답하지 않는다)
     pub fn refresh_usage(&mut self, cx: &mut Context<Self>) {
+        self.load_accounts(cx);
         if self.model.usage.is_refreshing {
             self.usage_schedule.is_refresh_queued = true;
             return;
@@ -185,8 +186,8 @@ impl AiAccountsView {
         result: ServiceResult<kanvibe_ai::usage::types::AiUsageSnapshot>,
         cx: &mut Context<Self>,
     ) {
-        if result.is_ok() {
-            cx.set_global(UsageSnapshotUpdated);
+        if let Ok(snapshot) = &result {
+            cx.set_global(UsageSnapshotUpdated(snapshot.clone()));
         }
         let now_ms = cx.global::<AppServices>().clock.now_ms();
         self.model
@@ -291,7 +292,6 @@ impl AiAccountsView {
                         if let Some(input) = &input {
                             input.update(cx, |input, cx| input.set_value("", window, cx));
                         }
-                        this.load_accounts(cx);
                         this.refresh_usage(cx);
                         this.open_login(provider, account_root, window, cx);
                     }
@@ -350,7 +350,6 @@ impl AiAccountsView {
     fn after_login_closed(&mut self, cx: &mut Context<Self>) {
         self.login_terminal = None;
         self._login_subscription = None;
-        self.load_accounts(cx);
         self.refresh_usage(cx);
     }
 
@@ -392,7 +391,6 @@ impl AiAccountsView {
                 let is_removed = result.is_ok();
                 this.model.finish_remove(account, result);
                 if is_removed {
-                    this.load_accounts(cx);
                     this.refresh_usage(cx);
                 }
                 cx.notify();

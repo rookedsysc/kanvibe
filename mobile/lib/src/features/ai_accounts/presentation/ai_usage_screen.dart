@@ -26,16 +26,20 @@ class AiUsageScreen extends ConsumerWidget {
         .watch(connectionControllerProvider)
         .value
         ?.activeConnection;
+    Future<void> refresh() async {
+      await AsyncValue.guard(
+        () => Future.wait<Object>([
+          ref.refresh(aiAccountsProvider.future),
+          ref.refresh(aiUsageProvider.future),
+        ]),
+      );
+    }
+
     final content = usage.when(
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, _) => AiRequestFailure(
-        error: error,
-        onRetry: () => ref.invalidate(aiUsageProvider),
-      ),
+      error: (error, _) => AiRequestFailure(error: error, onRetry: refresh),
       data: (snapshot) => RefreshIndicator(
-        onRefresh: () async {
-          await AsyncValue.guard(() => ref.refresh(aiUsageProvider.future));
-        },
+        onRefresh: refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.fromLTRB(
@@ -131,7 +135,7 @@ class AiUsageScreen extends ConsumerWidget {
                 ),
                 IconButton(
                   tooltip: context.tr('사용량 새로고침'),
-                  onPressed: () => ref.invalidate(aiUsageProvider),
+                  onPressed: refresh,
                   icon: const Icon(Icons.refresh, size: 18),
                 ),
               ],

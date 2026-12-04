@@ -96,6 +96,7 @@ const fn shadow(offset_y: f32, blur: f32, spread: f32, color: Rgba) -> ShadowLay
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BrandColors {
+    pub accent_text: Rgba,
     pub primary: Rgba,
     pub hover: Rgba,
     pub active: Rgba,
@@ -309,6 +310,7 @@ impl ThemeTokens {
 
     fn dark() -> Self {
         let brand = BrandColors {
+            accent_text: hex(0x88a9ff),
             primary: POINT_BLUE,
             hover: hex(0x2B7DFF),
             active: hex(0x0052D9),
@@ -361,6 +363,7 @@ impl ThemeTokens {
     fn light() -> Self {
         let dark = Self::dark();
         let brand = BrandColors {
+            accent_text: hex(0x365ab0),
             primary: POINT_BLUE,
             hover: hex(0x0052D9),
             active: hex(0x0044B8),

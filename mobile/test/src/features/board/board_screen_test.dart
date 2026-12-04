@@ -424,7 +424,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('당겨서 새로고침은 보드를 다시 받아 올 때까지 끝나지 않는다', (tester) async {
+  testWidgets('카드가 하나인 칸반 열도 아래로 당기면 응답을 받을 때까지 새로고침한다', (tester) async {
     await tester.binding.setSurfaceSize(phoneSize);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final client = FakeDesktopClient(board: boardWith());
@@ -434,25 +434,23 @@ void main() {
     await tester.pumpAndSettle();
 
     final heldBoard = Completer<Map<String, dynamic>>();
-    client.onFetchBoard = () => heldBoard.future;
-    var isRefreshDone = false;
-    unawaited(
-      tester
-          .state<RefreshIndicatorState>(find.byType(RefreshIndicator))
-          .show()
-          .then((_) => isRefreshDone = true),
-    );
+    var requests = 0;
+    client.onFetchBoard = () {
+      requests++;
+      return heldBoard.future;
+    };
+    await tester.drag(find.text('할 일 하나'), const Offset(0, 400));
     for (var frame = 0; frame < 10; frame++) {
       await tester.pump(const Duration(milliseconds: 300));
     }
 
-    expect(isRefreshDone, isFalse);
+    expect(requests, 1);
     expect(find.byType(RefreshProgressIndicator), findsOneWidget);
 
     heldBoard.complete(boardWith());
     await tester.pumpAndSettle();
 
-    expect(isRefreshDone, isTrue);
+    expect(find.byType(RefreshProgressIndicator), findsNothing);
     expect(find.text('할 일 하나'), findsOneWidget);
   });
 

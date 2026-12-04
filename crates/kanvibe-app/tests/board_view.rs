@@ -155,32 +155,51 @@ fn open_board_header_reloads_usage_after_provider_refresh(cx: &mut TestAppContex
 
     let data = tempfile::tempdir().expect("data directory");
     init_app(cx, data.path().to_path_buf(), true);
-    let cache_target = "aiUsage.getCachedAiUsageSnapshot";
-    cx.update(|cx| {
-        cx.global::<AppServices>()
-            .faults()
-            .expect("qa faults")
-            .add(result_fault(cache_target, serde_json::Value::Null));
-    });
-    let mut board = open_board(cx, "/ko");
-    assert!(board.has_role_name("button", "Codex · —"));
-
-    let snapshot = serde_json::json!({
-        "fetchedAt": "2026-11-13T00:00:00Z",
-        "accounts": [{
-            "provider": "codex",
-            "accountId": "fixture",
-            "label": "Codex",
-            "status": "ok",
+    let snapshot = |percent| {
+        serde_json::json!({
             "fetchedAt": "2026-11-13T00:00:00Z",
-            "windows": [{"kind": "session", "usedPercent": 28}]
-        }]
-    });
+            "accounts": [{
+                "provider": "codex", "accountId": "fixture", "label": "Codex",
+                "status": "ok", "fetchedAt": "2026-11-13T00:00:00Z",
+                "windows": [{"kind": "session", "usedPercent": percent}]
+            }, {
+                "provider": "codex", "accountId": "default", "label": "Codex",
+                "status": "ok", "fetchedAt": "2026-11-13T00:00:00Z",
+                "windows": [{"kind": "session", "usedPercent": 0}]
+            }, {
+                "provider": "codex", "accountId": "unknown", "label": "Other",
+                "status": "ok", "fetchedAt": "2026-11-13T00:00:00Z",
+                "windows": [{"kind": "session", "usedPercent": 99}]
+            }]
+        })
+    };
+    let target = "aiUsage.getAiUsageSnapshot";
     cx.update(|cx| {
         let faults = cx.global::<AppServices>().faults().expect("qa faults");
-        faults.clear(cache_target);
-        faults.add(result_fault(cache_target, snapshot.clone()));
-        faults.add(result_fault("aiUsage.getAiUsageSnapshot", snapshot));
+        faults.add(result_fault(
+            "aiAccounts.listAiAccounts",
+            serde_json::json!([{
+                "provider":"codex","accountId":"team","accountName":"team","cachedAccountId":"fixture",
+                "accountRoot":"team","label":"Codex Team","isLoggedIn":true,"isRemovable":true
+            }, {
+                "provider":"codex","accountId":"default","cachedAccountId":"cached-default",
+                "accountRoot":"default","label":"Codex","isLoggedIn":true,"isRemovable":false
+            }]),
+        ));
+        faults.add(result_fault(
+            "aiUsage.getCachedAiUsageSnapshot",
+            serde_json::Value::Null,
+        ));
+        faults.add(result_fault(target, snapshot(0)));
+    });
+    let mut board = open_board(cx, "/ko");
+    assert!(board.has_role_name("button", "Claude · 미연결"));
+    assert!(board.has_role_name("button", "Codex · 0%"));
+
+    cx.update(|cx| {
+        let faults = cx.global::<AppServices>().faults().expect("qa faults");
+        faults.clear(target);
+        faults.add(result_fault(target, snapshot(28)));
     });
     let (details, details_cx) = cx
         .add_window_view(|window, cx| AppWindow::new("/ko/ai-accounts?provider=codex", window, cx));
@@ -1183,13 +1202,15 @@ fn task_kind_segment_changes_the_shown_cards(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn task_kind_segment_sits_to_the_right_of_the_project_sidebar(cx: &mut TestAppContext) {
+fn kanban_toolbar_keeps_status_and_sort_across_from_the_sidebar_filters(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = seeded_board(cx, false);
-    let segment = board.find(role_name("button", "All")).unwrap();
-    let project_filter = board
-        .find(TargetQuery::ExactText("전체 프로젝트".into()))
-        .unwrap();
-    assert!(segment.origin.x > project_filter.origin.x);
+    let status = board.find(role_name("button", "전체 작업")).unwrap();
+    let sort = board.find(role_name("button", "정렬")).unwrap();
+    assert_eq!(status.center().y, sort.center().y);
+    assert!(status.right() < sort.left());
+    for name in ["All", "데스크톱 필터", "전체 프로젝트"] {
+        assert!(board.find(role_name("button", name)).unwrap().right() <= status.left());
+    }
 }
 
 #[gpui::test]
@@ -1690,6 +1711,26 @@ fn clearing_the_project_filter_is_not_restored_on_return(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn toggle_all_projects_keeps_empty_distinct_from_all_across_reopening(cx: &mut TestAppContext) {
+    let (mut board, _database) = host_board(cx);
+    board.click_text("전체 프로젝트");
+    board.click(role_name("option", "local-app"));
+    assert!(!board.has_text("로컬 작업") && board.has_text("원격 작업"));
+    board.click(role_name("option", "전체 프로젝트"));
+    assert!(board.has_text("로컬 작업") && board.has_text("원격 작업"));
+    board.click(role_name("option", "전체 프로젝트"));
+    assert!(!board.has_text("로컬 작업") && !board.has_text("원격 작업"));
+    board.keys("escape");
+    board.return_to_board_via("/ko/pane-layout");
+    assert!(board.current_path().ends_with("projects="));
+    board.click_text("선택한 프로젝트 없음");
+    board.keys("enter");
+    board.keys("escape");
+    assert!(board.has_text("로컬 작업") && board.has_text("원격 작업"));
+    assert!(!board.current_path().contains("projects="));
+}
+
+#[gpui::test]
 fn an_unknown_project_in_the_query_is_dropped_from_the_filter(cx: &mut TestAppContext) {
     let dir = temp_dir();
     let database = init_app(cx, dir.path().to_path_buf(), true);
@@ -1728,7 +1769,7 @@ fn sort_trigger_shows_the_number_of_chosen_fields(cx: &mut TestAppContext) {
     board.click(role_name("button", "＋ 기준 추가"));
     board.click(role_name("option", "제목"));
     board.click(role_name("button", "적용"));
-    assert!(board.has_text("2"));
+    assert!(board.has_text("정렬 2"));
 }
 
 #[gpui::test]
@@ -1856,7 +1897,7 @@ fn a_hanging_sort_save_does_not_hold_the_sort_change(cx: &mut TestAppContext) {
     board.click(role_name("button", "＋ 기준 추가"));
     board.click(role_name("option", "제목"));
     board.click(role_name("button", "적용"));
-    assert!(board.has_text("2"));
+    assert!(board.has_text("정렬 2"));
     let stored = kanvibe_db::repositories::app_settings::find_app_setting(
         &database.connection(),
         "board_sort_preference",

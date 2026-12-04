@@ -15,105 +15,6 @@ use crate::{
 };
 
 impl BoardView {
-    pub(super) fn load_header_usage(&mut self, cx: &mut Context<Self>) {
-        let backend = crate::views::ai_accounts::backend::runtime_backend(cx);
-        let request = crate::views::settings::service_call::call_service(
-            cx,
-            "aiUsage.getCachedAiUsageSnapshot",
-            "[]".into(),
-            move || {
-                let identities = backend.list_ai_accounts()?;
-                let mut cached = backend.get_cached_ai_usage_snapshot()?;
-                if let Some(snapshot) = &mut cached {
-                    snapshot.accounts.retain(|sample| {
-                        let mut matches = identities
-                            .iter()
-                            .filter(|a| a.is_logged_in && a.provider == sample.provider);
-                        let Some(first) = matches.next() else {
-                            return false;
-                        };
-                        let identity = if let Some(second) = matches.next() {
-                            std::iter::once(first)
-                                .chain(std::iter::once(second))
-                                .chain(matches)
-                                .find(|a| a.account_name.is_none())
-                        } else {
-                            Some(first)
-                        };
-                        identity.is_some_and(|a| {
-                            sample.account_id == a.account_id
-                                || sample.account_id == a.cached_account_id
-                        })
-                    });
-                }
-                Ok(cached)
-            },
-        );
-        self._header_usage_load = Some(cx.spawn(async move |this, cx| {
-            if let Ok(snapshot) = request.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.header_usage = snapshot;
-                    cx.notify();
-                });
-            }
-        }));
-    }
-
-    fn render_usage_indicators(
-        &self,
-        theme: &ThemeTokens,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        use kanvibe_ai::usage::types::{AiUsageProvider, AiUsageWindowKind};
-        let items = [AiUsageProvider::Claude, AiUsageProvider::Codex].map(|provider| {
-            let mut accounts = self
-                .header_usage
-                .iter()
-                .flat_map(|snapshot| &snapshot.accounts)
-                .filter(|account| account.provider == provider);
-            let first = accounts.next();
-            let window = first
-                .filter(|_| accounts.next().is_none())
-                .and_then(|account| {
-                    account
-                        .windows
-                        .iter()
-                        .find(|window| window.kind == AiUsageWindowKind::Session)
-                });
-            let value = window.map_or_else(
-                || "—".to_string(),
-                |window| format!("{:.0}%", window.used_percent),
-            );
-            let (name, path) = match provider {
-                AiUsageProvider::Claude => ("Claude", crate::assets::provider_icon_paths::CLAUDE),
-                _ => ("Codex", crate::assets::provider_icon_paths::CODEX),
-            };
-            let label = format!("{name} · {value}");
-            div()
-                .id(("header-usage", provider as usize))
-                .relative()
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.screen
-                        .navigator
-                        .navigate(&format!("/ai-accounts?provider={}", provider.id()), cx)
-                }))
-                .child(gpui_kit::img(path).size(px(15.)))
-                .child(value)
-                .child(qa_button_layer(&label, &label))
-        });
-        div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(11.))
-            .text_color(theme.text.secondary)
-            .children(items)
-    }
-
     pub(super) fn show_destination(
         &mut self,
         mode: BoardViewMode,
@@ -151,6 +52,7 @@ impl BoardView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = *cx.global::<ThemeTokens>();
+        self.watch_header_usage(window, cx);
         let labels = HeaderLabels::new(self.locale());
         let dark = theme.mode == crate::theme::ThemeMode::Dark;
         let sidebar_bg = if dark {
@@ -340,7 +242,7 @@ impl BoardView {
                 })
                 .collect::<Vec<_>>();
             let manage_label = labels.settings.translate("registryEditor.manage");
-            let project_filter = self.render_project_filter(&theme, &labels, false, cx);
+            let project_filter = self.render_project_filter(&theme, &labels, cx);
             Some(
                 div()
                     .flex_none()
@@ -387,6 +289,16 @@ impl BoardView {
                             .gap(px(4.))
                             .p(px(12.))
                             .children(modes)
+                            .children(
+                                (self.view_mode == BoardViewMode::Kanban
+                                    && self.route_content.is_none())
+                                .then(|| self.render_task_kind_filter(&theme, &labels, cx)),
+                            )
+                            .children(
+                                self.route_content
+                                    .is_none()
+                                    .then(|| self.render_desktop_filter(&theme, &labels, cx)),
+                            )
                             .child(project_filter)
                             .child(
                                 div()
@@ -555,7 +467,11 @@ impl BoardView {
                     .child(qa_button_layer(&shell.translate("search"), "")),
             )
             .child(self.render_notification_button())
-            .child(self.render_usage_indicators(&theme, cx))
+            .child(self.render_usage_indicators(
+                &theme,
+                window.viewport_size().width > px(1050.),
+                cx,
+            ))
             .child(
                 div()
                     .id("board-session-count")

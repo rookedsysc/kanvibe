@@ -57,6 +57,7 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
     final controller = id == null
         ? null
         : ref.read(boardProjectFilterProvider(id).notifier);
+    final ids = projects.map((project) => project.id);
     final matches = projects.where((project) => project.matchesSearch(query));
     void open(Widget page) {
       final navigator = Navigator.of(context);
@@ -193,8 +194,10 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
               'project-filter-all',
               context.tr('전체 프로젝트'),
               const Icon(Icons.view_column_outlined, size: 16),
-              controller?.showAllProjects,
-              checked: selected == null,
+              controller == null
+                  ? null
+                  : () => controller.toggleAllProjects(ids),
+              checked: controller?.allProjectsSelected(ids) ?? false,
             ),
             for (final project in matches)
               row(
@@ -203,9 +206,7 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
                 TaskProjectIcon(dataUrl: project.iconDataUrl),
                 () => controller?.toggleProject(
                   project.id,
-                  allIds: board.requireValue.creatableProjects.map(
-                    (project) => project.id,
-                  ),
+                  allIds: board.requireValue.creatableProjects.map((p) => p.id),
                 ),
                 checked: selected == null || selected.contains(project.id),
               ),
