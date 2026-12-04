@@ -21,7 +21,7 @@ class TerminalShortcutComboEditor extends StatefulWidget {
   });
 
   final TerminalShortcut? combo;
-  final VoidCallback? onDelete;
+  final Future<bool> Function(BuildContext)? onDelete;
   final PreferredSizeWidget? appBar;
 
   @override
@@ -100,6 +100,9 @@ class _TerminalShortcutComboEditorState
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xff151619)
+        : Theme.of(context).colorScheme.surface,
     appBar:
         widget.appBar ??
         AppBar(
@@ -150,14 +153,22 @@ class _TerminalShortcutComboEditorState
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
             children: [
               _ChordPreview(chord: _chord),
-              const SizedBox(height: 16),
+              const SizedBox(height: 19),
+              Text(context.tr('콤보 이름')),
+              const SizedBox(height: 7),
               Semantics(
                 identifier: 'combo-name',
+                label: context.tr('콤보 이름'),
                 child: TextField(
+                  key: const ValueKey('combo-name'),
                   controller: _label,
                   maxLength: maxTerminalComboLabelLength,
                   decoration: InputDecoration(
-                    labelText: context.tr('콤보 이름'),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
                     hintText: context.tr('예: 기록 검색'),
                     counterText: '',
                   ),
@@ -216,9 +227,10 @@ class _TerminalShortcutComboEditorState
               ),
               if (widget.onDelete case final onDelete?)
                 TextButton(
-                  onPressed: () {
-                    onDelete();
-                    Navigator.pop(context);
+                  onPressed: () async {
+                    if (await onDelete(context) && context.mounted) {
+                      Navigator.pop(context);
+                    }
                   },
                   child: Text(context.tr('콤보 삭제')),
                 ),

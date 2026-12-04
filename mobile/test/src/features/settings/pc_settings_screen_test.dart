@@ -58,7 +58,18 @@ void main() {
     await tester.ensureVisible(category);
     await tester.tap(category);
     await tester.pumpAndSettle();
-    expect(find.byType(ChoiceChip), findsNWidgets(4));
+    final segments = [
+      for (final session in ['tmux', 'zellij', 'herdr', 'terminal'])
+        find.byKey(ValueKey('shortcut-session-$session')),
+    ];
+    final firstSegment = tester.getRect(segments.first);
+    for (final segment in segments) {
+      expect(segment, findsOneWidget);
+      final bounds = tester.getRect(segment);
+      expect(bounds.width, closeTo(firstSegment.width, 1));
+      expect(bounds.top, firstSegment.top);
+      expect(bounds.height, greaterThanOrEqualTo(44));
+    }
     expect(find.text('입력 바 미리보기'), findsOneWidget);
     await tester.tap(find.text('콤보 추가'));
     await tester.pumpAndSettle();

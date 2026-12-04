@@ -422,6 +422,7 @@
       "pageDescription": "为每个命令按下想要的组合键即可重新绑定。",
       "record": "录制",
       "recording": "请按键",
+      "recordTitle": "编辑{command}快捷键",
       "typeChord": "输入组合键",
       "listen": "录制按键",
       "catalogHint": "选择要编辑的快捷键。",

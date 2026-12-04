@@ -4,6 +4,7 @@
 
 pub mod model;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
@@ -12,6 +13,7 @@ use gpui_kit::{
 };
 use kanvibe_db::app_settings_service::AppSettingsService;
 use kanvibe_domain::i18n::Translator;
+use kanvibe_domain::platform::ShortcutPlatform;
 use kanvibe_domain::shortcuts::bindings::{
     ShortcutBindings, ShortcutCommandDefinition, ShortcutCommandId, shortcut_command_definitions,
 };
@@ -339,13 +341,35 @@ impl Render for ShortcutSettingsView {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(8.))
                     .child(
                         div()
                             .flex_1()
-                            .min_w_0()
-                            .children(self.search.as_ref().map(Input::new)),
+                            .min_w(px(190.))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .border_1()
+                            .border_color(theme.border.default)
+                            .rounded(radius::MD)
+                            .bg(theme.background.surface)
+                            .px(px(10.))
+                            .py(px(4.))
+                            .child(
+                                gpui_kit::svg()
+                                    .path(IconName::Search.path())
+                                    .size(px(16.))
+                                    .flex_none()
+                                    .text_color(theme.text.muted),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .children(self.search.as_ref().map(Input::new)),
+                            ),
                     )
                     .child(self.render_reset_all_button(&theme, &settings, cx)),
             )
@@ -356,6 +380,38 @@ impl Render for ShortcutSettingsView {
                     .text_color(theme.text.muted)
                     .child(settings.translate("shortcuts.catalogHint")),
             )
+            .children(self.screen.navigator.locale_shell(cx).map(|shell| {
+                let label = self.translator("commandPalette").translate("title");
+                div().flex().mb(px(22.)).child(shortcut_button(
+                    pressable(
+                        "shortcut-open-palette",
+                        "button",
+                        label.clone(),
+                        label.clone(),
+                    )
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .rounded(radius::MD)
+                    .border_1()
+                    .border_color(theme.border.default)
+                    .bg(theme.button_neutral.base)
+                    .px(px(8.))
+                    .py(px(4.))
+                    .text_scale(text_scale::XS)
+                    .child(
+                        gpui_kit::svg()
+                            .path(IconName::Keyboard.path())
+                            .size(px(14.)),
+                    )
+                    .child(label),
+                    &theme,
+                    false,
+                    move |_, window, cx| {
+                        shell.update(cx, |shell, cx| shell.open_command_palette(window, cx));
+                    },
+                ))
+            }))
             .children(
                 self.model
                     .recording
@@ -511,7 +567,8 @@ impl ShortcutSettingsView {
             let def = shortcut_command_definitions()
                 .iter()
                 .find(|def| def.id == id)?;
-            describe_command(def, self.screen.route.locale)
+            let command = describe_command(def, self.screen.route.locale);
+            settings.translate_with("shortcuts.recordTitle", &[("command", &command)])
         };
         let cancel = common.translate("cancel");
         let apply = if reset {
@@ -520,6 +577,7 @@ impl ShortcutSettingsView {
             settings.translate("shortcuts.apply")
         };
         let buttons = dialog_actions()
+            .mt(px(8.))
             .child(shortcut_button(
                 pressable(
                     "shortcut-record-cancel",
@@ -574,7 +632,33 @@ impl ShortcutSettingsView {
                     }
                 }),
             )
-            .child(dialog_title(theme, title))
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .gap(px(8.))
+                    .child(dialog_title(theme, title))
+                    .child({
+                        let close = common.translate("close");
+                        shortcut_button(
+                            pressable("shortcut-record-close", "button", close.clone(), close)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .size(px(28.))
+                                .rounded(radius::MD)
+                                .child(
+                                    gpui_kit::svg()
+                                        .path(IconName::X.path())
+                                        .size(px(16.))
+                                        .text_color(theme.text.muted),
+                                ),
+                            theme,
+                            false,
+                            cx.listener(|this, _, window, cx| this.dismiss_dialog(window, cx)),
+                        )
+                    }),
+            )
             .children(self.chord_input.as_ref().filter(|_| !reset).map(|input| {
                 let listen = settings.translate(if self._recording_keys.is_some() {
                     "shortcuts.recording"
@@ -774,13 +858,12 @@ impl ShortcutSettingsView {
                         || describe_command(definition, self.screen.route.locale)
                             .to_lowercase()
                             .contains(&query)
-                        || self
-                            .model
-                            .bindings
-                            .shortcut(definition.id)
-                            .to_lowercase()
-                            .contains(&query)
-                        || definition.default_shortcut.to_lowercase().contains(&query)
+                        || [
+                            self.model.bindings.shortcut(definition.id),
+                            definition.default_shortcut.as_str(),
+                        ]
+                        .into_iter()
+                        .any(|shortcut| shortcut_matches(shortcut, &query, self.model.platform))
                         || settings
                             .translate(&format!("shortcuts.groups.{group_key}"))
                             .to_lowercase()
@@ -980,4 +1063,28 @@ fn shortcut_button(
         return element.opacity(DISABLED_OPACITY);
     }
     crate::views::settings::controls::make_pressable(element, theme, false, on_click)
+}
+
+fn shortcut_matches(shortcut: &str, query: &str, platform: ShortcutPlatform) -> bool {
+    shortcut.to_lowercase().contains(query)
+        || format_shortcut_for_display(shortcut, platform)
+            .to_lowercase()
+            .contains(query)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcut_search_accepts_platform_display_and_stored_notation() {
+        for (platform, displayed) in [
+            (ShortcutPlatform::Linux, "ctrl+shift+o"),
+            (ShortcutPlatform::Mac, "cmd+shift+o"),
+        ] {
+            assert!(shortcut_matches("Mod+Shift+O", displayed, platform));
+            assert!(shortcut_matches("Mod+Shift+O", "mod+shift+o", platform));
+            assert!(!shortcut_matches("Mod+Shift+P", displayed, platform));
+        }
+    }
 }

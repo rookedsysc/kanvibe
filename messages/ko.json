@@ -423,6 +423,7 @@
       "pageDescription": "명령마다 원하는 키 조합을 눌러 다시 배정합니다.",
       "record": "녹화",
       "recording": "키를 누르세요",
+      "recordTitle": "{command} 단축키 편집",
       "typeChord": "입력하기",
       "listen": "키 녹화",
       "catalogHint": "바꿀 단축키를 선택하세요.",

@@ -492,6 +492,7 @@ void main() {
     ),
     ('Esc', const TerminalShortcutChord(keys: ['escape']), '\x1b'),
     ('Enter', const TerminalShortcutChord(keys: ['enter']), '\r'),
+    ('Ctrl+m', const TerminalShortcutChord(keys: ['m'], ctrl: true), '\r'),
     ('F5', const TerminalShortcutChord(keys: ['f5']), '\x1b[15~'),
     (
       'Ctrl+b (tmux prefix)',
@@ -628,7 +629,7 @@ void main() {
     'editor combines several special keys and typed keys into one chord',
     (tester) async {
       final results = await openEditor(tester);
-      await tester.enterText(find.widgetWithText(TextField, '콤보 이름'), 'Mix');
+      await tester.enterText(find.byKey(const ValueKey('combo-name')), 'Mix');
       await tapKey(tester, 'combo-modifier-ctrl');
       await tapKey(tester, 'combo-modifier-shift');
       await tapKey(tester, 'combo-special-up');
@@ -655,7 +656,7 @@ void main() {
     await tester.tap(find.text('적용'));
     await tester.pump();
     expect(find.text('콤보 이름을 입력해 주세요.'), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, '콤보 이름'), 'One');
+    await tester.enterText(find.byKey(const ValueKey('combo-name')), 'One');
     await tester.tap(find.text('적용'));
     await tester.pump();
     expect(find.text('함께 누를 키를 하나 이상 골라 주세요.'), findsOneWidget);
@@ -720,7 +721,7 @@ void main() {
     );
     Future<void> addCombo(String name) async {
       await tapInSettings(tester, addButton);
-      await tester.enterText(find.widgetWithText(TextField, '콤보 이름'), name);
+      await tester.enterText(find.byKey(const ValueKey('combo-name')), name);
       await tapKey(tester, 'combo-modifier-ctrl');
       await typeKeys(tester, 'b');
       await tester.ensureVisible(find.text('적용'));
@@ -762,7 +763,7 @@ void main() {
     }
 
     await openMenu('Saved');
-    await tester.enterText(find.widgetWithText(TextField, '콤보 이름'), 'Edited');
+    await tester.enterText(find.byKey(const ValueKey('combo-name')), 'Edited');
     await typeKeys(tester, 'pn');
     await tester.ensureVisible(find.text('적용'));
     await tester.tap(find.text('적용'));
@@ -781,6 +782,32 @@ void main() {
     );
     await tester.tap(find.text('콤보 삭제'));
     await tester.pumpAndSettle();
+    final dialog = find.byType(AlertDialog);
+    expect(
+      find.descendant(of: dialog, matching: find.text('Edited')),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(TextButton, '취소'));
+    await tester.pumpAndSettle();
+    expect(find.text('콤보 편집'), findsOneWidget);
+    expect(
+      (await TerminalShortcutStore().read())[SessionType.tmux]!
+          .combos
+          .single
+          .label,
+      'Edited',
+    );
+    await tester.tap(find.text('콤보 삭제'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '삭제'));
+    await tester.pumpAndSettle();
+    expect(
+      (await TerminalShortcutStore().read())[SessionType.tmux]!
+          .combos
+          .single
+          .label,
+      'Edited',
+    );
     await tester.ensureVisible(find.text('설정 저장'));
     await tester.tap(find.text('설정 저장'));
     await tester.pumpAndSettle();
@@ -895,6 +922,13 @@ void main() {
         matching: find.byTooltip('삭제'),
       );
       await tapInSettings(tester, remove);
+      expect(find.widgetWithText(AlertDialog, '좌우 분할'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, '취소'));
+      await tester.pumpAndSettle();
+      expect(inSettings(find.text('좌우 분할')), findsOneWidget);
+      await tapInSettings(tester, remove);
+      await tester.tap(find.widgetWithText(TextButton, '삭제'));
+      await tester.pumpAndSettle();
       expect(inSettings(find.text('좌우 분할')), findsNothing);
       await tester.ensureVisible(find.text('설정 저장'));
       await tester.tap(find.text('설정 저장'));

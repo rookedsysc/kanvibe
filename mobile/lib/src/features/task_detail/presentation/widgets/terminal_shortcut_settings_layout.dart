@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../../common/constants/app_colors.dart';
 import '../../../../common/constants/app_sizes.dart';
 
 class SettingsCard extends StatelessWidget {
@@ -9,15 +8,19 @@ class SettingsCard extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: AppColors.bgSurface,
-    clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppSizes.radiusCard),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSizes.p8),
-      child: Column(mainAxisSize: MainAxisSize.min, children: children),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSizes.p4),
+        child: Column(mainAxisSize: MainAxisSize.min, children: children),
+      ),
+    );
+  }
 }

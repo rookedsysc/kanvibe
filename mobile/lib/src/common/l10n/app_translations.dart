@@ -461,6 +461,7 @@ const appTranslations = <String, (String, String)>{
   "입력 바 구성": ("Input bar layout", "输入栏布局"),
   "표시할 키와 순서": ("Visible keys and order", "按键显示与顺序"),
   "다른 세션 설정 가져오기": ("Import another session profile", "导入其他会话设置"),
+  "단축키를 삭제할까요?": ("Delete this shortcut?", "删除此快捷键？"),
   "콤보 삭제": ("Delete combo", "删除组合键"),
   "키 조합": ("Key chord", "按键组合"),
   "보조 키": ("Modifier keys", "修饰键"),

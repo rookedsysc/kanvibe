@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../common/constants/app_colors.dart';
 import '../../../../common/constants/app_sizes.dart';
 import '../../../../common/constants/app_theme.dart';
 import '../../../task_create/domain/session_type.dart';
@@ -83,7 +82,9 @@ class _TerminalShortcutSettingsPageState
         builder: (context) => TerminalShortcutComboEditor(
           appBar: widget.editorAppBar?.call(context),
           combo: existing,
-          onDelete: existing == null ? null : () => _deleteShortcut(existing),
+          onDelete: existing == null
+              ? null
+              : (context) => _confirmDeleteShortcut(context, existing),
         ),
       ),
     );
@@ -98,6 +99,35 @@ class _TerminalShortcutSettingsPageState
         _combos[index] = combo;
       }
     });
+  }
+
+  Future<bool> _confirmDeleteShortcut(
+    BuildContext context,
+    TerminalShortcut shortcut,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.tr('단축키를 삭제할까요?')),
+        content: Text(shortcut.label),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.tr('취소')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
+            ),
+            child: Text(context.tr('삭제')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return false;
+    _deleteShortcut(shortcut);
+    return true;
   }
 
   void _deleteShortcut(TerminalShortcut shortcut) => setState(() {
@@ -221,6 +251,9 @@ class _TerminalShortcutSettingsPageState
       _loadDraft(profiles[_sessionType]!);
     }
     return Scaffold(
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xff151619)
+          : Theme.of(context).colorScheme.surface,
       appBar: widget.fromSettings
           ? null
           : AppBar(
@@ -302,6 +335,7 @@ class _TerminalShortcutSettingsPageState
         ) ||
         !listEquals(draft.combos, persisted.combos) ||
         !listEquals(draft.removedDefaultIds, persisted.removedDefaultIds);
+    final colors = Theme.of(context).colorScheme;
     return Column(
       children: [
         Padding(
@@ -340,20 +374,50 @@ class _TerminalShortcutSettingsPageState
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
             children: [
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final type in SessionType.values)
-                    ChoiceChip(
-                      label: Text(type.wireValue),
-                      selected: type == _sessionType,
-                      onSelected: _isSaving
-                          ? null
-                          : (_) => _switchSession(type, profiles),
-                    ),
-                ],
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  border: Border.all(color: colors.outlineVariant),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(3),
+                  child: Row(
+                    children: [
+                      for (final type in SessionType.values)
+                        Expanded(
+                          child: Semantics(
+                            selected: type == _sessionType,
+                            child: TextButton(
+                              key: ValueKey(
+                                'shortcut-session-${type.wireValue}',
+                              ),
+                              style: TextButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                minimumSize: const Size(0, 44),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                                backgroundColor: type == _sessionType
+                                    ? colors.surfaceContainerHighest
+                                    : null,
+                                foregroundColor: type == _sessionType
+                                    ? colors.onSurface
+                                    : colors.onSurfaceVariant,
+                                textStyle: monoStyle(fontSize: 13),
+                              ),
+                              onPressed: _isSaving
+                                  ? null
+                                  : () => _switchSession(type, profiles),
+                              child: Text(type.wireValue),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 23),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -390,10 +454,7 @@ class _TerminalShortcutSettingsPageState
                   ),
                   Semantics(
                     identifier: 'combo-add',
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(64, 36),
-                      ),
+                    child: TextButton.icon(
                       onPressed: _canAddCombo ? _editCombo : null,
                       icon: const Icon(Icons.add, size: 16),
                       label: Text(context.tr('콤보 추가')),
@@ -404,9 +465,13 @@ class _TerminalShortcutSettingsPageState
               SettingsCard(
                 children: [
                   if (_combos.isEmpty)
-                    ListTile(title: Text(context.tr('저장한 콤보가 없습니다.'))),
+                    ListTile(
+                      dense: true,
+                      title: Text(context.tr('저장한 콤보가 없습니다.')),
+                    ),
                   for (final combo in _combos)
                     ListTile(
+                      dense: true,
                       leading: const Icon(Icons.vpn_key_outlined, size: 18),
                       title: Text(combo.label),
                       subtitle: Text(combo.chord!.label.replaceAll('+', ' + ')),
@@ -423,20 +488,23 @@ class _TerminalShortcutSettingsPageState
               const SizedBox(height: 8),
               SettingsCard(
                 children: [
-                  ExpansionTile(
-                    title: Text(context.tr('표시할 키와 순서')),
-                    initiallyExpanded: _showConfiguration,
-                    onExpansionChanged: (expanded) =>
-                        _showConfiguration = expanded,
-                    children: [
-                      for (final id in _order!)
-                        _configurationRow(shortcutsById[id]!),
-                      if (_removedDefaultIds.isNotEmpty)
-                        TextButton(
-                          onPressed: _isSaving ? null : _restoreDefaults,
-                          child: Text(context.tr('기본값 복원')),
-                        ),
-                    ],
+                  Semantics(
+                    identifier: 'shortcut-configuration',
+                    child: ExpansionTile(
+                      title: Text(context.tr('표시할 키와 순서')),
+                      initiallyExpanded: _showConfiguration,
+                      onExpansionChanged: (expanded) =>
+                          _showConfiguration = expanded,
+                      children: [
+                        for (final id in _order!)
+                          _configurationRow(shortcutsById[id]!),
+                        if (_removedDefaultIds.isNotEmpty)
+                          TextButton(
+                            onPressed: _isSaving ? null : _restoreDefaults,
+                            child: Text(context.tr('기본값 복원')),
+                          ),
+                      ],
+                    ),
                   ),
                   ListTile(
                     title: Text(context.tr('다른 세션 설정 가져오기')),
@@ -500,7 +568,9 @@ class _TerminalShortcutSettingsPageState
         IconButton(
           tooltip: context.tr('삭제'),
           icon: const Icon(Icons.close),
-          onPressed: _isSaving ? null : () => _deleteShortcut(shortcut),
+          onPressed: _isSaving
+              ? null
+              : () => _confirmDeleteShortcut(context, shortcut),
         ),
       ],
     );
@@ -537,50 +607,60 @@ class _ShortcutBarPreview extends StatelessWidget {
         : shortcuts.isEmpty
         ? '표시할 키를 선택하세요.'
         : null;
+    final colors = Theme.of(context).colorScheme;
     return Container(
-      constraints: const BoxConstraints(minHeight: 90),
-      padding: EdgeInsets.symmetric(horizontal: AppSizes.p12),
-      alignment: Alignment.centerLeft,
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: AppColors.terminalChrome,
-        borderRadius: BorderRadius.circular(AppSizes.radiusCard),
-        border: Border.all(color: AppColors.borderDefault),
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.outlineVariant),
       ),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('❯ ▊', style: monoStyle(color: AppColors.textMuted)),
-          const SizedBox(height: 8),
-          if (emptyMessage != null)
-            Text(
-              context.tr(emptyMessage),
-              style: TextStyle(color: AppColors.textMuted),
-            )
-          else
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final shortcut in shortcuts)
-                    Container(
-                      margin: EdgeInsets.only(right: AppSizes.p8),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: AppSizes.p12,
-                        vertical: AppSizes.p8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.buttonNeutral,
-                        borderRadius: BorderRadius.circular(AppSizes.radiusMd),
-                      ),
-                      child: Text(
-                        shortcut.label,
-                        style: monoStyle(color: AppColors.textPrimary),
-                      ),
-                    ),
-                ],
-              ),
+          Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.centerLeft,
+            child: Text('❯ ▊', style: monoStyle(color: colors.primary)),
+          ),
+          Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            alignment: Alignment.centerLeft,
+            decoration: BoxDecoration(
+              color: colors.surfaceContainer,
+              border: Border(top: BorderSide(color: colors.outlineVariant)),
             ),
+            child: emptyMessage != null
+                ? Text(
+                    context.tr(emptyMessage),
+                    style: TextStyle(color: colors.onSurfaceVariant),
+                  )
+                : SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final shortcut in shortcuts)
+                          Container(
+                            margin: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              border: Border.all(color: colors.outlineVariant),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              shortcut.label,
+                              style: monoStyle(color: colors.onSurface),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+          ),
         ],
       ),
     );

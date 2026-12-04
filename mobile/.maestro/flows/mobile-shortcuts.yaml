@@ -1,9 +1,10 @@
-# `python3 qa/mobile/prepare_qa_desktop.py`가 띄운 격리 데스크탑(hook 서버 19736, 모바일 포트 19746)의
+# `python3 qa/mobile/prepare_qa_desktop.py`가 띄운 격리 데스크탑(hook 서버 39736, 모바일 포트 39746)의
 # tmux 세션 태스크에서 단축키를 누른다.
 appId: ${APP_ID}
 env:
-  SHORTCUT_DESKTOP_PORT: "19746"
-  DESKTOP_API_FROM_HOST: http://127.0.0.1:19736
+  SHORTCUT_DESKTOP_PORT: "39746"
+  DESKTOP_API_FROM_HOST: http://127.0.0.1:39736
+  PROBE_API_FROM_HOST: http://127.0.0.1:19737
 ---
 - launchApp:
     clearState: true
@@ -25,13 +26,19 @@ env:
       platform: iOS
     commands:
       - inputText: "127.0.0.1"
+- scrollUntilVisible:
+    element: "포트"
 - tapOn: "포트"
 - eraseText
 - inputText: ${SHORTCUT_DESKTOP_PORT}
+- scrollUntilVisible:
+    element: "연결 코드"
 - tapOn: "연결 코드"
 - eraseText
 - inputText: ${output.pairingCode}
 - hideKeyboard
+- scrollUntilVisible:
+    element: "연결"
 - tapOn: "연결"
 - extendedWaitUntil:
     visible: "(?s).*Maestro Fixture Session.*"
@@ -86,14 +93,15 @@ env:
 - assertVisible: "키 조합"
 - tapOn:
     id: combo-name
-- inputText: "Split"
+- inputText: "Run command"
 - hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: combo-modifier-ctrl
 - tapOn:
     id: combo-modifier-ctrl
 - tapOn:
     id: combo-modifier-shift
-- tapOn:
-    id: combo-special-up
 - scrollUntilVisible:
     element:
       id: combo-key-input
@@ -103,10 +111,40 @@ env:
 - hideKeyboard
 - scrollUntilVisible:
     element:
+      id: combo-special-up
+- tapOn:
+    id: combo-special-up
+- scrollUntilVisible:
+    element:
       id: combo-preview
     direction: UP
 - assertVisible: 'Ctrl\+Shift\+↑\+a\+b'
 - takeScreenshot: shortcut-combo-editor
+# 셸 실행을 확인할 수 있는 조합으로 바꾸어 저장한다.
+- scrollUntilVisible:
+    element:
+      id: combo-modifier-shift
+- tapOn:
+    id: combo-modifier-shift
+- scrollUntilVisible:
+    element:
+      id: combo-special-up
+- tapOn:
+    id: combo-special-up
+- scrollUntilVisible:
+    element:
+      id: combo-key-input
+    direction: UP
+- tapOn:
+    id: combo-key-input
+- eraseText
+- inputText: "m"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: combo-preview
+    direction: UP
+- assertVisible: 'Ctrl\+m'
 - tapOn: "적용"
 - scrollUntilVisible:
     element: "다른 세션 설정 가져오기"
@@ -115,17 +153,27 @@ env:
 - takeScreenshot: shortcut-settings-import
 - pressKey: Back
 - tapOn: "설정 저장"
-- assertVisible: "Split"
-- tapOn: "Split"
-- assertVisible:
-    id: shortcut-combo-.*
+- assertVisible: "Run command"
+# Ctrl+m은 셸에 Enter를 보낸다. 키보드의 Enter 없이 콤보가 명령을 실행해야 한다.
+- evalScript: ${output.comboMarker = 'MAESTRO_SHORTCUT_COMBO_' + Date.now()}
+- tapOn:
+    id: pane-terminal
+- inputText: "touch ${output.comboMarker}"
+- tapOn: "Run command"
+- runScript:
+    file: ../scripts/assert-terminal-command-ran.js
+    env:
+      MARKER: ${output.comboMarker}
+- assertTrue: ${output.terminalCommandRan}
 - takeScreenshot: shortcut-saved-combo
 - tapOn:
     id: shortcut-settings
 # 기본 키를 입력 바 구성에서 활성화한다.
 - scrollUntilVisible:
-    element: "표시할 키와 순서"
-- tapOn: "표시할 키와 순서"
+    element:
+      id: shortcut-configuration
+- tapOn:
+    id: shortcut-configuration
 - scrollUntilVisible:
     element: "Esc"
 - tapOn: "Esc"

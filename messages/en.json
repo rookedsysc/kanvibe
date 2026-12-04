@@ -423,6 +423,7 @@
       "pageDescription": "Press the key combination you want for each command to rebind it.",
       "record": "Record",
       "recording": "Press keys",
+      "recordTitle": "Edit {command} shortcut",
       "typeChord": "Shortcut",
       "listen": "Record keys",
       "catalogHint": "Select a shortcut to edit.",
