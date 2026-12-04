@@ -612,6 +612,26 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                               .ellipsis,
                                                         ),
                                                       ),
+                                                      if (node.child
+                                                          case final child?)
+                                                        _GraphStatusBadge(
+                                                          label: context.tr(
+                                                            child.endedAt ==
+                                                                    null
+                                                                ? '실행 중'
+                                                                : '완료',
+                                                          ),
+                                                          color:
+                                                              child.endedAt ==
+                                                                  null
+                                                              ? AppColors
+                                                                    .statusDone
+                                                              : Theme.of(
+                                                                      context,
+                                                                    )
+                                                                    .colorScheme
+                                                                    .onSurfaceVariant,
+                                                        ),
                                                       if (node
                                                           .children
                                                           .isNotEmpty)
@@ -678,25 +698,40 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                       8,
                                                       6,
                                                     ),
-                                                child: Text(
-                                                  [
-                                                    child.agentType,
-                                                    child.skill,
-                                                    child.endedAt == null
-                                                        ? context.tr('실행 중')
-                                                        : context.tr('완료'),
-                                                  ].nonNulls.join(' · '),
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: Theme.of(context)
-                                                      .textTheme
-                                                      .labelSmall
-                                                      ?.copyWith(
-                                                        color: Theme.of(context)
-                                                            .colorScheme
-                                                            .onSurfaceVariant,
+                                                child: Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Text(
+                                                        [
+                                                          child.agentType,
+                                                          child.skill,
+                                                        ].nonNulls.join(' · '),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: Theme.of(context)
+                                                            .textTheme
+                                                            .labelSmall,
                                                       ),
+                                                    ),
+                                                    if ((child.endedAt ??
+                                                                child.startedAt)
+                                                            ?.toLocal()
+                                                        case final time?)
+                                                      Flexible(
+                                                        flex: 2,
+                                                        child: Text(
+                                                          '${MaterialLocalizations.of(context).formatShortMonthDay(time)}  ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(time))}',
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style:
+                                                              Theme.of(context)
+                                                                  .textTheme
+                                                                  .labelSmall,
+                                                        ),
+                                                      ),
+                                                  ],
                                                 ),
                                               ),
                                           ],
@@ -755,6 +790,30 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
     );
     return Theme(data: sessionGraphTheme(Theme.of(context)), child: content);
   }
+}
+
+class _GraphStatusBadge extends StatelessWidget {
+  const _GraphStatusBadge({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 10, color: color),
+      ),
+    ),
+  );
 }
 
 class _ProviderIcon extends StatelessWidget {
@@ -1015,34 +1074,15 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
                     Expanded(
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).scaffoldBackgroundColor,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 2,
-                            ),
-                            child: Text(
-                              status,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: switch (verified?.agentActivity) {
-                                  PaneChatAgentActivity.working =>
-                                    AppColors.statusDone,
-                                  PaneChatAgentActivity.idle =>
-                                    AppColors.statusProgress,
-                                  _ => Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
-                                },
-                              ),
-                            ),
-                          ),
+                        child: _GraphStatusBadge(
+                          label: status,
+                          color: switch (verified?.agentActivity) {
+                            PaneChatAgentActivity.working =>
+                              AppColors.statusDone,
+                            PaneChatAgentActivity.idle =>
+                              AppColors.statusProgress,
+                            _ => Theme.of(context).colorScheme.onSurfaceVariant,
+                          },
                         ),
                       ),
                     ),
@@ -1085,7 +1125,7 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
           if (verified?.transcript.messages.firstOrNull?.timestamp?.toLocal()
               case final time?)
             Text(
-              '${MaterialLocalizations.of(context).formatShortDate(time)}  ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(time))}',
+              '${MaterialLocalizations.of(context).formatShortMonthDay(time)}  ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(time))}',
               style: Theme.of(context).textTheme.labelSmall,
             ),
           if (widget.childrenCount > 0)
