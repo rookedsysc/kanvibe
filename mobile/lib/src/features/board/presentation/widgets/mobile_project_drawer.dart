@@ -197,7 +197,9 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
                 TaskProjectIcon(dataUrl: project.iconDataUrl),
                 () => controller?.toggleProject(
                   project.id,
-                  allIds: board.value!.creatableProjects.map((item) => item.id),
+                  allIds: board.requireValue.creatableProjects.map(
+                    (project) => project.id,
+                  ),
                 ),
                 checked: selected == null || selected.contains(project.id),
               ),

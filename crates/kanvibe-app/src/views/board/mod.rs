@@ -160,6 +160,8 @@ pub struct BoardView {
     screen: ScreenContext,
     services: Option<Arc<BoardServices>>,
     view_mode: BoardViewMode,
+    session_sort: Entity<crate::components::session_sort_picker::SessionSortPicker>,
+    global_sessions: Option<session_destination::GlobalSessionPoll>,
     sidebar_folded: bool,
     header_usage: Option<kanvibe_ai::usage::types::AiUsageSnapshot>,
     load_status: RouteLoadStatus,
@@ -181,6 +183,7 @@ pub struct BoardView {
     is_done_dont_ask_checked: bool,
     open_popover: Option<HeaderPopover>,
     sort_draft: Option<BoardSortPreference>,
+    sort_menu: Option<header_popovers::SortMenu>,
     popover_highlight: usize,
     /// 프로젝트 필터 목록 스크롤(키보드로 고른 항목을 보이게 굴린다)
     project_options_scroll: ScrollHandle,
@@ -259,10 +262,15 @@ impl BoardView {
             let navigator = screen.navigator.clone();
             cx.new(|cx| NotificationCenterButton::new(locale, navigator, cx))
         };
+        let session_sort = cx.new(|cx| {
+            crate::components::session_sort_picker::SessionSortPicker::new(screen.route.locale, cx)
+        });
         let mut view = Self {
             screen,
             services,
             view_mode,
+            session_sort,
+            global_sessions: None,
             sidebar_folded: false,
             header_usage: None,
             load_status: RouteLoadStatus::default(),
@@ -280,6 +288,7 @@ impl BoardView {
             is_done_dont_ask_checked: false,
             open_popover: None,
             sort_draft: None,
+            sort_menu: None,
             popover_highlight: 0,
             project_options_scroll: ScrollHandle::new(),
             is_popover_keyboard_navigated: false,
@@ -326,6 +335,8 @@ impl BoardView {
             _app_event_subscriptions: Vec::new(),
             task_kind_window: None,
         };
+        cx.observe(&view.session_sort, |_, _, cx| cx.notify())
+            .detach();
         MotionPreference::ensure_loaded(cx);
         view.subscribe_to_app_events(cx);
         view.load_unknown_view_mode(cx);
@@ -794,6 +805,9 @@ impl Render for BoardView {
         self.claim_initial_focus(window, cx);
         self.restore_task_kind_session(window, cx);
         self.ensure_board_polls(window, cx);
+        if self.view_mode != BoardViewMode::AgentSessions {
+            self.global_sessions = None;
+        }
         let theme = *cx.global::<ThemeTokens>();
         let viewport = window.viewport_size();
         let is_workspace = self.view_mode == BoardViewMode::Workspace;

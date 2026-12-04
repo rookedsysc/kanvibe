@@ -26,7 +26,8 @@ import '../application/board_pagination_controller.dart';
 import '../domain/board_view_options.dart';
 import '../domain/task_priority.dart';
 import 'task_quick_search_screen.dart';
-import 'widgets/board_sort_sheet.dart';
+import '../../../common/widgets/ordered_sort_editor.dart';
+import 'widgets/board_sort_dialog.dart';
 import 'widgets/board_status_filter.dart';
 import 'widgets/board_navigation.dart';
 import 'widgets/mobile_project_drawer.dart';
@@ -233,6 +234,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
   Widget build(BuildContext context) {
     final board = ref.watch(boardProvider);
     final destination = ref.watch(boardDestinationProvider);
+    final showBoardControls = destination != BoardDestination.sessions;
     final paneCount = ref.watch(runningAiPanesProvider).value?.length;
     final filteredBoard = ref.watch(filteredBoardProvider);
     final connection = ref
@@ -273,11 +275,9 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
           ),
           onPressed: connection == null
               ? null
-              : () => showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  useSafeArea: true,
-                  builder: (_) => const BoardSortSheet(),
+              : () => showOrderedSortDialog(
+                  context,
+                  (_) => const BoardSortDialog(),
                 ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -523,7 +523,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            if (destination != BoardDestination.sessions)
+            if (showBoardControls)
               if (_isWorkspace)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
@@ -577,7 +577,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
             // 이전 카드를 보여 주는 동안 갱신이 실패했으면 그 사실을 숨기지 않는다
             if (board.hasError && board.hasValue)
               _BoardStaleNotice(onRetry: () => ref.invalidate(boardProvider)),
-            if (_isFinding && !_isWorkspace)
+            if (showBoardControls && _isFinding && !_isWorkspace)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
                 child: Row(
@@ -650,6 +650,10 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                                 ? _workspace(snapshot, connection?.id ?? '')
                                 : !_isWorkspace
                                 ? _KanbanBoard(
+                                    key: PageStorageKey((
+                                      'kanban',
+                                      connection?.id,
+                                    )),
                                     snapshot: snapshot,
                                     cardBuilder: (task, node) =>
                                         _card(task, snapshot, node),
@@ -756,7 +760,11 @@ Future<void> _createTask(
 
 /// 태블릿 배치. 상태별 칸을 옆으로 늘어놓는다
 class _KanbanBoard extends StatefulWidget {
-  const _KanbanBoard({required this.snapshot, required this.cardBuilder});
+  const _KanbanBoard({
+    super.key,
+    required this.snapshot,
+    required this.cardBuilder,
+  });
   final BoardSnapshot snapshot;
   final Widget Function(BoardTask, FocusNode) cardBuilder;
   @override
@@ -910,6 +918,7 @@ class _KanbanBoardState extends State<_KanbanBoard> {
                     if (!_collapsed.contains(status))
                       Expanded(
                         child: SingleChildScrollView(
+                          key: PageStorageKey(status),
                           child: Column(
                             children: [
                               if (snapshot.tasksIn(status).isEmpty)

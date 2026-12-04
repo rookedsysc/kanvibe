@@ -29,6 +29,7 @@ class AiSessionsRepository {
             sessionId: session['sessionId'] as String?,
             currentTask: session['currentTask'] as String?,
             lastActiveAt: _date(session['lastActiveAt']),
+            terminalSessionName: window?['sessionName'] as String?,
             terminalWindowId: window?['windowId'] as String?,
             terminalWindowName: window?['windowName'] as String?,
             runningSubtasks: List.unmodifiable(
