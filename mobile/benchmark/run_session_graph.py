@@ -16,8 +16,17 @@ KEYS = [122, 22, 22, 20, 20, 123, 19]  # Home, right ×2, down ×2, End, up.
 def missing_focus_measurement(row):
     if row["phase"] == "start" and row.get("keyboardTarget") is not True:
         return "The candidate graph did not acquire a keyboard target."
-    if row["phase"] == "active" and not row.get("focusSamples", 0):
-        return "No key was matched to a visible focus frame in the candidate."
+    if row["phase"] == "active":
+        samples = row.get("focusSamples", 0)
+        eligible = row.get("focusEligibleKeys", 0)
+        keys = row.get("keys", 0)
+        navigation = row.get("navigationKeys", 0)
+        if not samples:
+            return "No key was matched to a visible focus frame in the candidate."
+        if not keys or navigation > keys or navigation * 100 < keys * 95:
+            return f"Graph navigation dispatch below 95% or inconsistent: {navigation}/{keys}."
+        if not eligible or eligible > navigation or samples > eligible or samples * 100 < eligible * 95:
+            return f"Raster focus matching below 95% or inconsistent: {samples}/{eligible}."
     return None
 
 

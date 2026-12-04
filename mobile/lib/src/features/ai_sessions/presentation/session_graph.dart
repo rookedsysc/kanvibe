@@ -39,11 +39,17 @@ class AgentSessionGraph extends ConsumerStatefulWidget {
     required this.tasks,
     required this.onOpenPane,
     this.showSummary = false,
+    this.onKeyboardNavigation,
     super.key,
   });
   final List<BoardTask> tasks;
   final OpenSessionPane onOpenPane;
   final bool showSummary;
+
+  /// Records navigation at dispatch for the graph profile target.
+  final void Function(Key card, bool changed, bool deferred)?
+  onKeyboardNavigation;
+
   @override
   ConsumerState<AgentSessionGraph> createState() => _AgentSessionGraphState();
 }
@@ -121,6 +127,7 @@ class _VerticalIndex {
 }
 
 class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
+  static const _overviewScale = .12;
   final _camera = TransformationController();
   bool _initialCameraSet = false;
   final _graphFocus = FocusNode(debugLabel: 'Session graph');
@@ -184,6 +191,9 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
         setState(() => _collapsed.remove(current.id));
         _centered = true;
         final id = current.children.first.id;
+        if (event is KeyDownEvent) {
+          widget.onKeyboardNavigation?.call(ValueKey(id), true, true);
+        }
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           final i = _order[id];
@@ -250,6 +260,20 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
     } else {
       return KeyEventResult.ignored;
     }
+    if (widget.onKeyboardNavigation != null &&
+        event is KeyDownEvent &&
+        (key == LogicalKeyboardKey.home ||
+            key == LogicalKeyboardKey.end ||
+            key == LogicalKeyboardKey.arrowLeft ||
+            key == LogicalKeyboardKey.arrowRight ||
+            key == LogicalKeyboardKey.arrowUp ||
+            key == LogicalKeyboardKey.arrowDown)) {
+      widget.onKeyboardNavigation!(
+        ValueKey(target.id),
+        !_centered || _selected.value != target.id,
+        false,
+      );
+    }
     _centered = true;
     _select(target);
     return KeyEventResult.handled;
@@ -265,15 +289,24 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
     _graphFocus.requestFocus();
   }
 
+  double get _fitScale => math.min(
+    1.0,
+    math.min(
+      math.max(1.0, _view.width - 24) / _extent.width,
+      math.max(1.0, _view.height - 24) / _extent.height,
+    ),
+  );
+
+  double get _minimumScale =>
+      math.min(math.min(_overviewScale, _fitScale), _camera.value.planarScale);
+
   void _zoom(double? factor) {
     if (_view.isEmpty || _extent.isEmpty) return;
     final previous = _camera.value;
     final current = previous.planarScale;
     final scale = factor == null
-        ? math
-              .min(_view.width / _extent.width, _view.height / _extent.height)
-              .clamp(.25, 2.5)
-        : (current * factor).clamp(.25, 2.5);
+        ? _fitScale
+        : (current * factor).clamp(_minimumScale, 2.5);
     final center = _view.center(Offset.zero);
     final world = factor == null
         ? _extent.center(Offset.zero)
@@ -626,11 +659,21 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                           int depth,
                         ) {
                           final width = widths[math.min(3, depth)];
+                          final preview = node.child?.preview;
+                          final singleTool =
+                              preview != null &&
+                              preview.length == 1 &&
+                              (preview.single.role == 'tool' ||
+                                  preview.single.toolName != null);
                           final height = node.pane != null
                               ? (width <= 244 ? 420.0 : 366.0)
-                              : (node.child != null
-                                    ? (width <= 218 ? 134.0 : 184.0)
-                                    : 68.0);
+                              : node.child == null
+                              ? 68.0
+                              : width > 218
+                              ? 184.0
+                              : singleTool
+                              ? 107.4
+                              : 134.0;
                           node.box = Rect.fromLTWH(x, y, width, height);
                           nodes.add(node);
                           extent = Offset(
@@ -722,12 +765,16 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                               _centered = false;
                             },
                             transformationController: _camera,
-                            minScale: .25,
+                            minScale: _minimumScale,
                             maxScale: 2.5,
                             boundaryMargin: const EdgeInsets.all(
                               double.infinity,
                             ),
                             builder: (context, viewport) {
+                              final overview =
+                                  _camera.value.planarScale < _overviewScale;
+                              final dividerColor = Theme.of(context)
+                                  .dividerColor;
                               final seen = Rect.fromLTRB(
                                 viewport.point0.x,
                                 viewport.point0.y,
@@ -752,7 +799,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                           painter: _Wires(
                                             edgeIndex,
                                             seen,
-                                            Theme.of(context).dividerColor,
+                                            dividerColor,
                                           ),
                                         ),
                                       ),
@@ -768,7 +815,17 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                     for (final node in cardIndex.candidates(
                                       seen,
                                     ))
-                                      if (node.box.overlaps(seen))
+                                      if (node.box.overlaps(seen) &&
+                                          overview &&
+                                          _selected.value != node.id)
+                                        Positioned.fromRect(
+                                          key: ValueKey(node.id),
+                                          rect: node.box,
+                                          child: ColoredBox(
+                                            color: dividerColor,
+                                          ),
+                                        )
+                                      else if (node.box.overlaps(seen))
                                         Positioned.fromRect(
                                           key: ValueKey(node.id),
                                           rect: node.box,

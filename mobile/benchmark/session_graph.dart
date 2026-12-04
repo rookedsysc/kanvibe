@@ -147,6 +147,7 @@ Future<void> main() async {
     ],
   );
   final open = ValueNotifier(true);
+  final replay = _Replay(source, container, open);
   runApp(
     UncontrolledProviderScope(
       container: container,
@@ -157,7 +158,11 @@ Future<void> main() async {
             child: ValueListenableBuilder(
               valueListenable: open,
               builder: (_, value, _) => value
-                  ? AgentSessionGraph(tasks: tasks, onOpenPane: (_, _, _) {})
+                  ? AgentSessionGraph(
+                      tasks: tasks,
+                      onOpenPane: (_, _, _) {},
+                      onKeyboardNavigation: replay.measureNavigation,
+                    )
                   : const SizedBox(),
             ),
           ),
@@ -165,7 +170,7 @@ Future<void> main() async {
       ),
     ),
   );
-  _Replay(source, container, open).run();
+  replay.run();
 }
 
 class _Replay {
@@ -179,6 +184,7 @@ class _Replay {
   FocusNode? targetFocus;
   final pending = <int, int>{};
   int gestureEpoch = 0, superseded = 0;
+  int navigationKeys = 0, noOpKeys = 0, coalescedKeys = 0;
   int updates = 0, keys = 0, maxMounted = 0, maxSubscriptions = 0, samples = 0;
   final memory = <int>[];
   final clock = Stopwatch();
@@ -248,51 +254,69 @@ class _Replay {
     }
   }
 
-  bool measureKey(KeyEvent event) {
-    if (event is! KeyDownEvent || !clock.isRunning) return false;
+  bool countKey(KeyEvent event) {
+    if (event is KeyDownEvent && measuring) keys++;
+    return false;
+  }
+
+  bool get measuring =>
+      clock.isRunning && clock.elapsed.inSeconds < activeSeconds;
+
+  void measureNavigation(Key card, bool changed, bool deferred) {
+    if (!measuring) return;
+    navigationKeys++;
+    if (!changed) {
+      noOpKeys++;
+      return;
+    }
+    final input = navigationKeys - noOpKeys;
     final at = DateTime.now().microsecondsSinceEpoch;
     final epoch = gestureEpoch;
-    keys++;
-    if (targetFocus?.hasPrimaryFocus == true &&
-        clock.elapsed.inSeconds < activeSeconds) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        final selected = elements.where(
-          (e) =>
-              e.widget is Semantics &&
-              (e.widget as Semantics).properties.focused == true,
-        );
-        final node = selected
-            .where(
-              (e) =>
-                  e.findAncestorWidgetOfExactType<InteractiveViewer>() != null,
-            )
-            .firstOrNull;
-        if (node != null) {
-          final bounds = node.renderObject as RenderBox;
-          final viewport =
-              elements
-                      .firstWhere((e) => e.widget is InteractiveViewer)
-                      .renderObject
-                  as RenderBox;
-          final error =
-              bounds.localToGlobal(bounds.size.center(Offset.zero)) -
-              viewport.localToGlobal(viewport.size.center(Offset.zero));
-          if (epoch == gestureEpoch) {
-            maxCenterDx = math.max(maxCenterDx, error.dx.abs());
-            maxCenterDy = math.max(maxCenterDy, error.dy.abs());
-          } else {
-            superseded++;
-          }
-          paintedInputs.add(DateTime.now().microsecondsSinceEpoch - at);
-          pending[SchedulerBinding
-                  .instance
-                  .currentSystemFrameTimeStamp
-                  .inMicroseconds] =
-              at;
-        }
-      });
+    final binding = SchedulerBinding.instance;
+
+    void matchFrame(Duration _) {
+      if (epoch != gestureEpoch) {
+        superseded++;
+        return;
+      }
+      if (input != navigationKeys - noOpKeys) {
+        coalescedKeys++;
+        return;
+      }
+      final node = elements.where((element) {
+        final widget = element.widget;
+        return widget is Semantics &&
+            widget.properties.focused == true &&
+            element.findAncestorWidgetOfExactType<Positioned>()?.key == card &&
+            element.findAncestorWidgetOfExactType<InteractiveViewer>() != null;
+      }).firstOrNull;
+      final bounds = node?.renderObject;
+      if (bounds is! RenderBox || !bounds.attached || !bounds.hasSize) return;
+      final viewport =
+          elements.firstWhere((e) => e.widget is InteractiveViewer).renderObject
+              as RenderBox;
+      final error =
+          bounds.localToGlobal(bounds.size.center(Offset.zero)) -
+          viewport.localToGlobal(viewport.size.center(Offset.zero));
+      maxCenterDx = math.max(maxCenterDx, error.dx.abs());
+      maxCenterDy = math.max(maxCenterDy, error.dy.abs());
+      final vsync = binding.currentSystemFrameTimeStamp.inMicroseconds;
+      if (pending.containsKey(vsync)) {
+        coalescedKeys++;
+        return;
+      }
+      paintedInputs.add(DateTime.now().microsecondsSinceEpoch - at);
+      pending[vsync] = at;
     }
-    return false;
+
+    // Opening a collapsed branch selects the child after layout of the first frame.
+    if (deferred) {
+      binding.addPostFrameCallback(
+        (_) => binding.addPostFrameCallback(matchFrame),
+      );
+    } else {
+      binding.addPostFrameCallback(matchFrame);
+    }
   }
 
   void sample() {
@@ -341,7 +365,7 @@ class _Replay {
   Future<void> run() async {
     final binding = SchedulerBinding.instance;
     binding.addTimingsCallback(timings);
-    HardwareKeyboard.instance.addHandler(measureKey);
+    HardwareKeyboard.instance.addHandler(countKey);
     await Future<void>.delayed(const Duration(seconds: 3));
     targetFocus = graphFocus();
     targetFocus?.requestFocus();
@@ -415,22 +439,42 @@ class _Replay {
       tick++;
     });
     await Future<void>.delayed(Duration(seconds: activeSeconds));
+    // FrameTiming reports are batched in profile builds. Let the last inputs drain.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final eligible = navigationKeys - noOpKeys;
+    final inputP95 = p(inputs, .95);
+    final frameP95 = p(frames, .95);
+    final focusMeasured =
+        inputP95 != null &&
+        navigationKeys * 100 >= keys * 95 &&
+        inputs.length * 100 >= eligible * 95;
     emit({
       'phase': 'active',
       'frames': frames.length,
       'buildP95us': p(builds, .95),
       'rasterP95us': p(rasters, .95),
       'vsyncOverheadP95us': p(waits, .95),
-      'frameP95us': p(frames, .95),
+      'frameP95us': frameP95,
+      'frameWithinBudget': frameP95 != null && frameP95 <= 16667,
       'frameP99us': p(frames, .99),
       'keys': keys,
+      'navigationKeys': navigationKeys,
+      'keysOutsideNavigation': keys - navigationKeys,
+      'focusNoOpKeys': noOpKeys,
+      'focusEligibleKeys': eligible,
+      'focusCoalescedKeys': coalescedKeys,
+      'focusUnmatchedKeys':
+          eligible - superseded - coalescedKeys - inputs.length,
       'focusSamples': inputs.length,
       'paintedFocusSamples': paintedInputs.length,
       'inputToPaintP95us': p(paintedInputs, .95),
       'maxCenterDx': maxCenterDx,
       'maxCenterDy': maxCenterDy,
       'focusSupersededByGesture': superseded,
-      'inputP95us': p(inputs, .95),
+      'inputP95us': inputP95,
+      'focusRasterWithinBudget': focusMeasured && inputP95 <= 100000,
+      'focusCenteredWithinTolerance':
+          focusMeasured && maxCenterDx <= 1 && maxCenterDy <= 1,
       'inputP99us': p(inputs, .99),
       'updates': updates,
       'maxMountedNodes': maxMounted,
@@ -472,7 +516,7 @@ class _Replay {
         'bytes': memory.skip(i).take(40).toList(),
       });
     }
-    HardwareKeyboard.instance.removeHandler(measureKey);
+    HardwareKeyboard.instance.removeHandler(countKey);
     binding.removeTimingsCallback(timings);
   }
 }

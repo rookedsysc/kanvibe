@@ -9,6 +9,7 @@ import 'package:kanvibe_mobile/src/features/ai_sessions/domain/session_graph.dar
 import 'package:kanvibe_mobile/src/features/ai_sessions/domain/agent_call_graph.dart';
 import 'package:kanvibe_mobile/src/features/ai_sessions/presentation/session_graph.dart';
 import 'package:kanvibe_mobile/src/features/board/domain/board_task.dart';
+import 'package:kanvibe_mobile/src/features/chat_history/domain/chat_history.dart';
 import 'package:kanvibe_mobile/src/features/board/domain/task_status.dart';
 import 'package:kanvibe_mobile/src/features/connection/domain/saved_connections.dart';
 import 'package:kanvibe_mobile/src/features/pane_chat/domain/pane_chat.dart';
@@ -193,6 +194,115 @@ void main() {
     },
   );
   testWidgets(
+    'fit contains all 1000 cards and keeps the scale on keyboard navigation',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = GraphDesktop();
+      final container = ProviderContainer(
+        overrides: [
+          desktopClientProvider.overrideWithValue(client),
+          connectionStoreProvider.overrideWithValue(
+            FakeConnectionStore(
+              initial: const SavedConnections(
+                connections: [_pc],
+                activeId: 'a:19746',
+              ),
+            ),
+          ),
+          sessionGraphProvider.overrideWith(
+            (_) => SessionGraphSnapshot([
+              for (var i = 0; i < 998; i++)
+                SessionPaneBinding(
+                  graphTask,
+                  '%${i.toString().padLeft(3, '0')}',
+                  '@7',
+                  'codex',
+                ),
+            ]),
+          ),
+        ],
+      );
+      try {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(
+                body: AgentSessionGraph(
+                  tasks: const [graphTask],
+                  onOpenPane: (_, _, _) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final viewport = find.byType(InteractiveViewer);
+        final camera = tester
+            .widget<InteractiveViewer>(viewport)
+            .transformationController!;
+        await tester.tap(find.byTooltip('그래프 맞춤'));
+        await tester.pumpAndSettle();
+        final fittedScale = camera.value.storage[0];
+        expect(fittedScale, lessThan(.25));
+        final canvas = tester.getRect(viewport);
+        expect(
+          find.descendant(
+            of: viewport,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is Positioned && widget.key is ValueKey,
+            ),
+          ),
+          findsNWidgets(1000),
+        );
+        for (final id in ['%000', '%997']) {
+          final pane = find.byKey(ValueKey(('pane', 'task', id, 'codex')));
+          final bounds = tester.getRect(pane);
+          expect(canvas.contains(bounds.topLeft), isTrue);
+          expect(canvas.contains(bounds.bottomRight), isTrue);
+        }
+        expect(find.text('actual terminal tail'), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.end);
+        await tester.pumpAndSettle();
+        expect(camera.value.storage[0], fittedScale);
+        final lastPane = find.byKey(
+          const ValueKey(('pane', 'task', '%997', 'codex')),
+        );
+        expect(
+          (tester.getCenter(lastPane) - canvas.center).distance,
+          lessThanOrEqualTo(1),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+        await tester.pumpAndSettle();
+        expect(camera.value.storage[0], closeTo(fittedScale * 1.25, .000001));
+        await tester.tap(find.byTooltip('그래프 맞춤'));
+        await tester.pumpAndSettle();
+        final left = await tester.startGesture(
+          canvas.center - const Offset(24, 0),
+        );
+        final right = await tester.startGesture(
+          canvas.center + const Offset(24, 0),
+        );
+        await left.moveBy(const Offset(-12, 0));
+        await right.moveBy(const Offset(12, 0));
+        await tester.pump();
+        expect(camera.value.storage[0], greaterThan(fittedScale));
+        expect(camera.value.storage[0], lessThan(fittedScale * 2));
+        await left.up();
+        await right.up();
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        container.dispose();
+        client.close();
+        await tester.pump();
+      }
+    },
+  );
+
+  testWidgets(
     'hardware keyboard centers mounted cards in the usable viewport at each zoom and after resizing',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -200,6 +310,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       final client = GraphDesktop()..session = 'session';
+      final navigation = <(Key, bool, bool)>[];
       const binding = SessionPaneBinding(graphTask, '%21', '@7', 'codex');
       final container = ProviderContainer(
         overrides: [
@@ -225,7 +336,18 @@ void main() {
                   id: 'sub',
                   task: 'Worker',
                   children: [
-                    AgentCallNode(id: 'nested', task: 'Nested', children: []),
+                    AgentCallNode(
+                      id: 'nested',
+                      task: '렌더링 병목 분석',
+                      preview: [
+                        ChatMessage(
+                          role: 'tool',
+                          toolName: 'Read',
+                          text: 'board_model.rs',
+                        ),
+                      ],
+                      children: [],
+                    ),
                   ],
                 ),
               ],
@@ -243,6 +365,8 @@ void main() {
                   child: AgentSessionGraph(
                     tasks: const [graphTask],
                     onOpenPane: (_, _, _) {},
+                    onKeyboardNavigation: (card, changed, deferred) =>
+                        navigation.add((card, changed, deferred)),
                   ),
                 ),
               ),
@@ -305,8 +429,15 @@ void main() {
         await key(LogicalKeyboardKey.home);
         assertCentered(root);
         expect(camera.value.storage[0], closeTo(fittedScale, .00001));
+        await key(LogicalKeyboardKey.keyA);
+        await key(LogicalKeyboardKey.home);
         await key(LogicalKeyboardKey.arrowRight);
         assertCentered(task);
+        expect(navigation, [
+          (const ValueKey(root), true, false),
+          (const ValueKey(root), false, false),
+          (const ValueKey(task), true, false),
+        ]);
         expect(camera.value.storage[0], closeTo(fittedScale, .00001));
         camera.value = Matrix4.identity();
         await key(LogicalKeyboardKey.home);
@@ -325,6 +456,16 @@ void main() {
         assertCentered(pane);
         await key(LogicalKeyboardKey.end);
         assertCentered(nested);
+        final child = find.byKey(const ValueKey(nested));
+        expect(tester.getSize(child), const Size(218, 107.4));
+        expect(
+          find.descendant(of: child, matching: find.text('Read')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: child, matching: find.text('board_model.rs')),
+          findsOneWidget,
+        );
         tester.view.physicalSize = const Size(320, 568);
         await settleFrames();
         assertCentered(nested);
@@ -353,6 +494,9 @@ void main() {
         await key(LogicalKeyboardKey.space);
         assertCentered(root);
         expect(find.byKey(const ValueKey(pane)), findsNothing);
+        await key(LogicalKeyboardKey.arrowRight);
+        assertCentered(task);
+        expect(navigation.last, (const ValueKey(task), true, true));
       } finally {
         await tester.pumpWidget(const SizedBox());
         container.dispose();

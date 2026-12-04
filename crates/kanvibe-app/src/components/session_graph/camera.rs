@@ -5,6 +5,14 @@ use super::{
 };
 use gpui_kit::{Context, KeyDownEvent, Window};
 
+pub(super) const OVERVIEW_SCALE: f32 = 0.12;
+
+fn fit_scale(viewport: (f32, f32), extent: (f32, f32)) -> f32 {
+    ((viewport.0 - 24.).max(1.) / extent.0.max(1.))
+        .min((viewport.1 - 24.).max(1.) / extent.1.max(1.))
+        .min(1.)
+}
+
 pub(super) fn centered_offset(viewport: (f32, f32), bounds: Box2, scale: f32) -> (f32, f32) {
     (
         viewport.0 / 2. - (bounds.x + bounds.w / 2.) * scale,
@@ -110,7 +118,8 @@ impl SessionGraph {
                 current
             }
             "+" | "=" | "-" => {
-                self.zoom = (self.zoom * if key == "-" { 0.8 } else { 1.25 }).clamp(0.25, 2.5);
+                self.zoom =
+                    self.clamp_zoom(self.zoom * if key == "-" { 0.8 } else { 1.25 }, &scene);
                 current
             }
             "0" => {
@@ -130,11 +139,14 @@ impl SessionGraph {
         cx.notify();
     }
 
+    pub(super) fn clamp_zoom(&self, zoom: f32, scene: &Layout) -> f32 {
+        let min = OVERVIEW_SCALE.min(fit_scale(self.view_size, (scene.width, scene.height)));
+        zoom.clamp(min.min(self.zoom), 2.5)
+    }
+
     pub(super) fn fit(&mut self, scene: &Layout) {
         let (w, h) = self.view_size;
-        self.zoom = (w / (scene.width + 24.))
-            .min(h / (scene.height + 24.))
-            .clamp(0.25, 2.5);
+        self.zoom = fit_scale(self.view_size, (scene.width, scene.height));
         self.offset = (
             (w - scene.width * self.zoom) / 2.,
             (h - scene.height * self.zoom) / 2.,
@@ -147,9 +159,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fits_large_and_small_graphs_within_the_viewport() {
+        let view = (390., 760.);
+        for extent in [(630., 417_000.), (4_000., 500.)] {
+            let zoom = fit_scale(view, extent);
+            assert!(zoom < 0.25);
+            assert!(extent.0 * zoom <= view.0 - 24. + 0.001);
+            assert!(extent.1 * zoom <= view.1 - 24. + 0.001);
+        }
+        assert_eq!(fit_scale(view, (180., 68.)), 1.);
+    }
+
+    #[test]
     fn centers_the_full_card_in_visible_canvas_at_zoom_extremes() {
         for view in [(320., 484.), (390., 760.), (1231., 815.), (1440., 815.)] {
-            for scale in [0.25, 1.0, 2.5] {
+            for scale in [0.001, 0.25, 1.0, 2.5] {
                 for b in [
                     Box2 {
                         x: 12.,
