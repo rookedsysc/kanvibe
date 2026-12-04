@@ -100,6 +100,72 @@ void main() {
     }
   });
 
+  testWidgets('이름 있는 연결 계정의 5시간 최댓값과 상세 새로고침을 공유한다', (tester) async {
+    final initial = Completer<http.Response>();
+    var online = true;
+    var noSessionLimit = false;
+    var refresh = false;
+    Map<String, dynamic> sample(String id, int percent) => {
+      'provider': 'codex',
+      'accountId': id,
+      'status': 'ok',
+      'label': id,
+      'windows': [
+        {'kind': 'weekly', 'usedPercent': 99},
+        if (!noSessionLimit) {'kind': 'session', 'usedPercent': percent},
+      ],
+    };
+    http.Response usage(int percent) => aiResponse({
+      'usage': {
+        'accounts': [
+          sample('team', 0),
+          sample('work', percent),
+          sample('unknown', 98),
+        ],
+      },
+    });
+    final client = AiStreamClient((request) async {
+      if (request.url.path.endsWith('/usage')) {
+        return refresh ? usage(71) : initial.future;
+      }
+      return aiResponse({
+        'accounts': [
+          for (final id in ['team', 'work'])
+            {
+              ...fixtureAccount(),
+              'provider': 'codex',
+              'accountId': 'profile-$id',
+              'accountName': id,
+              'label': id,
+              'usageAccountIds': [id],
+              'isLoggedIn': online,
+            },
+        ],
+      });
+    });
+    await mountAi(tester, const AiUsageScreen(provider: 'codex'), client);
+    await tester.pump();
+    Finder header(String value) => find.byTooltip('Codex · 5시간 사용량 · $value');
+    expect(header('조회 중'), findsOneWidget);
+    initial.complete(usage(0));
+    await tester.pumpAndSettle();
+    expect(header('0%'), findsOneWidget);
+    refresh = true;
+    await tester.tap(find.byTooltip('사용량 새로고침'));
+    await tester.pumpAndSettle();
+    expect(header('71%'), findsOneWidget);
+    expect(find.text('71%'), findsNWidgets(2));
+    noSessionLimit = true;
+    await tester.tap(find.byTooltip('사용량 새로고침'));
+    await tester.pumpAndSettle();
+    expect(header('한도 미제공'), findsOneWidget);
+    online = false;
+    await tester.tap(find.byTooltip('사용량 새로고침'));
+    await tester.pumpAndSettle();
+    expect(header('미연결'), findsOneWidget);
+    expect(find.text('연결된 계정 없음'), findsOneWidget);
+  });
+
   for (final accountCount in [1, 2]) {
     testWidgets('구버전 PC의 계정 $accountCount개와 사용량 연결을 검증한다', (tester) async {
       final client = AiStreamClient((request) async {
@@ -149,7 +215,7 @@ void main() {
         client,
       );
       await tester.pumpAndSettle();
-      final usage = accountCount == 1 ? '28%' : '—';
+      final usage = accountCount == 1 ? '28%' : '조회 실패';
       final header = find.byTooltip('Codex · 5시간 사용량 · $usage');
       expect(header, findsOneWidget);
       expect(

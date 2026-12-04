@@ -109,7 +109,7 @@ void main() {
     expect(container.read(boardProjectFilterProvider('second')), {'three'});
     await container
         .read(boardProjectFilterProvider('first').notifier)
-        .showAllProjects();
+        .toggleAllProjects(const ['one', 'two', 'three']);
     container.dispose();
 
     container = ProviderContainer();
@@ -149,7 +149,7 @@ void main() {
     await container.pump();
     final first = controller.toggleProject('one');
     final second = controller.toggleProject('two');
-    final cleared = controller.showAllProjects();
+    final cleared = controller.toggleAllProjects(const ['one', 'two', 'three']);
     await container.pump();
     expect(store.writes, [
       {'one'},
@@ -197,7 +197,7 @@ void main() {
 
     first.toggleProject('one');
     expect(container.read(boardProjectFilterProvider('first')), {'two'});
-    first.showAllProjects();
+    first.toggleAllProjects(const ['one', 'two', 'three']);
     expect(container.read(boardProjectFilterProvider('first')), isNull);
     expect(container.read(boardProjectFilterProvider('second')), {'three'});
   });

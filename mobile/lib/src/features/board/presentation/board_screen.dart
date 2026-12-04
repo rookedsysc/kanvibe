@@ -1,3 +1,4 @@
+import '../../ai_accounts/application/ai_accounts_controller.dart';
 import '../../settings/application/app_shortcuts.dart';
 import '../../settings/presentation/pc_settings_screen.dart';
 import '../../ai_sessions/presentation/widgets/running_ai_badge.dart';
@@ -302,13 +303,22 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
               .where((task) => task.id == _kanbanFocusId)
               .firstOrNull
         : null;
+    final sortCount = ref.watch(boardSortProvider).value?.length ?? 0;
     Widget sortButton(bool showLabel) => Semantics(
       identifier: 'board-sort',
+      label: context.tr('보드 정렬'),
+      value: sortCount == 0 ? null : '$sortCount',
       child: Tooltip(
         message: context.tr('보드 정렬'),
+        excludeFromSemantics: true,
         child: OutlinedButton(
           style: OutlinedButton.styleFrom(
             minimumSize: Size(showLabel ? 62 : 39, showLabel ? 36 : 34),
+            foregroundColor: sortCount > 0
+                ? context.shellAccent
+                : context.shellMuted,
+            backgroundColor: context.shellPanel,
+            side: BorderSide(color: context.shellEdge),
             padding: EdgeInsets.symmetric(horizontal: showLabel ? 7 : 0),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             shape: RoundedRectangleBorder(
@@ -324,8 +334,11 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.sort, size: 17),
-              if (showLabel) Text(context.tr('정렬')),
+              const Icon(Icons.format_list_bulleted, size: 17),
+              if (showLabel)
+                Text(
+                  [context.tr('정렬'), if (sortCount > 0) '$sortCount'].join(' '),
+                ),
             ],
           ),
         ),
@@ -593,7 +606,13 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
           children: [
             if (destination == BoardDestination.kanban)
               Container(
-                constraints: const BoxConstraints(minHeight: 37),
+                constraints: const BoxConstraints(minHeight: 38),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? AppColors.taskDockBackground
+                      : context.colors.bgPage,
+                  border: Border(bottom: BorderSide(color: context.shellEdge)),
+                ),
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: Row(
                   children: [
@@ -735,6 +754,8 @@ Future<void> _refreshBoard(
   ProviderContainer container,
   ScaffoldMessengerState messenger,
 ) async {
+  container.invalidate(aiAccountsProvider);
+  container.invalidate(aiUsageProvider);
   container.invalidate(boardProvider);
   try {
     await container.read(boardProvider.future);

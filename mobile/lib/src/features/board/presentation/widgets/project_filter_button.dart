@@ -59,9 +59,9 @@ class ProjectFilterButton extends ConsumerWidget {
           minHeight: AppSizes.minTouchTarget,
         ),
         tooltip: context.tr('프로젝트 필터'),
-        color: count > 0 ? AppColors.brandPrimary : null,
+        color: selected != null ? AppColors.brandPrimary : null,
         icon: Badge(
-          isLabelVisible: count > 0,
+          isLabelVisible: selected != null,
           backgroundColor: AppColors.brandPrimary,
           textColor: Theme.of(context).colorScheme.onPrimary,
           label: Text('$count'),
@@ -114,6 +114,10 @@ class _ProjectFilterSheetState extends ConsumerState<_ProjectFilterSheet> {
         : ref.watch(boardDesktopFilterProvider(connectionId));
     final projects = board.value?.projectsOnDesktops(desktops) ?? const [];
 
+    final ids = projects.map((project) => project.id);
+    final controller = connectionId == null
+        ? null
+        : ref.read(boardProjectFilterProvider(connectionId).notifier);
     final matches = projects
         .where((project) => project.matchesSearch(_query))
         .toList();
@@ -183,15 +187,10 @@ class _ProjectFilterSheetState extends ConsumerState<_ProjectFilterSheet> {
                         key: const ValueKey('project-filter-all'),
                         identifier: 'project-filter-all',
                         child: CheckboxListTile(
-                          value: selected == null,
-                          onChanged: connectionId == null
+                          value: controller?.allProjectsSelected(ids) ?? false,
+                          onChanged: controller == null
                               ? null
-                              : (_) => ref
-                                    .read(
-                                      boardProjectFilterProvider(connectionId)
-                                          .notifier,
-                                    )
-                                    .showAllProjects(),
+                              : (_) => controller.toggleAllProjects(ids),
                           title: Text(context.tr('전체 프로젝트')),
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: AppSizes.p16,
@@ -251,7 +250,9 @@ class _ProjectFilterSheetState extends ConsumerState<_ProjectFilterSheet> {
                                         )
                                         .toggleProject(
                                           project.id,
-                                          allIds: board.value!.creatableProjects
+                                          allIds: board
+                                              .requireValue
+                                              .creatableProjects
                                               .map((p) => p.id),
                                         ),
                               secondary: Container(

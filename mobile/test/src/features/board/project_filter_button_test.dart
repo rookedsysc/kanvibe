@@ -330,6 +330,29 @@ void main() {
     expect(find.text('other 태스크'), findsOneWidget);
   });
 
+  testWidgets('전체를 두 번 눌러 해제한 뒤 다시 열고 전체를 복원한다', (tester) async {
+    await tester.binding.setSurfaceSize(_smallPhone);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _app(client: FakeDesktopClient(board: _filterBoard())),
+    );
+    await tester.pumpAndSettle();
+    await _openFilter(tester);
+    await tester.tap(_control('project-filter-option-remote'));
+    await tester.tap(_control('project-filter-all'));
+    await tester.tap(_control('project-filter-all'));
+    await _closeFilter(tester);
+    expect(find.text('local 태스크'), findsNothing);
+    expect(find.text('remote 태스크'), findsNothing);
+    await _openFilter(tester);
+    final all = tester.widget<Semantics>(_control('project-filter-all'));
+    expect(all.properties.checked, false);
+    await tester.tap(_control('project-filter-all'));
+    await _closeFilter(tester);
+    expect(find.text('local 태스크'), findsOneWidget);
+    expect(find.text('remote 태스크'), findsOneWidget);
+  });
+
   testWidgets('프로젝트 이름·경로·호스트를 검색하고 다시 열 때 검색만 초기화한다', (tester) async {
     await tester.binding.setSurfaceSize(_smallPhone);
     addTearDown(() => tester.binding.setSurfaceSize(null));
