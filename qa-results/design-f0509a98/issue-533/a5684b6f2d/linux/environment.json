@@ -1,0 +1,10 @@
+{
+  "source": "a5684b6f2d88dae6cf653b6bfc6532766eb543f2",
+  "binarySha256": "b0f2aeaceb0cc041c2696338333110819f535f19309c6c4df1a394561d024cab",
+  "build": "cargo build --locked --release -p kanvibe-app --features session-graph-profile --example session_graph_profile",
+  "renderer": "GPUI, Linux, GNOME Shell headless virtual Wayland monitor 1440x900@60, LIBGL_ALWAYS_SOFTWARE=1",
+  "gnome": "GNOME Shell 50.1",
+  "host": "7.0.0-44-generic",
+  "monitor": "1440x900@60",
+  "startUtc": "2026-12-04T02:14:12.810445+00:00"
+}
