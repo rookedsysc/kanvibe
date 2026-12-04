@@ -173,6 +173,7 @@ pub struct SearchableTask {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CreateTaskInput {
     pub title: String,
+    pub status: Option<TaskStatus>,
     pub description: Option<String>,
     pub branch_name: Option<String>,
     pub base_branch: Option<String>,

@@ -36,7 +36,7 @@ enum _Category {
       sync: true,
       onBackToSettings: onBackToSettings,
     ),
-    _Category.connections => const DesktopConnectionsScreen(),
+    _Category.connections => const DesktopConnectionsScreen(embedded: true),
     _Category.accounts => const AiAccountsScreen(embedded: true),
     _Category.shortcuts => const _ShortcutProfiles(),
     _Category.layout => const PaneLayoutsScreen(),

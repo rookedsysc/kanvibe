@@ -229,6 +229,16 @@
     "loadingMore": "Loading..."
   },
   "task": {
+    "updated": "Updated",
+    "cardStatus": {
+      "todo": "Todo",
+      "progress": "In progress",
+      "pending": "Pending",
+      "review": "In review",
+      "done": "Done"
+    },
+    "name": "Task name",
+    "statusLabel": "Status",
     "descriptionLabel": "Description",
     "descriptionPlaceholder": "Task description (optional)",
     "project": "Project",
@@ -289,6 +299,29 @@
     "delete": "Delete"
   },
   "settings": {
+    "registryEditor": {
+      "editTitle": "Edit project",
+      "repositoryPath": "Repository path",
+      "removeTitle": "Remove project registration?",
+      "selected": "Selected repository",
+      "list": "Registered projects",
+      "openKanban": "Open board",
+      "desktop": "Desktop",
+      "folder": "Search repositories and folders",
+      "projectName": "Project name",
+      "manage": "Project management",
+      "unregister": "Unregister",
+      "name": "Project name",
+      "register": "Register project",
+      "edit": "Edit",
+      "pick": "Choose icon",
+      "clear": "Remove icon",
+      "picked": "Icon selected",
+      "save": "Save",
+      "cancel": "Cancel",
+      "badIcon": "Check the image file.",
+      "saveError": "Could not save. Try again."
+    },
     "registryCategory": "Projects and desktops",
     "returnLabel": "Back",
     "generalCategory": "General",
@@ -530,6 +563,7 @@
     "taskProperties": "Task properties",
     "recentActivity": "Recent activity",
     "paneRouteUnavailable": "The requested terminal window or pane is unavailable.",
+    "paneRouteRetry": "Could not open the requested terminal. Try again.",
     "findPullRequest": "Find pull request",
     "memo": "Memo",
     "memoTooLong": "Enter up to 16,000 characters without NUL.",
@@ -725,6 +759,11 @@
     "taskNotFound": "Task not found.",
     "goBack": "Go back",
     "aiSessions": {
+      "toolStatus": {
+        "running": "Running",
+        "failed": "Failed",
+        "completed": "Completed"
+      },
       "attachmentLoading": "Loading attachment…",
       "attachmentUnavailable": "Could not load the attachment.",
       "downloadAttachment": "Download",

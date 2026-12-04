@@ -2,21 +2,21 @@
 //! 사용자 요청은 오른쪽 말풍선, 답변은 폭 전체 본문으로 그린다. 판정·첨부·복사 버튼은 AI 대화 기록 화면과 같은 함수를 쓴다.
 
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, div, px,
+    AnyElement, ClipboardItem, Context, IntoElement, ParentElement, StatefulInteractiveElement,
+    Styled, div, px,
 };
 use kanvibe_ai::AiSessionProvider;
 use kanvibe_ai::types::AggregatedAiMessage;
 
-use super::super::chat_message::attachment::{AttachmentContext, ChatAttachment};
+use super::super::chat_message::attachment::AttachmentContext;
 use super::super::chat_message::{
-    MessageShape, copy_message_button, has_copy_action, message_attachments, message_shape,
-    message_text, message_time, meta_name,
+    MessageShape, copy_message_button, disclosure_frame, disclosure_header, has_copy_action,
+    message_attachments, message_shape, message_text, message_time, meta_name, render_user_bubble,
 };
 use super::super::message_content::render_message;
 use super::view::PaneChatView;
 use crate::components::TailwindText;
-use crate::theme::{ThemeTokens, radius, spacing, text_scale};
+use crate::theme::{ThemeTokens, spacing, text_scale};
 
 impl PaneChatView {
     /// 첨부 내용을 읽을 대화. TS처럼 대화 id가 있을 때만 만든다
@@ -51,11 +51,18 @@ impl PaneChatView {
                     div()
                         .children(message_content(message, key, theme))
                         .children(attachments)
+                        .children(meta)
                         .into_any_element()
                 });
                 self.render_disclosure(theme, key, summary, first_line, open_body, cx)
             }
-            MessageShape::UserBubble => user_bubble(theme, message, attachments, meta),
+            MessageShape::UserBubble => {
+                let body = div()
+                    .children(message_content(message, key, theme))
+                    .children(attachments)
+                    .into_any_element();
+                render_user_bubble(theme, body, None, meta)
+            }
             MessageShape::Body => div()
                 .min_w_0()
                 .w_full()
@@ -136,70 +143,17 @@ impl PaneChatView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let toggle_key = key.to_string();
-        let header = div()
-            .id(SharedString::from(format!("pane-chat-disclosure-{key}")))
-            .flex()
-            .min_w_0()
-            .items_center()
-            .gap(spacing(2.0))
-            .text_scale(text_scale::XS)
-            .text_color(theme.text.secondary)
-            .cursor_pointer()
-            .child(div().flex_none().css_weight(500).child(summary))
-            .child(div().min_w_0().truncate().child(first_line))
-            .on_click(cx.listener(move |view, _, _, cx| view.toggle_disclosure(&toggle_key, cx)));
-        div()
-            .rounded(radius::LG)
-            .border_1()
-            .border_color(theme.border.subtle)
-            .bg(theme.background.surface)
-            .px(spacing(4.0))
-            .py(spacing(2.0))
-            .child(header)
-            .children(open_body.map(|body| {
-                div()
-                    .mt(spacing(2.0))
-                    .min_w_0()
-                    .text_scale(text_scale::SM)
-                    .line_height(px(24.0))
-                    .text_color(theme.text.primary)
-                    .child(body)
-            }))
-            .into_any_element()
-    }
-}
-
-/// 오른쪽 말풍선. 사용자 요청은 해석하지 않고 쓴 그대로 보인다
-fn user_bubble(
-    theme: &ThemeTokens,
-    message: &AggregatedAiMessage,
-    attachments: Vec<ChatAttachment>,
-    meta: Option<AnyElement>,
-) -> AnyElement {
-    let text = message_text(message);
-    div()
-        .flex()
-        .min_w_0()
-        .justify_end()
-        .child(
-            div()
-                .min_w_0()
-                .max_w(gpui_kit::relative(0.8))
-                .rounded_tl(px(16.0))
-                .rounded_tr(px(16.0))
-                .rounded_bl(px(16.0))
-                .rounded_br(radius::MD)
-                .bg(theme.background.surface)
-                .px(spacing(4.0))
-                .py(spacing(2.0))
-                .text_scale(text_scale::SM)
-                .line_height(px(24.0))
-                .text_color(theme.text.primary)
-                .children((!text.is_empty()).then(|| text.to_string()))
-                .children(attachments)
-                .children(meta),
+        let header = disclosure_header(
+            theme,
+            &self.translator,
+            key,
+            summary,
+            first_line,
+            open_body.is_some(),
         )
-        .into_any_element()
+        .on_click(cx.listener(move |view, _, _, cx| view.toggle_disclosure(&toggle_key, cx)));
+        disclosure_frame(theme, header, open_body)
+    }
 }
 
 /// 원문이 있을 때만 그리는 본문. 그림만 보낸 메시지에 빈 본문을 두지 않는다

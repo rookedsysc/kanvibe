@@ -465,9 +465,16 @@ void main() {
     tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byType(DropdownButton<BoardTaskKind>));
-    await tester.tap(find.byType(DropdownButton<BoardTaskKind>));
+    final scaffold = tester.state<ScaffoldState>(find.byType(Scaffold).first);
+    scaffold.openDrawer();
+    await tester.pumpAndSettle();
+    final kindPicker = find.byType(DropdownButton<BoardTaskKind>);
+    await tester.ensureVisible(kindPicker);
+    await tester.tap(kindPicker);
     await tester.pumpAndSettle();
     await tester.tap(find.text('프로젝트 본체').last);
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(380, 300));
     await tester.pumpAndSettle();
     tester.state<ScaffoldState>(find.byType(Scaffold).first).closeDrawer();
     await tester.pumpAndSettle();

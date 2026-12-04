@@ -229,6 +229,16 @@
     "loadingMore": "불러오는 중..."
   },
   "task": {
+    "updated": "수정",
+    "cardStatus": {
+      "todo": "할 일",
+      "progress": "진행 중",
+      "pending": "대기 중",
+      "review": "검토 중",
+      "done": "완료"
+    },
+    "name": "작업 이름",
+    "statusLabel": "상태",
     "descriptionLabel": "설명",
     "descriptionPlaceholder": "작업 설명 (선택)",
     "project": "프로젝트",
@@ -289,6 +299,29 @@
     "delete": "삭제"
   },
   "settings": {
+    "registryEditor": {
+      "editTitle": "프로젝트 편집",
+      "repositoryPath": "저장소 경로",
+      "removeTitle": "프로젝트 등록을 삭제할까요?",
+      "selected": "선택한 저장소",
+      "list": "등록된 프로젝트",
+      "openKanban": "칸반 열기",
+      "desktop": "데스크톱",
+      "folder": "저장소·폴더 검색",
+      "projectName": "프로젝트 이름",
+      "manage": "프로젝트 관리",
+      "unregister": "등록 삭제",
+      "name": "프로젝트 이름",
+      "register": "프로젝트 등록",
+      "edit": "편집",
+      "pick": "아이콘 선택",
+      "clear": "아이콘 제거",
+      "picked": "아이콘 선택됨",
+      "save": "저장",
+      "cancel": "취소",
+      "badIcon": "이미지 파일을 확인해 주세요.",
+      "saveError": "저장하지 못했습니다. 다시 시도해 주세요."
+    },
     "registryCategory": "프로젝트 및 데스크톱",
     "returnLabel": "돌아가기",
     "generalCategory": "일반",
@@ -530,6 +563,7 @@
     "taskProperties": "작업 속성",
     "recentActivity": "최근 활동",
     "paneRouteUnavailable": "요청한 터미널 창 또는 pane을 찾지 못했습니다.",
+    "paneRouteRetry": "요청한 터미널을 열지 못했습니다. 다시 시도해 주세요.",
     "findPullRequest": "PR 찾기",
     "memo": "메모",
     "memoTooLong": "NUL 문자 없이 16,000자 이내로 입력하세요.",
@@ -725,6 +759,11 @@
     "taskNotFound": "작업을 찾을 수 없습니다.",
     "goBack": "뒤로가기",
     "aiSessions": {
+      "toolStatus": {
+        "running": "실행 중",
+        "failed": "실패",
+        "completed": "완료"
+      },
       "attachmentLoading": "첨부 파일을 불러오는 중…",
       "attachmentUnavailable": "첨부 파일을 불러오지 못했습니다.",
       "downloadAttachment": "다운로드",
