@@ -20,6 +20,8 @@ pub(crate) struct CodexEventMessage {
     pub text: String,
     pub attachments: Vec<AiMessageAttachment>,
     pub tool_name: Option<String>,
+    pub tool_status: Option<crate::types::ToolStatus>,
+    pub call_id: Option<String>,
     pub files: Vec<AiMessageFile>,
 }
 
@@ -30,6 +32,8 @@ impl CodexEventMessage {
             text,
             attachments: Vec::new(),
             tool_name: None,
+            tool_status: None,
+            call_id: None,
             files: Vec::new(),
         }
     }
@@ -79,7 +83,7 @@ fn extract_response_item(
     source_ref: &str,
     tool_names: &mut HashMap<String, String>,
 ) -> Vec<CodexEventMessage> {
-    let call_id = string_field(payload, "call_id");
+    let call_id = string_field(payload, "call_id").filter(|id| !id.trim().is_empty());
     let payload_type = payload
         .get("type")
         .map_or_else(|| "undefined".to_string(), js_string);
@@ -92,12 +96,43 @@ fn extract_response_item(
     extract_codex_payload_messages(payload, source_ref)
         .into_iter()
         .map(|mut message| {
-            if message.role == AiMessageRole::Tool && message.tool_name.is_none() {
-                message.tool_name = recorded_tool_name.cloned();
+            if message.role == AiMessageRole::Tool {
+                message.tool_name = message.tool_name.or_else(|| recorded_tool_name.cloned());
+                if TOOL_CALL_TYPES.contains(&payload_type.as_str()) {
+                    message.tool_status = Some(crate::types::ToolStatus::Running);
+                }
+                if message.tool_status.is_some() {
+                    message.call_id = call_id.map(str::to_owned);
+                }
             }
             message
         })
         .collect()
+}
+
+fn output_failed(payload: &Value, output: &Value) -> bool {
+    if payload["is_error"] == true || payload["status"] == "failed" {
+        return true;
+    }
+    // Some Codex CLI versions serialize the command result inside a JSON string.
+    let decoded;
+    let output = if let Some(raw) = output.as_str() {
+        if !raw.trim_start().starts_with('{') {
+            return false;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(raw) else {
+            return false;
+        };
+        decoded = value;
+        &decoded
+    } else {
+        output
+    };
+    output
+        .get("exit_code")
+        .or_else(|| output.pointer("/metadata/exit_code"))
+        .and_then(Value::as_i64)
+        .is_some_and(|code| code != 0)
 }
 
 fn extract_agent_message(payload: &Value) -> Vec<CodexEventMessage> {
@@ -150,10 +185,30 @@ fn extract_codex_payload_messages(payload: &Value, source_ref: &str) -> Vec<Code
         Some("function_call_output" | "custom_tool_call_output" | "tool_result") => {
             let source =
                 first_present(payload, &["output", "result", "content"]).unwrap_or(payload);
-            non_empty_message(AiMessageRole::Tool, extract_plain_text(source))
+            let text = extract_plain_text(source);
+            // A command may report only an exit code.
+            let text = if text.is_empty() {
+                recorded_result_label(payload)
+            } else {
+                text
+            };
+            let mut message = CodexEventMessage::new(AiMessageRole::Tool, text);
+            message.tool_status = Some(if output_failed(payload, source) {
+                crate::types::ToolStatus::Failed
+            } else {
+                crate::types::ToolStatus::Completed
+            });
+            vec![message]
         }
         _ => non_empty_message(AiMessageRole::Unknown, extract_plain_text(payload)),
     }
+}
+
+fn recorded_result_label(payload: &Value) -> String {
+    string_field(payload, "name")
+        .or_else(|| string_field(payload, "call_id"))
+        .unwrap_or("tool")
+        .to_owned()
 }
 
 fn non_empty_message(role: AiMessageRole, text: String) -> Vec<CodexEventMessage> {

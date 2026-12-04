@@ -736,6 +736,11 @@
     "taskNotFound": "Task not found.",
     "goBack": "Go back",
     "aiSessions": {
+      "toolStatus": {
+        "running": "Running",
+        "failed": "Failed",
+        "completed": "Completed"
+      },
       "attachmentLoading": "Loading attachment…",
       "attachmentUnavailable": "Could not load the attachment.",
       "downloadAttachment": "Download",

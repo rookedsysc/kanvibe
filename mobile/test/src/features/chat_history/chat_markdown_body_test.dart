@@ -71,6 +71,39 @@ int codeColorCount(WidgetTester tester, String code) {
 }
 
 void main() {
+  testWidgets('속성 없는 HTML 강조만 서식으로 그린다', (tester) async {
+    await pumpAssistantMessage(
+      tester,
+      '앞 <strong>강조</strong> 뒤 <i title="note">원문</i>',
+    );
+    final spans = tester
+        .widgetList<SelectableText>(find.byType(SelectableText))
+        .map((widget) => widget.textSpan)
+        .nonNulls;
+    Iterable<InlineSpan> flatten(InlineSpan span) sync* {
+      yield span;
+      if (span is TextSpan) {
+        for (final child in span.children ?? const <InlineSpan>[]) {
+          yield* flatten(child);
+        }
+      }
+    }
+
+    expect(
+      spans
+          .expand(flatten)
+          .any(
+            (s) =>
+                s.toPlainText() == '강조' &&
+                s.style?.fontWeight == FontWeight.bold,
+          ),
+      isTrue,
+    );
+    expect(
+      spans.map((s) => s.toPlainText()).join(),
+      contains('<i title="note">원문</i>'),
+    );
+  });
   testWidgets('코드 블록은 언어 이름을 보여 주고 복사하면 코드만 클립보드에 담는다', (tester) async {
     String? copiedText;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

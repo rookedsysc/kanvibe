@@ -426,7 +426,12 @@ class PaneChatController extends AsyncNotifier<PaneChatState> {
       if (pushedTranscript != null &&
           pushedTranscript.epoch != null &&
           pushedTranscript.epoch == snapshot.transcript.epoch &&
-          pushedTranscript.seq > snapshot.transcript.seq) {
+          (pushedTranscript.seq > snapshot.transcript.seq ||
+              (pushedTranscript.seq == snapshot.transcript.seq &&
+                  !identical(
+                    pushedTranscript.messages,
+                    previous.snapshot.transcript.messages,
+                  )))) {
         snapshot = snapshot.withTranscript(pushedTranscript);
       }
       final pushedState = _stateReceivedDuringRead;

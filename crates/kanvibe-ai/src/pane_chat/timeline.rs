@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::types::AggregatedAiMessage;
+use crate::types::{AggregatedAiMessage, AiMessageRole, ToolStatus};
 
 /// 순번이 붙은 대화 한 줄. 같은 epoch 안에서 seq는 1씩 늘고 다시 쓰이지 않는다
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,6 +20,9 @@ pub struct PaneChatTimeline {
     pub session_id: Option<String>,
     /// 오래된 것부터. 조회 창에 들어 있는 줄만 가진다
     pub rows: Vec<PaneChatTimelineRow>,
+    /// The same cursor can describe snapshots before and after an in-place update.
+    #[serde(skip)]
+    updated_without_append: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,7 +43,27 @@ pub struct PaneChatCursor {
 
 /// CLI가 마지막 답변을 이어 쓴 결과인지. 같은 사람이 쓴 글이 앞부분을 그대로 둔 채 길어진 경우만 인정한다
 fn is_grown_message(previous: &AggregatedAiMessage, current: &AggregatedAiMessage) -> bool {
-    previous.role == current.role && current.full_text.starts_with(&previous.full_text)
+    previous.role != AiMessageRole::Tool
+        && previous.role == current.role
+        && current.full_text.starts_with(&previous.full_text)
+}
+
+fn is_completed_tool(previous: &AggregatedAiMessage, current: &AggregatedAiMessage) -> bool {
+    previous.role == AiMessageRole::Tool
+        && current.role == AiMessageRole::Tool
+        && previous.tool_call.is_some()
+        && previous.tool_call == current.tool_call
+        && previous.timestamp == current.timestamp
+        && previous.tool_status == Some(ToolStatus::Running)
+        && matches!(
+            current.tool_status,
+            Some(ToolStatus::Completed | ToolStatus::Failed)
+        )
+        && (current.full_text == previous.full_text
+            || current
+                .full_text
+                .strip_prefix(&previous.full_text)
+                .is_some_and(|result| result.starts_with("\n\n")))
 }
 
 /// 이전 줄들이 새 조회 창의 어디에서부터 이어지는지 찾는다.
@@ -59,6 +82,7 @@ fn find_continuation_start(
         let last_kept_index = kept_rows.len() - 1;
         kept_rows.iter().enumerate().all(|(index, row)| {
             row.message == messages[index]
+                || is_completed_tool(&row.message, &messages[index])
                 || (index == last_kept_index && is_grown_message(&row.message, &messages[index]))
         })
     })
@@ -85,6 +109,7 @@ fn start_timeline(
         timeline: PaneChatTimeline {
             epoch: uuid::Uuid::new_v4().to_string(),
             session_id: session_id.map(str::to_string),
+            updated_without_append: false,
             rows: rows.clone(),
         },
         changed_rows: rows,
@@ -129,16 +154,16 @@ fn continue_timeline(
     let last_kept_index = kept_rows.len() - 1;
     let last_kept_row = &kept_rows[last_kept_index];
     let mut changed_rows = Vec::new();
-    let mut rows = kept_rows[..last_kept_index].to_vec();
-    if last_kept_row.message == messages[last_kept_index] {
-        rows.push(last_kept_row.clone());
-    } else {
-        let grown_row = PaneChatTimelineRow {
-            seq: last_kept_row.seq,
-            message: messages[last_kept_index].clone(),
+    let mut rows = Vec::with_capacity(messages.len());
+    for (previous_row, message) in kept_rows.iter().zip(messages) {
+        let row = PaneChatTimelineRow {
+            seq: previous_row.seq,
+            message: message.clone(),
         };
-        rows.push(grown_row.clone());
-        changed_rows.push(grown_row);
+        if previous_row.message != *message {
+            changed_rows.push(row.clone());
+        }
+        rows.push(row);
     }
     for (index, message) in messages.iter().enumerate().skip(kept_rows.len()) {
         let appended_row = PaneChatTimelineRow {
@@ -151,6 +176,8 @@ fn continue_timeline(
     PaneChatTimelineAdvance {
         timeline: PaneChatTimeline {
             rows,
+            updated_without_append: messages.len() == kept_rows.len()
+                && (previous.updated_without_append || !changed_rows.is_empty()),
             ..previous.clone()
         },
         changed_rows,
@@ -165,7 +192,9 @@ pub fn is_pane_chat_cursor_current(
 ) -> bool {
     match (timeline, cursor) {
         (Some(timeline), Some(cursor)) => {
-            timeline.epoch == cursor.epoch && read_pane_chat_timeline_seq(timeline) == cursor.seq
+            !timeline.updated_without_append
+                && timeline.epoch == cursor.epoch
+                && read_pane_chat_timeline_seq(timeline) == cursor.seq
         }
         _ => false,
     }

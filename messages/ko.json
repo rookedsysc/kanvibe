@@ -736,6 +736,11 @@
     "taskNotFound": "작업을 찾을 수 없습니다.",
     "goBack": "뒤로가기",
     "aiSessions": {
+      "toolStatus": {
+        "running": "실행 중",
+        "failed": "실패",
+        "completed": "완료"
+      },
       "attachmentLoading": "첨부 파일을 불러오는 중…",
       "attachmentUnavailable": "첨부 파일을 불러오지 못했습니다.",
       "downloadAttachment": "다운로드",

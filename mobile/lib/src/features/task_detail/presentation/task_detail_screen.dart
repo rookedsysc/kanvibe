@@ -936,6 +936,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                         onEdit: _editTask,
                       ),
                       TaskDockTab.history => ChatHistoryScreen(
+                        embedded: true,
                         taskId: _task.id,
                       ),
                       TaskDockTab.pullRequest => TaskPullRequestPanel(
