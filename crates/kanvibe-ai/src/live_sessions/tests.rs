@@ -88,6 +88,8 @@ fn user_event() -> Value {
 
 fn claude_pane(worktree: &str) -> RunningAgentPane {
     RunningAgentPane {
+        pane_id: None,
+        ssh_host: None,
         provider: AiSessionProvider::Claude,
         worktree_path: worktree.to_string(),
         session_name: "kanvibe-task".to_string(),

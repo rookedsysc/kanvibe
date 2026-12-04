@@ -1,0 +1,8 @@
+appId: com.kanvibe.kanvibe_mobile
+---
+- startRecording: session-filter
+- assertVisible: ".*실행 중 3.*"
+- tapOn: ".*대기 중 1.*"
+- assertVisible: ".*Claude.*"
+- takeScreenshot: session-filter
+- stopRecording

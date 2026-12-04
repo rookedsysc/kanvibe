@@ -58,6 +58,8 @@ fn running_agent_pane(
         .find(|tab| tab.id == window_id)
         .map_or_else(|| window_id.clone(), |tab| tab.name.clone());
     Some(RunningAgentPane {
+        pane_id: non_empty(agent.pane_id),
+        ssh_host: None,
         provider,
         worktree_path,
         session_name,

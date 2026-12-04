@@ -1,3 +1,4 @@
+import '../../chat_history/domain/chat_history.dart';
 import '../../../common/network/desktop_client.dart';
 import '../../../common/network/desktop_connection.dart';
 import '../domain/live_ai_session.dart';
@@ -77,6 +78,13 @@ AgentCallNode _node(Object? raw) {
   final value = raw as Map;
   return AgentCallNode(
     id: value['id'] as String,
+    preview: [
+      for (final row
+          in (value['preview'] as List? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .take(3))
+        ChatMessage.fromJson(row),
+    ],
     agentType: value['agentType'] as String?,
     skill: value['skill'] as String?,
     task: value['task'] as String?,

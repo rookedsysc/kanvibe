@@ -7,7 +7,7 @@ import '../../board/presentation/task_quick_search_screen.dart';
 
 import 'dart:async';
 
-import '../../ai_sessions/presentation/live_ai_sessions_screen.dart';
+import '../../ai_sessions/presentation/session_graph.dart';
 import '../../ai_accounts/presentation/ai_usage_screen.dart';
 import '../../diff/presentation/diff_screen.dart';
 import 'widgets/pane_terminal_view.dart';
@@ -947,26 +947,18 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                         taskId: _task.id,
                         inTaskDock: true,
                       ),
-                      TaskDockTab.sessions => LiveAiSessionsScreen(
-                        taskId: _task.id,
-                        project: _task.projectName ?? _task.projectId ?? '',
-                        onSelectWindow: (windowId) {
-                          final taskSurfaces = surfaces.value?.surfaces;
-                          final window = taskSurfaces?.tabs
-                              .where(
-                                (tab) =>
-                                    tab.id == windowId && tab.panes.isNotEmpty,
-                              )
+                      TaskDockTab.sessions => AgentSessionGraph(
+                        tasks: [_task],
+                        onOpenPane: (_, window, paneId) {
+                          final pane = surfaces.value?.surfaces.allPanes
+                              .where((p) => p.tabId == window && p.id == paneId)
                               .firstOrNull;
-                          if (taskSurfaces == null || window == null) {
+                          if (pane == null) {
                             _showNotice(context.tr('해당 터미널 탭을 찾지 못했습니다.'));
                             return;
                           }
                           setState(() {
-                            _selectedPaneId = _paneForWindow(
-                              taskSurfaces.sessionType,
-                              window,
-                            ).id;
+                            _selectedPaneId = pane.id;
                             _didSelectInitialWindow = true;
                             _initialPaneUnavailable = false;
                             _tab = TaskDockTab.terminal;

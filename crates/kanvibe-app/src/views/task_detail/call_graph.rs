@@ -465,6 +465,7 @@ mod tests {
         ended_at: Option<&str>,
     ) -> AgentCallNode {
         AgentCallNode {
+            preview: vec![],
             id: id.into(),
             agent_type: agent_type.map(str::to_string),
             skill: None,

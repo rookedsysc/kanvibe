@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kanvibe_mobile/src/features/ai_sessions/presentation/session_graph.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:kanvibe_mobile/src/features/ai_sessions/presentation/live_ai_sessions_screen.dart';
@@ -51,44 +53,69 @@ void main() {
         ],
       },
     );
+    tester.view.physicalSize = const Size(1500, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final requests = <String>[];
+    const panes = {'%1': 'claude', '%2': 'codex'};
     final client = AiStreamClient((request) async {
-      requests.add(request.url.path);
-      if (request.url.path.endsWith('/running-panes')) {
+      final url = request.url;
+      requests.add(url.path);
+      if (url.path.endsWith('/session-graph')) {
         return aiResponse({
-          'panes': [
-            {
-              'provider': 'claude',
-              'worktreePath': '/active',
-              'sessionName': 'A',
-              'windowId': '@3',
-            },
-            {
-              'provider': 'claude',
-              'worktreePath': '/active',
-              'sessionName': 'C',
-              'windowId': '@3',
-            },
-            {
-              'provider': 'gemini',
-              'worktreePath': '/active',
-              'sessionName': 'B',
-              'windowId': '@3',
-            },
-          ],
+          'graph': {
+            'projects': [
+              {'id': 'project', 'name': 'Project'},
+            ],
+            'tasks': [
+              {
+                'id': 'task-1',
+                'title': 'Active task',
+                'status': 'progress',
+                'projectId': 'project',
+              },
+            ],
+            'bindings': [
+              for (final entry in panes.entries)
+                {
+                  'taskId': 'task-1',
+                  'pane': {
+                    'paneId': entry.key,
+                    'windowId': '@3',
+                    'provider': entry.value,
+                  },
+                },
+            ],
+          },
         });
       }
-      final data = live();
-      final sessions = (data['liveSessions'] as Map)['sessions'] as List;
-      (sessions.first as Map)['lastActiveAt'] = '2026-11-13T01:00:00Z';
-      sessions.add({
-        'provider': 'codex',
-        'state': 'idle',
-        'sessionId': 'idle1',
-        'currentTask': 'Recent idle',
-        'lastActiveAt': '2026-11-13T02:00:00Z',
-      });
-      return aiResponse(data);
+      if (url.path.endsWith('/pane-chat')) {
+        final id = url.queryParameters['paneId']!;
+        return aiResponse({
+          'snapshot': {
+            'taskId': 'task-1',
+            'paneId': id,
+            'targetToken': 'launch-$id',
+            'provider': panes[id],
+            'agentActivity': id == '%1' ? 'working' : 'idle',
+            'screen': '',
+            'transcript': {
+              'status': 'available',
+              'messages': [
+                {
+                  'role': 'assistant',
+                  'text': 'session $id',
+                  'timestamp': id == '%1'
+                      ? '2026-11-13T01:00:00Z'
+                      : '2026-11-13T02:00:00Z',
+                },
+              ],
+            },
+          },
+        });
+      }
+      return aiResponse({});
     });
     final container = await mountAi(
       tester,
@@ -96,11 +123,10 @@ void main() {
       client,
     );
     await tester.pumpAndSettle();
-    List<String> order() => tester
-        .widgetList<ListTile>(find.byType(ListTile))
-        .map((row) => (row.subtitle! as Text).data!.split(' · ').first)
-        .toList();
-    expect(order(), ['codex', 'claude', 'claude', 'gemini']);
+    double top(String id) => tester
+        .getTopLeft(find.byKey(ValueKey(('pane', 'task-1', id, panes[id]!))))
+        .dy;
+    expect(top('%2'), lessThan(top('%1')));
     Future<void> tap(Finder finder) async {
       await tester.tap(finder);
       await tester.pumpAndSettle();
@@ -110,13 +136,23 @@ void main() {
     await tap(find.byTooltip('정렬 기준 추가'));
     await tap(find.text('세션 상태'));
     await tap(find.text('적용'));
-    expect(order(), ['claude', 'claude', 'gemini', 'codex']);
+    expect(top('%1'), lessThan(top('%2')));
     expect(requests.any((r) => r.contains('hidden')), isFalse);
-    await tap(find.byType(ListTile).first);
-    expect(
-      tester.getTopLeft(find.text('Fix mobile')).dy,
-      lessThan(tester.getTopLeft(find.text('Recent idle')).dy),
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: AgentSessionGraph(
+              tasks: [snapshot.allTasks.first],
+              onOpenPane: (_, _, _) {},
+            ),
+          ),
+        ),
+      ),
     );
+    await tester.pumpAndSettle();
+    expect(top('%1'), lessThan(top('%2')));
     final stored = await const FlutterSecureStorage().read(
       key: 'kanvibe_session_sort_v1',
     );

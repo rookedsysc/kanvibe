@@ -11,6 +11,7 @@ pub mod ports;
 mod records;
 mod registration;
 mod root_task;
+pub mod session_graph;
 mod worktree_jobs;
 mod worktree_sync;
 

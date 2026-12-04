@@ -463,7 +463,9 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
               ),
             ),
           if (destination == BoardDestination.kanban ||
-              MediaQuery.sizeOf(context).width > 760)
+              (destination == BoardDestination.list &&
+                  MediaQuery.sizeOf(context).width >=
+                      AppSizes.tabletBreakpoint))
             IconButton(
               padding: const EdgeInsets.all(4),
               tooltip: context.tr('새 태스크'),

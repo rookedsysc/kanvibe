@@ -478,8 +478,8 @@ impl TaskAiSessionReader for LocalTaskAiSessionReader {
         read_live_ai_sessions(&self.reader_context(scope), &panes, (self.clock)())
     }
 
-    fn running_agent_panes(&self) -> Vec<RunningAgentPane> {
-        self.running_panes.list_running_agent_panes(None)
+    fn running_agent_panes(&self, ssh_host: Option<&str>) -> Vec<RunningAgentPane> {
+        self.running_panes.list_running_agent_panes(ssh_host)
     }
 
     fn agent_call_graph(

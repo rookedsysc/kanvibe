@@ -101,7 +101,7 @@ impl ProjectService {
 
     /// 보드 배지가 쓰는 실행중 에이전트 pane. 카드마다 세션 파일을 뒤지지 않고 pane 조회 한 번으로 끝낸다
     pub fn get_running_agent_panes(&self) -> Vec<RunningAgentPane> {
-        self.ai_sessions.running_agent_panes()
+        self.ai_sessions.running_agent_panes(None)
     }
 
     /// 세션 하나의 호출 그래프. 기록 전문을 훑으므로 상세보기를 열 때만 부른다

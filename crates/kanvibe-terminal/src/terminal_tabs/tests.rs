@@ -33,7 +33,7 @@ fn layout_with_focus_on_second_tab() -> String {
 #[test]
 fn tmux_pane_list_reads_session_window_command_and_path() {
     let output = [
-        "kanvibe-task\t@155\t0\tclaude\t/repo/task\tclaude",
+        "%7\tkanvibe-task\t@155\t0\tclaude\t/repo/task\tclaude",
         "kanvibe-dev\t@1\t2\tzsh\t/repo\tzsh",
     ]
     .join("\n");
@@ -42,6 +42,7 @@ fn tmux_pane_list_reads_session_window_command_and_path() {
         parse_tmux_pane_list(&output),
         vec![
             TmuxPaneSnapshot {
+                pane_id: Some("%7".into()),
                 session_name: "kanvibe-task".into(),
                 window_id: "@155".into(),
                 window_index: 0,
@@ -50,6 +51,7 @@ fn tmux_pane_list_reads_session_window_command_and_path() {
                 current_path: "/repo/task".into(),
             },
             TmuxPaneSnapshot {
+                pane_id: None,
                 session_name: "kanvibe-dev".into(),
                 window_id: "@1".into(),
                 window_index: 2,

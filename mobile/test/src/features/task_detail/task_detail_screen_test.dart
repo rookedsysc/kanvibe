@@ -317,20 +317,30 @@ void main() {
   });
 
   testWidgets('잘못된 pane 링크에서 에이전트 세션의 창을 한 번에 연다', (tester) async {
-    final client = FakeDesktopClient(surfaces: _surfaces)
+    final client = _AgentPaneClient(surfaces: _surfaces, targetToken: 'launch')
       ..onJsonRequest = (method, segments, query, body) async {
-        if (method == 'GET' &&
-            segments.join('/') == 'tasks/task-1/live-ai-sessions') {
+        if (method == 'GET' && segments.join('/') == 'ai/session-graph') {
           return {
-            'success': true,
-            'liveSessions': {
-              'taskId': 'task-1',
-              'sessions': [
+            'graph': {
+              'projects': [
+                {'id': 'project', 'name': 'Project'},
+              ],
+              'tasks': [
                 {
-                  'provider': 'claude',
-                  'sessionId': 's1',
-                  'state': 'running',
-                  'terminalWindow': {'windowId': '@11', 'windowName': 'second'},
+                  'id': 'task-1',
+                  'title': 'Task',
+                  'status': 'progress',
+                  'projectId': 'project',
+                },
+              ],
+              'bindings': [
+                {
+                  'taskId': 'task-1',
+                  'pane': {
+                    'paneId': '%21',
+                    'windowId': '@11',
+                    'provider': 'claude',
+                  },
                 },
               ],
             },
@@ -355,7 +365,7 @@ void main() {
     await tester.ensureVisible(sessionsTab);
     await tester.tap(sessionsTab);
     await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsIdentifier('ai-session-terminal'));
+    await tester.tap(find.byTooltip('터미널 열기'));
     await tester.pumpAndSettle();
 
     expect(find.text('해당 터미널 탭을 찾지 못했습니다.'), findsNothing);
@@ -2672,7 +2682,8 @@ class _HeldMutationClient extends FakeDesktopClient {
 
 /// 모든 pane에서 에이전트 CLI가 돌고 있다고 답한다. 그래야 터미널 위에 채팅 전환 버튼이 보인다
 class _AgentPaneClient extends FakeDesktopClient {
-  _AgentPaneClient({required super.surfaces});
+  _AgentPaneClient({required super.surfaces, this.targetToken});
+  final String? targetToken;
 
   @override
   Future<PaneChatSnapshot> fetchPaneChat(
@@ -2683,7 +2694,7 @@ class _AgentPaneClient extends FakeDesktopClient {
     taskId: target.taskId,
     paneId: target.paneId,
     provider: 'claude',
-    targetToken: null,
+    targetToken: targetToken,
     canSend: false,
     inputState: PaneChatInputState.unknown,
     screen: '',

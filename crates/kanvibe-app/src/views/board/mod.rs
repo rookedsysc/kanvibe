@@ -162,8 +162,6 @@ pub struct BoardView {
     route_content: Option<gpui_kit::AnyView>,
     services: Option<Arc<BoardServices>>,
     view_mode: BoardViewMode,
-    session_sort: Entity<crate::components::session_sort_picker::SessionSortPicker>,
-    global_sessions: Option<session_destination::GlobalSessionPoll>,
     sidebar_folded: bool,
     header_usage: Option<kanvibe_ai::usage::types::AiUsageSnapshot>,
     _header_usage_load: Option<Task<()>>,
@@ -238,6 +236,10 @@ pub struct BoardView {
     /// 카드 변경 집계 숫자(파일 수·추가·삭제). 값이 바뀌면 굴려 보인다
     diff_counters: HashMap<String, [Entity<count_up::CountUpNumber>; 3]>,
     live_sessions: live_sessions::LiveSessionState,
+    session_graph: Option<(
+        Entity<crate::components::session_graph::SessionGraph>,
+        Subscription,
+    )>,
     _subscriptions: Vec<Subscription>,
     _app_event_subscriptions: Vec<Subscription>,
     /// 작업 종류·프로젝트 필터를 기억할 창(첫 렌더에서 정한다)
@@ -277,16 +279,11 @@ impl BoardView {
             let navigator = screen.navigator.clone();
             cx.new(|cx| NotificationCenterButton::new(locale, navigator, cx))
         };
-        let session_sort = cx.new(|cx| {
-            crate::components::session_sort_picker::SessionSortPicker::new(screen.route.locale, cx)
-        });
         let mut view = Self {
             screen,
             route_content: None,
             services,
             view_mode,
-            session_sort,
-            global_sessions: None,
             sidebar_folded: false,
             header_usage: None,
             _header_usage_load: None,
@@ -350,12 +347,11 @@ impl BoardView {
             column_reflows: HashMap::new(),
             diff_counters: HashMap::new(),
             live_sessions: Default::default(),
+            session_graph: None,
             _subscriptions: Vec::new(),
             _app_event_subscriptions: Vec::new(),
             task_kind_window: None,
         };
-        cx.observe(&view.session_sort, |_, _, cx| cx.notify())
-            .detach();
         MotionPreference::ensure_loaded(cx);
         view.subscribe_to_app_events(cx);
         view.load_unknown_view_mode(cx);
@@ -900,7 +896,7 @@ impl Render for BoardView {
         self.restore_task_kind_session(window, cx);
         self.ensure_board_polls(window, cx);
         if self.view_mode != BoardViewMode::AgentSessions {
-            self.global_sessions = None;
+            self.close_session_graph();
         }
         let theme = *cx.global::<ThemeTokens>();
         let viewport = window.viewport_size();

@@ -3,7 +3,7 @@
 //! 가로 탭 아래에 선택한 작업 화면을 표시한다.
 //! dock·탭·사용량 단축키는 앱 키 가로채기가 터미널보다 먼저 이 화면의 동작으로 보낸다(`shortcuts.rs`).
 
-mod ai_provider_icon;
+pub(crate) mod ai_provider_icon;
 mod auto_connect;
 mod call_graph;
 mod chat_history;

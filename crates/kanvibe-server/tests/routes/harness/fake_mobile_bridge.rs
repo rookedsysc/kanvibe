@@ -177,6 +177,10 @@ impl MobileBridge for FakeBridge {
         self.call("render_mobile_diagram", body.clone()).map(object)
     }
 
+    fn get_session_graph(&self) -> BridgeResult<Value> {
+        self.call("get_session_graph", Value::Null)
+    }
+
     fn get_mobile_running_agent_panes(&self) -> BridgeResult<Value> {
         self.call("get_mobile_running_agent_panes", Value::Null)
     }

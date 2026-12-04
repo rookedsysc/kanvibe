@@ -44,6 +44,8 @@ pub fn running_agent_pane_from_tmux(
     window_name: &str,
 ) -> Option<RunningAgentPane> {
     Some(RunningAgentPane {
+        pane_id: None,
+        ssh_host: None,
         provider: provider_for_pane_command(command)?,
         worktree_path: current_path.to_string(),
         session_name: session_name.to_string(),
@@ -97,6 +99,8 @@ mod tests {
 
     fn pane(worktree_path: &str) -> RunningAgentPane {
         RunningAgentPane {
+            pane_id: None,
+            ssh_host: None,
             provider: AiSessionProvider::Claude,
             worktree_path: worktree_path.to_string(),
             session_name: "kanvibe-task".to_string(),

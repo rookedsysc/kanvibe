@@ -7,6 +7,7 @@ import '../../../common/network/desktop_connection.dart';
 import '../../../common/providers.dart';
 import '../data/ai_sessions_repository.dart';
 import '../domain/live_ai_session.dart';
+import '../domain/session_graph.dart';
 import '../domain/agent_call_graph.dart';
 
 final aiSessionsRepositoryProvider = Provider<AiSessionsRepository>(
@@ -79,3 +80,16 @@ Future<T> _query<T>(
     rethrow;
   }
 }
+
+final sessionGraphProvider = FutureProvider.autoDispose<SessionGraphSnapshot>(
+  (ref) => _query(ref, (repository, connection) async {
+    final response = await repository.client.requestJson(connection, 'GET', [
+      'ai',
+      'session-graph',
+    ]);
+    return SessionGraphSnapshot.fromJson(
+      response['graph'] as Map<String, dynamic>,
+    );
+  }),
+  retry: (_, _) => null,
+);

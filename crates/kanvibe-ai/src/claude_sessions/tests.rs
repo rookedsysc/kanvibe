@@ -919,6 +919,15 @@ mod live_and_graph {
             read_claude_agent_call_graph(&context, "s1", WINDOWS, 1_800_000_200_000.0).unwrap();
         assert_eq!(roots.len(), 2);
         assert_eq!(
+            roots[0].preview.last().map(|row| row.text.as_str()),
+            Some("find")
+        );
+        assert_eq!(
+            roots[1].preview.last().map(|row| row.text.as_str()),
+            Some("still running")
+        );
+
+        assert_eq!(
             (
                 roots[0].id.as_str(),
                 roots[0].agent_type.as_deref(),

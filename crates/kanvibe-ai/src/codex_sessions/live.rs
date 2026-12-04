@@ -3,22 +3,23 @@
 //! Codex는 서브에이전트도 자기 rollout 파일을 따로 만들고 첫 줄 `session_meta`에 부모 스레드를 남긴다.
 //! 그래서 최근에 수정된 rollout의 첫 줄만 읽으면 부모·자식 관계를 전부 복원할 수 있다.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
+use super::messages::{event_timestamp, extract_codex_event_messages, should_skip_codex_message};
 use super::{CodexThreadMeta, codex_sessions_directory, read_codex_session_meta};
 use crate::error::AiResult;
 use crate::host::ModifiedFile;
 use crate::javascript::iso_string_from_ms;
 use crate::jsonl::read_json_lines_tail;
-use crate::message_text::{extract_plain_text, truncate_text_to};
+use crate::message_text::{extract_plain_text, to_iso_string, truncate_text_to};
 use crate::session_listing::{
     determine_match_scope, map_with_concurrency, parse_concurrency, pick_live_session_files,
 };
 use crate::types::{
-    AgentCallNode, AiSessionReaderContext, LiveAiSessionWindows, LiveAiSubtask,
-    LiveProviderSnapshot,
+    AgentCallNode, AggregatedAiMessage, AiSessionReaderContext, LiveAiSessionWindows,
+    LiveAiSubtask, LiveProviderSnapshot,
 };
 
 const CODEX_TAIL_EVENT_COUNT: usize = 60;
@@ -163,12 +164,13 @@ pub fn read_codex_agent_call_graph(
         running_since: now_ms - windows.running_window_ms as f64,
         visited_thread_ids: HashSet::new(),
     };
-    Ok(to_codex_agent_call_nodes(session_id, &mut index))
+    Ok(to_codex_agent_call_nodes(session_id, &mut index, context))
 }
 
 fn to_codex_agent_call_nodes(
     parent_thread_id: &str,
     index: &mut CodexGraphIndex,
+    context: &AiSessionReaderContext,
 ) -> Vec<AgentCallNode> {
     let child_threads: Vec<CodexThreadFile> = index
         .threads_by_parent_id
@@ -187,6 +189,7 @@ fn to_codex_agent_call_nodes(
                 .insert(child.meta.thread_id.clone());
             let is_running = child.file.mtime_ms >= index.running_since;
             AgentCallNode {
+                preview: read_child_preview(context, &child.file.file_path),
                 id: child.meta.thread_id.clone(),
                 agent_type: None,
                 skill: None,
@@ -197,8 +200,33 @@ fn to_codex_agent_call_nodes(
                 } else {
                     iso_string_from_ms(child.file.mtime_ms)
                 },
-                children: to_codex_agent_call_nodes(&child.meta.thread_id, index),
+                children: to_codex_agent_call_nodes(&child.meta.thread_id, index, context),
             }
         })
         .collect()
+}
+
+fn read_child_preview(context: &AiSessionReaderContext, path: &str) -> Vec<AggregatedAiMessage> {
+    let events =
+        read_json_lines_tail(&context.host, path, CODEX_TAIL_EVENT_COUNT).unwrap_or_default();
+    let mut tool_names = HashMap::new();
+    let mut preview = Vec::new();
+    for event in &events {
+        let timestamp = to_iso_string(event_timestamp(event));
+        for message in extract_codex_event_messages(event, path, &mut tool_names) {
+            if message.text.trim().is_empty()
+                || should_skip_codex_message(message.role, &message.text)
+            {
+                continue;
+            }
+            let text = message.text.chars().take(180).collect::<String>();
+            let mut row = AggregatedAiMessage::plain(message.role, timestamp.as_deref(), &text);
+            row.is_truncated = text.len() < message.text.len();
+            row.tool_name = message.tool_name;
+            if !preview.contains(&row) {
+                preview.push(row);
+            }
+        }
+    }
+    preview.into_iter().rev().take(3).collect()
 }
