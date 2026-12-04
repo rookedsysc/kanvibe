@@ -132,6 +132,67 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final tab in ['kanban', 'list']) {
+    testWidgets('세션으로 전환하면 $tab 보드 검색과 키보드가 닫힌다', (tester) async {
+      await tester.binding.setSurfaceSize(phoneSize);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        wrapWithApp(
+          const BoardScreen(),
+          client: FakeDesktopClient(
+            board: boardWith(
+              progress: const [
+                {
+                  'id': 't2',
+                  'title': '진행 중 작업',
+                  'status': 'progress',
+                  'projectId': 'p1',
+                },
+              ],
+            ),
+          ),
+          size: phoneSize,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final boardTab = find.byKey(ValueKey('nav-$tab'));
+      await tester.tap(boardTab);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('현재 보드에서 찾기'));
+      await tester.pumpAndSettle();
+      final searchField = find.byType(TextField);
+      await tester.enterText(searchField, '진행 중 작업');
+      await tester.pumpAndSettle();
+      expect(find.text('1/1'), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isTrue);
+      final resultBefore = tester.getTopLeft(
+        find.byWidgetPredicate((w) => w is Text && w.data == '진행 중 작업'),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('nav-sessions')));
+      await tester.pumpAndSettle();
+      expect(searchField, findsNothing);
+      expect(find.text('1/1'), findsNothing);
+      expect(find.byTooltip('다음 결과'), findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+
+      await tester.tap(boardTab);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .getTopLeft(
+              find.byWidgetPredicate((w) => w is Text && w.data == '진행 중 작업'),
+            )
+            .dx,
+        closeTo(resultBefore.dx, 1),
+      );
+      expect(tester.widget<TextField>(searchField).controller!.text, '진행 중 작업');
+      expect(find.text('1/1'), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+  }
+
   for (final size in [const Size(320, 844), phoneSize, tabletSize]) {
     testWidgets('변경량이 있는 카드의 배지는 제목 옆에, PR은 오른쪽 아래에 둔다: $size', (tester) async {
       await tester.binding.setSurfaceSize(size);

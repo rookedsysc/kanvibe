@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:kanvibe_mobile/src/common/network/desktop_client.dart';
 import 'package:kanvibe_mobile/src/common/network/desktop_connection.dart';
 import 'package:kanvibe_mobile/src/features/settings/presentation/pc_settings_screen.dart';
@@ -45,6 +46,8 @@ class _PcSettingsClient extends AiStreamClient {
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
   testWidgets('설정에서 세션별 터미널 콤보를 편집한다', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -81,6 +84,54 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings-index-back')));
     await tester.pumpAndSettle();
     expect(category, findsOneWidget);
+  });
+
+  testWidgets('320px 동기화 화면의 단일 헤더와 첫 화면 검토 행', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = _PcSettingsClient(
+      (_) async => aiResponse(pcSettings(enabled: false)),
+    );
+    await mountAi(tester, const PcSettingsScreen(), client);
+    await tester.tap(find.byKey(const ValueKey('settings-category-sync')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppBar), findsOneWidget);
+    expect(find.byTooltip('새로고침'), findsOneWidget);
+    expect(find.text('동기화'), findsOneWidget);
+    expect(find.text('워크트리 및 병합된 PR 검토').hitTestable(), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('settings-index-back')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('settings-category-sync')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('모바일 일반 설정에서 현재 테마를 보고 같은 행에서 변경한다', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = _PcSettingsClient((_) async => aiResponse(pcSettings()));
+    await mountAi(tester, const PcSettingsScreen(), client);
+    await tester.tap(find.byKey(const ValueKey('settings-category-general')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('시스템 설정 따르기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('다크'));
+    await tester.pumpAndSettle();
+    expect(find.text('다크'), findsOneWidget);
+    expect(
+      (await const FlutterSecureStorage().readAll()).values.single,
+      contains('"theme":"dark"'),
+    );
+    await tester.tap(find.text('화면 및 언어'));
+    await tester.pumpAndSettle();
+    expect(find.text('언어'), findsOneWidget);
   });
 
   testWidgets(
@@ -270,6 +321,12 @@ void main() {
       return aiResponse(pcSettings());
     });
     await mountAi(tester, const PcSettingsScreen(), client);
+    await tester.pumpAndSettle();
+    final bulk = find.text('기존 세션 일괄 변경');
+    final vim = find.byKey(const ValueKey('settings-vim-toggle'));
+    expect(tester.getTopLeft(bulk).dy, lessThan(tester.getTopLeft(vim).dy));
+    expect(find.text('기존 세션 종료'), findsNothing);
+    await tester.tap(bulk);
     await tester.pumpAndSettle();
     await tester.tap(find.text('기존 세션 종료'));
     await tester.tap(find.text('변경 내용 확인'));

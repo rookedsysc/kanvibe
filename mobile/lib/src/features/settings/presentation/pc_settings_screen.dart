@@ -28,10 +28,13 @@ enum _Category {
   final String label;
   final IconData icon;
 
-  Widget page() => switch (this) {
-    _Category.general => const PcPreferencesPage(embedded: true),
+  Widget page({VoidCallback? onBackToSettings}) => switch (this) {
+    _Category.general => PcPreferencesPage(onBackToSettings: onBackToSettings),
     _Category.notifications => const NotificationSettingsScreen(),
-    _Category.sync => const PcPreferencesPage(sync: true, embedded: true),
+    _Category.sync => PcPreferencesPage(
+      sync: true,
+      onBackToSettings: onBackToSettings,
+    ),
     _Category.connections => const DesktopConnectionsScreen(),
     _Category.accounts => const AiAccountsScreen(),
     _Category.shortcuts => const TerminalShortcutSettingsPage(
@@ -235,29 +238,35 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
     if (navigator == null) return;
     navigator.push(
       MaterialPageRoute<void>(
-        builder: (routeContext) => Scaffold(
-          drawer: category == _Category.shortcuts
-              ? const MobileProjectDrawer()
-              : null,
-          appBar: _categoryHeader(
-            routeContext,
-            '설정',
-            key: const ValueKey('settings-index-back'),
-            showShellActions: category == _Category.shortcuts,
-          ),
-          body: category == _Category.shortcuts
-              ? TerminalShortcutSettingsPage(
-                  sessionType: SessionType.tmux,
-                  fromSettings: true,
-                  editorAppBar: (context) => _categoryHeader(
-                    context,
-                    '터미널 콤보',
-                    key: const ValueKey('settings-combos-back'),
-                    showShellActions: true,
-                  ),
-                )
-              : _categoryNavigator(category),
-        ),
+        builder: (routeContext) {
+          void back() => Navigator.of(routeContext).pop();
+          if (category == _Category.general || category == _Category.sync) {
+            return category.page(onBackToSettings: back);
+          }
+          return Scaffold(
+            drawer: category == _Category.shortcuts
+                ? const MobileProjectDrawer()
+                : null,
+            appBar: _categoryHeader(
+              routeContext,
+              '설정',
+              key: const ValueKey('settings-index-back'),
+              showShellActions: category == _Category.shortcuts,
+            ),
+            body: category == _Category.shortcuts
+                ? TerminalShortcutSettingsPage(
+                    sessionType: SessionType.tmux,
+                    fromSettings: true,
+                    editorAppBar: (context) => _categoryHeader(
+                      context,
+                      '터미널 콤보',
+                      key: const ValueKey('settings-combos-back'),
+                      showShellActions: true,
+                    ),
+                  )
+                : _categoryNavigator(category),
+          );
+        },
       ),
     );
   }

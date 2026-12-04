@@ -14,7 +14,7 @@ use crate::navigation::NavigationHistory;
 use crate::qa::targets::QaTargetRegistry;
 use crate::routes::AppRoute;
 use crate::shortcuts::{
-    NavigateBack, NavigateForward, OpenCommandPalette, OpenNewWindow, OpenTaskSearch,
+    CloseWindow, NavigateBack, NavigateForward, OpenCommandPalette, OpenNewWindow, OpenTaskSearch,
     RunTerminalTabCommand, TASK_DETAIL_KEY_CONTEXT, end_shortcut_capture,
 };
 
@@ -489,6 +489,7 @@ impl Render for AppWindow {
             .on_action(cx.listener(Self::handle_navigate_back))
             .on_action(cx.listener(Self::handle_navigate_forward))
             .on_action(cx.listener(Self::handle_terminal_tab_command))
+            .on_action(|_: &CloseWindow, window, _| window.remove_window())
             .on_action(cx.listener(Self::handle_open_new_window))
             .on_action(cx.listener(Self::handle_open_command_palette))
             .on_action(cx.listener(Self::handle_open_task_search))

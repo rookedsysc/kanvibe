@@ -70,6 +70,7 @@ fn macos_menu_and_keyboard_expose_the_same_actions(cx: &mut TestAppContext) {
             ("KanVibe", "Hide KanVibe", "cmd-h", &HideApp),
             ("KanVibe", "Hide Others", "cmd-alt-h", &HideOtherApps),
             ("Window", "Minimize", "cmd-m", &MinimizeWindow),
+            ("Window", "Close Window", "cmd-shift-w", &CloseWindow),
         ] {
             assert!(cx.is_action_available(action), "{name} has no handler");
             assert!(
@@ -86,6 +87,37 @@ fn macos_menu_and_keyboard_expose_the_same_actions(cx: &mut TestAppContext) {
                 "{name} has no {keys} key binding",
             );
         }
+    });
+}
+
+#[gpui::test]
+fn close_menu_follows_reassignment_and_yields_to_shortcut_recording(cx: &mut TestAppContext) {
+    cx.update(|cx| init_with_macos_menu(None, cx));
+    let board = cx.add_window(|window, cx| AppWindow::new("/ko", window, cx));
+    let id = AnyWindowHandle::from(board).window_id();
+    cx.update(|cx| {
+        let shortcut = |cx: &App| {
+            cx.key_bindings()
+                .borrow()
+                .bindings_for_action(&CloseWindow)
+                .map(|binding| binding.keystrokes()[0].as_keystroke().clone())
+                .collect::<Vec<_>>()
+        };
+        let reassigned = Keystroke::parse("cmd-alt-enter").unwrap();
+        cx.global_mut::<ShortcutState>()
+            .bindings
+            .set_shortcut(ShortcutCommandId::TerminalWindowClose, "Mod+Alt+Enter");
+        refresh_macos_menu(cx);
+        assert_eq!(shortcut(cx).as_slice(), std::slice::from_ref(&reassigned));
+        crate::shortcuts::begin_shortcut_capture(id, cx);
+        assert!(shortcut(cx).is_empty());
+        assert!(menu_action(cx, "Window", "Close Window").partial_eq(&CloseWindow));
+        crate::shortcuts::end_shortcut_capture(id, cx);
+        assert_eq!(shortcut(cx), [reassigned]);
+        assert!(
+            fixed_shortcut_action(&Keystroke::parse("cmd-q").unwrap(), cx)
+                .is_some_and(|action| action.partial_eq(&Quit))
+        );
     });
 }
 
@@ -247,6 +279,35 @@ fn close_window_menu_closes_the_active_window_across_focus_paths(cx: &mut TestAp
             active.update(cx, |_, _, _| ()).is_err(),
             "Window → Close Window must close the active window",
         );
+    }
+}
+
+#[gpui::test]
+fn close_shortcut_targets_the_about_window_without_a_terminal_context(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        init_with_macos_menu(None, cx);
+        cx.global_mut::<ShortcutState>().platform = ShortcutPlatform::Mac;
+    });
+    let board = cx.add_window(|window, cx| AppWindow::new("/ko", window, cx));
+    for key in ["cmd-shift-w", "cmd-shift-ㅈ", "cmd-ㅉ"] {
+        cx.update(open_about_window);
+        cx.run_until_parked();
+        let about = cx.update(|cx| {
+            cx.windows()
+                .into_iter()
+                .find(|window| window.downcast::<AboutWindow>().is_some())
+                .unwrap()
+        });
+        about
+            .update(cx, |_, window, _| window.activate_window())
+            .unwrap();
+        VisualTestContext::from_window(about, cx).simulate_keystrokes(key);
+        cx.run_until_parked();
+        assert!(
+            about.update(cx, |_, _, _| ()).is_err(),
+            "{key} must close About"
+        );
+        assert!(board.read_with(cx, |_, _| ()).is_ok());
     }
 }
 
@@ -432,4 +493,13 @@ mod linux_quit {
                 .unwrap();
         });
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn native_close_window_key_uses_appkit_return_character() {
+    assert_eq!(native_menu_key("enter"), "\r");
+    assert_eq!(native_menu_key("w"), "w");
+    assert_eq!(native_menu_key("up"), "\u{f700}");
+    assert_eq!(native_menu_key("f12"), "\u{f70f}");
 }

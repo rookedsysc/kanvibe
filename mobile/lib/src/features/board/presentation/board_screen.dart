@@ -222,6 +222,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
   Widget build(BuildContext context) {
     final board = ref.watch(boardProvider);
     final destination = ref.watch(boardDestinationProvider);
+    final showBoardControls = destination != BoardDestination.sessions;
     final paneCount = ref.watch(runningAiPanesProvider).value?.length;
     final filteredBoard = ref.watch(filteredBoardProvider);
     final connection = ref
@@ -451,7 +452,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            if (destination != BoardDestination.sessions)
+            if (showBoardControls)
               if (_isWorkspace)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
@@ -505,7 +506,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
             // 이전 카드를 보여 주는 동안 갱신이 실패했으면 그 사실을 숨기지 않는다
             if (board.hasError && board.hasValue)
               _BoardStaleNotice(onRetry: () => ref.invalidate(boardProvider)),
-            if (_isFinding && !_isWorkspace)
+            if (showBoardControls && _isFinding && !_isWorkspace)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
                 child: Row(
@@ -578,6 +579,10 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                                 ? _workspace(snapshot, connection?.id ?? '')
                                 : !_isWorkspace
                                 ? _KanbanBoard(
+                                    key: PageStorageKey((
+                                      'kanban',
+                                      connection?.id,
+                                    )),
                                     snapshot: snapshot,
                                     cardBuilder: (task) =>
                                         _card(task, snapshot),
@@ -685,7 +690,11 @@ Future<void> _createTask(BuildContext context, BoardSnapshot board) async {
 
 /// 태블릿 배치. 상태별 칸을 옆으로 늘어놓는다
 class _KanbanBoard extends StatelessWidget {
-  const _KanbanBoard({required this.snapshot, required this.cardBuilder});
+  const _KanbanBoard({
+    super.key,
+    required this.snapshot,
+    required this.cardBuilder,
+  });
   final BoardSnapshot snapshot;
   final Widget Function(BoardTask) cardBuilder;
   static const _columnWidth = 320.0;
@@ -713,6 +722,7 @@ class _KanbanBoard extends StatelessWidget {
                     const SizedBox(height: AppSizes.p8),
                     Expanded(
                       child: SingleChildScrollView(
+                        key: PageStorageKey(status),
                         child: Column(
                           children: [
                             if (snapshot.tasksIn(status).isEmpty)
