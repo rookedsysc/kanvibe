@@ -23,11 +23,12 @@ use super::validation::{
 use crate::app_settings::open_app_settings;
 use crate::error::{MobileError, MobileResult};
 
-const SETTING_KEYS: [&str; 4] = [
+const SETTING_KEYS: [&str; 5] = [
     "defaultSessionType",
     "sortPreference",
     "doneAlertDismissed",
     "backgroundSync",
+    "isVimModeEnabled",
 ];
 const BOARD_SORT_FIELD_COUNT: usize = 5;
 const MIN_SYNC_INTERVAL_MS: i64 = 60_000;
@@ -47,6 +48,7 @@ pub struct MobileSettings {
     pub default_session_type: SessionType,
     pub sort_preference: BoardSortPreference,
     pub done_alert_dismissed: bool,
+    pub is_vim_mode_enabled: bool,
     pub background_sync: MobileBackgroundSyncSettings,
 }
 
@@ -56,6 +58,7 @@ struct SettingsUpdate {
     session_type: Option<SessionType>,
     sort_preference: Option<BoardSortPreference>,
     should_dismiss_done_alert: bool,
+    is_vim_mode_enabled: Option<bool>,
     background_sync: Option<MobileBackgroundSyncSettings>,
 }
 
@@ -132,6 +135,9 @@ fn read_settings_update(body: &Map<String, Value>) -> MobileResult<SettingsUpdat
         }
         update.should_dismiss_done_alert = true;
     }
+    if let Some(value) = body.get("isVimModeEnabled") {
+        update.is_vim_mode_enabled = Some(read_mobile_boolean(Some(value), "Vim")?);
+    }
     if let Some(value) = body.get("backgroundSync") {
         update.background_sync = Some(read_background_sync(value)?);
     }
@@ -145,6 +151,7 @@ impl MobileFeatures {
             default_session_type: settings.get_default_session_type()?,
             sort_preference: settings.get_board_sort_preference()?,
             done_alert_dismissed: settings.get_done_alert_dismissed()?,
+            is_vim_mode_enabled: settings.get_vim_mode_enabled()?,
             background_sync: MobileBackgroundSyncSettings {
                 is_enabled: settings.get_background_sync_enabled()?,
                 interval_ms: settings.get_background_sync_interval_ms()?,
@@ -163,6 +170,9 @@ impl MobileFeatures {
         }
         if update.should_dismiss_done_alert {
             settings.dismiss_done_alert()?;
+        }
+        if let Some(enabled) = update.is_vim_mode_enabled {
+            settings.set_vim_mode_enabled(enabled)?;
         }
         if let Some(background_sync) = update.background_sync {
             settings.set_background_sync_interval_ms(background_sync.interval_ms)?;

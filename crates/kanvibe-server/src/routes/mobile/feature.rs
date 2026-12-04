@@ -24,6 +24,8 @@ enum FeatureKind {
     ProjectColor,
     ProjectTasks,
     ProjectBranchTask,
+    RegisterProject,
+    EditProject,
     DeleteProject,
     DiffStats,
     TaskDiff,
@@ -72,7 +74,7 @@ const fn route(
 const DEFAULT: Option<usize> = Some(MAX_BODY_BYTES);
 
 /// TS `FEATURE_ROUTES`와 같은 순서
-static FEATURE_ROUTES: [FeatureRoute; 33] = [
+static FEATURE_ROUTES: &[FeatureRoute] = &[
     route(
         Method::GET,
         "/api/mobile/tasks/search",
@@ -139,6 +141,18 @@ static FEATURE_ROUTES: [FeatureRoute; 33] = [
         "/api/mobile/projects/*/task",
         FeatureKind::ProjectBranchTask,
         None,
+    ),
+    route(
+        Method::POST,
+        "/api/mobile/projects",
+        FeatureKind::RegisterProject,
+        DEFAULT,
+    ),
+    route(
+        Method::PATCH,
+        "/api/mobile/projects/*",
+        FeatureKind::EditProject,
+        Some(1024 * 1024),
     ),
     route(
         Method::DELETE,
@@ -390,6 +404,11 @@ fn build_feature_call(
         FeatureKind::ProjectBranchTask => FeatureCall::ProjectBranchTask {
             project_id: next_id(),
             branch: param("branch"),
+        },
+        FeatureKind::RegisterProject => FeatureCall::RegisterProject { body },
+        FeatureKind::EditProject => FeatureCall::EditProject {
+            project_id: next_id(),
+            body,
         },
         FeatureKind::DeleteProject => FeatureCall::DeleteProject {
             project_id: next_id(),

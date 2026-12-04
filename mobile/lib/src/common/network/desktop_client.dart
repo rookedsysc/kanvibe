@@ -919,6 +919,8 @@ class DesktopClient {
     String? description,
     String? priority,
     String? sessionType,
+    String? status,
+    String? title,
   }) async {
     final response = await _clientFor(connection)
         .post(
@@ -934,6 +936,8 @@ class DesktopClient {
             'description': description,
             'priority': priority,
             'sessionType': ?sessionType,
+            'status': ?status,
+            'title': ?title,
           }),
         )
         .timeout(_createTaskTimeout);

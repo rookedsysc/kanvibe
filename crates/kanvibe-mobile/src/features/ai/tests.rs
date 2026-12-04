@@ -215,9 +215,14 @@ fn account_list_carries_opaque_handles_only() {
 
     let account_id = accounts[0]["accountId"].as_str().unwrap().to_string();
     assert!(is_hex_handle(&account_id));
+    let usage_ids = [
+        account_handle("claude", "provider-uuid"),
+        account_handle("claude", "cached"),
+    ];
+    assert!(usage_ids.iter().all(|id| is_hex_handle(id)));
     assert_eq!(
         accounts,
-        json!([{ "accountId": account_id, "provider": "claude", "accountName": "work", "label": "work@example.test", "isLoggedIn": true, "planName": "pro", "isRemovable": true }])
+        json!([{ "accountId": account_id, "usageAccountIds": usage_ids, "provider": "claude", "accountName": "work", "label": "work@example.test", "isLoggedIn": true, "planName": "pro", "isRemovable": true }])
     );
     assert!(!accounts.to_string().contains(ACCOUNT_ROOT));
     assert!(!accounts.to_string().contains("provider-uuid"));
@@ -480,6 +485,7 @@ fn usage_carries_hashed_identity_and_public_fields_only() {
     *lock(&fixture.usage.snapshot) = Some(AiUsageSnapshot {
         fetched_at: "2026-11-13T00:00:00Z".to_string(),
         accounts: vec![AiUsageAccountResult {
+            remaining_reset_passes: None,
             provider: AiUsageProvider::Claude,
             account_id: "/fixture/.claude-work".to_string(),
             label: "work".to_string(),

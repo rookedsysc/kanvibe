@@ -11,6 +11,31 @@ use crate::project::adapters::HostProjectRepositoryProbe;
 use crate::project::{ProjectService, ProjectServiceParts};
 
 #[test]
+fn project_folder_browser_uses_the_selected_hosts_home() {
+    let harness = Harness::new();
+    harness.repositories.on_command(|_| Ok("/srv/dev".into()));
+
+    assert_eq!(
+        harness.service.project_home_directory(None).unwrap(),
+        "/home/tester"
+    );
+    assert_eq!(
+        harness
+            .service
+            .project_home_directory(Some("work"))
+            .unwrap(),
+        "/srv/dev"
+    );
+    assert_eq!(
+        *harness.repositories.commands.lock().unwrap(),
+        [(
+            r#"printf '%s' "$HOME""#.to_string(),
+            Some("work".to_string())
+        )],
+    );
+}
+
+#[test]
 fn remote_directories_are_scanned_without_session_tool_checks() {
     let harness = Harness::new();
     harness

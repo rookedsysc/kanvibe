@@ -21,6 +21,7 @@ use super::icons::{BoardIcon, board_icon, board_icon_sized};
 use super::services::detach_setting_save;
 use super::task_card::project_marker;
 use super::task_filters::{ProjectDisplay, desktop_key, pick_available_desktops};
+use crate::components::dialog::MODAL_LAYER_PRIORITY;
 use crate::components::popover::POPOVER_LAYER_PRIORITY;
 use crate::components::{TailwindText, box_shadows, fade};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer, qa_text_layer};
@@ -185,6 +186,23 @@ fn sort_option(
             name: label.clone().into(),
             text: label.into(),
         }))
+}
+
+fn sort_menu(
+    theme: &ThemeTokens,
+    options: impl IntoIterator<Item = impl IntoElement>,
+) -> impl IntoElement {
+    div().absolute().top_full().left_0().w_0().child(
+        deferred(
+            gpui_kit::anchored().snap_to_window().child(
+                popover_shell(theme)
+                    .p(px(4.))
+                    .text_size(px(13.))
+                    .children(options),
+            ),
+        )
+        .with_priority(MODAL_LAYER_PRIORITY + 1),
+    )
 }
 
 fn sort_select(
@@ -513,6 +531,7 @@ impl BoardView {
     }
 
     fn select_all_projects(&mut self, cx: &mut Context<Self>) {
+        self.workspace.hidden_selection_id = self.workspace.selected_task_id.clone();
         self.filters.get_mut().selected_project_ids = None;
         self.sync_project_filter_query(cx);
         cx.notify();
@@ -541,6 +560,7 @@ impl BoardView {
         } else {
             selected.push(project_id.to_string());
         }
+        self.workspace.hidden_selection_id = self.workspace.selected_task_id.clone();
         self.filters.get_mut().selected_project_ids =
             if !all.is_empty() && all.iter().all(|id| selected.contains(id)) {
                 None
@@ -782,37 +802,6 @@ impl BoardView {
         );
         for (index, key) in keys.iter().copied().enumerate() {
             body = body.child(self.render_sort_key_row(theme, sort, index, keys.len(), key, cx));
-            if self.sort_menu == Some(SortMenu::Direction(key.field)) {
-                let options = [BoardSortDirection::Asc, BoardSortDirection::Desc]
-                    .into_iter()
-                    .map(|direction| {
-                        let label = sort.translate(&format!(
-                            "directions.{}.{}",
-                            sort_field_key(key.field),
-                            direction_key(direction)
-                        ));
-                        sort_option(
-                            theme,
-                            direction_key(direction),
-                            label,
-                            direction == key.direction,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.sort_menu = None;
-                            this.update_sort(
-                                |preference| {
-                                    if direction == key.direction {
-                                        preference.clone()
-                                    } else {
-                                        toggle_sort_direction(preference, key.field)
-                                    }
-                                },
-                                cx,
-                            )
-                        }))
-                    });
-                body = body.child(div().flex().justify_end().gap(px(4.)).children(options));
-            }
         }
         let mut tools = div()
             .mt(px(10.))
@@ -821,15 +810,34 @@ impl BoardView {
             .justify_between()
             .min_h(px(36.));
         if keys.len() < SORT_FIELDS.len() {
-            tools = tools.child(
-                sort_select(
-                    theme,
-                    "sort-add".to_string(),
-                    sort.translate("add"),
-                    &sort.translate("add"),
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_sort_menu(SortMenu::Add, cx))),
-            );
+            let mut add = sort_select(
+                theme,
+                "sort-add".to_string(),
+                sort.translate("add"),
+                &sort.translate("add"),
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_sort_menu(SortMenu::Add, cx)));
+            if self.sort_menu == Some(SortMenu::Add) {
+                let options = SORT_FIELDS
+                    .into_iter()
+                    .filter(|field| !keys.iter().any(|key| key.field == *field))
+                    .map(|field| {
+                        let name = sort_field_key(field);
+                        sort_option(
+                            theme,
+                            name,
+                            sort.translate(&format!("fields.{name}")),
+                            false,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.sort_menu = None;
+                            this.update_sort(|preference| toggle_sort_field(preference, field), cx);
+                            cx.stop_propagation();
+                        }))
+                    });
+                add = add.child(sort_menu(theme, options));
+            }
+            tools = tools.child(add);
         }
         if !keys.is_empty() {
             tools = tools.child(
@@ -853,25 +861,6 @@ impl BoardView {
             );
         }
         body = body.child(tools);
-        if self.sort_menu == Some(SortMenu::Add) {
-            let options = SORT_FIELDS
-                .into_iter()
-                .filter(|field| !keys.iter().any(|k| k.field == *field))
-                .map(|field| {
-                    let name = sort_field_key(field);
-                    sort_option(
-                        theme,
-                        name,
-                        sort.translate(&format!("fields.{name}")),
-                        false,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.sort_menu = None;
-                        this.update_sort(|preference| toggle_sort_field(preference, field), cx)
-                    }))
-                });
-            body = body.child(div().flex().flex_col().children(options));
-        }
         let actions = div()
             .mt(px(14.))
             .h(px(36.))
@@ -890,7 +879,7 @@ impl BoardView {
                     .variant(ButtonVariant::Primary)
                     .on_click(cx.listener(|this, _, window, cx| this.apply_sort(window, cx))),
             );
-        popover_shell(theme)
+        let panel = popover_shell(theme)
             .id("board-sort-panel")
             .relative()
             .flex()
@@ -909,7 +898,6 @@ impl BoardView {
                     cx.stop_propagation();
                 }
             }))
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.close_popover(window, cx)))
             .child(header)
             .child(
                 div()
@@ -922,7 +910,23 @@ impl BoardView {
                 role: "dialog",
                 name: title.clone().into(),
                 text: title.into(),
-            }))
+            }));
+        div()
+            .relative()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .id("board-sort-backdrop")
+                    .absolute()
+                    .inset_0()
+                    .on_any_mouse_down(cx.listener(|this, _, window, cx| {
+                        this.close_popover(window, cx);
+                    })),
+            )
+            .child(panel)
             .into_any_element()
     }
 
@@ -947,6 +951,46 @@ impl BoardView {
             "directions.{name}.{}",
             direction_key(key.direction)
         ));
+        let mut direction_select =
+            sort_select(
+                theme,
+                format!("sort-direction-{name}"),
+                direction.clone(),
+                &sort.translate_with(
+                    "toggleDirection",
+                    &[("field", &field_label), ("direction", &direction)],
+                ),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.toggle_sort_menu(SortMenu::Direction(field), cx)
+            }));
+        if self.sort_menu == Some(SortMenu::Direction(field)) {
+            let options = [BoardSortDirection::Asc, BoardSortDirection::Desc]
+                .into_iter()
+                .map(|direction| {
+                    let label =
+                        sort.translate(&format!("directions.{name}.{}", direction_key(direction)));
+                    sort_option(
+                        theme,
+                        direction_key(direction),
+                        label,
+                        direction == key.direction,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.sort_menu = None;
+                        if direction == key.direction {
+                            cx.notify();
+                        } else {
+                            this.update_sort(
+                                |preference| toggle_sort_direction(preference, field),
+                                cx,
+                            );
+                        }
+                        cx.stop_propagation();
+                    }))
+                });
+            direction_select = direction_select.child(sort_menu(theme, options));
+        }
         let row = div()
             .flex()
             .h(px(49.))
@@ -962,20 +1006,7 @@ impl BoardView {
                     .child((index + 1).to_string()),
             )
             .child(div().flex_1().css_weight(600).child(field_label.clone()))
-            .child(
-                sort_select(
-                    theme,
-                    format!("sort-direction-{name}"),
-                    direction.clone(),
-                    &sort.translate_with(
-                        "toggleDirection",
-                        &[("field", &field_label), ("direction", &direction)],
-                    ),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.toggle_sort_menu(SortMenu::Direction(field), cx)
-                })),
-            );
+            .child(direction_select);
         let mut controls = div().flex().gap(px(2.));
         for (id, icon, destination) in [
             ("moveUp", BoardIcon::ArrowUp, index.checked_sub(1)),
@@ -1087,6 +1118,9 @@ impl BoardView {
             .iter()
             .copied()
             .map(|status| {
+                if self.collapsed_columns.contains(&status) {
+                    return Vec::new();
+                }
                 column(&displayed, status)
                     .iter()
                     .map(|task| task.id.clone())

@@ -167,6 +167,13 @@ pub enum FeatureCall {
         project_id: String,
         branch: Option<String>,
     },
+    RegisterProject {
+        body: Value,
+    },
+    EditProject {
+        project_id: String,
+        body: Value,
+    },
     DeleteProject {
         project_id: String,
     },
@@ -298,6 +305,7 @@ pub trait MobileDeviceAccess: Send + Sync {
 /// 모바일 HTTP 경로와 소켓이 부르는 기능 전부
 pub trait MobileBridge: MobileDeviceAccess {
     fn get_mobile_board(&self, is_deduplicated: bool) -> BridgeResult<Value>;
+    fn project_home_directory(&self, ssh_host: Option<&str>) -> BridgeResult<String>;
     fn get_mobile_directories(&self, path: &str) -> BridgeResult<Value>;
     fn get_mobile_remote_directories(&self, path: &str, ssh_host: &str) -> BridgeResult<Value>;
     fn scan_mobile_projects(&self, root_path: &str) -> BridgeResult<Value>;
@@ -430,6 +438,12 @@ pub trait MobileBridge: MobileDeviceAccess {
     ) -> BridgeResult<Map<String, Value>>;
     /// `{surfaces, paneId}`
     fn create_mobile_terminal_tab(&self, task_id: &str) -> BridgeResult<Map<String, Value>>;
+    fn preview_mobile_window_close(
+        &self,
+        task_id: &str,
+        window_id: &str,
+    ) -> BridgeResult<Option<Vec<String>>>;
+    fn close_mobile_window(&self, task_id: &str, window_id: &str) -> BridgeResult<Value>;
     fn get_mobile_pane_close_info(&self, task_id: &str, pane_id: &str) -> BridgeResult<Value>;
     fn close_mobile_pane(&self, task_id: &str, pane_id: &str) -> BridgeResult<Value>;
     /// 지운 태스크가 없으면 `None`, 있으면 전파받지 못한 데스크탑 수

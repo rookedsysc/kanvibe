@@ -55,19 +55,18 @@ class NotificationCenterButton extends ConsumerWidget {
     );
     return Semantics(
       identifier: 'notification-center',
+      value: [
+        if (unread > 0) context.tr('읽지 않은 알림 {count}개', {'count': unread}),
+        if (syncRunning) context.tr('백그라운드 동기화 진행 중'),
+      ].join(', '),
       child: IconButton(
         constraints: _notificationButtonConstraints,
         onPressed: () => showNotificationCenter(context),
         tooltip: context.tr('알림'),
         icon: Badge(
           isLabelVisible: unread > 0 || syncRunning,
-          label: syncRunning
-              ? Icon(
-                  Icons.sync,
-                  size: 12,
-                  semanticLabel: context.tr('백그라운드 동기화 진행 중'),
-                )
-              : Text(unread > 99 ? '99+' : '$unread'),
+          backgroundColor: context.shellAccent,
+          smallSize: 5,
           child: Icon(Icons.notifications_outlined),
         ),
       ),

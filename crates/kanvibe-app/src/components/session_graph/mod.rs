@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use crate::components::session_sort_picker::SessionSortPicker;
 use crate::polled_value::{PollingSubscription, start_polling};
+use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::services::AppServices;
 use crate::theme::ThemeTokens;
 use crate::views::task_detail::{ai_provider_icon::ai_provider_icon, project_icon::data_url_image};
@@ -552,8 +553,25 @@ impl SessionGraph {
                 }
             };
             let labels = Translator::new(self.locale, "taskDetail");
+            let task_title = node
+                .parent
+                .and_then(|parent| {
+                    self.layout
+                        .as_ref()
+                        .and_then(|layout| layout.nodes.get(parent))
+                })
+                .map(|task| task.title.as_str())
+                .unwrap_or(&binding.task_id);
+            let summary = format!(
+                "{} · {} · {}",
+                task_title,
+                binding.pane.provider.label(),
+                labels.translate(status)
+            );
             let binding = binding.clone();
-            let row = header.w_full().min_h(px(30. * z))
+            let row = header.relative().child(qa_target_layer(QaTargetDescription {
+                role: "listitem", name: summary.clone().into(), text: summary.into(),
+            })).w_full().min_h(px(30. * z))
                 .child(ai_provider_icon(binding.pane.provider, 15. * z))
                 .child(div().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(binding.pane.provider.label()))
                 .child(div().rounded(px(4. * z)).bg(theme.background.page).px(px(5. * z)).py(px(2. * z)).text_size(px(10. * z)).text_color(badge).child(labels.translate(status)))

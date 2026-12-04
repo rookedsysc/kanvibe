@@ -13,7 +13,7 @@ import 'package:kanvibe_mobile/src/features/diff/presentation/diff_screen.dart';
 
 import '../../../support/fake_desktop.dart';
 
-Widget app(DesktopClient client) => ProviderScope(
+Widget app(DesktopClient client, {bool inTaskDock = false}) => ProviderScope(
   overrides: [
     desktopClientProvider.overrideWithValue(client),
     connectionStoreProvider.overrideWithValue(
@@ -27,7 +27,9 @@ Widget app(DesktopClient client) => ProviderScope(
       ),
     ),
   ],
-  child: const MaterialApp(home: DiffScreen(taskId: 'task')),
+  child: MaterialApp(
+    home: DiffScreen(taskId: 'task', inTaskDock: inTaskDock),
+  ),
 );
 http.Response jsonResponse(Map<String, dynamic> body) => http.Response(
   jsonEncode({'success': true, ...body}),
@@ -35,6 +37,40 @@ http.Response jsonResponse(Map<String, dynamic> body) => http.Response(
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 void main() {
+  testWidgets('the dock selects a real file and opens that file for review', (
+    tester,
+  ) async {
+    final client = DesktopClient(
+      httpClient: MockClient((request) async {
+        if (request.url.path.endsWith('/diff')) {
+          return jsonResponse({
+            'files': [
+              {'path': 'a.dart', 'status': 'modified'},
+              {'path': 'b.dart', 'status': 'added'},
+            ],
+          });
+        }
+        final file = request.url.queryParameters['path'];
+        return jsonResponse({
+          'original': file == 'a.dart' ? 'unchanged\nold' : '',
+          'content': file == 'a.dart' ? 'unchanged\nnew' : 'second file',
+        });
+      }),
+    );
+    addTearDown(client.close);
+    await tester.pumpWidget(app(client, inTaskDock: true));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('−  old'), findsOneWidget);
+    expect(find.textContaining('+  new'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('diff-file-b.dart')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('+  second file'), findsOneWidget);
+    expect(find.textContaining('−  old'), findsNothing);
+    await tester.tap(find.byTooltip('변경 검토'));
+    await tester.pumpAndSettle();
+    expect(find.text('1  second file'), findsOneWidget);
+    expect(find.byTooltip('파일 편집'), findsOneWidget);
+  });
   testWidgets(
     'file review toggles Viewed, compares source and saves the entire edited text',
     (tester) async {

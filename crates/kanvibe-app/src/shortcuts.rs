@@ -43,6 +43,8 @@ actions!(
         OpenCreateTask,
         /// 지금 경로로 새 창 열기
         OpenNewWindow,
+        /// 현재 앱 창 닫기
+        CloseWindow,
         /// 뒤로
         NavigateBack,
         /// 앞으로
@@ -99,20 +101,26 @@ impl Global for ShortcutState {}
 
 /// 단축키 설정 화면이 녹화를 시작할 때 부른다
 pub fn begin_shortcut_capture(window_id: WindowId, cx: &mut App) {
-    if cx.has_global::<ShortcutState>() {
-        cx.global_mut::<ShortcutState>()
+    if cx.has_global::<ShortcutState>()
+        && cx
+            .global_mut::<ShortcutState>()
             .capturing_windows
-            .insert(window_id);
+            .insert(window_id)
+    {
+        crate::app_menu::refresh_macos_menu(cx);
     }
 }
 
 /// 녹화를 끝내거나, 녹화하던 창이 닫히거나 다른 경로로 바뀔 때 부른다.
 /// 표시가 남으면 그 창은 앱 단축키 가로채기를 통째로 잃는다
 pub fn end_shortcut_capture(window_id: WindowId, cx: &mut App) {
-    if cx.has_global::<ShortcutState>() {
-        cx.global_mut::<ShortcutState>()
+    if cx.has_global::<ShortcutState>()
+        && cx
+            .global_mut::<ShortcutState>()
             .capturing_windows
-            .remove(&window_id);
+            .remove(&window_id)
+    {
+        crate::app_menu::refresh_macos_menu(cx);
     }
 }
 
@@ -121,6 +129,7 @@ pub fn reload_shortcut_bindings(cx: &mut App) {
     let bindings = cx.global::<AppServices>().shortcut_bindings();
     if cx.has_global::<ShortcutState>() {
         cx.global_mut::<ShortcutState>().bindings = bindings;
+        crate::app_menu::refresh_macos_menu(cx);
     }
     cx.refresh_windows();
 }
@@ -190,6 +199,7 @@ pub fn route_shortcut_command(
         Id::CreateTask => Some(Box::new(OpenCreateTask)),
         Id::CommandPalette => Some(Box::new(OpenCommandPalette)),
         Id::NewWindow => Some(Box::new(OpenNewWindow)),
+        Id::TerminalWindowClose => Some(Box::new(CloseWindow)),
         _ => None,
     };
     if let Some(action) = always {
@@ -290,6 +300,13 @@ fn match_macos_korean_window_close(
 }
 
 fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
+    if cx.try_global::<ShortcutState>().is_some_and(|state| {
+        state
+            .capturing_windows
+            .contains(&window.window_handle().window_id())
+    }) {
+        return;
+    }
     // 설치된 macOS 메뉴의 고정 키는 사용자 배정과 포커스된 터미널보다 우선한다.
     if let Some(action) = crate::app_menu::fixed_shortcut_action(&event.keystroke, cx) {
         window.dispatch_action(action.boxed_clone(), cx);
@@ -304,23 +321,29 @@ fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx:
         cx.stop_propagation();
         return;
     }
-    if state
-        .capturing_windows
-        .contains(&window.window_handle().window_id())
+    use kanvibe_domain::shortcuts::bindings::ShortcutScope;
+    let is_task_detail_route = event
+        .context_stack
+        .iter()
+        .any(|ctx| ctx.contains(TASK_DETAIL_KEY_CONTEXT));
+    let scope = if is_task_detail_route {
+        ShortcutScope::TaskDetail
+    } else if event
+        .context_stack
+        .iter()
+        .any(|ctx| ctx.contains("BoardRoute"))
     {
-        return;
-    }
+        ShortcutScope::Board
+    } else {
+        ShortcutScope::Global
+    };
     let Some(command) = state
         .bindings
-        .find_command_for_event(&key_event, state.platform)
+        .find_command_in_scope(&key_event, state.platform, scope)
         .or_else(|| match_macos_korean_window_close(state, &key_event))
     else {
         return;
     };
-    let is_task_detail_route = event
-        .context_stack
-        .iter()
-        .any(|context| context.contains(TASK_DETAIL_KEY_CONTEXT));
     if should_leave_history_shortcut_to_text_entry(
         command,
         is_task_detail_route,

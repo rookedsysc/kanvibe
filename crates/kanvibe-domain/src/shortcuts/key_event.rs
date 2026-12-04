@@ -110,6 +110,28 @@ pub fn is_blocked_shortcut_event(event: &ShortcutKeyEvent, platform: ShortcutPla
         .any(|shortcut| match_shortcut_event(event, shortcut, platform))
 }
 
+/// Operating-system accelerators and application commands which cannot be rebound by the recorder.
+pub fn is_reserved_recording_event(event: &ShortcutKeyEvent, platform: ShortcutPlatform) -> bool {
+    let reserved: &[&str] = match platform {
+        ShortcutPlatform::Mac => &[
+            "Mod+Tab",
+            "Mod+Space",
+            "Mod+Q",
+            "Mod+H",
+            "Mod+Alt+H",
+            "Mod+M",
+            "Mod+Shift+3",
+            "Mod+Shift+4",
+            "Mod+Shift+5",
+        ],
+        ShortcutPlatform::Linux => &["Alt+Tab", "Alt+F4", "Meta+L", "Ctrl+Alt+Delete"],
+    };
+    is_blocked_shortcut_event(event, platform)
+        || reserved
+            .iter()
+            .any(|key| match_shortcut_event(event, key, platform))
+}
+
 pub fn is_blocked_key_transition(transition: &KeyTransition, platform: ShortcutPlatform) -> bool {
     BLOCKED_DESKTOP_SHORTCUTS
         .iter()

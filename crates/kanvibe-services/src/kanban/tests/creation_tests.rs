@@ -57,6 +57,21 @@ fn creating_a_local_worktree_task_installs_hook_files_and_records_todo() {
     assert_eq!(status_writes[0].ssh_host, None);
 }
 
+#[test]
+fn creating_in_the_review_column_records_review_in_the_database_and_worktree() {
+    let fixture = KanbanFixture::new();
+    let project = add_project(&fixture, "/workspace/repo", None);
+    let created = fixture
+        .service
+        .create_task(&CreateTaskInput {
+            status: Some(TaskStatus::Review),
+            ..feature_input(&project.id, "리뷰", "feat/review")
+        })
+        .unwrap();
+    assert_eq!(created.status, TaskStatus::Review);
+    assert_eq!(fixture.state.writes_of("status")[0].content, "review");
+}
+
 /// 생성을 다른 스레드에서 돌리고, hook 설치가 붙잡힌 동안 생성이 끝나지 않는지 본다
 fn assert_creation_waits_for_hook_install(ssh_host: Option<&str>, worktree_path: &str) {
     let fixture = KanbanFixture::new();

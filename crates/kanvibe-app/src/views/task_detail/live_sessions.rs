@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use crate::components::session_sort_picker::{live_sort_id, live_sort_values};
 use gpui_kit::{
     AnyElement, AppContext, Context, InteractiveElement, IntoElement, ParentElement, Rgba,
     SharedString, StatefulInteractiveElement, Styled, Window, div, px,
@@ -13,7 +14,7 @@ use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_ai::running_agent_panes::count_by_provider;
 use kanvibe_ai::types::{AgentCallGraph, LiveAiSession, LiveAiSessionState};
 use kanvibe_domain::i18n::Translator;
-use kanvibe_domain::session_sort::{SessionSortValues, compare_sessions};
+use kanvibe_domain::session_sort::compare_sessions;
 
 use super::TaskDetailView;
 use super::ai_provider_icon::ai_provider_icon;
@@ -45,32 +46,6 @@ pub struct LiveSessionsState {
     pub graph: Option<AgentCallGraph>,
     pub(super) poll: Option<PollingSubscription<Vec<LiveAiSession>>>,
     pub(super) graph_poll: Option<PollingSubscription<Option<AgentCallGraph>>>,
-}
-
-fn session_sort_values(session: &LiveAiSession) -> SessionSortValues<'_> {
-    SessionSortValues {
-        id: session
-            .session_id
-            .as_deref()
-            .or_else(|| {
-                session
-                    .terminal_window
-                    .as_ref()
-                    .map(|window| window.window_id.as_str())
-            })
-            .unwrap_or(""),
-        title: session
-            .current_task
-            .as_deref()
-            .unwrap_or_else(|| session.provider.label()),
-        project: "",
-        agent: session.provider.label(),
-        status: match session.state {
-            LiveAiSessionState::Running => "running",
-            LiveAiSessionState::Idle => "idle",
-        },
-        last_activity_at: session.last_active_at.as_deref().and_then(parse_iso_utc_ms),
-    }
 }
 
 impl LiveSessionsState {
@@ -302,7 +277,8 @@ impl TaskDetailView {
             .rounded(radius::LG)
             .border_1()
             .border_color(theme.border.default)
-            .bg(theme.background.surface);
+            .bg(theme.background.surface)
+            .child(self.session_sort.clone());
         let sessions = &self.live_sessions.sessions;
         if sessions.is_empty() {
             return card
@@ -318,15 +294,41 @@ impl TaskDetailView {
         }
         let now_ms = cx.global::<AppServices>().clock.now_ms();
         let row_count = sessions.len();
-        let mut ordered = sessions.iter().enumerate().collect::<Vec<_>>();
+        let project = match &self.load {
+            super::DetailLoad::Loaded(snapshot) => snapshot
+                .project
+                .as_ref()
+                .map(|project| project.name.as_str())
+                .unwrap_or_default(),
+            _ => "",
+        };
+        let mut ordered = sessions
+            .iter()
+            .enumerate()
+            .map(|(index, session)| (index, session, live_sort_id(&self.task_id, session)))
+            .collect::<Vec<_>>();
         let keys = self.session_sort.read(cx).keys(cx);
-        ordered.sort_by(|(_, a), (_, b)| {
-            compare_sessions(&session_sort_values(a), &session_sort_values(b), keys)
+        ordered.sort_by(|(_, a, a_id), (_, b, b_id)| {
+            compare_sessions(
+                &live_sort_values(
+                    a_id,
+                    a.current_task.as_deref().unwrap_or(a.provider.label()),
+                    project,
+                    a,
+                ),
+                &live_sort_values(
+                    b_id,
+                    b.current_task.as_deref().unwrap_or(b.provider.label()),
+                    project,
+                    b,
+                ),
+                keys,
+            )
         });
         let rows = ordered
             .into_iter()
             .enumerate()
-            .map(|(position, (index, session))| {
+            .map(|(position, (index, session, _))| {
                 let row = live_session_row(session, &self.translator, now_ms, true, true);
                 let row_frame =
                     div().child(self.render_live_session_row(theme, index, session, row, cx));
@@ -335,8 +337,7 @@ impl TaskDetailView {
                     false => row_frame,
                 }
             });
-        card.child(self.session_sort.clone())
-            .child(render_tally(theme, sessions))
+        card.child(render_tally(theme, sessions))
             .children(rows)
             .into_any_element()
     }

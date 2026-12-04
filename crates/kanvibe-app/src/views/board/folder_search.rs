@@ -83,8 +83,14 @@ impl FolderSearch {
     }
 
     pub fn change_host(&mut self, ssh_host: Option<String>) {
-        self.ssh_host = ssh_host;
-        self.selected_index = 0;
+        if self.ssh_host != ssh_host {
+            *self = Self {
+                ssh_host,
+                input: String::new(),
+                is_open: true,
+                ..Self::default()
+            };
+        }
     }
 
     /// 조회 결과를 받는다. 지금 입력·호스트와 다른 요청의 응답이면 버린다
@@ -242,6 +248,21 @@ mod tests {
         assert!(search.select_highlighted());
         assert_eq!(search.submitted_path(), "~/play");
         assert!(!search.is_open);
+    }
+
+    #[test]
+    fn switching_host_discards_the_previously_selected_repository() {
+        let mut search = FolderSearch::default();
+        ready(&mut search, &["repo"]);
+        search.select_directory("repo");
+        assert_eq!(search.submitted_path(), "~/repo");
+        search.change_host(Some("second".to_owned()));
+        assert!(search.submitted_path().is_empty());
+        assert_eq!(search.view(), FolderListView::Loading);
+        ready(&mut search, &["repo"]);
+        search.select_directory("repo");
+        assert_eq!(search.ssh_host(), Some("second"));
+        assert_eq!(search.submitted_path(), "~/repo");
     }
 
     #[test]

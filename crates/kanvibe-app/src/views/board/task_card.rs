@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, AppContext, Context, Div, Entity, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Rgba, StatefulInteractiveElement, Styled, Window, div, img, px, rgb,
@@ -183,15 +184,6 @@ fn badge_label_layer(role: &'static str, name: &str, text: &str) -> impl IntoEle
         name: name.to_string().into(),
         text: text.to_string().into(),
     })
-}
-
-fn agent_colors(theme: &ThemeTokens, agent_type: &str) -> ColorPair {
-    match agent_type {
-        "claude" => theme.tag.claude,
-        "gemini" => theme.tag.gemini,
-        "codex" => theme.tag.codex,
-        _ => theme.tag.neutral,
-    }
 }
 
 fn priority_badge(
@@ -449,13 +441,7 @@ impl BoardView {
         let is_deleting = matches!(input.deletion_state, Some(TaskDeletionState::Deleting));
         let is_saving_move = matches!(input.move_state, Some(TaskMoveState::Saving));
         let focus_handle = self.card_focus_handle(&task.id, cx);
-        self.watch_card_focus(&task.id, &focus_handle, window, cx);
         let is_focused = focus_handle.is_focused(window);
-        // 세션 패널은 카드 아래로 넘치므로 열려 있는 동안에는 카드가 잘라내지 않는다
-        let is_live_panel_open = self.is_live_panel_open(&task.id);
-        let project_color = input
-            .project
-            .map(|display| parse_project_color(&display.color()));
         let mut card = div()
             .id(gpui_kit::SharedString::from(format!(
                 "task-card-{}",
@@ -464,16 +450,27 @@ impl BoardView {
             .track_focus(&focus_handle)
             .relative()
             .mb(px(6.0))
-            .when_clipped(!is_live_panel_open)
+            .overflow_hidden()
             .rounded(radius::MD)
             .border_1()
-            .border_color(project_color.unwrap_or(theme.border.subtle))
-            .px(px(10.0))
-            .py(spacing(2.0))
+            .border_color(if theme.mode == crate::theme::ThemeMode::Dark {
+                gpui_kit::rgb(0x2d2f35)
+            } else {
+                theme.border.default
+            })
+            .bg(if theme.mode == crate::theme::ThemeMode::Dark {
+                rgb(0x1b1c20)
+            } else {
+                theme.background.surface
+            })
+            .line_height(px(16.))
+            .p(px(11.0))
+            .flex()
+            .flex_col()
+            .gap(px(7.0))
             .cursor_pointer()
             .when_base_project(is_base_project(task))
             .children(self.task_card_content(theme, &input))
-            .children(self.render_live_session_popover(theme, task, cx))
             .child(card_qa_target(task, focus_handle.clone()));
         if is_focused {
             card = card
@@ -517,7 +514,7 @@ impl BoardView {
             .relative()
             .child(
                 div()
-                    .truncate()
+                    .whitespace_normal()
                     .relative()
                     .top(baseline_offset(&task.title, 13.0, 20.0))
                     .text_size(px(13.0))
@@ -538,8 +535,7 @@ impl BoardView {
             .map(|text| {
                 let first_line = text.lines().next().unwrap_or_default().to_string();
                 div()
-                    .mt(px(2.0))
-                    .truncate()
+                    .line_clamp(2)
                     .relative()
                     .top(baseline_offset(&first_line, 11.0, 16.0))
                     .text_size(px(11.0))
@@ -547,55 +543,107 @@ impl BoardView {
                     .text_color(theme.text.muted)
                     .child(self.find_highlighted(&task.id, FindField::Description, first_line))
             });
-        match input.project {
-            Some(display) => {
-                let color = parse_project_color(&display.color());
-                content.push(
+        content.push(div().child(title.children(unread)).into_any_element());
+        content.extend(description.map(IntoElement::into_any_element));
+        let status =
+            Translator::new(self.locale(), "task.cardStatus").translate(task.status.as_str());
+        let priority = resolve_effective_priority(task, input.root_priorities).map(|value| {
+            priority_badge(
+                theme,
+                value,
+                is_inherited_priority(task, input.root_priorities),
+            )
+        });
+        content.push(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .text_size(px(11.))
+                .text_color(theme.text.muted)
+                .child(
                     div()
-                        .mb(spacing(1.0))
                         .flex()
                         .items_center()
-                        .gap(spacing(2.0))
-                        .child(project_marker(display, 14.0))
+                        .gap(px(5.))
                         .child(
                             div()
-                                .relative()
-                                .min_w_0()
-                                .flex_1()
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .relative()
-                                        .top(baseline_offset(&display.name, 12.0, 16.0))
-                                        .text_scale(text_scale::XS)
-                                        .line_height(px(16.0))
-                                        .css_weight(600)
-                                        .text_color(color)
-                                        .child(self.find_highlighted(
-                                            &task.id,
-                                            FindField::ProjectName,
-                                            display.name.clone(),
-                                        )),
-                                )
-                                .child(badge_label_layer("text", &display.name, ""))
-                                .children(unread),
+                                .size(px(9.))
+                                .rounded_full()
+                                .border_1()
+                                .border_color(super::column::status_dot_color(theme, task.status)),
                         )
-                        .into_any_element(),
-                );
-                content.push(
-                    div()
-                        .pl(px(22.0))
-                        .child(title)
-                        .children(description)
-                        .into_any_element(),
-                );
-            }
-            None => {
-                content.push(div().child(title.children(unread)).into_any_element());
-                content.extend(description.map(IntoElement::into_any_element));
-            }
+                        .child(status),
+                )
+                .children(priority)
+                .into_any_element(),
+        );
+        if let Some(display) = input.project {
+            content.push(
+                div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(project_marker(display, 16.))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(theme.text.secondary)
+                            .child(self.find_highlighted(
+                                &task.id,
+                                FindField::ProjectName,
+                                display.name.clone(),
+                            )),
+                    )
+                    .child(badge_label_layer("text", &display.name, ""))
+                    .into_any_element(),
+            );
+        }
+        if let Some(branch) = task
+            .branch_name
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
+        {
+            content.push(
+                div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        gpui_kit::svg()
+                            .path("icons/git-branch.svg")
+                            .size(px(13.))
+                            .text_color(theme.text.muted),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_scale(text_scale::XS)
+                            .text_color(theme.text.secondary)
+                            .child(branch.to_string()),
+                    )
+                    .child(badge_label_layer("text", branch, branch))
+                    .into_any_element(),
+            );
         }
         content.push(self.task_card_badges(theme, input).into_any_element());
+        if !task.updated_at.is_empty() {
+            let label = Translator::new(self.locale(), "task").translate("updated");
+            let timestamp = crate::locale_format::format_date_time(&task.updated_at);
+            content.push(
+                div()
+                    .border_t_1()
+                    .border_color(theme.border.default)
+                    .pt(px(6.))
+                    .text_size(px(10.))
+                    .text_color(theme.text.muted)
+                    .child(format!("{label} {timestamp}"))
+                    .into_any_element(),
+            );
+        }
         content
     }
 
@@ -623,16 +671,28 @@ impl BoardView {
         }
         if let Some(agent_type) = &task.agent_type {
             badges.push(
-                badge(theme, agent_colors(theme, agent_type))
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme.text.secondary)
                     .relative()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .children(
+                        kanvibe_ai::providers::AiSessionProvider::parse(agent_type)
+                            .map(|provider| super::live_sessions::provider_icon(provider, 14.)),
+                    )
                     .child(agent_type.clone())
+                    .when(task.session_type.is_some(), |row| row.child("·"))
                     .child(badge_label_layer("status", "agent", agent_type))
                     .into_any_element(),
             );
         }
         if let Some(session_type) = task.session_type {
             badges.push(
-                badge(theme, theme.tag.session)
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme.text.secondary)
                     .relative()
                     .child(session_type.as_str())
                     .child(badge_label_layer(
@@ -671,12 +731,8 @@ impl BoardView {
                     .into_any_element(),
             );
         }
-        if let Some(priority) = resolve_effective_priority(task, input.root_priorities) {
-            let is_inherited = is_inherited_priority(task, input.root_priorities);
-            badges.push(priority_badge(theme, priority, is_inherited).into_any_element());
-        }
         div()
-            .mt(px(6.0))
+            .line_height(px(14.))
             .flex()
             .flex_wrap()
             .items_center()
@@ -739,15 +795,7 @@ impl BoardView {
     ) -> gpui_kit::Stateful<Div> {
         let click_task_id = task.id.clone();
         let menu_task_id = task.id.clone();
-        let hover_task_id = task.id.clone();
         let card = card
-            .on_hover(cx.listener(move |this, is_hovered: &bool, window, cx| {
-                if *is_hovered {
-                    this.activate_live_panel(&hover_task_id, window, cx);
-                } else {
-                    this.deactivate_live_panel(&hover_task_id, cx);
-                }
-            }))
             .on_click(
                 cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
                     this.activate_task_card(&click_task_id, event.modifiers().shift, window, cx)
@@ -775,19 +823,6 @@ impl BoardView {
         })
     }
 }
-
-trait CardClip: Styled + Sized {
-    /// 평소에는 카드 밖으로 넘치는 내용을 자른다(`overflow-hidden`)
-    fn when_clipped(self, is_clipped: bool) -> Self {
-        if is_clipped {
-            self.overflow_hidden()
-        } else {
-            self
-        }
-    }
-}
-
-impl<E: Styled> CardClip for E {}
 
 trait BaseProjectPadding: Styled + Sized {
     /// 기본 브랜치 표시가 붙는 카드는 오른쪽 여백을 넓힌다(`pr-8`)

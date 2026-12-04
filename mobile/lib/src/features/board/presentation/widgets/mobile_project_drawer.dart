@@ -14,7 +14,7 @@ import 'mobile_shell_theme.dart';
 import 'task_project_icon.dart';
 
 class MobileProjectDrawer extends ConsumerStatefulWidget {
-  const MobileProjectDrawer({super.key, required this.boardControls});
+  const MobileProjectDrawer({super.key, this.boardControls = const []});
 
   final List<Widget> boardControls;
   @override
@@ -71,10 +71,10 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
       VoidCallback? tap, {
       bool? checked,
     }) => Semantics(
+      key: ValueKey(key),
       identifier: key,
       checked: checked,
       child: InkWell(
-        key: ValueKey(key),
         onTap: tap,
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 2),
@@ -160,8 +160,14 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
                   tooltip: context.tr('프로젝트 등록'),
                   onPressed: connection == null
                       ? null
-                      : () =>
-                            open(ProjectRegistryScreen(connection: connection)),
+                      : () {
+                          final navigator = Navigator.of(context);
+                          navigator.pop();
+                          showProjectRegistrationDialog(
+                            navigator.context,
+                            connection,
+                          );
+                        },
                   icon: const Icon(Icons.add, size: 16),
                 ),
               ],

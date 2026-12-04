@@ -1,232 +1,401 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../common/constants/app_sizes.dart';
-import '../../ai_accounts/presentation/ai_accounts_screen.dart';
-import '../../ai_accounts/presentation/ai_usage_screen.dart';
-import '../../pane_layouts/presentation/pane_layouts_screen.dart';
-import 'device_preferences_screen.dart';
-import '../../board/presentation/widgets/board_navigation.dart';
-import '../../connection/presentation/desktop_connections_screen.dart';
 import '../../../common/l10n/app_localizations.dart';
-import '../../../common/providers.dart';
+import '../../ai_accounts/presentation/ai_accounts_screen.dart';
+import '../../ai_accounts/presentation/widgets/usage_provider_card.dart';
+import '../../board/presentation/board_screen.dart';
+import '../../board/presentation/widgets/board_navigation.dart';
+import '../../board/presentation/widgets/header_usage_indicators.dart';
+import '../../board/presentation/widgets/mobile_project_drawer.dart';
+import '../../board/presentation/widgets/mobile_shell_theme.dart';
+import '../../notifications/presentation/notification_center_screen.dart';
+import '../../connection/presentation/desktop_connections_screen.dart';
+import '../../notifications/presentation/notification_settings_screen.dart';
+import '../../pane_layouts/presentation/pane_layouts_screen.dart';
 import '../../task_create/domain/session_type.dart';
-import '../application/pc_settings_controller.dart';
-import 'widgets/bulk_session_change_section.dart';
-import 'widgets/pc_sync_section.dart';
-import 'widgets/pc_request_failure.dart';
+import '../../task_detail/presentation/widgets/terminal_shortcut_settings_page.dart';
+import 'pc_preferences_page.dart';
 
-class PcSettingsScreen extends ConsumerStatefulWidget {
-  const PcSettingsScreen({super.key});
-  @override
-  ConsumerState<PcSettingsScreen> createState() => _PcSettingsScreenState();
+enum _Category {
+  general('일반', Icons.tune),
+  notifications('알림', Icons.notifications_outlined),
+  sync('동기화', Icons.sync),
+  connections('모바일 연결', Icons.devices),
+  accounts('AI 계정', Icons.account_circle_outlined),
+  shortcuts('터미널 콤보', Icons.keyboard_outlined),
+  layout('Pane 레이아웃', Icons.space_dashboard_outlined);
+
+  const _Category(this.label, this.icon);
+  final String label;
+  final IconData icon;
+
+  Widget page({VoidCallback? onBackToSettings}) => switch (this) {
+    _Category.general => PcPreferencesPage(onBackToSettings: onBackToSettings),
+    _Category.notifications => const NotificationSettingsScreen(),
+    _Category.sync => PcPreferencesPage(
+      sync: true,
+      onBackToSettings: onBackToSettings,
+    ),
+    _Category.connections => const DesktopConnectionsScreen(embedded: true),
+    _Category.accounts => const AiAccountsScreen(embedded: true),
+    _Category.shortcuts => const TerminalShortcutSettingsPage(
+      sessionType: SessionType.tmux,
+      fromSettings: true,
+    ),
+    _Category.layout => const PaneLayoutsScreen(),
+  };
 }
 
-class _PcSettingsScreenState extends ConsumerState<PcSettingsScreen> {
-  final _interval = TextEditingController();
-  final _form = GlobalKey<FormState>();
-  bool _dirty = false;
-  @override
-  void initState() {
-    super.initState();
-    ref.listenManual(pcSettingsProvider, (_, next) {
-      final value = next.value;
-      if (value != null && !value.isSaving && !_dirty) {
-        _interval.text = value.settings.intervalMinutes.toString();
-      }
-    }, fireImmediately: true);
-  }
+class PcSettingsScreen extends StatefulWidget {
+  const PcSettingsScreen({super.key}) : _initial = _Category.general;
+  const PcSettingsScreen.accounts({super.key}) : _initial = _Category.accounts;
 
+  final _Category _initial;
   @override
-  void dispose() {
-    _interval.dispose();
-    super.dispose();
-  }
+  State<PcSettingsScreen> createState() => _PcSettingsScreenState();
+}
 
-  Future<void> _saveInterval() async {
-    if (!_form.currentState!.validate()) return;
-    final saved = await ref
-        .read(pcSettingsProvider.notifier)
-        .save(intervalMinutes: int.parse(_interval.text));
-    if (mounted && saved) setState(() => _dirty = false);
-  }
+class _PcSettingsScreenState extends State<PcSettingsScreen> {
+  late _Category selected = widget._initial;
+  final phoneNavigator = GlobalKey<NavigatorState>();
+  final navigators = {
+    for (final category in _Category.values)
+      category: GlobalKey<NavigatorState>(),
+  };
 
-  @override
-  Widget build(BuildContext context) {
-    ref.listen(connectionControllerProvider, (previous, next) {
-      if (previous?.value?.activeId != next.value?.activeId) {
-        _dirty = false;
-        _interval.clear();
-      }
-    });
-    final settings = ref.watch(pcSettingsProvider);
-    final isOperating = ref.watch(
-      pcOperationsProvider.select((value) => value.isLoading),
+  Future<void> _commands() async {
+    final category = await showSearch<_Category?>(
+      context: context,
+      delegate: _SettingsCommands(context.tr('커맨드 팔레트')),
     );
-    final connection = ref
-        .watch(connectionControllerProvider)
-        .value
-        ?.activeConnection;
+    if (!mounted || category == null) return;
+    if (phoneNavigator.currentState != null) {
+      _openPhoneCategory(category);
+    } else {
+      setState(() => selected = category);
+    }
+  }
+
+  void _leave() {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+    } else {
+      navigator.pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => const BoardScreen()),
+      );
+    }
+  }
+
+  Widget _navigation() {
+    final colors = Theme.of(context).colorScheme;
+    final buttons = [
+      for (final category in _Category.values)
+        Semantics(
+          selected: selected == category,
+          child: TextButton.icon(
+            key: ValueKey('settings-category-${category.name}'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 38),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              backgroundColor: selected == category
+                  ? colors.primaryContainer.withValues(alpha: .36)
+                  : null,
+              foregroundColor: selected == category
+                  ? colors.onSurface
+                  : colors.onSurfaceVariant,
+              alignment: Alignment.centerLeft,
+              shape: const RoundedRectangleBorder(),
+            ),
+            onPressed: () => setState(() => selected = category),
+            icon: Icon(category.icon, size: 16),
+            label: Text(context.tr(category.label)),
+          ),
+        ),
+    ];
+    return SizedBox(width: 200, child: ListView(children: buttons));
+  }
+
+  Widget _phoneIndex(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    const groups = [
+      ('환경설정', [_Category.general, _Category.notifications, _Category.sync]),
+      ('연결 및 계정', [_Category.connections, _Category.accounts]),
+      ('터미널', [_Category.shortcuts, _Category.layout]),
+    ];
     return Scaffold(
-      bottomNavigationBar: const BoardNavigation(settingsSelected: true),
+      drawer: const MobileProjectDrawer(boardControls: []),
+      backgroundColor: theme.brightness == Brightness.dark
+          ? const Color(0xff151619)
+          : colors.surface,
       appBar: AppBar(
-        title: Text(context.tr('PC 설정')),
-        actions: [
-          PopupMenuButton<Widget>(
-            tooltip: context.tr('설정 메뉴'),
-            icon: const Icon(Icons.more_horiz),
-            onSelected: (page) =>
-                Navigator.of(context)
-                    .push(MaterialPageRoute<void>(builder: (_) => page)),
-            itemBuilder: (_) => [
-              for (final (label, page) in const [
-                ('데스크톱 연결', DesktopConnectionsScreen()),
-                ('AI 계정', AiAccountsScreen()),
-                ('AI 사용량', AiUsageScreen()),
-                ('Pane 레이아웃', PaneLayoutsScreen()),
-                ('기기 설정', DevicePreferencesScreen()),
-              ])
-                PopupMenuItem(value: page, child: Text(context.tr(label))),
-            ],
-          ),
-          IconButton(
-            tooltip: context.tr('새로고침'),
-            onPressed: () => ref.invalidate(pcSettingsProvider),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
+        backgroundColor: theme.brightness == Brightness.dark
+            ? const Color(0xff151619)
+            : colors.surface,
+        surfaceTintColor: Colors.transparent,
+        toolbarHeight: 44,
+        titleSpacing: 4,
+        leadingWidth: 48,
+        title: const Text('KanVibe', style: TextStyle(fontSize: 12)),
+        actions: _phoneActions(context),
       ),
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 840),
-            child: settings.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => PcRequestFailure(
-                error: error,
-                onRetry: () => ref.invalidate(pcSettingsProvider),
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
+          children: [
+            Text(
+              context.tr('설정'),
+              style: const TextStyle(
+                fontSize: 26,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
               ),
-              data: (value) {
-                final busy = value.isSaving || isOperating;
-                return ListView(
-                  padding: const EdgeInsets.all(AppSizes.p16),
+            ),
+            const SizedBox(height: 26),
+            for (final (heading, categories) in groups) ...[
+              Padding(
+                padding: const EdgeInsets.only(left: 2, bottom: 8),
+                child: Text(
+                  context.tr(heading),
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.45,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: context.shellPanel,
+                  border: Border.all(color: context.shellEdge),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Column(
                   children: [
-                    Text(
-                      connection?.displayName ?? context.tr('연결된 PC'),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: AppSizes.p8),
-                    Text(context.tr('이 설정은 선택한 PC의 데스크탑과 모바일에 함께 적용됩니다.')),
-                    const SizedBox(height: AppSizes.p16),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSizes.p16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Semantics(
-                              identifier: 'pc-default-session',
-                              child: DropdownButtonFormField<SessionType>(
-                                key: ValueKey(
-                                  value.settings.defaultSessionType,
+                    for (final category in categories) ...[
+                      if (category != categories.first)
+                        const Divider(height: 1, thickness: 1),
+                      InkWell(
+                        key: ValueKey('settings-category-${category.name}'),
+                        onTap: () => _openPhoneCategory(category),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 53),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 13,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 26,
+                                  child: Icon(
+                                    category.icon,
+                                    size: 18,
+                                    color: colors.onSurfaceVariant,
+                                  ),
                                 ),
-                                initialValue: value.settings.defaultSessionType,
-                                decoration: InputDecoration(
-                                  labelText: context.tr('새 태스크 기본 세션'),
-                                ),
-                                items: [
-                                  for (final type in SessionType.values)
-                                    DropdownMenuItem(
-                                      value: type,
-                                      child: Text(type.wireValue),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    context.tr(category.label),
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
                                     ),
-                                ],
-                                onChanged: busy
-                                    ? null
-                                    : (type) {
-                                        if (type != null) {
-                                          ref
-                                              .read(pcSettingsProvider.notifier)
-                                              .save(defaultSessionType: type);
-                                        }
-                                      },
-                              ),
-                            ),
-                            const SizedBox(height: AppSizes.p16),
-                            Semantics(
-                              identifier: 'pc-background-sync',
-                              child: SwitchListTile.adaptive(
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(context.tr('백그라운드 동기화')),
-                                value: value.settings.isSyncEnabled,
-                                onChanged: busy
-                                    ? null
-                                    : (enabled) => ref
-                                          .read(pcSettingsProvider.notifier)
-                                          .save(isSyncEnabled: enabled),
-                              ),
-                            ),
-                            Form(
-                              key: _form,
-                              child: Semantics(
-                                identifier: 'pc-sync-interval',
-                                child: TextFormField(
-                                  controller: _interval,
-                                  enabled: !busy,
-                                  keyboardType: TextInputType.number,
-                                  decoration: InputDecoration(
-                                    labelText: context.tr('동기화 주기 (분)'),
-                                    helperText: context.tr('1분에서 1440분 사이'),
-                                  ),
-                                  onChanged: (_) =>
-                                      setState(() => _dirty = true),
-                                  validator: (value) {
-                                    final minutes = int.tryParse(value ?? '');
-                                    return minutes != null &&
-                                            minutes >= 1 &&
-                                            minutes <= 1440
-                                        ? null
-                                        : context.tr('1분에서 1440분 사이로 입력해 주세요.');
-                                  },
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: AppSizes.p12),
-                            FilledButton(
-                              onPressed: busy || !_dirty ? null : _saveInterval,
-                              child: Text(
-                                context.tr(
-                                  value.isSaving ? '저장하는 중…' : '주기 저장',
-                                ),
-                              ),
-                            ),
-                            if (value.error != null)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  top: AppSizes.p8,
-                                ),
-                                child: Text(
-                                  context.tr(pcRequestError(value.error)),
-                                  style: TextStyle(
-                                    color: Theme.of(context).colorScheme.error,
                                   ),
                                 ),
-                              ),
-                          ],
+                                Icon(
+                                  Icons.chevron_right,
+                                  size: 18,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: AppSizes.p16),
-                    const BulkSessionChangeSection(),
-                    const SizedBox(height: AppSizes.p16),
-                    const PcSyncSection(),
+                    ],
                   ],
-                );
-              },
-            ),
-          ),
+                ),
+              ),
+              const SizedBox(height: 23),
+            ],
+          ],
         ),
       ),
     );
   }
+
+  List<Widget> _phoneActions(BuildContext context) => [
+    IconButton(
+      tooltip: context.tr('커맨드 팔레트'),
+      icon: const Icon(Icons.search, size: 18),
+      onPressed: _commands,
+    ),
+    const NotificationCenterButton(),
+    const HeaderUsageIndicators(),
+  ];
+
+  void _openPhoneCategory(_Category category) {
+    final navigator = phoneNavigator.currentState;
+    if (navigator == null) return;
+    navigator.popUntil((route) => route.isFirst);
+    navigator.push(_phoneCategoryRoute(category));
+  }
+
+  MaterialPageRoute<void> _phoneCategoryRoute(_Category category) =>
+      MaterialPageRoute<void>(
+        builder: (routeContext) {
+          void back() => Navigator.of(routeContext).pop();
+          if (category == _Category.general || category == _Category.sync) {
+            return category.page(onBackToSettings: back);
+          }
+          final showShellActions =
+              category == _Category.shortcuts || category == _Category.accounts;
+          return Scaffold(
+            drawer: showShellActions ? const MobileProjectDrawer() : null,
+            appBar: _categoryHeader(
+              routeContext,
+              '설정',
+              key: const ValueKey('settings-index-back'),
+              showShellActions: showShellActions,
+              backgroundColor: category == _Category.accounts
+                  ? routeContext.quotaPage
+                  : null,
+            ),
+            body: category == _Category.shortcuts
+                ? TerminalShortcutSettingsPage(
+                    sessionType: SessionType.tmux,
+                    fromSettings: true,
+                    editorAppBar: (context) => _categoryHeader(
+                      context,
+                      '터미널 콤보',
+                      key: const ValueKey('settings-combos-back'),
+                      showShellActions: true,
+                    ),
+                  )
+                : category.page(),
+          );
+        },
+      );
+
+  AppBar _categoryHeader(
+    BuildContext context,
+    String label, {
+    required Key key,
+    required bool showShellActions,
+    Color? backgroundColor,
+  }) => AppBar(
+    backgroundColor: backgroundColor,
+    automaticallyImplyLeading: showShellActions,
+    toolbarHeight: 44,
+    titleSpacing: 6,
+    title: TextButton.icon(
+      key: key,
+      icon: const Icon(Icons.arrow_back_ios_new, size: 16),
+      label: Text(context.tr(label), overflow: TextOverflow.ellipsis),
+      onPressed: () => Navigator.of(context).pop(),
+    ),
+    actions: showShellActions ? _phoneActions(context) : null,
+  );
+
+  Widget _categoryNavigator(_Category category) {
+    final navigator = navigators[category]!;
+    return NavigatorPopHandler<void>(
+      key: ValueKey(category),
+      onPopWithResult: (_) => navigator.currentState?.pop(),
+      child: Navigator(
+        key: navigator,
+        onGenerateRoute: (_) =>
+            MaterialPageRoute<void>(builder: (_) => category.page()),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth > 760;
+        return Scaffold(
+          appBar: wide
+              ? AppBar(
+                  toolbarHeight: 44,
+                  leading: BackButton(onPressed: _leave),
+                  title: Text(context.tr('설정')),
+                  actions: [
+                    IconButton(
+                      tooltip: context.tr('커맨드 팔레트'),
+                      icon: const Icon(Icons.search),
+                      onPressed: _commands,
+                    ),
+                  ],
+                )
+              : null,
+          bottomNavigationBar: const BoardNavigation(settingsSelected: true),
+          body: wide
+              ? SafeArea(
+                  child: Row(
+                    children: [
+                      _navigation(),
+                      const VerticalDivider(width: 1),
+                      Expanded(child: _categoryNavigator(selected)),
+                    ],
+                  ),
+                )
+              : NavigatorPopHandler<void>(
+                  onPopWithResult: (_) => phoneNavigator.currentState?.pop(),
+                  child: Navigator(
+                    key: phoneNavigator,
+                    onGenerateInitialRoutes: (_, _) => [
+                      MaterialPageRoute<void>(builder: _phoneIndex),
+                      if (widget._initial == _Category.accounts)
+                        _phoneCategoryRoute(widget._initial),
+                    ],
+                  ),
+                ),
+        );
+      },
+    );
+  }
+}
+
+class _SettingsCommands extends SearchDelegate<_Category?> {
+  _SettingsCommands(String label) : super(searchFieldLabel: label);
+
+  @override
+  List<Widget> buildActions(BuildContext context) => [
+    if (query.isNotEmpty)
+      IconButton(
+        tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
+        icon: const Icon(Icons.clear),
+        onPressed: () => query = '',
+      ),
+  ];
+
+  @override
+  Widget buildLeading(BuildContext context) =>
+      BackButton(onPressed: () => close(context, null));
+
+  @override
+  Widget buildResults(BuildContext context) => buildSuggestions(context);
+
+  @override
+  Widget buildSuggestions(BuildContext context) => ListView(
+    children: [
+      for (final category in _Category.values)
+        if (context
+            .tr(category.label)
+            .toLowerCase()
+            .contains(query.toLowerCase()))
+          ListTile(
+            leading: Icon(category.icon),
+            title: Text(context.tr(category.label)),
+            onTap: () => close(context, category),
+          ),
+    ],
+  );
 }

@@ -3,10 +3,12 @@ import '../../task_create/domain/session_type.dart';
 class PcSettings {
   const PcSettings({
     required this.defaultSessionType,
+    this.isVimModeEnabled,
     required this.isSyncEnabled,
     required this.intervalMinutes,
   });
   final SessionType defaultSessionType;
+  final bool? isVimModeEnabled;
   final bool isSyncEnabled;
   final int intervalMinutes;
 }

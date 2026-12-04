@@ -11,21 +11,46 @@ class ProjectRegistryRepository {
         (await client.requestJson(connection, 'GET', ['hosts']))['hosts']
             as List,
       );
-  Future<List<String>> browse(
+  Future<({List<String> directories, String? homeDirectory})> browse(
     DesktopConnection connection,
     String path,
-    String? sshHost,
-  ) async {
-    if (sshHost == null) {
-      return client.fetchProjectDirectories(connection, path);
-    }
+    String? sshHost, {
+    required bool includeHome,
+  }) async {
     final value = await client.requestJson(
       connection,
       'GET',
       ['directories'],
-      query: {'path': path, 'sshHost': sshHost},
+      query: {
+        'path': path,
+        'sshHost': ?sshHost,
+        if (includeHome) 'includeHome': '1',
+      },
     );
-    return List<String>.unmodifiable(value['directories'] as List);
+    return (
+      directories: List<String>.unmodifiable(value['directories'] as List),
+      homeDirectory: value['homeDirectory'] as String?,
+    );
+  }
+
+  Future<ProjectScanResult> register(
+    DesktopConnection connection,
+    String path,
+    String? sshHost,
+    String name,
+  ) async {
+    final response = await client.requestJson(
+      connection,
+      'POST',
+      ['projects'],
+      body: {
+        'name': name,
+        'path': path,
+        'sshHost': ?sshHost,
+      },
+    );
+    final project = response['project'] as Map;
+    return ProjectScanResult(registered: [project['name'] as String]);
   }
 
   Future<ProjectScanResult> scan(
@@ -55,6 +80,20 @@ class ProjectRegistryRepository {
                 BoardProject.fromJson(Map<String, dynamic>.from(raw as Map)),
           )
           .whereType<BoardProject>(),
+    );
+  }
+
+  Future<void> edit(
+    DesktopConnection connection,
+    String projectId,
+    String name,
+    String? icon,
+  ) async {
+    await client.requestJson(
+      connection,
+      'PATCH',
+      ['projects', projectId],
+      body: {'name': name, 'iconDataUrl': ?icon},
     );
   }
 

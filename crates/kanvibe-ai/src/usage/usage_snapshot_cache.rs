@@ -102,6 +102,7 @@ pub fn from_cached_snapshot(raw: Option<&str>) -> Option<AiUsageSnapshot> {
 fn to_restored_account(value: &Value) -> Option<AiUsageAccountResult> {
     let windows: Vec<AiUsageWindow> = serde_json::from_value(value["windows"].clone()).ok()?;
     Some(AiUsageAccountResult {
+        remaining_reset_passes: value.get("remainingResetPasses").and_then(Value::as_u64),
         provider: serde_json::from_value(value["provider"].clone()).ok()?,
         account_id: value["accountId"].as_str()?.to_string(),
         label: value["label"].as_str()?.to_string(),
@@ -127,6 +128,7 @@ mod tests {
         AiUsageSnapshot {
             fetched_at: "2026-08-10T06:00:00.000Z".to_string(),
             accounts: vec![AiUsageAccountResult {
+                remaining_reset_passes: None,
                 provider: AiUsageProvider::Claude,
                 account_id: "e1c9e6ac-0000-4000-8000-000000000000".to_string(),
                 label: "me@example.com".to_string(),

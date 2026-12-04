@@ -442,34 +442,59 @@ impl TerminalTabService {
         task_id: &str,
         tab_id: &str,
     ) -> Result<TerminalTabMutationResult, TerminalTabServiceError> {
+        self.close_tab(task_id, tab_id, false)
+    }
+
+    /// A mobile window close must leave one terminal window attached to the task.
+    pub fn close_terminal_tab_preserving_last(
+        &self,
+        task_id: &str,
+        tab_id: &str,
+    ) -> Result<TerminalTabMutationResult, TerminalTabServiceError> {
+        self.close_tab(task_id, tab_id, true)
+    }
+
+    fn close_tab(
+        &self,
+        task_id: &str,
+        tab_id: &str,
+        preserve_last: bool,
+    ) -> Result<TerminalTabMutationResult, TerminalTabServiceError> {
         let Some(target) = self.find_session_target(task_id)? else {
             return Ok(TerminalTabMutationResult::failure(NO_SESSION_MESSAGE));
         };
-        if target.session_type == SessionType::Terminal {
-            let remaining_tab_count = match target.ssh_host() {
-                Some(ssh_host) => self.registry.close_remote_terminal_tab(
-                    task_id,
-                    tab_id,
-                    ssh_host,
-                    &target.session_name,
-                ),
-                None => Ok(self.registry.close_local_terminal_tab(task_id, tab_id)),
-            };
-            let result = match remaining_tab_count {
-                Ok(remaining_tab_count) => {
-                    TerminalTabMutationResult::closed(remaining_tab_count == 0)
-                }
-                Err(message) => TerminalTabMutationResult::failure(message),
-            };
-            return Ok(result);
-        }
-
-        let result = self
+        Ok(self
             .tab_close_queues
             .run_in_turn(target.close_queue_key(), || {
-                into_mutation_result(self.close_multiplexer_tab(&target, tab_id))
-            });
-        Ok(result)
+                if target.session_type != SessionType::Terminal {
+                    return into_mutation_result(self.close_multiplexer_tab(&target, tab_id));
+                }
+                if preserve_last {
+                    match self.read_terminal_session_tabs(task_id, &target) {
+                        Err(message) => return TerminalTabMutationResult::failure(message),
+                        Ok(tabs) if !tabs.iter().any(|tab| tab.id == tab_id) => {
+                            return TerminalTabMutationResult::failure(TAB_NOT_FOUND_MESSAGE);
+                        }
+                        Ok(tabs) if tabs.len() < 2 => {
+                            return TerminalTabMutationResult::closed(true);
+                        }
+                        Ok(_) => {}
+                    }
+                }
+                let remaining = match target.ssh_host() {
+                    Some(host) => self.registry.close_remote_terminal_tab(
+                        task_id,
+                        tab_id,
+                        host,
+                        &target.session_name,
+                    ),
+                    None => Ok(self.registry.close_local_terminal_tab(task_id, tab_id)),
+                };
+                match remaining {
+                    Ok(count) => TerminalTabMutationResult::closed(count == 0),
+                    Err(message) => TerminalTabMutationResult::failure(message),
+                }
+            }))
     }
 
     pub fn rename_terminal_tab(
@@ -759,14 +784,15 @@ impl TerminalTabService {
             return Ok(TerminalTabMutationResult::closed(true));
         }
 
+        if !tabs_before_close.iter().any(|tab| tab.id == tab_id) {
+            return Ok(TerminalTabMutationResult::failure(TAB_NOT_FOUND_MESSAGE));
+        }
+
         match target.session_type {
             SessionType::Tmux => {
                 self.run_tab_command(&build_tmux_kill_window_command(tab_id), target.ssh_host())?;
             }
             SessionType::Herdr => {
-                if !tabs_before_close.iter().any(|tab| tab.id == tab_id) {
-                    return Ok(TerminalTabMutationResult::failure(TAB_NOT_FOUND_MESSAGE));
-                }
                 self.herdr.run_command(
                     &target.session_name,
                     &["tab", "close", tab_id],

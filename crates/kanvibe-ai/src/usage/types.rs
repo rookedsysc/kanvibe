@@ -88,6 +88,9 @@ pub struct AiUsageWindow {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiUsageAccountResult {
+    /// Explicit account balance. Older responses can omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remaining_reset_passes: Option<u64>,
     pub provider: AiUsageProvider,
     /// 발견 시점의 계정 식별자. 캐시에 넣을 때는 해시해서 전체 값을 남기지 않는다
     pub account_id: String,

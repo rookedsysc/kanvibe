@@ -6,6 +6,8 @@ import 'package:kanvibe_mobile/src/common/network/desktop_client.dart';
 import 'package:kanvibe_mobile/src/common/network/desktop_connection.dart';
 import 'package:kanvibe_mobile/src/common/providers.dart';
 import 'package:kanvibe_mobile/src/features/board/presentation/board_screen.dart';
+import 'package:kanvibe_mobile/src/features/task_detail/presentation/task_detail_screen.dart';
+import 'package:kanvibe_mobile/src/features/board/presentation/widgets/board_navigation.dart';
 import 'package:kanvibe_mobile/src/features/connection/presentation/connection_screen.dart';
 import 'package:kanvibe_mobile/src/features/connection/presentation/desktop_connections_screen.dart';
 import 'package:kanvibe_mobile/src/features/connection/domain/saved_connections.dart';
@@ -37,9 +39,9 @@ Future<FakeConnectionStore> pumpApp(
 Future<void> openConnections(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('nav-settings')));
   await tester.pumpAndSettle();
-  await tester.tap(find.byTooltip('설정 메뉴'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('데스크톱 연결'));
+  final category = find.byKey(const ValueKey('settings-category-connections'));
+  await tester.ensureVisible(category);
+  await tester.tap(category);
   await tester.pumpAndSettle();
 }
 
@@ -57,6 +59,59 @@ void main() {
     name: '집 PC',
   );
   final twoPcs = SavedConnections(connections: [pcA, pcB], activeId: pcA.id);
+  testWidgets('외부 작업 링크가 지정 pane에 열리고 시스템 뒤로 가면 리스트가 보인다', (tester) async {
+    final client = FakeDesktopClient(
+      tasksById: {
+        'direct': {'id': 'direct', 'title': '직접 연 작업', 'status': 'todo'},
+      },
+    );
+    await pumpApp(
+      tester,
+      client: client,
+      initialStore: FakeConnectionStore(initial: twoPcs),
+      size: const Size(320, 568),
+    );
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.pushNamed('kanvibe://app/task/direct?windowId=w0&paneId=p1');
+    await tester.pumpAndSettle();
+    final detail = tester.widget<TaskDetailScreen>(
+      find.byType(TaskDetailScreen),
+    );
+    expect(detail.task.id, 'direct');
+    expect(detail.initialPaneId, 'p1');
+    expect(detail.initialWindowId, 'w0');
+    expect(detail.returnToList, isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('list-task-query')), findsOneWidget);
+    expect(find.byType(TaskDetailScreen), findsNothing);
+  });
+
+  testWidgets('앱이 종료된 상태에서 들어온 작업 링크의 리스트 복귀 버튼이 동작한다', (tester) async {
+    tester.platformDispatcher.defaultRouteNameTestValue =
+        'kanvibe://app/task/cold?windowId=w1&paneId=p2';
+    addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
+    final client = FakeDesktopClient(
+      tasksById: {
+        'cold': {'id': 'cold', 'title': '시작 작업', 'status': 'todo'},
+      },
+    );
+    await pumpApp(
+      tester,
+      client: client,
+      initialStore: FakeConnectionStore(initial: twoPcs),
+      size: const Size(320, 568),
+    );
+    final detail = tester.widget<TaskDetailScreen>(
+      find.byType(TaskDetailScreen),
+    );
+    expect(detail.task.id, 'cold');
+    expect(detail.initialPaneId, 'p2');
+    await tester.tap(find.byKey(const ValueKey('back-to-task-list')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TaskDetailScreen), findsNothing);
+    expect(find.byKey(const ValueKey('list-task-query')), findsOneWidget);
+  });
   final boards = {
     pcA.host: {
       'tasks': {
@@ -73,6 +128,77 @@ void main() {
       },
     },
   };
+
+  testWidgets('보드 서랍의 PC 관리와 추가 화면은 설정 탭을 유지한다', (tester) async {
+    await pumpApp(
+      tester,
+      client: FakeDesktopClient(boardsByHost: boards),
+      initialStore: FakeConnectionStore(initial: twoPcs),
+      size: tabletSize,
+    );
+    tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('데스크톱 연결'));
+    await tester.pumpAndSettle();
+
+    bool settingsSelected() => tester
+        .widget<BoardNavigation>(find.byType(BoardNavigation))
+        .settingsSelected;
+    expect(settingsSelected(), isTrue);
+    await tester.tap(find.byKey(const ValueKey('nav-settings')));
+    await tester.pumpAndSettle();
+    expect(find.text('데스크톱 연결 관리'), findsOneWidget);
+
+    await tester.tap(find.text('PC 추가'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ConnectionScreen), findsOneWidget);
+    expect(settingsSelected(), isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopConnectionsScreen), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(BoardScreen), findsOneWidget);
+  });
+
+  testWidgets('다른 PC의 선택 버튼을 누르면 그 PC의 보드가 열린다', (tester) async {
+    final store = await pumpApp(
+      tester,
+      client: FakeDesktopClient(boardsByHost: boards),
+      initialStore: FakeConnectionStore(initial: twoPcs),
+    );
+    await openConnections(tester);
+
+    final select = find.widgetWithText(TextButton, '선택');
+    expect(select, findsOneWidget);
+    expect(find.text('현재 사용 중'), findsOneWidget);
+    await tester.tap(select);
+    await tester.pumpAndSettle();
+    expect((await store.readRegistry()).activeId, pcB.id);
+    expect(find.text('B의 태스크'), findsOneWidget);
+  });
+
+  testWidgets('모바일 연결 설정에서 PC를 바꾸면 새 보드로 돌아간다', (tester) async {
+    final store = await pumpApp(
+      tester,
+      client: FakeDesktopClient(boardsByHost: boards),
+      initialStore: FakeConnectionStore(initial: twoPcs),
+    );
+    await tester.tap(find.byKey(const ValueKey('nav-settings')));
+    await tester.pumpAndSettle();
+    expect(find.text('기기 설정'), findsNothing);
+    final category = find.byKey(
+      const ValueKey('settings-category-connections'),
+    );
+    await tester.ensureVisible(category);
+    await tester.tap(category);
+    await tester.pumpAndSettle();
+    expect(find.text('데스크톱 연결 관리'), findsOneWidget);
+    await tester.tap(find.text('집 PC'));
+    await tester.pumpAndSettle();
+    expect((await store.readRegistry()).activeId, pcB.id);
+    expect(find.text('B의 태스크'), findsOneWidget);
+  });
 
   for (final size in [phoneSize, tabletSize]) {
     testWidgets('${size.width}dp에서 PC 전환 후 해당 보드를 표시하고 다른 토큰은 보존한다', (
@@ -161,6 +287,14 @@ void main() {
     await tester.tap(find.text('PC 추가'));
     await tester.pumpAndSettle();
 
+    for (final tab in ['kanban', 'list', 'sessions', 'settings']) {
+      expect(find.byKey(ValueKey('nav-$tab')).hitTestable(), findsOneWidget);
+    }
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopConnectionsScreen), findsOneWidget);
+    await tester.tap(find.text('PC 추가'));
+    await tester.pumpAndSettle();
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(0), '집 PC');
     await tester.enterText(fields.at(1), pcB.host);

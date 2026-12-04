@@ -1,3 +1,4 @@
+import 'features/settings/application/app_shortcuts.dart';
 import 'features/notifications/domain/operational_warning.dart';
 
 import 'dart:async';
@@ -12,6 +13,8 @@ import 'features/settings/application/device_preferences_controller.dart';
 import 'features/settings/domain/device_preferences.dart';
 import 'common/providers.dart';
 import 'features/board/presentation/board_screen.dart';
+import 'features/board/presentation/widgets/board_navigation.dart';
+import 'features/task_detail/presentation/task_link_screen.dart';
 import 'features/connection/presentation/connection_screen.dart';
 import 'features/connection/presentation/desktop_connections_screen.dart';
 import 'features/notifications/application/mobile_notification_controller.dart';
@@ -104,6 +107,9 @@ class _KanvibeMobileAppState extends ConsumerState<KanvibeMobileApp>
         final navigator = _navigatorKey.currentState;
         if (navigator == null) return;
         navigator.popUntil((route) => route.isFirst);
+        ref
+            .read(boardDestinationProvider.notifier)
+            .select(BoardDestination.list);
         unawaited(
           navigator.push(
             MaterialPageRoute<void>(
@@ -112,6 +118,7 @@ class _KanvibeMobileAppState extends ConsumerState<KanvibeMobileApp>
                   '${destination.connection.id}/${destination.task.id}',
                 ),
                 task: destination.task,
+                returnToList: true,
               ),
             ),
           ),
@@ -146,13 +153,32 @@ class _KanvibeMobileAppState extends ConsumerState<KanvibeMobileApp>
 
   @override
   Widget build(BuildContext context) {
-    final connections = ref.watch(connectionControllerProvider);
     final preferences =
         ref.watch(devicePreferencesProvider).value?.preferences ??
         const DevicePreferences();
 
     return MaterialApp(
       navigatorKey: _navigatorKey,
+      builder: (context, child) => CallbackShortcuts(
+        bindings: {
+          readAppActivator(
+            ref.watch(appShortcutsProvider).value,
+            AppShortcut.back,
+            Theme.of(context).platform,
+          ): () {
+            _navigatorKey.currentState?.maybePop();
+          },
+        },
+        child: child!,
+      ),
+      onGenerateRoute: taskLinkRoute,
+      onGenerateInitialRoutes: (name) => [
+        MaterialPageRoute<void>(
+          settings: const RouteSettings(name: '/'),
+          builder: (_) => const _ConnectionHome(),
+        ),
+        ?taskLinkRoute(RouteSettings(name: name)),
+      ],
       scaffoldMessengerKey: _messengerKey,
       title: 'kanvibe',
       debugShowCheckedModeBanner: false,
@@ -171,16 +197,27 @@ class _KanvibeMobileAppState extends ConsumerState<KanvibeMobileApp>
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: connections.when(
-        loading: () =>
-            const Scaffold(body: Center(child: CircularProgressIndicator())),
-        error: (_, _) => const ConnectionScreen(),
-        data: (data) => data.connections.isEmpty
-            ? const ConnectionScreen()
-            : data.activeConnection == null
-            ? const DesktopConnectionsScreen()
-            : const BoardScreen(),
-      ),
+      routes: {'/': (_) => const _ConnectionHome()},
     );
+  }
+}
+
+class _ConnectionHome extends ConsumerWidget {
+  const _ConnectionHome();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ref
+        .watch(connectionControllerProvider)
+        .when(
+          loading: () =>
+              const Scaffold(body: Center(child: CircularProgressIndicator())),
+          error: (_, _) => const ConnectionScreen(),
+          data: (data) => data.connections.isEmpty
+              ? const ConnectionScreen()
+              : data.activeConnection == null
+              ? const DesktopConnectionsScreen()
+              : const BoardScreen(),
+        );
   }
 }
