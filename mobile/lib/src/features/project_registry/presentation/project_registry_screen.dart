@@ -160,6 +160,9 @@ class _RegistryBrowserState extends ConsumerState<_RegistryBrowser> {
         if (project.sshHost == state.sshHost && project.repoPath != null)
           state.comparisonPath(project.repoPath!),
     };
+    final isRegistered = registeredPaths.contains(
+      state.comparisonPath(state.path),
+    );
     ref.listen(provider.select((value) => (value.path, value.isLoading)), (
       _,
       selection,
@@ -255,9 +258,7 @@ class _RegistryBrowserState extends ConsumerState<_RegistryBrowser> {
                           widget.switching ||
                               state.isBusy ||
                               _nameController.text.trim().isEmpty ||
-                              registeredPaths.contains(
-                                state.comparisonPath(state.path),
-                              ) ||
+                              isRegistered ||
                               !state.hasDirectory ||
                               _pathController.text != state.path
                           ? null
@@ -435,7 +436,11 @@ class _RegistryBrowserState extends ConsumerState<_RegistryBrowser> {
                           child: Padding(
                             padding: EdgeInsets.all(AppSizes.p16),
                             child: Text(
-                              context.tr('하위 폴더가 없습니다. 이 폴더에서 등록할 수 있습니다.'),
+                              context.tr(
+                                isRegistered
+                                    ? '이미 등록됨'
+                                    : '하위 폴더가 없습니다. 이 폴더에서 등록할 수 있습니다.',
+                              ),
                             ),
                           ),
                         ),

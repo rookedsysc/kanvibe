@@ -62,6 +62,8 @@ void main() {
     expect(find.text('이미 등록됨'), findsOneWidget);
     await tester.tap(find.text('repo'));
     await tester.pumpAndSettle();
+    expect(find.text('이미 등록됨'), findsOneWidget);
+    expect(find.textContaining('이 폴더에서 등록할 수 있습니다'), findsNothing);
     expect(
       tester
           .widget<FilledButton>(find.byKey(const ValueKey('project-register')))
