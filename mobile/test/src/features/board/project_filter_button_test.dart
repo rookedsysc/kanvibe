@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'dart:ui' show CheckedState;
+import 'dart:ui' show CheckedState, SemanticsAction;
 
 import 'package:flutter/material.dart';
 import 'package:kanvibe_mobile/src/features/board/data/board_snapshot.dart';
@@ -386,14 +386,12 @@ void main() {
       '',
     );
     expect(_control('project-filter-option-local'), findsOneWidget);
-    expect(
-      tester
-          .getSemantics(_control('project-filter-option-remote'))
-          .getSemanticsData()
-          .flagsCollection
-          .isChecked,
-      CheckedState.isFalse,
-    );
+    final remote = tester
+        .getSemantics(_control('project-filter-option-remote'))
+        .getSemanticsData();
+    expect(remote.label, 'kanvibe');
+    expect(remote.flagsCollection.isChecked, CheckedState.isFalse);
+    expect(remote.hasAction(SemanticsAction.tap), isTrue);
   });
 
   testWidgets('필터를 적용해도 생성 화면은 전체 본 프로젝트와 기본 세션 종류를 받는다', (tester) async {

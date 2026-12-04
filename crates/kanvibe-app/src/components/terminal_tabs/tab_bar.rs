@@ -15,8 +15,8 @@ use kanvibe_domain::terminal_tabs::TerminalTab;
 use super::{
     TabCommand, TerminalTabsController, TerminalTabsEvent, TerminalTabsState, renamed_tab_name,
 };
-use crate::components::TailwindText;
 use crate::components::tooltip::text_tooltip;
+use crate::components::{TailwindText, focus_ring};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::shortcuts::ShortcutState;
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
@@ -76,6 +76,7 @@ impl Render for TerminalTabsController {
         let tabs = &self.state;
         let mut bar = div()
             .id("terminal-tab-bar")
+            .tab_group()
             .flex()
             .flex_1()
             .min_w_0()
@@ -119,12 +120,20 @@ impl TerminalTabsController {
         };
         let tab_id = tab.id.clone();
         let is_active = tab.is_active;
+        let ring = focus_ring(theme);
         let mut element = div()
             .id(SharedString::from(format!("terminal-tab-{}", tab.id)))
+            .group("terminal-tab")
+            .tab_index(0)
+            .role(gpui_kit::Role::Tab)
+            .aria_selected(is_active)
+            .aria_label(label.clone())
+            .focus_visible(move |style| style.shadow(ring))
             .relative()
             .flex()
             .flex_none()
             .h(px(28.0))
+            .min_w(px(44.0))
             .max_w(px(220.0))
             .items_center()
             .gap(px(5.0))
@@ -159,6 +168,22 @@ impl TerminalTabsController {
                     }),
             )
             .child(self.render_tab_name(tab, label, cx))
+            .children(
+                (!is_active && self.rename.as_ref().is_none_or(|(id, _)| id != &tab.id)).then(
+                    || {
+                        // 기존 아이콘 위에서만 드러나므로 창 이름과 이웃 창 위치가 움직이지 않는다.
+                        render_close_button(tab, &self.translator, theme, cx)
+                            .absolute()
+                            .left(px(2.0))
+                            .top(px(2.0))
+                            .w(px(19.0))
+                            .h(px(24.0))
+                            .bg(colors.selected)
+                            .opacity(0.0)
+                            .group_hover("terminal-tab", |style| style.opacity(1.0))
+                    },
+                ),
+            )
             .child(qa_target_layer(QaTargetDescription {
                 role: "tab",
                 name: tab.name.clone().into(),
@@ -265,18 +290,23 @@ impl TerminalTabsController {
     }
 }
 
-/// 선택한 창을 닫는 동작은 두 번째 창부터 별도 버튼으로 표시한다.
+/// 대상 창의 프로세스를 확인하고 닫는다. 선택 창과 비활성 창이 같은 동작을 쓴다.
 fn render_close_button(
     tab: &TerminalTab,
     translator: &Translator,
     theme: &ThemeTokens,
     cx: &mut Context<TerminalTabsController>,
-) -> impl IntoElement {
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     let colors = theme.task_tabs();
     let tab_id = tab.id.clone();
     let label = translator.translate_with("closeTerminalTab", &[("name", &tab.name)]);
+    let ring = focus_ring(theme);
     div()
         .id(SharedString::from(format!("terminal-tab-close-{}", tab.id)))
+        .tab_index(0)
+        .role(gpui_kit::Role::Button)
+        .aria_label(label.clone())
+        .focus_visible(move |style| style.opacity(1.0).shadow(ring))
         .relative()
         .size(px(28.0))
         .flex_none()

@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     components::{fade, tooltip::text_tooltip},
-    qa::targets::{qa_button_layer, qa_text_layer},
+    qa::targets::{QaTargetDescription, qa_button_layer, qa_target_layer},
     services::AppServices,
     shortcuts::OpenTaskSearch,
     theme::ThemeTokens,
@@ -147,10 +147,11 @@ impl BoardView {
             row.text_color(colors.text)
                 .hover(move |style| style.bg(colors.hover).text_color(colors.hover_text))
         };
-        row.child(qa_text_layer(
-            if filtering { "checkbox" } else { "link" },
-            &label,
-        ))
+        row.child(qa_target_layer(QaTargetDescription {
+            role: if filtering { "checkbox" } else { "link" },
+            name: label.into(),
+            text: "".into(),
+        }))
         .into_any_element()
     }
 

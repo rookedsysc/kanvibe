@@ -905,12 +905,14 @@ fn the_service_boundary_preserves_the_selected_terminal_identity_and_cell_geomet
         }],
     };
     harness.surfaces.set_layout(Ok(layout.clone()));
+    let mut expected = layout;
+    expected.panes[0].provider = Some(AiSessionProvider::Codex);
     assert_eq!(
         harness
             .service
             .get_pane_chat_layout(TASK, Some("term-1"))
             .unwrap(),
-        layout
+        expected
     );
     assert_eq!(
         harness.surfaces.layout_calls(),
