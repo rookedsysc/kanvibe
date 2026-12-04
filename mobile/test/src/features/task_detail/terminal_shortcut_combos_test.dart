@@ -717,7 +717,7 @@ void main() {
     await _pumpBar(tester);
     final addButton = find.descendant(
       of: find.byType(TerminalShortcutSettingsPage),
-      matching: find.widgetWithText(OutlinedButton, '콤보 추가'),
+      matching: find.text('콤보 추가'),
     );
     Future<void> addCombo(String name) async {
       await tapInSettings(tester, addButton);
