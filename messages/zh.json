@@ -502,6 +502,7 @@
         "boardProjectFilter": "项目筛选",
         "boardDesktopFilter": "桌面筛选",
         "commandPalette": "命令面板",
+        "refreshPage": "刷新当前页面",
         "boardPageFind": "页面内查找",
         "createTask": "创建任务",
         "newWindow": "新窗口",

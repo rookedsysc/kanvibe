@@ -19,6 +19,7 @@ pub mod defaults {
     pub const COMMAND_PALETTE: &str = "Mod+Shift+P";
     pub const CREATE_TASK: &str = "Mod+N";
     pub const NEW_WINDOW: &str = "Mod+Shift+N";
+    pub const REFRESH_PAGE: &str = "Mod+Shift+R";
     pub const PAGE_BACK: &str = "Mod+[";
     pub const PAGE_FORWARD: &str = "Mod+]";
     pub const BOARD_PAGE_FIND: &str = "Mod+F";
@@ -30,7 +31,7 @@ pub mod defaults {
     pub const TERMINAL_TOGGLE_CHAT: &str = "Mod+Shift+J";
     pub const TASK_DETAIL_USAGE: &str = "Mod+0";
 
-    /// 앱이 삼키는 조합. 새로고침은 GPUI 화면에 의미가 없고 사용자 단축키로도 배정할 수 없다
+    /// Electron과 같이 일반 Mod+R은 앱이 삼키며 사용자 단축키로도 배정할 수 없다
     pub const BLOCKED_DESKTOP_SHORTCUTS: [&str; 1] = ["Mod+R"];
 }
 

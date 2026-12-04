@@ -10,7 +10,7 @@ use gpui_kit::{
 use kanvibe_app::app_window::AppWindow;
 use kanvibe_app::qa::options::{DEFAULT_WINDOW_SIZE, LaunchOptions};
 use kanvibe_app::shortcuts::{
-    OpenCreateTask, ShortcutState, TASK_DETAIL_KEY_CONTEXT, TERMINAL_KEY_CONTEXT,
+    OpenCreateTask, RefreshPage, ShortcutState, TASK_DETAIL_KEY_CONTEXT, TERMINAL_KEY_CONTEXT,
     ToggleTaskDetailUsage, ToggleTerminalChat, begin_shortcut_capture, reload_shortcut_bindings,
     shortcut_event_from_keystroke,
 };
@@ -64,6 +64,9 @@ struct ScreenProbe {
 impl Render for ScreenProbe {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = div()
+            .on_action(
+                cx.listener(|this, _: &RefreshPage, _, _| this.received_commands.push("refresh")),
+            )
             .on_action(cx.listener(|this, _: &OpenCreateTask, _, _| {
                 this.received_commands.push("createTask")
             }))
@@ -132,6 +135,17 @@ fn save_shortcut_bindings(data_dir: &std::path::Path, bindings_json: &str) {
         bindings_json,
     )
     .unwrap();
+}
+
+#[gpui::test]
+fn refresh_reaches_board_and_detail_before_terminal_input(cx: &mut TestAppContext) {
+    init_app(cx, None);
+    cx.update(|cx| cx.global_mut::<ShortcutState>().platform = ShortcutPlatform::Mac);
+    for is_detail in [false, true] {
+        let (screen, visual) = open_screen_probe(cx, is_detail);
+        visual.simulate_keystrokes("cmd-r cmd-shift-r cmd-ㄲ cmd-shift-ㄱ");
+        assert_eq!(received(&screen, visual), (vec!["refresh"; 3], vec![]));
+    }
 }
 
 #[gpui::test]

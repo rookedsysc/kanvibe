@@ -218,6 +218,7 @@ fn recording_does_not_save_a_fixed_macos_shortcut(cx: &mut TestAppContext) {
     cx.run_until_parked();
     settings.update_in(cx, |view, window, cx| {
         view.toggle_recording(ShortcutCommandId::NewWindow, window, cx);
+        view.start_capture(window, cx);
     });
 
     // When

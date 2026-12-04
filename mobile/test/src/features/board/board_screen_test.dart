@@ -526,11 +526,11 @@ void main() {
     tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
     await tester.pumpAndSettle();
     expect(find.text('프로젝트 검색'), findsOneWidget);
-    expect(find.byTooltip('프로젝트 등록'), findsOneWidget);
+    expect(find.text('프로젝트 등록'), findsOneWidget);
     expect(find.text('전체 프로젝트'), findsOneWidget);
     expect(find.text('프로젝트 관리'), findsOneWidget);
     expect(find.byTooltip('보드 메뉴'), findsNothing);
-    await tester.tap(find.byTooltip('프로젝트 등록'));
+    await tester.tap(find.text('프로젝트 등록'));
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsOneWidget);
     expect(find.byTooltip('닫기'), findsOneWidget);

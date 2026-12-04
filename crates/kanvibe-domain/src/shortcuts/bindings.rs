@@ -39,6 +39,7 @@ pub enum ShortcutCommandId {
     BoardPageFind,
     CreateTask,
     NewWindow,
+    RefreshPage,
     PageBack,
     PageForward,
     TerminalTabNew,
@@ -73,7 +74,9 @@ impl ShortcutCommandId {
         match self {
             BoardProjectFilter | BoardDesktopFilter | BoardPageFind => ShortcutScope::Board,
             TaskSearch | BoardNotification | CommandPalette | CreateTask | NewWindow | PageBack
-            | PageForward | TerminalWindowClose | TerminalTabClose => ShortcutScope::Global,
+            | RefreshPage | PageForward | TerminalWindowClose | TerminalTabClose => {
+                ShortcutScope::Global
+            }
             _ => ShortcutScope::TaskDetail,
         }
     }
@@ -284,6 +287,14 @@ fn build_command_definitions() -> Vec<ShortcutCommandDefinition> {
     dock_command_definitions()
         .chain(fixed_command_definitions())
         .chain(terminal_tab_command_definitions())
+        .chain([ShortcutCommandDefinition {
+            id: ShortcutCommandId::RefreshPage,
+            group: ShortcutCommandGroup::Board,
+            default_shortcut: defaults::REFRESH_PAGE.to_owned(),
+            label_key: "refreshPage",
+            label_index: None,
+            dock_item_id: None,
+        }])
         .collect()
 }
 
@@ -756,7 +767,7 @@ mod tests {
                 "{definition:?}"
             );
         }
-        assert_eq!(used_shortcuts.len(), 30);
+        assert_eq!(used_shortcuts.len(), 31);
     }
 
     #[test]

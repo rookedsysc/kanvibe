@@ -83,12 +83,6 @@ class _ProjectDrawerListState extends ConsumerState<ProjectDrawerList> {
             children: [
               Expanded(child: Text(context.tr('프로젝트'))),
               const ProjectFilterButton(),
-              IconButton(
-                tooltip: context.tr('프로젝트 등록'),
-                icon: const Icon(Icons.add, size: 16),
-                onPressed: () =>
-                    _open(ProjectRegistryScreen(connection: connection)),
-              ),
             ],
           ),
           TextField(
@@ -115,6 +109,12 @@ class _ProjectDrawerListState extends ConsumerState<ProjectDrawerList> {
                   .read(filter.notifier)
                   .toggleProject(project.id, allIds: ids),
             ),
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            leading: const Icon(Icons.create_new_folder_outlined, size: 18),
+            title: Text(context.tr('프로젝트 등록')),
+            onTap: () => _open(ProjectRegistryScreen(connection: connection)),
+          ),
           ListTile(
             key: const ValueKey('drawer-project-manager'),
             contentPadding: const EdgeInsets.symmetric(horizontal: 8),

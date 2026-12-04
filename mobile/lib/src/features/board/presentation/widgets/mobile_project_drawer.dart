@@ -149,29 +149,9 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
                 icon: const Icon(Icons.close, size: 17),
               ),
             ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    context.tr('프로젝트'),
-                    style: TextStyle(fontSize: 12, color: context.shellMuted),
-                  ),
-                ),
-                IconButton(
-                  tooltip: context.tr('프로젝트 등록'),
-                  onPressed: connection == null
-                      ? null
-                      : () {
-                          final navigator = Navigator.of(context);
-                          navigator.pop();
-                          showProjectRegistrationDialog(
-                            navigator.context,
-                            connection,
-                          );
-                        },
-                  icon: const Icon(Icons.add, size: 16),
-                ),
-              ],
+            Text(
+              context.tr('프로젝트'),
+              style: TextStyle(fontSize: 12, color: context.shellMuted),
             ),
             Semantics(
               identifier: 'project-filter-search',
@@ -226,6 +206,21 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
                   ),
                 ),
               ),
+            row(
+              'project-register',
+              context.tr('프로젝트 등록'),
+              const Icon(Icons.create_new_folder_outlined, size: 16),
+              connection == null
+                  ? null
+                  : () {
+                      final navigator = Navigator.of(context);
+                      navigator.pop();
+                      showProjectRegistrationDialog(
+                        navigator.context,
+                        connection,
+                      );
+                    },
+            ),
             row(
               'project-manage',
               context.tr('프로젝트 관리'),

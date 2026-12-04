@@ -45,6 +45,8 @@ actions!(
         OpenNewWindow,
         /// 현재 앱 창 닫기
         CloseWindow,
+        /// 현재 창의 경로 데이터를 다시 읽기
+        RefreshPage,
         /// 뒤로
         NavigateBack,
         /// 앞으로
@@ -183,7 +185,8 @@ pub fn shortcut_event_from_keystroke(keystroke: &Keystroke) -> ShortcutKeyEvent 
             has_meta: keystroke.modifiers.platform,
             has_ctrl: keystroke.modifiers.control,
             has_alt: keystroke.modifiers.alt,
-            has_shift: keystroke.modifiers.shift,
+            // GPUI consumes Shift when it reports the resulting brace as the key.
+            has_shift: keystroke.modifiers.shift || matches!(key, "{" | "}"),
         },
     }
 }
@@ -198,6 +201,7 @@ pub fn route_shortcut_command(
         Id::BoardNotification => Some(Box::new(ToggleNotificationCenter)),
         Id::CreateTask => Some(Box::new(OpenCreateTask)),
         Id::CommandPalette => Some(Box::new(OpenCommandPalette)),
+        Id::RefreshPage => Some(Box::new(RefreshPage)),
         Id::NewWindow => Some(Box::new(OpenNewWindow)),
         Id::TerminalWindowClose => Some(Box::new(CloseWindow)),
         _ => None,
@@ -269,25 +273,26 @@ pub fn install_shortcut_dispatch(cx: &mut App) -> Subscription {
     cx.intercept_keystrokes(handle_intercepted_keystroke)
 }
 
-fn match_macos_korean_window_close(
+fn match_macos_korean_shift_command(
     state: &ShortcutState,
     key_event: &ShortcutKeyEvent,
 ) -> Option<ShortcutCommandId> {
     let modifiers = key_event.modifiers;
-    // 두벌식 Shift+W의 ㅉ에는 GPUI가 전달하는 Shift 상태가 빠질 수 있다.
-    let is_shifted_korean_w =
-        key_event.key == "ㅉ" || (key_event.key == "ㅈ" && modifiers.has_shift);
     if state.platform != ShortcutPlatform::Mac
         || !modifiers.has_meta
         || modifiers.has_ctrl
         || modifiers.has_alt
-        || !is_shifted_korean_w
     {
         return None;
     }
-
-    let latin_w_event = ShortcutKeyEvent {
-        key: "w".into(),
+    // GPUI can deliver a doubled Korean consonant with the Shift bit consumed.
+    let (key, expected_command) = match (key_event.key.as_str(), modifiers.has_shift) {
+        ("ㅉ", _) | ("ㅈ", true) => ("w", ShortcutCommandId::TerminalWindowClose),
+        ("ㄲ", _) | ("ㄱ", true) => ("r", ShortcutCommandId::RefreshPage),
+        _ => return None,
+    };
+    let latin_event = ShortcutKeyEvent {
+        key: key.into(),
         modifiers: ModifierState {
             has_shift: true,
             ..modifiers
@@ -295,8 +300,8 @@ fn match_macos_korean_window_close(
     };
     state
         .bindings
-        .find_command_for_event(&latin_w_event, state.platform)
-        .filter(|&command| command == ShortcutCommandId::TerminalWindowClose)
+        .find_command_for_event(&latin_event, state.platform)
+        .filter(|&command| command == expected_command)
 }
 
 fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
@@ -340,7 +345,7 @@ fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx:
     let Some(command) = state
         .bindings
         .find_command_in_scope(&key_event, state.platform, scope)
-        .or_else(|| match_macos_korean_window_close(state, &key_event))
+        .or_else(|| match_macos_korean_shift_command(state, &key_event))
     else {
         return;
     };
@@ -385,6 +390,47 @@ mod tests {
     }
 
     #[test]
+    fn brace_events_keep_shift_in_dispatch_and_recording() {
+        use ShortcutCommandId::*;
+        let mut bindings = ShortcutBindings::defaults();
+        for (key, shifted, history, tabs, chord) in [
+            (
+                "cmd-[",
+                "cmd-{",
+                PageBack,
+                TerminalTabPrevious,
+                "Mod+Shift+[",
+            ),
+            (
+                "cmd-]",
+                "cmd-}",
+                PageForward,
+                TerminalTabNext,
+                "Mod+Shift+]",
+            ),
+        ] {
+            let plain = shortcut_event_from_keystroke(&keystroke(key));
+            let brace = shortcut_event_from_keystroke(&keystroke(shifted));
+            let platform = ShortcutPlatform::Mac;
+            assert_eq!(
+                bindings.find_command_for_event(&plain, platform),
+                Some(history)
+            );
+            assert_eq!(
+                bindings.find_command_for_event(&brace, platform),
+                Some(tabs)
+            );
+            assert_eq!(
+                capture_shortcut_from_event(&brace, platform).as_deref(),
+                Some(chord)
+            );
+            bindings.set_shortcut(tabs, "Mod+Alt+K");
+            assert_eq!(bindings.find_command_for_event(&brace, platform), None);
+            bindings.set_shortcut(tabs, chord);
+        }
+    }
+
+    #[test]
     fn gpui_korean_keystrokes_preserve_the_reported_key_and_shift() {
         let double_jamo = shortcut_event_from_keystroke(&keystroke("cmd-ㅉ"));
         assert_eq!(double_jamo.key, "ㅉ");
@@ -417,7 +463,7 @@ mod tests {
         for keys in ["cmd-ㅈ", "ctrl-shift-ㅈ", "cmd-ctrl-ㅉ", "cmd-alt-ㅉ", "ㅉ"] {
             let event = shortcut_event_from_keystroke(&keystroke(keys));
             assert_eq!(
-                match_macos_korean_window_close(&state, &event),
+                match_macos_korean_shift_command(&state, &event),
                 None,
                 "{keys}"
             );
@@ -425,19 +471,19 @@ mod tests {
 
         let event = shortcut_event_from_keystroke(&keystroke("cmd-ㅉ"));
         state.platform = ShortcutPlatform::Linux;
-        assert_eq!(match_macos_korean_window_close(&state, &event), None);
+        assert_eq!(match_macos_korean_shift_command(&state, &event), None);
 
         state.platform = ShortcutPlatform::Mac;
         state
             .bindings
             .set_shortcut(ShortcutCommandId::TerminalWindowClose, "Mod+Shift+Q");
-        assert_eq!(match_macos_korean_window_close(&state, &event), None);
+        assert_eq!(match_macos_korean_shift_command(&state, &event), None);
 
         state.bindings.set_shortcut(
             ShortcutCommandId::BoardNotification,
             defaults::TERMINAL_WINDOW_CLOSE,
         );
-        assert_eq!(match_macos_korean_window_close(&state, &event), None);
+        assert_eq!(match_macos_korean_shift_command(&state, &event), None);
     }
 
     fn focus_path(contexts: &[&str]) -> Vec<KeyContext> {
