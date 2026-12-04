@@ -66,6 +66,27 @@ impl WindowNavigator {
         Some(app_window.read(cx).locale_shell().clone())
     }
 
+    pub fn open_settings(&self, focus: Option<gpui_kit::FocusHandle>, cx: &mut App) {
+        let _ = self
+            .app_window
+            .update(cx, |window, cx| window.open_settings(focus, cx));
+    }
+
+    pub(crate) fn open_settings_category(&self, category: &'static str, cx: &mut App) {
+        let _ = self.app_window.update(cx, |window, cx| {
+            window.navigate("/settings", cx);
+            if let Ok(settings) = window.screen().clone().downcast::<settings::SettingsView>() {
+                settings.update(cx, |view, cx| view.select_category(category, cx));
+            }
+        });
+    }
+
+    pub fn leave_settings(&self, cx: &mut App) {
+        let _ = self
+            .app_window
+            .update(cx, |window, cx| window.leave_settings(cx));
+    }
+
     pub fn go_back(&self, cx: &mut App) {
         let _ = self
             .app_window

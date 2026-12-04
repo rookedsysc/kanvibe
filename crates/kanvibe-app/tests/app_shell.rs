@@ -268,6 +268,35 @@ fn mod_w_on_task_detail_leaves_the_window_open(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn settings_returns_the_same_task_screen_after_visiting_a_category(cx: &mut TestAppContext) {
+    init_app(cx, None);
+    let window = open_app_window(cx, "/ko/task/task-1");
+    window
+        .update(cx, |root, _, cx| {
+            let original = root.screen().entity_id();
+            root.navigate("/settings", cx);
+            let settings = root.screen().entity_id();
+            root.navigate("/settings/shortcuts", cx);
+            root.go_back(cx);
+            assert_eq!(root.screen().entity_id(), settings);
+            root.leave_settings(cx);
+            assert_eq!(root.current_path(), "/ko/task/task-1");
+            assert_eq!(root.screen().entity_id(), original);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn settings_opened_from_a_deep_link_returns_to_the_localized_board(cx: &mut TestAppContext) {
+    init_app(cx, None);
+    let window = open_app_window(cx, "/ko/settings");
+    window
+        .update(cx, |root, _, cx| root.leave_settings(cx))
+        .unwrap();
+    assert_eq!(current_path(window, cx), "/ko");
+}
+
+#[gpui::test]
 fn linux_ctrl_brackets_move_back_and_forward(cx: &mut TestAppContext) {
     init_app(cx, None);
     let window = open_app_window(cx, "/ko");

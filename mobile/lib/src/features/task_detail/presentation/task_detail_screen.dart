@@ -1,8 +1,10 @@
+import '../../settings/presentation/pc_settings_screen.dart';
 import '../../board/presentation/widgets/board_navigation.dart';
 
 import 'dart:async';
 
 import '../../ai_sessions/presentation/live_ai_sessions_screen.dart';
+import '../../ai_accounts/presentation/ai_usage_screen.dart';
 import '../../diff/presentation/diff_screen.dart';
 import 'widgets/pane_terminal_view.dart';
 import 'widgets/terminal_management_sheet.dart';
@@ -36,9 +38,25 @@ import '../domain/mirror_pane.dart';
 import 'pane_chat_shortcut.dart';
 import 'surface_unavailable_message.dart';
 import 'widgets/task_info_sheet.dart';
+import 'widgets/task_dock_details.dart';
 import 'widgets/task_session_type_sheet.dart';
 import 'widgets/task_status_sheet.dart';
 import 'widgets/terminal_chrome_header.dart';
+
+enum TaskDockTab {
+  overview('개요', Icons.info_outline),
+  terminal('터미널', Icons.terminal),
+  history('대화 기록', Icons.history),
+  pullRequest('풀 리퀘스트', Icons.call_merge),
+  changes('변경 사항', Icons.difference_outlined),
+  sessions('세션', Icons.account_tree_outlined),
+  hooks('Hooks', Icons.sensors),
+  usage('사용량', Icons.bar_chart);
+
+  const TaskDockTab(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
 
 /// 프로젝트·브랜치와 태스크 동작을 상단에 모으고 선택한 pane을 표시한다.
 class TaskDetailScreen extends ConsumerStatefulWidget {
@@ -47,12 +65,16 @@ class TaskDetailScreen extends ConsumerStatefulWidget {
     this.embedded = false,
     this.onTaskDeleted,
     this.initialWindowId,
+    this.initialPaneId,
+    this.initialTab = TaskDockTab.terminal,
     super.key,
   });
 
   /// 보드에서 고른 태스크. 제목뿐 아니라 정보 시트가 그리는 칸까지 이 안에 들어 있다
   final BoardTask task;
   final String? initialWindowId;
+  final String? initialPaneId;
+  final TaskDockTab initialTab;
   final bool embedded;
   final VoidCallback? onTaskDeleted;
 
@@ -63,12 +85,15 @@ class TaskDetailScreen extends ConsumerStatefulWidget {
 class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     with WidgetsBindingObserver {
   String? _selectedPaneId;
+  late TaskDockTab _tab = widget.initialTab;
+  late bool _visitedTerminal = widget.initialTab == TaskDockTab.terminal;
   final _chatModePaneIds = <String>{};
   final _chatPaneIds = <String>{};
 
   /// 이 화면에서 사용자가 이미 모드를 바꾼 pane. 저장된 모드를 읽는 동안 바꾼 선택을 조회 결과로 덮지 않는다
   final _userChosenPaneIds = <String>{};
   bool _didSelectInitialWindow = false;
+  bool _initialPaneUnavailable = false;
   ({String tabId, TaskSurfaces surfaces, Future<TaskSurfaces?> future})?
   _pendingTabGeometry;
 
@@ -172,6 +197,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
   }
 
   void _toggleSelectedPaneChat() {
+    if (_tab != TaskDockTab.terminal) return;
     if (!(ModalRoute.isCurrentOf(context) ?? true)) return;
     final panes = ref.read(surfacesProvider(_task.id)).value?.surfaces.allPanes;
     if (panes == null || panes.isEmpty) return;
@@ -537,61 +563,18 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     final headerActions =
         <({String id, String label, IconData icon, VoidCallback? onPressed})>[
           (
+            id: 'settings',
+            label: context.tr('설정'),
+            icon: Icons.settings_outlined,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const PcSettingsScreen()),
+            ),
+          ),
+          (
             id: 'create-task-from-current',
             label: _isPreparingCreateTask ? '불러오는 중…' : '새 태스크',
             icon: Icons.add_task,
             onPressed: _isPreparingCreateTask ? null : _openCreateTask,
-          ),
-          (
-            id: 'chat-history',
-            label: context.tr('대화 기록'),
-            icon: Icons.history,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ChatHistoryScreen(taskId: _task.id),
-              ),
-            ),
-          ),
-          (
-            id: 'live-ai-sessions',
-            label: context.tr('실행 중 AI 세션'),
-            icon: Icons.smart_toy_outlined,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => LiveAiSessionsScreen(
-                  taskId: _task.id,
-                  project: _task.projectName ?? _task.projectId ?? '',
-                  onSelectWindow: (windowId) {
-                    final panes =
-                        ref
-                            .read(surfacesProvider(_task.id))
-                            .value
-                            ?.surfaces
-                            .allPanes ??
-                        [];
-                    final pane = panes
-                        .where((pane) => pane.tabId == windowId)
-                        .firstOrNull;
-                    if (pane != null) {
-                      setState(() => _selectedPaneId = pane.id);
-                      Navigator.of(context).pop();
-                    } else {
-                      _showNotice(context.tr('해당 터미널 탭을 찾지 못했습니다.'));
-                    }
-                  },
-                ),
-              ),
-            ),
-          ),
-          (
-            id: 'task-diff',
-            label: context.tr('변경 파일'),
-            icon: Icons.difference_outlined,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => DiffScreen(taskId: _task.id),
-              ),
-            ),
           ),
           (
             id: 'manage-terminal',
@@ -668,6 +651,14 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
             ),
         ];
 
+    final tabs = TaskDockTab.values
+        .where(
+          (tab) =>
+              tab != TaskDockTab.pullRequest ||
+              (_task.prUrl?.trim().isNotEmpty ?? false),
+        )
+        .toList();
+    final active = tabs.contains(_tab) ? _tab : TaskDockTab.terminal;
     final content = Scaffold(
       bottomNavigationBar: widget.embedded ? null : const BoardNavigation(),
       appBar: AppBar(
@@ -713,30 +704,146 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
       body: SafeArea(
         child: Column(
           children: [
+            SizedBox(
+              height: 38,
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final tab in tabs)
+                    Semantics(
+                      selected: tab == active,
+                      child: InkWell(
+                        key: ValueKey('task-dock-${tab.name}'),
+                        onTap: () => setState(() {
+                          _tab = tab;
+                          if (tab == TaskDockTab.terminal)
+                            _visitedTerminal = true;
+                        }),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(
+                                width: 2,
+                                color: tab == active
+                                    ? Theme.of(context).colorScheme.primary
+                                    : Colors.transparent,
+                              ),
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Row(
+                              children: [
+                                Icon(tab.icon, size: 14),
+                                const SizedBox(width: 4),
+                                Text(
+                                  context.tr(tab.label),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelMedium,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
             Expanded(
-              child: surfaces.when(
-                loading: () => Center(child: CircularProgressIndicator()),
-                error: (error, _) => _SurfacesUnavailable(
-                  reason: error is SurfaceUnavailableException
-                      ? error.reason
-                      : SurfaceUnavailableReason.unknown,
-                  message: switch (error) {
-                    DesktopUpdateRequiredException() =>
-                      desktopUpdateRequiredMessage,
-                    DesktopDisconnectedException() =>
-                      desktopDisconnectedMessage,
-                    DesktopCommandFailure() => error.message,
-                    _ => null,
-                  },
-                  onRetry: () => ref
-                      .read(surfacesProvider(_task.id).notifier)
-                      .startSession(),
-                ),
-                data: (value) => _buildSurfaces(
-                  value.surfaces,
-                  isCreating: value.isCreating,
-                  isMutating: value.isMutating,
-                ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (_visitedTerminal || active == TaskDockTab.terminal)
+                    Offstage(
+                      offstage: active != TaskDockTab.terminal,
+                      child: ExcludeFocus(
+                        excluding: active != TaskDockTab.terminal,
+                        child: TickerMode(
+                          enabled: active == TaskDockTab.terminal,
+                          child: surfaces.when(
+                            loading: () =>
+                                Center(child: CircularProgressIndicator()),
+                            error: (error, _) => _SurfacesUnavailable(
+                              reason: error is SurfaceUnavailableException
+                                  ? error.reason
+                                  : SurfaceUnavailableReason.unknown,
+                              message: switch (error) {
+                                DesktopUpdateRequiredException() =>
+                                  desktopUpdateRequiredMessage,
+                                DesktopDisconnectedException() =>
+                                  desktopDisconnectedMessage,
+                                DesktopCommandFailure() => error.message,
+                                _ => null,
+                              },
+                              onRetry: () => ref
+                                  .read(surfacesProvider(_task.id).notifier)
+                                  .startSession(),
+                            ),
+                            data: (value) => _buildSurfaces(
+                              value.surfaces,
+                              isCreating: value.isCreating,
+                              isMutating: value.isMutating,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (active != TaskDockTab.terminal)
+                    switch (active) {
+                      TaskDockTab.overview => Column(
+                        children: [
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              onPressed: _editTask,
+                              icon: const Icon(Icons.edit_outlined, size: 16),
+                              label: Text(context.tr('정보 수정')),
+                            ),
+                          ),
+                          Expanded(
+                            child: TaskInfoSheet(
+                              task: _task,
+                              memo: TaskMemoEditor(taskId: _task.id),
+                            ),
+                          ),
+                        ],
+                      ),
+                      TaskDockTab.history => ChatHistoryScreen(
+                        taskId: _task.id,
+                      ),
+                      TaskDockTab.pullRequest => Center(
+                        child: TextButton.icon(
+                          onPressed: _openPullRequest,
+                          icon: const Icon(Icons.open_in_new),
+                          label: Text(_task.prUrl ?? ''),
+                        ),
+                      ),
+                      TaskDockTab.changes => DiffScreen(taskId: _task.id),
+                      TaskDockTab.sessions => LiveAiSessionsScreen(
+                        taskId: _task.id,
+                        project: _task.projectName ?? _task.projectId ?? '',
+                        onSelectWindow: (windowId) {
+                          final pane = surfaces.value?.surfaces.allPanes
+                              .where((p) => p.tabId == windowId)
+                              .firstOrNull;
+                          if (pane == null) {
+                            _showNotice(context.tr('해당 터미널 탭을 찾지 못했습니다.'));
+                            return;
+                          }
+                          setState(() {
+                            _selectedPaneId = pane.id;
+                            _tab = TaskDockTab.terminal;
+                          });
+                        },
+                      ),
+                      TaskDockTab.hooks => TaskHookStatuses(taskId: _task.id),
+                      TaskDockTab.usage => const AiUsageScreen(),
+                      TaskDockTab.terminal => const SizedBox.shrink(),
+                    },
+                ],
               ),
             ),
           ],
@@ -766,12 +873,34 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
       );
     }
 
-    if (!_didSelectInitialWindow && widget.initialWindowId != null) {
-      _selectedPaneId = tabs
-          .where((pane) => pane.tabId == widget.initialWindowId)
-          .firstOrNull
-          ?.id;
+    if (!_didSelectInitialWindow &&
+        (widget.initialWindowId != null || widget.initialPaneId != null)) {
+      final target = tabs
+          .where(
+            (pane) =>
+                (widget.initialWindowId == null ||
+                    pane.tabId == widget.initialWindowId) &&
+                (widget.initialPaneId == null ||
+                    pane.id == widget.initialPaneId),
+          )
+          .firstOrNull;
+      _selectedPaneId = target?.id;
+      _initialPaneUnavailable = target == null;
       _didSelectInitialWindow = true;
+    }
+    if (_initialPaneUnavailable) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(context.tr('해당 터미널 탭을 찾지 못했습니다.')),
+            TextButton(
+              onPressed: () => setState(() => _initialPaneUnavailable = false),
+              child: Text(context.tr('터미널 열기')),
+            ),
+          ],
+        ),
+      );
     }
     final matchingIndex = tabs.indexWhere((pane) => pane.id == _selectedPaneId);
     final selectedIndex = matchingIndex < 0 ? 0 : matchingIndex;
@@ -837,7 +966,9 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
             : const Center(child: CircularProgressIndicator()),
       );
     }
-    final routeActive = ModalRoute.isCurrentOf(context) ?? true;
+    final routeActive =
+        _tab == TaskDockTab.terminal &&
+        (ModalRoute.isCurrentOf(context) ?? true);
     final chatMode = _chatModePaneIds.contains(pane.id);
     return KeyedSubtree(
       key: ValueKey(surfaces.sessionType),

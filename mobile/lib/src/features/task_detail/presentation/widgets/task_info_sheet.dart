@@ -15,9 +15,10 @@ import '../../../board/domain/board_task.dart';
 /// 담는 항목과 순서는 데스크탑 정보 패널을 따른다. 변경량과 날짜를 함께 보여 준다.
 /// 날짜는 현재 기기의 시간대와 언어로 표시한다.
 class TaskInfoSheet extends StatelessWidget {
-  const TaskInfoSheet({required this.task, super.key});
+  const TaskInfoSheet({required this.task, this.memo, super.key});
 
   final BoardTask task;
+  final Widget? memo;
 
   String _date(BuildContext context, DateTime value) {
     final local = value.toLocal();
@@ -40,10 +41,11 @@ class TaskInfoSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _SheetHandle(),
+            if (memo == null) _SheetHandle(),
             SizedBox(height: AppSizes.p16),
             Text(task.title, style: Theme.of(context).textTheme.titleMedium),
             SizedBox(height: AppSizes.p16),
+            if (memo != null) memo!,
             if (task.branchName != null) TaskDiffSummary(taskId: task.id),
             _InfoRow(
               label: context.tr('상태'),

@@ -72,6 +72,12 @@ pub trait BackgroundSyncSettings: Send + Sync {
     fn interval_ms(&self) -> Result<i64, String>;
     fn save_enabled(&self, is_enabled: bool) -> Result<(), String>;
     fn save_interval_ms(&self, interval_ms: i64) -> Result<(), String>;
+    fn last_completed_at(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn save_last_completed_at(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 pub struct DatabaseBackgroundSyncSettings {
@@ -84,7 +90,19 @@ impl DatabaseBackgroundSyncSettings {
     }
 }
 
+const LAST_COMPLETED_SETTING: &str = "background_sync_last_completed_at";
 impl BackgroundSyncSettings for DatabaseBackgroundSyncSettings {
+    fn last_completed_at(&self) -> Result<Option<String>, String> {
+        self.settings()
+            .get_app_setting(LAST_COMPLETED_SETTING)
+            .map_err(|e| e.to_string())
+    }
+    fn save_last_completed_at(&self, value: &str) -> Result<(), String> {
+        self.settings()
+            .set_app_setting(LAST_COMPLETED_SETTING, value)
+            .map_err(|e| e.to_string())
+    }
+
     fn is_enabled(&self) -> Result<bool, String> {
         self.settings()
             .get_background_sync_enabled()
@@ -169,6 +187,7 @@ fn idle_status() -> BackgroundTaskSyncStatus {
         phase: BackgroundTaskSyncPhase::Idle,
         is_running: false,
         completed_stages: 0,
+        last_completed_at: None,
         review_needed: false,
         board_updated: false,
         error: None,
@@ -284,13 +303,18 @@ impl BackgroundTaskSync {
         board: Arc<BoardNotifier>,
         timer: Arc<dyn SyncTimer>,
     ) -> Self {
+        let mut status = idle_status();
+        status.last_completed_at = settings.last_completed_at().unwrap_or_else(|err| {
+            eprintln!("[kanvibe] failed to read last sync timestamp: {err}");
+            None
+        });
         Self {
             shared: Arc::new(SyncShared {
                 stages,
                 settings,
                 board,
                 timer,
-                status: Mutex::new(idle_status()),
+                status: Mutex::new(status),
                 active_cycle: Mutex::new(None),
                 emitted_merge_event_keys: Mutex::new(HashSet::new()),
                 scheduler: Mutex::new(None),
@@ -384,6 +408,7 @@ impl BackgroundTaskSync {
             *status = BackgroundTaskSyncStatus {
                 phase: BackgroundTaskSyncPhase::Worktrees,
                 is_running: true,
+                last_completed_at: status.last_completed_at.take(),
                 ..idle_status()
             };
         });
@@ -402,11 +427,18 @@ impl BackgroundTaskSync {
                 .or_else(|| panic.downcast_ref::<String>().cloned())
                 .unwrap_or_else(|| "background sync failed".to_string())
         });
+        let completed_at = outcome.is_ok().then(|| chrono::Utc::now().to_rfc3339());
+        if let Some(time) = &completed_at
+            && let Err(error) = self.shared.settings.save_last_completed_at(time)
+        {
+            eprintln!("[kanvibe] failed to persist last sync timestamp: {error}");
+        }
         self.update_status(|status| match &outcome {
             Ok(result) => {
                 status.review_needed = result.review_needed;
                 status.board_updated = result.board_updated;
                 status.phase = BackgroundTaskSyncPhase::Completed;
+                status.last_completed_at = completed_at;
                 status.is_running = false;
                 status.completed_stages = 3;
             }
