@@ -88,3 +88,9 @@ cargo run --release -p kanvibe-app --features session-graph-profile \
 ```
 
 Rust에서 `GRAPH_DRIVER=output`은 동일 출력 전용 조건이며 `GRAPH_ACTIVE_SECONDS`, `GRAPH_RETENTION_SECONDS`로 구간을 지정할 수 있다. 기준 b45dbbdd의 별도 checkout에서 `git apply --unidiff-zero /path/to/baseline-profile.patch`를 실행하면 실제 프리뷰에 관측 코드와 같은 1,000개 노드 fixture를 붙여 재현할 수 있다. Android 기준은 후보의 `mobile/benchmark` 디렉터리를 기준 checkout에 복사해 같은 방식으로 실행한다.
+
+## 4탭 셸과 그래프 맞춤 이후 재측정
+
+앱 코드 `badc8c5c965c370cc1c54f9ecab1a482e76d0835`를 Android 15 AVD와 Linux GPUI 60Hz Wayland 가상 디스플레이에서 다시 측정했다. 세로 390/320dp와 가로 844dp는 키 이동 뒤 양축 0dp, 1,000노드 동시 출력·탐색은 Android 0/0dp, Linux 최대 0.5/0.5dp였다. 전체 맞춤은 14개 노드가 보이는 32.13%이고 다음 키 입력은 같은 배율에서 해당 카드 중심을 보존했다.
+
+Android 입력→포커스 래스터 p95는 50.196ms이고 전체 프레임 p95는 22.955ms였다. Linux GPUI 입력→카드 paint p95는 37.341ms, draw p95는 2.028ms, dirty→present p95는 41.189ms였다. 두 입력 목표는 충족했다. Android 전체 프레임과 Linux dirty→present는 16.7ms를 초과했다. Linux의 5분 RSS는 20.41MiB 증가했고 구독은 닫기·재열기·다시 닫기에 0→3→0을 기록했다. [기기별 p95·p99와 메모리 결과](android-parity/REPORT.md) · [Wayland 전면 창 원본](desktop-parity/navigation-wayland.png)
