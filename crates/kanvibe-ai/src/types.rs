@@ -92,6 +92,9 @@ pub struct AggregatedAiMessage {
     pub tool_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_status: Option<ToolStatus>,
+    /// Provider-scoped identity used to recognize in-place updates in a pane transcript.
+    #[serde(skip)]
+    pub(crate) tool_call: Option<(AiSessionProvider, String)>,
     /// 이 도구 호출이 만들거나 고친 파일
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files: Option<Vec<AiMessageFile>>,
@@ -109,6 +112,7 @@ impl AggregatedAiMessage {
             attachments: None,
             tool_name: None,
             tool_status: None,
+            tool_call: None,
             files: None,
         }
     }

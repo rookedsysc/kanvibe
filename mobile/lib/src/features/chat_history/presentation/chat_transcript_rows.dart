@@ -103,6 +103,7 @@ class ChatToolRunCard extends StatefulWidget {
 }
 
 class ChatToolRunCardState extends State<ChatToolRunCard> {
+  final _summaryKey = GlobalKey();
   late bool _expanded = widget.messages.length <= 4;
 
   @override
@@ -113,7 +114,8 @@ class ChatToolRunCardState extends State<ChatToolRunCard> {
     final reasoningCount = widget.messages.length - toolCount;
     final summary = [
       if (toolCount > 0) context.tr('도구 실행 {count}건', {'count': toolCount}),
-      if (reasoningCount > 0) context.tr('추론 {count}개', {'count': reasoningCount}),
+      if (reasoningCount > 0)
+        context.tr('추론 {count}개', {'count': reasoningCount}),
     ].join(' · ');
     return Container(
       margin: const EdgeInsets.only(bottom: AppSizes.p16),
@@ -128,7 +130,12 @@ class ChatToolRunCardState extends State<ChatToolRunCard> {
           Semantics(
             expanded: _expanded,
             child: InkWell(
-              onTap: () => setState(() => _expanded = !_expanded),
+              key: _summaryKey,
+              onTap: () => updateKeepingToolSummaryPosition(
+                context,
+                _summaryKey,
+                () => setState(() => _expanded = !_expanded),
+              ),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 39),
                 child: Padding(

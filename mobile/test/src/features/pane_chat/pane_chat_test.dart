@@ -1386,6 +1386,60 @@ void main() {
     });
   });
 
+  testWidgets('긴 도구 묶음을 열고 닫아도 요약 위치가 유지된다', (tester) async {
+    tester.view.physicalSize = const Size(390, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = DesktopClient(
+      httpClient: MockClient((_) async {
+        final snapshot = snapshotJson();
+        (snapshot['transcript'] as Map<String, dynamic>)['messages'] = [
+          for (var index = 0; index < 12; index++)
+            {'role': 'assistant', 'fullText': '최신 답변 $index'},
+          for (var index = 0; index < 6; index++)
+            {'role': 'tool', 'fullText': '명령 $index'},
+          for (var index = 0; index < 12; index++)
+            {'role': 'user', 'fullText': '이전 질문 $index'},
+        ];
+        return response({'snapshot': snapshot});
+      }),
+    );
+    final container = setup(client);
+    addTearDown(client.close);
+    addTearDown(container.dispose);
+    await pumpChat(tester, container);
+    final summary = find.text('도구 실행 6건');
+    final transcript = find
+        .descendant(
+          of: find.byWidgetPredicate(
+            (widget) =>
+                widget is ListView &&
+                widget.key is PageStorageKey<String> &&
+                (widget.key! as PageStorageKey<String>).value.startsWith(
+                  'pane-chat-transcript:',
+                ),
+          ),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(summary, 120, scrollable: transcript);
+    await Scrollable.ensureVisible(tester.element(summary), alignment: 0.5);
+    await tester.pumpAndSettle();
+    final before = tester.getTopLeft(summary).dy;
+
+    await tester.tap(summary);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(summary).dy, closeTo(before, 1));
+    expect(find.text('명령 0'), findsOneWidget);
+
+    await tester.tap(summary);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(summary).dy, closeTo(before, 1));
+    expect(find.text('명령 0'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
   testWidgets('짧은 도구 묶음은 펼쳐서 시작하고 접었다 열어도 실행 순서를 유지한다', (tester) async {
     final client = DesktopClient(
       httpClient: MockClient((_) async {

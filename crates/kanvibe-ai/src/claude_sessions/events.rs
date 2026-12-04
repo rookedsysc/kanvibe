@@ -5,10 +5,12 @@ use serde_json::Value;
 use std::sync::LazyLock;
 
 use crate::javascript::{JS_WHITESPACE_CLASS, js_trim, utf16_length};
-use crate::message_attachments::extract_message_attachments;
+use crate::message_attachments::{
+    extract_message_attachments, extract_message_attachments_at_offset,
+};
 use crate::message_files::summarize_claude_tool_use;
 use crate::message_text::extract_plain_text;
-use crate::types::{AiMessageAttachment, AiMessageFile, AiMessageRole};
+use crate::types::{AiMessageAttachment, AiMessageFile, AiMessageRole, ToolStatus};
 
 /// 이벤트의 `message.content`. 없으면 `null`로 본다
 pub(super) fn message_content(event: &Value) -> &Value {
@@ -100,7 +102,11 @@ fn has_length(value: Option<&Value>) -> bool {
 }
 
 pub(super) fn claude_message_text(event: &Value) -> String {
-    let text = extract_plain_text(message_content(event));
+    claude_content_text(event, message_content(event))
+}
+
+fn claude_content_text(event: &Value, content: &Value) -> String {
+    let text = extract_plain_text(content);
     let without_image_markers = if has_length(event.get("imagePasteIds")) {
         IMAGE_MARKERS_PATTERN.replace(&text, "").into_owned()
     } else {
@@ -125,6 +131,10 @@ pub(super) fn resolve_claude_role(event: &Value) -> AiMessageRole {
     if has_content_part_type(message_content(event), "tool_result") {
         return AiMessageRole::Tool;
     }
+    resolve_claude_entry_role(event)
+}
+
+fn resolve_claude_entry_role(event: &Value) -> AiMessageRole {
     let role = message_role(event);
     if role == Some("system") || string_field(event, "type") == Some("system") {
         return AiMessageRole::System;
@@ -158,7 +168,8 @@ pub(super) struct ClaudeEventMessage {
     pub text: String,
     pub attachments: Vec<AiMessageAttachment>,
     pub tool_name: Option<String>,
-    pub tool_status: Option<crate::types::ToolStatus>,
+    pub tool_status: Option<ToolStatus>,
+    pub call_id: Option<String>,
     pub files: Vec<AiMessageFile>,
 }
 
@@ -170,6 +181,7 @@ impl ClaudeEventMessage {
             attachments,
             tool_name: None,
             tool_status: None,
+            call_id: None,
             files: Vec::new(),
         }
     }
@@ -182,26 +194,46 @@ pub(super) fn extract_claude_event_messages(
     source_ref: &str,
 ) -> Vec<ClaudeEventMessage> {
     let content = message_content(event);
-    let mut entry_message = ClaudeEventMessage::plain(
+    if let Some(parts) = content.as_array()
+        && has_content_part_type(content, "tool_result")
+    {
+        let mut messages = Vec::new();
+        let mut attachment_offset = 0;
+        for part in parts {
+            // Keep the original event-wide attachment IDs so the resolver can still find them.
+            let attachments =
+                extract_message_attachments_at_offset(part, source_ref, attachment_offset);
+            attachment_offset += attachments.len();
+            if part["type"] != "tool_result" {
+                messages.push(ClaudeEventMessage::plain(
+                    resolve_claude_entry_role(event),
+                    claude_content_text(event, part),
+                    attachments,
+                ));
+                continue;
+            }
+            let call_id = string_field(part, "tool_use_id").filter(|id| !id.trim().is_empty());
+            let body = &part["content"];
+            let mut text = extract_plain_text(body);
+            if text.is_empty() && attachments.is_empty() {
+                text = call_id.unwrap_or("tool").to_owned();
+            }
+            let mut message = ClaudeEventMessage::plain(AiMessageRole::Tool, text, attachments);
+            message.call_id = call_id.map(str::to_owned);
+            message.tool_status = Some(if part["is_error"] == true {
+                ToolStatus::Failed
+            } else {
+                ToolStatus::Completed
+            });
+            messages.push(message);
+        }
+        return messages;
+    }
+    let entry_message = ClaudeEventMessage::plain(
         resolve_claude_role(event),
         claude_message_text(event),
         extract_message_attachments(content, source_ref),
     );
-    if entry_message.role == AiMessageRole::Tool
-        && let Some(parts) = content.as_array()
-    {
-        let mut results = parts
-            .iter()
-            .filter(|part| part["type"] == "tool_result")
-            .peekable();
-        if results.peek().is_some() {
-            entry_message.tool_status = Some(if results.any(|part| part["is_error"] == true) {
-                crate::types::ToolStatus::Failed
-            } else {
-                crate::types::ToolStatus::Completed
-            });
-        }
-    }
     let Some(parts) = content
         .as_array()
         .filter(|_| message_role(event) == Some("assistant"))
@@ -222,7 +254,10 @@ pub(super) fn extract_claude_event_messages(
                 text: tool_call.summary,
                 attachments: Vec::new(),
                 tool_name: Some(tool_call.tool_name),
-                tool_status: Some(crate::types::ToolStatus::Running),
+                tool_status: Some(ToolStatus::Running),
+                call_id: string_field(part, "id")
+                    .filter(|id| !id.trim().is_empty())
+                    .map(str::to_owned),
                 files: tool_call.files,
             });
         }
@@ -257,6 +292,26 @@ mod tests {
             let messages = extract_claude_event_messages(&event, "session");
             assert_eq!(messages[0].tool_status, Some(expected));
         }
+    }
+
+    #[test]
+    fn splitting_tool_results_preserves_event_attachment_ids() {
+        let image = serde_json::json!({
+            "type": "image",
+            "source": {"type":"base64","media_type":"image/png","data":"aGVsbG8="}
+        });
+        let event = serde_json::json!({"type":"user","message":{"role":"user","content":[
+            {"type":"tool_result","tool_use_id":"a","content":[image.clone()]},
+            {"type":"tool_result","tool_use_id":"b","content":[image]}
+        ]}});
+        let original = extract_message_attachments(message_content(&event), "session");
+        let messages = extract_claude_event_messages(&event, "session");
+        let split: Vec<_> = messages
+            .into_iter()
+            .flat_map(|row| row.attachments)
+            .collect();
+        assert_eq!(split, original);
+        assert_ne!(split[0].id, split[1].id);
     }
 
     #[test]

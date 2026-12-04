@@ -13,6 +13,43 @@ import 'chat_provider_badge.dart';
 import 'chat_text_copy.dart';
 import 'widgets/chat_message_content.dart';
 
+void updateKeepingToolSummaryPosition(
+  BuildContext context,
+  GlobalKey summaryKey,
+  VoidCallback update,
+) {
+  final header = summaryKey.currentContext?.findRenderObject();
+  final viewport = RenderAbstractViewport.maybeOf(header);
+  final scroll = Scrollable.maybeOf(context);
+  final position = scroll?.position;
+  update();
+  if (header == null ||
+      viewport == null ||
+      position == null ||
+      !position.hasPixels) {
+    return;
+  }
+  final relativeOffset =
+      viewport.getOffsetToReveal(header, 0).offset - position.pixels;
+  // A reversed transcript grows toward the top. Keep the tapped summary at
+  // the same place when inserting or removing details underneath.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!context.mounted ||
+        !header.attached ||
+        !viewport.attached ||
+        !identical(Scrollable.maybeOf(context)?.position, position) ||
+        !position.hasContentDimensions) {
+      return;
+    }
+    final offset =
+        (viewport.getOffsetToReveal(header, 0).offset - relativeOffset).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        );
+    if ((position.pixels - offset).abs() > 0.5) position.jumpTo(offset);
+  });
+}
+
 class ChatMessageTile extends StatefulWidget {
   const ChatMessageTile({
     required this.message,
@@ -34,36 +71,11 @@ class _ChatMessageTileState extends State<ChatMessageTile> {
   final _summaryKey = GlobalKey();
 
   void _toggleDetails() {
-    final header = _summaryKey.currentContext?.findRenderObject();
-    final viewport = RenderAbstractViewport.maybeOf(header);
-    final scroll = Scrollable.maybeOf(context);
-    final position = scroll?.position;
-    setState(() => _expanded = !_expanded);
-    if (header == null ||
-        viewport == null ||
-        position == null ||
-        !position.hasPixels) {
-      return;
-    }
-    final relativeOffset =
-        viewport.getOffsetToReveal(header, 0).offset - position.pixels;
-    // A reversed transcript grows toward the top. Keep the tapped summary at
-    // the same place when inserting its arguments and result underneath.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          !header.attached ||
-          !viewport.attached ||
-          !identical(Scrollable.maybeOf(context)?.position, position) ||
-          !position.hasContentDimensions) {
-        return;
-      }
-      final offset =
-          (viewport.getOffsetToReveal(header, 0).offset - relativeOffset).clamp(
-            position.minScrollExtent,
-            position.maxScrollExtent,
-          );
-      if ((position.pixels - offset).abs() > 0.5) position.jumpTo(offset);
-    });
+    updateKeepingToolSummaryPosition(
+      context,
+      _summaryKey,
+      () => setState(() => _expanded = !_expanded),
+    );
   }
 
   @override

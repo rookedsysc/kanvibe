@@ -322,6 +322,67 @@ mod history_readers {
     }
 
     #[test]
+    fn batched_tool_results_keep_separate_identities_and_statuses() {
+        use crate::types::ToolStatus;
+
+        let (_directory, home) = temp_home();
+        let cwd = format!("{home}/repo__worktrees/task");
+        let file = session_file_for(&home, &cwd, "claude-session.jsonl");
+        let event = |id: &str, minute: u32, role: &str, content: Value| {
+            json!({"type":role,"sessionId":id,"cwd":cwd,
+                "timestamp":format!("2026-01-01T00:0{minute}:00.000Z"),
+                "message":{"role":role,"content":content}})
+        };
+        write_json_lines(
+            &file,
+            &[
+                event(
+                    "claude-session",
+                    1,
+                    "assistant",
+                    json!([
+                        {"type":"tool_use","id":"A","name":"Read","input":{"file_path":"foo.rs"}},
+                        {"type":"tool_use","id":"B","name":"Read","input":{"file_path":"bar.rs"}}
+                    ]),
+                ),
+                event(
+                    "other-session",
+                    2,
+                    "user",
+                    json!([
+                        {"type":"tool_result","tool_use_id":"A","content":"another session"}
+                    ]),
+                ),
+                event(
+                    "claude-session",
+                    3,
+                    "user",
+                    json!([
+                        {"type":"tool_result","tool_use_id":"B","content":"failed result","is_error":true},
+                        {"type":"tool_result","tool_use_id":"A","content":"successful result"},
+                        {"type":"tool_result","tool_use_id":"missing","content":"unmatched result"}
+                    ]),
+                ),
+            ],
+        );
+        let context = context_for(local_host(&home), &cwd);
+        let detail =
+            read_claude_session_detail(&context, "claude-session", Some(&file), None, Some(20))
+                .unwrap();
+        let tool_rows = detail
+            .messages
+            .iter()
+            .filter(|row| row.role == AiMessageRole::Tool)
+            .collect::<Vec<_>>();
+        assert_eq!(tool_rows.len(), 3);
+        assert_eq!(tool_rows[0].full_text, "unmatched result");
+        assert!(tool_rows[1].full_text.ends_with("failed result"));
+        assert_eq!(tool_rows[1].tool_status, Some(ToolStatus::Failed));
+        assert!(tool_rows[2].full_text.ends_with("successful result"));
+        assert_eq!(tool_rows[2].tool_status, Some(ToolStatus::Completed));
+    }
+
+    #[test]
     fn classifies_user_system_assistant_and_tool_results() {
         let (_directory, home) = temp_home();
         let worktree_path = format!("{home}/repo__worktrees/task");
