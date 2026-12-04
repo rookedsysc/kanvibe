@@ -346,6 +346,37 @@ void main() {
       );
     });
 
+    testPush('늦은 조회 응답이 같은 순번의 도구 완료를 되돌리지 않는다', (tester) async {
+      client.texts = ['도구 실행 중', '후속 답변'];
+      final before = await startChat(tester);
+      final held = Completer<PaneChatSnapshot>();
+      client.heldSnapshot = held;
+      unawaited(container.read(paneChatProvider(target).notifier).refresh());
+      await tester.pump();
+      await push(tester, {
+        ...rowsEvent([]),
+        'rows': [
+          {
+            'seq': 1,
+            'message': {
+              'role': 'tool',
+              'toolName': 'Read',
+              'toolStatus': 'failed',
+              'fullText': '도구 실행 중\n\n파일 없음',
+            },
+          },
+        ],
+      });
+      client.heldSnapshot = null;
+      held.complete(before);
+      await tester.pump();
+
+      final transcript = snapshot().transcript;
+      expect(transcript.seq, 2);
+      expect(textsOf(transcript), ['후속 답변', '도구 실행 중\n\n파일 없음']);
+      expect(transcript.messages.last.toolStatus, 'failed');
+    });
+
     testPush('조회 실패로 막힌 채팅은 데스크톱이 밀어 준 상태를 받으면 다시 쓸 수 있다', (tester) async {
       await startChat(tester);
       final held = Completer<PaneChatSnapshot>();

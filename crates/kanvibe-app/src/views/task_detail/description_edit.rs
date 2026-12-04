@@ -75,6 +75,15 @@ impl TaskDetailView {
             .on_click(cx.listener(move |view, _, window, cx| {
                 view.begin_description_edit(is_memo, window, cx)
             }));
+        if is_memo {
+            body = body
+                .min_h(px(122.))
+                .rounded(px(5.))
+                .border_1()
+                .border_color(theme.border.default)
+                .p(px(10.))
+                .bg(theme.background.surface);
+        }
         if value.is_none_or(str::is_empty) {
             body = body.italic();
         }

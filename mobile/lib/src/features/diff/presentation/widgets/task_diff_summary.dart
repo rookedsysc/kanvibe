@@ -38,6 +38,7 @@ class TaskDiffSummary extends ConsumerWidget {
           data: (stats) {
             final task = stats[taskId];
             if (task == null) {
+              if (compact) return const SizedBox.shrink();
               return TextButton.icon(
                 style: buttonStyle,
                 onPressed: () => Navigator.of(context).push(

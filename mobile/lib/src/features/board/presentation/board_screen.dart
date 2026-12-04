@@ -10,6 +10,8 @@ import 'dart:async';
 
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/constants/app_colors.dart';
@@ -70,6 +72,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
   int _matchIndex = 0;
   String? _selectedTaskId;
   BoardTask? _selectedTask;
+  String? _kanbanFocusId;
 
   @override
   void dispose() {
@@ -145,7 +148,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
     if (mounted && task != null) _openTask(task);
   }
 
-  Widget _card(BoardTask task, BoardSnapshot snapshot) {
+  Widget _card(BoardTask task, BoardSnapshot snapshot, [FocusNode? focusNode]) {
     final matches = _matches(snapshot);
     final found =
         matches.isNotEmpty &&
@@ -160,6 +163,14 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
     return KeyedSubtree(
       key: _cardKeys.putIfAbsent(task.id, GlobalKey.new),
       child: _TaskCard(
+        focusNode: focusNode,
+        onFocus: focusNode == null
+            ? null
+            : (focused) {
+                if (focused && mounted && _kanbanFocusId != task.id) {
+                  setState(() => _kanbanFocusId = task.id);
+                }
+              },
         task: task,
         onOpen: () => _openTask(task),
         isFindMatch: found,
@@ -243,6 +254,11 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         }
       },
     );
+    final focusedTask = destination == BoardDestination.kanban
+        ? board.value?.allTasks
+              .where((task) => task.id == _kanbanFocusId)
+              .firstOrNull
+        : null;
     Widget sortButton(bool showLabel) => Semantics(
       identifier: 'board-sort',
       child: Tooltip(
@@ -272,7 +288,8 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         ),
       ),
     );
-    final boardDrawerControls = <Widget>[
+    final taskKind = ref.watch(boardTaskKindProvider);
+    final boardControls = <Widget>[
       ListTile(
         leading: const Icon(Icons.find_in_page_outlined),
         title: Text(context.tr('현재 보드에서 찾기')),
@@ -290,7 +307,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         child: DropdownButtonHideUnderline(
           child: DropdownButton<BoardTaskKind>(
             isExpanded: true,
-            value: ref.watch(boardTaskKindProvider),
+            value: taskKind,
             items: [
               for (final kind in BoardTaskKind.values)
                 DropdownMenuItem(
@@ -331,7 +348,13 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
             ],
             Flexible(
               child: Text(
-                context.tr(destination.label),
+                [
+                  context.tr(destination.label),
+                  if (focusedTask != null) ...[
+                    ?focusedTask.projectName,
+                    focusedTask.title,
+                  ],
+                ].join(' · '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleSmall,
@@ -381,7 +404,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         ],
       ),
       drawer: MediaQuery.sizeOf(context).width <= 760
-          ? MobileProjectDrawer(boardControls: boardDrawerControls)
+          ? MobileProjectDrawer(boardControls: boardControls)
           : Drawer(
               child: SafeArea(
                 child: ListView(
@@ -401,7 +424,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                     const Divider(),
                     if (connection != null)
                       ProjectDrawerList(connection: connection),
-                    ...boardDrawerControls,
+                    ...boardControls,
                     ListTile(
                       title: Text(context.tr('데스크톱 연결')),
                       subtitle: connection == null
@@ -618,8 +641,8 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                                       connection?.id,
                                     )),
                                     snapshot: snapshot,
-                                    cardBuilder: (task) =>
-                                        _card(task, snapshot),
+                                    cardBuilder: (task, node) =>
+                                        _card(task, snapshot, node),
                                   )
                                 : _StatusListView(
                                     snapshot: snapshot,
@@ -695,11 +718,20 @@ Future<void> _refreshBoard(
 ///
 /// 데스크탑도 생성 창을 닫은 뒤 만들어진 태스크의 화면을 연다. 만들자마자 터미널을 보려는 흐름이라
 /// 보드로 돌려보내고 카드를 다시 찾게 하면 한 단계가 더 든다.
-Future<void> _createTask(BuildContext context, BoardSnapshot board) async {
+Future<void> _createTask(
+  BuildContext context,
+  BoardSnapshot board, [
+  TaskStatus status = TaskStatus.todo,
+]) async {
   final navigator = Navigator.of(context);
-  final created = await navigator.push<BoardTask>(
-    MaterialPageRoute(
-      builder: (_) => CreateTaskScreen(projects: board.creatableProjects),
+  final created = await showDialog<BoardTask>(
+    context: context,
+    useRootNavigator: false,
+    requestFocus: false,
+    builder: (_) => CreateTaskScreen(
+      projects: board.creatableProjects,
+      initialStatus: status,
+      asDialog: true,
     ),
   );
 
@@ -713,57 +745,192 @@ Future<void> _createTask(BuildContext context, BoardSnapshot board) async {
 }
 
 /// 태블릿 배치. 상태별 칸을 옆으로 늘어놓는다
-class _KanbanBoard extends StatelessWidget {
+class _KanbanBoard extends StatefulWidget {
   const _KanbanBoard({
     super.key,
     required this.snapshot,
     required this.cardBuilder,
   });
   final BoardSnapshot snapshot;
-  final Widget Function(BoardTask) cardBuilder;
-  static const _columnWidth = 320.0;
+  final Widget Function(BoardTask, FocusNode) cardBuilder;
+  @override
+  State<_KanbanBoard> createState() => _KanbanBoardState();
+}
+
+class _KanbanBoardState extends State<_KanbanBoard> {
+  final _collapsed = <TaskStatus>{};
+  final _nodes = <String, FocusNode>{};
+
+  List<List<BoardTask>> _columns(BoardSnapshot snapshot) => [
+    for (final entry in snapshot.tasksByStatus.entries)
+      if (!_collapsed.contains(entry.key)) entry.value,
+  ];
+
+  void _focus(String id) {
+    final node = _nodes[id];
+    if (node == null || node.context == null) return;
+    node.requestFocus();
+    Scrollable.ensureVisible(
+      node.context!,
+      alignment: 0.5,
+      duration: const Duration(milliseconds: 120),
+    );
+  }
+
+  @override
+  void didUpdateWidget(_KanbanBoard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final ids = {for (final task in widget.snapshot.allTasks) task.id};
+    final removed = _nodes.keys.where((id) => !ids.contains(id)).toList();
+    final last = removed.where((id) => _nodes[id]!.hasFocus).firstOrNull;
+    if (last != null) {
+      final previous = _columns(oldWidget.snapshot)
+          .expand((tasks) => tasks)
+          .toList();
+      final at = previous.indexWhere((task) => task.id == last);
+      final remaining = _columns(widget.snapshot)
+          .expand((tasks) => tasks)
+          .toList();
+      if (remaining.isNotEmpty) {
+        final next = remaining[at.clamp(0, remaining.length - 1)].id;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _focus(next);
+        });
+      }
+    }
+    for (final id in removed) {
+      _nodes.remove(id)!.dispose();
+    }
+  }
+
+  KeyEventResult _move(KeyEvent event, String id) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final columns = _columns(widget.snapshot);
+    final col = columns.indexWhere((c) => c.any((t) => t.id == id));
+    if (col < 0) return KeyEventResult.ignored;
+    final row = columns[col].indexWhere((t) => t.id == id);
+    final key = event.logicalKey;
+    int nextColumn = col, nextRow = row;
+    if (key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.arrowDown) {
+      nextRow += key == LogicalKeyboardKey.arrowUp ? -1 : 1;
+    } else if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight) {
+      final delta = key == LogicalKeyboardKey.arrowLeft ? -1 : 1;
+      do {
+        nextColumn += delta;
+      } while (nextColumn >= 0 &&
+          nextColumn < columns.length &&
+          columns[nextColumn].isEmpty);
+      if (nextColumn < 0 || nextColumn >= columns.length) {
+        return KeyEventResult.handled;
+      }
+    } else {
+      return KeyEventResult.ignored;
+    }
+    final tasks = columns[nextColumn];
+    _focus(tasks[nextRow.clamp(0, tasks.length - 1)].id);
+    return KeyEventResult.handled;
+  }
+
+  @override
+  void dispose() {
+    for (final node in _nodes.values) {
+      node.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final snapshot = widget.snapshot;
+    final cardBuilder = widget.cardBuilder;
+    final width = MediaQuery.sizeOf(context).width;
+    final columnWidth = ((width - 20) / (width < 600 ? 2 : 5))
+        .clamp(178.0, 334.0)
+        .toDouble();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.all(AppSizes.p16),
+      padding: const EdgeInsets.fromLTRB(6, 7, 6, 0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final status in snapshot.tasksByStatus.keys)
             Padding(
-              padding: const EdgeInsets.only(right: AppSizes.p12),
-              child: SizedBox(
-                width: _columnWidth,
+              padding: const EdgeInsets.only(right: 9),
+              child: Container(
+                width: columnWidth,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: BoxDecoration(
+                  color: context.shellPanel,
+                  border: Border.all(color: context.colors.borderDefault),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(7),
+                  ),
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _StatusHeading(
-                      status: status,
-                      count: snapshot.tasksIn(status).length,
-                    ),
-                    const SizedBox(height: AppSizes.p8),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        key: PageStorageKey(status),
-                        child: Column(
-                          children: [
-                            if (snapshot.tasksIn(status).isEmpty)
-                              const _EmptyStatus(),
-                            for (final task in snapshot.tasksIn(status))
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  bottom: AppSizes.p8,
-                                ),
-                                child: cardBuilder(task),
+                    SizedBox(
+                      height: 44,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: InkWell(
+                              onTap: () => setState(() {
+                                if (!_collapsed.remove(status)) {
+                                  _collapsed.add(status);
+                                }
+                              }),
+                              child: _StatusHeading(
+                                status: status,
+                                count: snapshot.tasksIn(status).length,
                               ),
-                            if (status == TaskStatus.done)
-                              const DonePaginationControl(),
-                          ],
-                        ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip:
+                                '${context.tr(status.labelKey)} · ${context.tr('새 태스크')}',
+                            onPressed: () =>
+                                _createTask(context, snapshot, status),
+                            icon: const Icon(Icons.add, size: 16),
+                          ),
+                        ],
                       ),
                     ),
+                    const SizedBox(height: 6),
+                    if (!_collapsed.contains(status))
+                      Expanded(
+                        child: SingleChildScrollView(
+                          key: PageStorageKey(status),
+                          child: Column(
+                            children: [
+                              if (snapshot.tasksIn(status).isEmpty)
+                                const _EmptyStatus(),
+                              for (final task in snapshot.tasksIn(status))
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: Focus(
+                                    canRequestFocus: false,
+                                    onKeyEvent: (_, event) =>
+                                        _move(event, task.id),
+                                    child: cardBuilder(
+                                      task,
+                                      _nodes.putIfAbsent(
+                                        task.id,
+                                        () => FocusNode(debugLabel: task.id),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (status == TaskStatus.done)
+                                const DonePaginationControl(),
+                            ],
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -879,7 +1046,14 @@ class _StatusHeading extends StatelessWidget {
           ),
         ),
         const SizedBox(width: AppSizes.p8),
-        Text(status.label, style: Theme.of(context).textTheme.titleMedium),
+        Flexible(
+          child: Text(
+            context.tr(status.labelKey),
+            key: ValueKey('board-heading-${status.wireValue}'),
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+        ),
         const SizedBox(width: AppSizes.p8),
         Text('$count', style: Theme.of(context).textTheme.labelSmall),
       ],
@@ -888,7 +1062,11 @@ class _StatusHeading extends StatelessWidget {
 }
 
 class _TaskCard extends ConsumerWidget {
+  final FocusNode? focusNode;
+  final ValueChanged<bool>? onFocus;
   const _TaskCard({
+    this.focusNode,
+    this.onFocus,
     required this.task,
     required this.onOpen,
     this.isFindMatch = false,
@@ -993,187 +1171,278 @@ class _TaskCard extends ConsumerWidget {
       ),
     );
     final hasFooter = task.branchName != null || task.prUrl != null;
-    return Material(
-      color: context.colors.bgSurface,
-      borderRadius: BorderRadius.circular(AppSizes.radiusLg),
-      child: InkWell(
+    return Semantics(
+      identifier: 'kanban-card-${task.id}',
+      child: Material(
+        color: Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xff1b1c20)
+            : context.colors.bgSurface,
         borderRadius: BorderRadius.circular(AppSizes.radiusLg),
-        // 지우는 중인 카드는 들어가거나 다시 지울 대상이 아니다
-        onTap: isDeleting ? null : onOpen,
-        onLongPress: isDeleting ? null : () => _deleteTask(context, ref),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
-          padding: EdgeInsets.fromLTRB(
-            AppSizes.p12,
-            AppSizes.p12,
-            AppSizes.p12,
-            hasFooter ? AppSizes.p4 : AppSizes.p12,
-          ),
-          decoration: BoxDecoration(
-            border: Border.all(
-              width: isFindMatch || isSelected ? 2 : 1,
-              color: isFindMatch || isSelected
-                  ? AppColors.brandPrimary
-                  : task.projectName == null
-                  ? context.colors.borderDefault
-                  : projectColor(task.projectName!, task.projectColor),
+        child: InkWell(
+          focusNode: focusNode,
+          onFocusChange: onFocus,
+          borderRadius: BorderRadius.circular(AppSizes.radiusLg),
+          // 지우는 중인 카드는 들어가거나 다시 지울 대상이 아니다
+          onTap: isDeleting ? null : onOpen,
+          onLongPress: isDeleting ? null : () => _deleteTask(context, ref),
+          child: Container(
+            constraints: const BoxConstraints(
+              minHeight: AppSizes.minTouchTarget,
             ),
-            borderRadius: BorderRadius.circular(AppSizes.radiusLg),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  if (task.projectIconDataUrl != null)
-                    Padding(
-                      padding: const EdgeInsets.only(right: AppSizes.p8),
-                      child: TaskProjectIcon(dataUrl: task.projectIconDataUrl),
-                    ),
-                  Expanded(
-                    child: Text(
-                      task.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ),
-                  if (unreadCount > 0) ...[
-                    const SizedBox(width: AppSizes.p12),
-                    Semantics(
-                      key: ValueKey('task-unread-${task.id}'),
-                      identifier: 'task-unread-${task.id}',
-                      label: '읽지 않은 알림 $unreadCount개',
-                      excludeSemantics: true,
-                      child: Badge.count(
-                        count: unreadCount,
-                        child: const Icon(
-                          Icons.notifications_outlined,
-                          size: 20,
-                          color: AppColors.statusProgress,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
+            padding: EdgeInsets.fromLTRB(
+              11,
+              11,
+              11,
+              task.prUrl == null ? 11 : 8,
+            ),
+            decoration: BoxDecoration(
+              border: Border.all(
+                width: isFindMatch || isSelected ? 2 : 1,
+                color: isFindMatch || isSelected
+                    ? AppColors.brandPrimary
+                    : context.colors.borderDefault,
               ),
-              if (task.description?.isNotEmpty ?? false)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSizes.p4),
-                  child: Text(
-                    task.description!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              const SizedBox(height: AppSizes.p8),
-              Wrap(
-                spacing: AppSizes.p4,
-                runSpacing: AppSizes.p4,
-                children: [
-                  if (displayPriority != null)
-                    _TaskBadge(
-                      label:
-                          '${switch (displayPriority!) {
-                            TaskPriority.high => 'P1',
-                            TaskPriority.medium => 'P2',
-                            TaskPriority.low => 'P3',
-                          }}${isPriorityInherited ? ' ↓' : ''}',
-                      color: AppColors.brandPrimary,
-                    ),
-                  if (isBaseProject)
-                    const _TaskBadge(
-                      label: 'Base',
-                      color: AppColors.brandPrimary,
-                    ),
-                  if (task.agentType != null)
-                    _TaskBadge(
-                      label: task.agentType!,
-                      color: context.colors.textSecondary,
-                    ),
-                  if (task.sessionType != null)
-                    _TaskBadge(
-                      label: task.sessionType!,
-                      color: context.colors.textSecondary,
-                    ),
-                  if (task.projectName != null)
-                    _TaskBadge(
-                      label: task.projectName!,
-                      color: projectColor(task.projectName!, task.projectColor),
-                      background: projectColor(
-                        task.projectName!,
-                        task.projectColor,
-                      ).withValues(alpha: 0.16),
-                    ),
-                  if (task.branchName != null)
-                    _TaskBadge(
-                      label: task.branchName!,
-                      isMono: true,
-                      color: const Color(0xFFAEB3BD),
-                      background: const Color(0x0FFFFFFF),
-                    ),
-                  if (task.isRemote)
-                    _TaskBadge(
-                      label: task.sshHost!,
-                      isMono: true,
-                      color: const Color(0xFF9BE6B4),
-                      background: const Color(0x2965D08A),
-                    ),
-                ],
-              ),
-              RunningAiBadge(
-                worktreePath: task.worktreePath,
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => LiveAiSessionsScreen(
-                      taskId: task.id,
-                      project: task.projectName ?? task.projectId ?? '',
-                      onSelectWindow: (windowId) {
-                        Navigator.of(context).pushReplacement(
-                          MaterialPageRoute<void>(
-                            builder: (_) => TaskDetailScreen(
-                              task: task,
-                              initialWindowId: windowId,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ),
-              if (hasFooter)
+              borderRadius: BorderRadius.circular(AppSizes.radiusLg),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Row(
                   children: [
-                    if (task.branchName != null)
-                      Expanded(
-                        child: TaskDiffSummary(taskId: task.id, compact: true),
-                      )
-                    else
-                      const Spacer(),
-                    if (task.prUrl != null)
+                    Expanded(
+                      child: Text(
+                        task.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontSize: 13,
+                          letterSpacing: 0,
+                          fontWeight: FontWeight.w600,
+                          height: 1.55,
+                        ),
+                      ),
+                    ),
+                    if (unreadCount > 0) ...[
+                      const SizedBox(width: AppSizes.p12),
                       Semantics(
-                        identifier: 'task-pr-${task.id}',
-                        child: TextButton(
-                          onPressed: () => _openPr(context),
-                          style: TextButton.styleFrom(
-                            minimumSize: const Size(
-                              AppSizes.minTouchTarget,
-                              AppSizes.p32,
-                            ),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSizes.p8,
+                        key: ValueKey('task-unread-${task.id}'),
+                        identifier: 'task-unread-${task.id}',
+                        label: '읽지 않은 알림 $unreadCount개',
+                        excludeSemantics: true,
+                        child: Badge.count(
+                          count: unreadCount,
+                          child: const Icon(
+                            Icons.notifications_outlined,
+                            size: 20,
+                            color: AppColors.statusProgress,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                if (task.description?.isNotEmpty ?? false)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSizes.p8),
+                    child: Text(
+                      task.description!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(fontSize: 11, height: 1.55),
+                    ),
+                  ),
+                const SizedBox(height: AppSizes.p8),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.circle_outlined,
+                      size: 12,
+                      color: task.status.color,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        context.tr(task.status.labelKey),
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                    ),
+                    if (displayPriority case final priority?) ...[
+                      Text(
+                        '${switch (priority) {
+                          TaskPriority.high => 'P1',
+                          TaskPriority.medium => 'P2',
+                          TaskPriority.low => 'P3',
+                        }}${isPriorityInherited ? ' ↓' : ''}',
+                        style: monoStyle(
+                          fontSize: 10,
+                          color: priority == TaskPriority.high
+                              ? const Color(0xffd2a26d)
+                              : context.colors.textSecondary,
+                        ),
+                      ),
+                      Flexible(
+                        child: Text(
+                          ' · ${context.tr(priority.label)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: monoStyle(
+                            fontSize: 10,
+                            color: priority == TaskPriority.high
+                                ? const Color(0xffd2a26d)
+                                : context.colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 7),
+                if (task.projectName case final name?)
+                  Row(
+                    children: [
+                      if (task.projectIconDataUrl != null)
+                        TaskProjectIcon(dataUrl: task.projectIconDataUrl)
+                      else
+                        Icon(
+                          Icons.folder_outlined,
+                          size: 15,
+                          color: projectColor(name, task.projectColor),
+                        ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          name,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                if (task.branchName case final branch?
+                    when branch.trim().isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.account_tree_outlined, size: 13),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            branch,
+                            overflow: TextOverflow.ellipsis,
+                            style: monoStyle(
+                              fontSize: 11,
+                              color: context.colors.textSecondary,
                             ),
                           ),
-                          child: const Text('PR'),
                         ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: AppSizes.p4,
+                  runSpacing: AppSizes.p4,
+                  children: [
+                    if (isBaseProject)
+                      const _TaskBadge(
+                        label: 'Base',
+                        color: AppColors.brandPrimary,
+                      ),
+                    if (task.agentType != null)
+                      _TaskBadge(
+                        label: task.agentType!,
+                        color: context.colors.textSecondary,
+                        plain: true,
+                        provider: task.agentType,
+                      ),
+                    if (task.agentType != null && task.sessionType != null)
+                      Text(
+                        '·',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: context.colors.textSecondary,
+                        ),
+                      ),
+                    if (task.sessionType != null)
+                      _TaskBadge(
+                        label: task.sessionType!,
+                        isMono: true,
+                        plain: true,
+                        color: context.colors.textSecondary,
+                      ),
+                    if (task.isRemote)
+                      _TaskBadge(
+                        label: task.sshHost!,
+                        isMono: true,
+                        color: const Color(0xFF9BE6B4),
+                        background: const Color(0x2965D08A),
                       ),
                   ],
                 ),
-              if (isDeleting) const _TaskDeletingIndicator(),
-            ],
+                RunningAiBadge(
+                  worktreePath: task.worktreePath,
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => LiveAiSessionsScreen(
+                        taskId: task.id,
+                        onSelectWindow: (windowId) {
+                          Navigator.of(context).pushReplacement(
+                            MaterialPageRoute<void>(
+                              builder: (_) => TaskDetailScreen(
+                                task: task,
+                                initialWindowId: windowId,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+                if (task.updatedAt case final updated?) ...[
+                  const Divider(height: 12),
+                  Text(
+                    '${MaterialLocalizations.of(context).formatCompactDate(updated.toLocal())} '
+                    '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(updated.toLocal()), alwaysUse24HourFormat: true)}',
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ],
+                if (hasFooter)
+                  Row(
+                    children: [
+                      if (task.branchName != null)
+                        Expanded(
+                          child: TaskDiffSummary(
+                            taskId: task.id,
+                            compact: true,
+                          ),
+                        )
+                      else
+                        const Spacer(),
+                      if (task.prUrl != null)
+                        Semantics(
+                          identifier: 'task-pr-${task.id}',
+                          child: TextButton(
+                            onPressed: () => _openPr(context),
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(
+                                AppSizes.minTouchTarget,
+                                AppSizes.p32,
+                              ),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSizes.p8,
+                              ),
+                            ),
+                            child: const Text('PR'),
+                          ),
+                        ),
+                    ],
+                  ),
+                if (isDeleting) const _TaskDeletingIndicator(),
+              ],
+            ),
           ),
         ),
       ),
@@ -1211,37 +1480,66 @@ class _TaskBadge extends StatelessWidget {
   const _TaskBadge({
     required this.label,
     this.isMono = false,
+    this.plain = false,
+    this.provider,
     this.color,
     this.background,
   });
 
   final String label;
+  final String? provider;
   final bool isMono;
+  final bool plain;
   final Color? color;
   final Color? background;
 
   @override
   Widget build(BuildContext context) {
+    final providerAsset = switch (provider?.toLowerCase()) {
+      'claude' => 'claude-color',
+      'codex' => 'codex-color',
+      'gemini' => 'gemini-color',
+      'opencode' => 'opencode',
+      _ => null,
+    };
     final foreground = Theme.of(context).brightness == Brightness.light
         ? context.colors.textPrimary
         : color ?? context.colors.textSecondary;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: AppSizes.p8, vertical: 2),
+      padding: plain
+          ? EdgeInsets.zero
+          : const EdgeInsets.symmetric(horizontal: AppSizes.p8, vertical: 2),
       decoration: BoxDecoration(
-        color:
-            background ??
-            (color == null
-                ? context.colors.buttonNeutral
-                : AppColors.brandSubtle),
+        color: plain
+            ? Colors.transparent
+            : background ??
+                  (color == null
+                      ? context.colors.buttonNeutral
+                      : AppColors.brandSubtle),
         borderRadius: BorderRadius.circular(AppSizes.radiusSm),
       ),
-      child: Text(
-        label,
-        overflow: TextOverflow.ellipsis,
-        style: isMono
-            ? monoStyle(fontSize: 11, color: foreground)
-            : Theme.of(context).textTheme.labelSmall
-                  ?.copyWith(color: foreground),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (providerAsset != null) ...[
+            SvgPicture.asset(
+              'assets/providers/$providerAsset.svg',
+              width: 13,
+              height: 13,
+            ),
+            const SizedBox(width: 4),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: isMono
+                  ? monoStyle(fontSize: 11, color: foreground)
+                  : Theme.of(context).textTheme.labelSmall
+                        ?.copyWith(color: foreground),
+            ),
+          ),
+        ],
       ),
     );
   }

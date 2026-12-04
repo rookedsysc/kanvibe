@@ -71,10 +71,10 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
       VoidCallback? tap, {
       bool? checked,
     }) => Semantics(
+      key: ValueKey(key),
       identifier: key,
       checked: checked,
       child: InkWell(
-        key: ValueKey(key),
         onTap: tap,
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 2),
