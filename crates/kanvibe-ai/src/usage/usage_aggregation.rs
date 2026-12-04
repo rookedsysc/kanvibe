@@ -180,6 +180,7 @@ mod tests {
 
     fn create_ok_result(account: &AiUsageAccount) -> AiUsageAccountResult {
         AiUsageAccountResult {
+            remaining_reset_passes: None,
             provider: account.provider,
             account_id: account.account_id.clone(),
             label: account.label.clone(),

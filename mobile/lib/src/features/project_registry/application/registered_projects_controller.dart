@@ -71,6 +71,49 @@ class RegisteredProjectsController
     }
   }
 
+  Future<bool> edit(BoardProject project, String name, String? icon) async {
+    final previous = state.value;
+    final generation = _generation;
+    if (previous == null ||
+        state.isLoading ||
+        previous.deletingId != null ||
+        !_current(generation))
+      return false;
+    state = AsyncData(
+      RegisteredProjectsState(previous.projects, deletingId: project.id),
+    );
+    try {
+      await ref
+          .read(projectRegistryRepositoryProvider)
+          .edit(connection, project.id, name, icon);
+      if (!_current(generation)) return false;
+      final edited = BoardProject(
+        id: project.id,
+        name: name,
+        defaultBranch: project.defaultBranch,
+        isWorktree: project.isWorktree,
+        color: project.color,
+        sshHost: project.sshHost,
+        repoPath: project.repoPath,
+        iconDataUrl: icon == '' ? null : icon ?? project.iconDataUrl,
+      );
+      state = AsyncData(
+        RegisteredProjectsState([
+          for (final row in previous.projects)
+            row.id == edited.id ? edited : row,
+        ]),
+      );
+      ref.invalidate(boardProvider);
+      return true;
+    } catch (error) {
+      if (_current(generation)) {
+        state = AsyncData(RegisteredProjectsState(previous.projects));
+        await _forget(error);
+      }
+      return false;
+    }
+  }
+
   Future<bool> remove(String projectId) async {
     final previous = state.value;
     final generation = _generation;

@@ -30,8 +30,8 @@ const CONNECT_SERVICE: &str = "kanban.connectTerminalSession";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AutoConnectState {
     Connecting,
-    /// 세션 도구 설치 안내를 거절했다. 실패가 아니라 오류 문구 없이 연결 버튼만 둔다
-    Declined,
+    /// 사용자가 연결할 수 있다. 목록에서 미리 보거나 설치 안내를 닫으면 이 상태가 된다.
+    Ready,
     /// 사유가 없으면 `connectFailed` 문구를 쓴다
     Failed(Option<String>),
 }
@@ -92,7 +92,7 @@ impl TaskDetailView {
                     self.apply_snapshot(snapshot, cx);
                 }
             }
-            ConnectOutcome::Declined => self.auto_connect = AutoConnectState::Declined,
+            ConnectOutcome::Declined => self.auto_connect = AutoConnectState::Ready,
             ConnectOutcome::Failed(reason) => self.auto_connect = AutoConnectState::Failed(reason),
         }
         cx.notify();
@@ -190,7 +190,7 @@ impl TaskDetailView {
                     .child(text_target("status", label))
                     .into_any_element()
             }
-            AutoConnectState::Declined => self.render_connect_retry(theme, None, cx),
+            AutoConnectState::Ready => self.render_connect_retry(theme, None, cx),
             AutoConnectState::Failed(reason) => {
                 let message = reason
                     .clone()

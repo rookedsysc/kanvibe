@@ -1,3 +1,4 @@
+import '../../settings/application/app_shortcuts.dart';
 import '../../settings/presentation/pc_settings_screen.dart';
 import '../../board/presentation/widgets/board_navigation.dart';
 import '../../board/presentation/widgets/header_usage_indicators.dart';
@@ -38,7 +39,6 @@ import '../../pane_chat/presentation/pane_chat_view.dart';
 import '../../task_create/domain/session_type.dart';
 import '../../task_create/presentation/create_task_screen.dart';
 import '../domain/mirror_pane.dart';
-import 'pane_chat_shortcut.dart';
 import 'surface_unavailable_message.dart';
 import 'widgets/task_info_sheet.dart';
 import 'widgets/task_dock_details.dart';
@@ -66,6 +66,8 @@ class TaskDetailScreen extends ConsumerStatefulWidget {
   const TaskDetailScreen({
     required this.task,
     this.embedded = false,
+    this.returnToList = false,
+    this.onDockTabChanged,
     this.onTaskDeleted,
     this.initialWindowId,
     this.initialPaneId,
@@ -79,6 +81,8 @@ class TaskDetailScreen extends ConsumerStatefulWidget {
   final String? initialPaneId;
   final TaskDockTab initialTab;
   final bool embedded;
+  final bool returnToList;
+  final ValueChanged<TaskDockTab>? onDockTabChanged;
   final VoidCallback? onTaskDeleted;
 
   @override
@@ -782,19 +786,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
               tooltip: context.tr('전체 태스크 검색'),
               icon: const Icon(Icons.search, size: 18),
               onPressed: () async {
-                final found = await showDialog<BoardTask>(
-                  context: context,
-                  builder: (_) => Dialog(
-                    insetPadding: const EdgeInsets.all(16),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: 620,
-                        maxHeight: 626,
-                      ),
-                      child: const TaskQuickSearchScreen(),
-                    ),
-                  ),
-                );
+                final found = await showTaskQuickSearch(context);
                 if (context.mounted && found != null && found.id != _task.id) {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -820,7 +812,10 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: TerminalChromeHeader(
                     task: _task,
-                    boardLabel: ref.watch(boardDestinationProvider).label,
+                    boardLabel: widget.returnToList
+                        ? context.tr('목록으로')
+                        : ref.watch(boardDestinationProvider).label,
+                    returnToList: widget.returnToList,
                   ),
                 ),
               ),
@@ -838,12 +833,15 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                         selected: tab == active,
                         child: InkWell(
                           key: ValueKey('task-dock-${tab.name}'),
-                          onTap: () => setState(() {
-                            _tab = tab;
-                            if (tab == TaskDockTab.terminal) {
-                              _visitedTerminal = true;
-                            }
-                          }),
+                          onTap: () {
+                            setState(() {
+                              _tab = tab;
+                              if (tab == TaskDockTab.terminal) {
+                                _visitedTerminal = true;
+                              }
+                            });
+                            widget.onDockTabChanged?.call(tab);
+                          },
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               border: Border(
@@ -968,7 +966,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                         },
                       ),
                       TaskDockTab.hooks => TaskHookStatuses(taskId: _task.id),
-                      TaskDockTab.usage => const AiUsageScreen(),
+                      TaskDockTab.usage => const AiUsageScreen(embedded: true),
                       TaskDockTab.terminal => const SizedBox.shrink(),
                     },
                 ],
@@ -981,7 +979,11 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     );
     return CallbackShortcuts(
       bindings: {
-        paneChatShortcut(Theme.of(context).platform): _toggleSelectedPaneChat,
+        readAppActivator(
+          ref.watch(appShortcutsProvider).value,
+          AppShortcut.paneChat,
+          Theme.of(context).platform,
+        ): _toggleSelectedPaneChat,
       },
       child: Focus(autofocus: true, child: content),
     );

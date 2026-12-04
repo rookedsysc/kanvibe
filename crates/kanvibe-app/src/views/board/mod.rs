@@ -20,6 +20,7 @@ mod polls;
 mod project_filter_session;
 mod registry;
 mod registry_actions;
+mod registry_editor;
 mod revision_tracked;
 pub(crate) mod services;
 mod session_destination;
@@ -163,6 +164,7 @@ pub struct BoardView {
     view_mode: BoardViewMode,
     sidebar_folded: bool,
     header_usage: Option<kanvibe_ai::usage::types::AiUsageSnapshot>,
+    _header_usage_load: Option<Task<()>>,
     load_status: RouteLoadStatus,
     board: RevisionTracked<Option<KanbanBoard>>,
     filters: RevisionTracked<BoardFilters>,
@@ -213,12 +215,13 @@ pub struct BoardView {
     workspace_focus_tracker:
         Option<kanvibe_domain::shortcuts::workspace_focus::WorkspaceListFocusTracker>,
     workspace_modifiers: gpui_kit::Modifiers,
-    workspace_terminal_focus: FocusHandle,
-    workspace_terminal: workspace::WorkspaceTerminal,
+    workspace_detail: Option<(String, Entity<crate::views::task_detail::TaskDetailView>)>,
     is_registry_open: bool,
     registry_returns_to_settings: bool,
     registry_search: Entity<BoardTextField>,
     registry_path: Entity<BoardTextField>,
+    registry_name: Entity<BoardTextField>,
+    registry_editor: Option<registry_editor::ProjectEditor>,
     registry: registry_actions::RegistryState,
     create_task: Option<Entity<crate::components::create_task::CreateTaskModal>>,
     /// 만드는 중에 닫은 모달. 결과를 받을 때까지 붙잡아 둔다
@@ -269,7 +272,7 @@ impl BoardView {
         };
         let (project_search, find_field, workspace_search) =
             Self::create_text_fields(screen.route.locale, cx);
-        let (registry_search, registry_path) =
+        let (registry_search, registry_path, registry_name) =
             Self::create_registry_fields(screen.route.locale, cx);
         let notification_center = {
             let locale = screen.route.locale;
@@ -283,6 +286,7 @@ impl BoardView {
             view_mode,
             sidebar_folded: false,
             header_usage: None,
+            _header_usage_load: None,
             load_status: RouteLoadStatus::default(),
             board: RevisionTracked::new(None),
             filters: RevisionTracked::new(filters),
@@ -325,12 +329,13 @@ impl BoardView {
             workspace_list_focus: cx.focus_handle(),
             workspace_focus_tracker: None,
             workspace_modifiers: gpui_kit::Modifiers::default(),
-            workspace_terminal_focus: cx.focus_handle(),
-            workspace_terminal: workspace::WorkspaceTerminal::default(),
+            workspace_detail: None,
             is_registry_open: false,
             registry_returns_to_settings: false,
             registry_search,
             registry_path,
+            registry_name,
+            registry_editor: None,
             registry: Default::default(),
             create_task: None,
             background_create_tasks: Vec::new(),
@@ -350,6 +355,11 @@ impl BoardView {
         MotionPreference::ensure_loaded(cx);
         view.subscribe_to_app_events(cx);
         view.load_unknown_view_mode(cx);
+        view._subscriptions.push(
+            cx.observe_global::<crate::views::ai_accounts::UsageSnapshotUpdated>(
+                Self::load_header_usage,
+            ),
+        );
         view.load_header_usage(cx);
         // 같은 창에서 보드로 돌아오면 마지막 데이터로 바로 그리고 뒤에서 새로 읽는다(TS route cache)
         match view.remembered_board_snapshot(cx) {
@@ -451,7 +461,11 @@ impl BoardView {
     fn create_registry_fields(
         locale: Locale,
         cx: &mut Context<Self>,
-    ) -> (Entity<BoardTextField>, Entity<BoardTextField>) {
+    ) -> (
+        Entity<BoardTextField>,
+        Entity<BoardTextField>,
+        Entity<BoardTextField>,
+    ) {
         let theme = *cx.global::<ThemeTokens>();
         let colors = [theme.text.primary, theme.text.muted, theme.text.primary];
         let placeholder = Translator::new(locale, "settings").translate("projectSearchPlaceholder");
@@ -461,7 +475,14 @@ impl BoardView {
             field.set_text("~/", cx);
             field
         });
-        (search, path)
+        let name = cx.new(|cx| {
+            BoardTextField::new(
+                Translator::new(locale, "settings").translate("registryEditor.name"),
+                colors,
+                cx,
+            )
+        });
+        (search, path, name)
     }
 
     /// 입력칸 이벤트는 창이 있어야 포커스를 옮길 수 있어 첫 렌더에서 구독한다
@@ -473,6 +494,7 @@ impl BoardView {
         let find_field = self.find_field.clone();
         let registry_path = self.registry_path.clone();
         let registry_search = self.registry_search.clone();
+        let registry_name = self.registry_name.clone();
         let workspace_search = self.workspace_search.clone();
         let subscriptions = vec![
             cx.subscribe_in(
@@ -510,6 +532,7 @@ impl BoardView {
                     this.handle_registry_path_event(event, window, cx)
                 },
             ),
+            cx.subscribe(&registry_name, |_, _, _: &TextFieldEvent, cx| cx.notify()),
             cx.subscribe(&registry_search, |_, _, _: &TextFieldEvent, cx| cx.notify()),
             cx.subscribe_in(
                 &find_field,
@@ -818,7 +841,12 @@ impl Render for BoardView {
             use crate::views::settings::page::{WIDE_LAYOUT_MIN_WIDTH, render_category_nav};
             let category = match self.screen.route.route {
                 AppRoute::ShortcutSettings => Some("keyboard"),
-                AppRoute::AiAccounts => Some("accounts"),
+                AppRoute::AiAccounts
+                    if crate::views::ai_accounts::usage_provider(&self.screen.route.search)
+                        .is_none() =>
+                {
+                    Some("accounts")
+                }
                 AppRoute::PaneLayout => Some("layout"),
                 _ => None,
             };

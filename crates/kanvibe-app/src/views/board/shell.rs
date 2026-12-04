@@ -21,17 +21,42 @@ impl BoardView {
             cx,
             "aiUsage.getCachedAiUsageSnapshot",
             "[]".into(),
-            move || backend.get_cached_ai_usage_snapshot(),
+            move || {
+                let identities = backend.list_ai_accounts()?;
+                let mut cached = backend.get_cached_ai_usage_snapshot()?;
+                if let Some(snapshot) = &mut cached {
+                    snapshot.accounts.retain(|sample| {
+                        let mut matches = identities
+                            .iter()
+                            .filter(|a| a.is_logged_in && a.provider == sample.provider);
+                        let Some(first) = matches.next() else {
+                            return false;
+                        };
+                        let identity = if let Some(second) = matches.next() {
+                            std::iter::once(first)
+                                .chain(std::iter::once(second))
+                                .chain(matches)
+                                .find(|a| a.account_name.is_none())
+                        } else {
+                            Some(first)
+                        };
+                        identity.is_some_and(|a| {
+                            sample.account_id == a.account_id
+                                || sample.account_id == a.cached_account_id
+                        })
+                    });
+                }
+                Ok(cached)
+            },
         );
-        cx.spawn(async move |this, cx| {
-            if let Ok(Some(snapshot)) = request.await {
+        self._header_usage_load = Some(cx.spawn(async move |this, cx| {
+            if let Ok(snapshot) = request.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.header_usage = Some(snapshot);
+                    this.header_usage = snapshot;
                     cx.notify();
                 });
             }
-        })
-        .detach();
+        }));
     }
 
     fn render_usage_indicators(
@@ -89,7 +114,7 @@ impl BoardView {
             .children(items)
     }
 
-    fn show_destination(
+    pub(super) fn show_destination(
         &mut self,
         mode: BoardViewMode,
         window: &mut Window,
@@ -144,6 +169,9 @@ impl BoardView {
             theme.background.surface
         };
         let shell = Translator::new(self.locale(), "board.shell");
+        let wide_list = matches!(self.screen.route.route, crate::routes::AppRoute::Board)
+            && self.view_mode == BoardViewMode::Workspace
+            && window.viewport_size().width >= px(super::workspace::LIST_SPLIT_WIDTH);
         let selected =
             if let crate::routes::AppRoute::TaskDetail { task_id } = &self.screen.route.route {
                 Some(task_id.clone())
@@ -160,9 +188,37 @@ impl BoardView {
         let context_icon = task.and_then(|task| {
             let id = task.project_id.as_ref()?;
             let display = self.board.as_ref()?.catalog.displays.get(id)?;
-            Some(super::task_card::project_marker(display, 16.))
+            Some(if wide_list {
+                div()
+                    .min_w_0()
+                    .max_w(px(185.))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .pl(px(4.))
+                    .pr(px(6.))
+                    .py(px(2.))
+                    .border_1()
+                    .border_color(theme.border.default)
+                    .rounded(px(5.))
+                    .bg(if dark {
+                        gpui_kit::rgb(0x1b1c20)
+                    } else {
+                        theme.background.surface
+                    })
+                    .text_size(px(11.))
+                    .line_height(px(16.))
+                    .child(super::task_card::project_marker(display, 14.))
+                    .child(div().min_w_0().truncate().child(display.name.clone()))
+                    .into_any_element()
+            } else {
+                super::task_card::project_marker(display, 16.)
+            })
         });
         let context_label = task.map(|task| {
+            if wide_list {
+                return task.title.clone();
+            }
             let project = task
                 .project_id
                 .as_ref()
@@ -283,6 +339,7 @@ impl BoardView {
                         .child(qa_button_layer(&title, ""))
                 })
                 .collect::<Vec<_>>();
+            let manage_label = labels.settings.translate("registryEditor.manage");
             let project_filter = self.render_project_filter(&theme, &labels, false, cx);
             Some(
                 div()
@@ -338,7 +395,28 @@ impl BoardView {
                                     .overflow_y_scroll()
                                     .children(project_rows),
                             )
-                            .child(self.render_scan_button(&theme, &labels, cx)),
+                            .child(self.render_scan_button(&theme, &labels, cx))
+                            .child(
+                                div()
+                                    .id("sidebar-project-manager")
+                                    .relative()
+                                    .cursor_pointer()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .p(px(8.))
+                                    .child(
+                                        svg()
+                                            .path("icons/folder.svg")
+                                            .size(px(16.))
+                                            .text_color(theme.text.secondary),
+                                    )
+                                    .child(manage_label.clone())
+                                    .child(qa_button_layer(&manage_label, &manage_label))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.screen.navigator.navigate("/?manageProjects=1", cx)
+                                    })),
+                            ),
                     )
                     .child(self.render_settings_button(&theme, &labels, cx)),
             )
@@ -364,14 +442,30 @@ impl BoardView {
         if !cfg!(target_os = "macos") {
             header = header.pr(crate::views::window_controls::WINDOW_CONTROLS_WIDTH + px(8.));
         }
-        let is_settings = matches!(
-            self.screen.route.route,
-            crate::routes::AppRoute::Settings
-                | crate::routes::AppRoute::ShortcutSettings
-                | crate::routes::AppRoute::PaneLayout
-                | crate::routes::AppRoute::AiAccounts
-        );
-        let destination_label = if is_settings {
+        let mut mode_label = div().flex().items_center();
+        if wide_list {
+            mode_label = mode_label.pl(px(8.)).gap(px(7.)).child(
+                svg()
+                    .path("icons/list.svg")
+                    .size(px(14.))
+                    .text_color(theme.text.muted),
+            );
+        }
+        let is_settings =
+            matches!(
+                self.screen.route.route,
+                crate::routes::AppRoute::Settings
+                    | crate::routes::AppRoute::ShortcutSettings
+                    | crate::routes::AppRoute::PaneLayout
+            ) || (matches!(self.screen.route.route, crate::routes::AppRoute::AiAccounts)
+                && crate::views::ai_accounts::usage_provider(&self.screen.route.search).is_none());
+        let destination_label = if self.is_registry_open && self.registry_returns_to_settings {
+            Translator::new(self.locale(), "settings").translate("registryEditor.manage")
+        } else if matches!(self.screen.route.route, crate::routes::AppRoute::AiAccounts)
+            && !is_settings
+        {
+            Translator::new(self.locale(), "taskDetail.aiUsage").translate("title")
+        } else if is_settings {
             Translator::new(self.locale(), "settings").translate("title")
         } else {
             shell.translate(self.view_mode.setting_value())
@@ -402,9 +496,40 @@ impl BoardView {
                     .min_w_0()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(if wide_list { 12. } else { 8. }))
                     .children(return_control)
-                    .child(destination_label)
+                    .child(mode_label.child(destination_label))
+                    .children(wide_list.then(|| {
+                        let action = shell.translate(if self.workspace.rail_folded {
+                            "showList"
+                        } else {
+                            "hideList"
+                        });
+                        div()
+                            .id("workspace-rail-toggle")
+                            .relative()
+                            .cursor_pointer()
+                            .size(px(28.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                svg()
+                                    .path(if self.workspace.rail_folded {
+                                        "icons/panel-left-open.svg"
+                                    } else {
+                                        "icons/panel-left-close.svg"
+                                    })
+                                    .size(px(14.))
+                                    .text_color(theme.text.secondary),
+                            )
+                            .child(qa_button_layer(&shell.translate("listRail"), &action))
+                            .tooltip(crate::components::tooltip::text_tooltip(action))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.workspace.rail_folded = !this.workspace.rail_folded;
+                                cx.notify();
+                            }))
+                    }))
                     .children(context_icon)
                     .children(context_label.map(|text| {
                         div()

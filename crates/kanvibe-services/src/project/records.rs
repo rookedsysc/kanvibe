@@ -159,6 +159,32 @@ pub(super) fn update_existing_project_color(
     Ok(affected > 0)
 }
 
+pub(super) fn edit_project_metadata(
+    database: &Database,
+    id: &str,
+    name: &str,
+    icon: Option<&str>,
+) -> ServiceResult<bool> {
+    let connection = database.connection();
+    let Some(project) = kanvibe_db::repositories::projects::find_project(&connection, id)? else {
+        return Ok(false);
+    };
+    let conflict: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE id != ?1 AND name = ?2 AND coalesce(ssh_host, '') = coalesce(?3, ''))",
+        params![id, name, project.ssh_host], |row| row.get(0),
+    ).map_err(|e| ServiceError::new(e.to_string()))?;
+    if conflict {
+        return Err(ServiceError::new(
+            "같은 호스트에 이미 등록된 프로젝트 이름입니다",
+        ));
+    }
+    let affected = connection.execute(
+        "UPDATE projects SET name = ?2, icon_data_url = CASE WHEN ?3 IS NULL THEN icon_data_url ELSE nullif(?3, '') END WHERE id = ?1",
+        params![id, name, icon],
+    ).map_err(|e| ServiceError::new(e.to_string()))?;
+    Ok(affected == 1)
+}
+
 /// 이미 있는 행에만 아이콘을 넣는다. 조회하는 동안 지워진 프로젝트를 되살리지 않는다
 pub(super) fn update_existing_project_icon(
     database: &Database,

@@ -4,8 +4,8 @@ import 'dart:async';
 import 'package:http/http.dart' as http;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:kanvibe_mobile/src/common/network/desktop_client.dart';
 import 'package:kanvibe_mobile/src/common/network/desktop_connection.dart';
 import 'package:kanvibe_mobile/src/features/settings/presentation/pc_settings_screen.dart';
@@ -46,6 +46,44 @@ class _PcSettingsClient extends AiStreamClient {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  testWidgets('설정에서 세션별 터미널 콤보를 편집한다', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    FlutterSecureStorage.setMockInitialValues({});
+    final client = _PcSettingsClient(
+      (_) async => aiResponse({'success': true, 'settings': pcSettings()}),
+    );
+    await mountAi(tester, const PcSettingsScreen(), client);
+    final category = find.byKey(const ValueKey('settings-category-shortcuts'));
+    await tester.ensureVisible(category);
+    await tester.tap(category);
+    await tester.pumpAndSettle();
+    final segments = [
+      for (final session in ['tmux', 'zellij', 'herdr', 'terminal'])
+        find.byKey(ValueKey('shortcut-session-$session')),
+    ];
+    final firstSegment = tester.getRect(segments.first);
+    for (final segment in segments) {
+      expect(segment, findsOneWidget);
+      final bounds = tester.getRect(segment);
+      expect(bounds.width, closeTo(firstSegment.width, 1));
+      expect(bounds.top, firstSegment.top);
+      expect(bounds.height, greaterThanOrEqualTo(44));
+    }
+    expect(find.text('입력 바 미리보기'), findsOneWidget);
+    await tester.tap(find.text('콤보 추가'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('nav-settings')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('settings-combos-back')));
+    await tester.pumpAndSettle();
+    expect(find.text('입력 바 미리보기'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('settings-index-back')));
+    await tester.pumpAndSettle();
+    expect(category, findsOneWidget);
+  });
 
   testWidgets('320px 동기화 화면의 단일 헤더와 첫 화면 검토 행', (tester) async {
     tester.view.physicalSize = const Size(320, 568);

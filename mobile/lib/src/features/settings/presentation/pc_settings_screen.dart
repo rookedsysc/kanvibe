@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../common/l10n/app_localizations.dart';
 import '../../ai_accounts/presentation/ai_accounts_screen.dart';
+import '../../ai_accounts/presentation/widgets/usage_provider_card.dart';
 import '../../board/presentation/board_screen.dart';
 import '../../board/presentation/widgets/board_navigation.dart';
 import '../../board/presentation/widgets/header_usage_indicators.dart';
@@ -35,21 +36,27 @@ enum _Category {
       sync: true,
       onBackToSettings: onBackToSettings,
     ),
-    _Category.connections => const DesktopConnectionsScreen(),
-    _Category.accounts => const AiAccountsScreen(),
-    _Category.shortcuts => const _ShortcutProfiles(),
+    _Category.connections => const DesktopConnectionsScreen(embedded: true),
+    _Category.accounts => const AiAccountsScreen(embedded: true),
+    _Category.shortcuts => const TerminalShortcutSettingsPage(
+      sessionType: SessionType.tmux,
+      fromSettings: true,
+    ),
     _Category.layout => const PaneLayoutsScreen(),
   };
 }
 
 class PcSettingsScreen extends StatefulWidget {
-  const PcSettingsScreen({super.key});
+  const PcSettingsScreen({super.key}) : _initial = _Category.general;
+  const PcSettingsScreen.accounts({super.key}) : _initial = _Category.accounts;
+
+  final _Category _initial;
   @override
   State<PcSettingsScreen> createState() => _PcSettingsScreenState();
 }
 
 class _PcSettingsScreenState extends State<PcSettingsScreen> {
-  _Category selected = _Category.general;
+  late _Category selected = widget._initial;
   final phoneNavigator = GlobalKey<NavigatorState>();
   final navigators = {
     for (final category in _Category.values)
@@ -131,15 +138,7 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
         titleSpacing: 4,
         leadingWidth: 48,
         title: const Text('KanVibe', style: TextStyle(fontSize: 12)),
-        actions: [
-          IconButton(
-            tooltip: context.tr('커맨드 팔레트'),
-            icon: const Icon(Icons.search, size: 18),
-            onPressed: _commands,
-          ),
-          const NotificationCenterButton(),
-          const HeaderUsageIndicators(),
-        ],
+        actions: _phoneActions(context),
       ),
       body: SafeArea(
         top: false,
@@ -230,34 +229,78 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
     );
   }
 
+  List<Widget> _phoneActions(BuildContext context) => [
+    IconButton(
+      tooltip: context.tr('커맨드 팔레트'),
+      icon: const Icon(Icons.search, size: 18),
+      onPressed: _commands,
+    ),
+    const NotificationCenterButton(),
+    const HeaderUsageIndicators(),
+  ];
+
   void _openPhoneCategory(_Category category) {
     final navigator = phoneNavigator.currentState;
     if (navigator == null) return;
-    navigator.push(
+    navigator.popUntil((route) => route.isFirst);
+    navigator.push(_phoneCategoryRoute(category));
+  }
+
+  MaterialPageRoute<void> _phoneCategoryRoute(_Category category) =>
       MaterialPageRoute<void>(
         builder: (routeContext) {
           void back() => Navigator.of(routeContext).pop();
           if (category == _Category.general || category == _Category.sync) {
             return category.page(onBackToSettings: back);
           }
+          final showShellActions =
+              category == _Category.shortcuts || category == _Category.accounts;
           return Scaffold(
-            appBar: AppBar(
-              automaticallyImplyLeading: false,
-              toolbarHeight: 44,
-              titleSpacing: 6,
-              title: TextButton.icon(
-                key: const ValueKey('settings-index-back'),
-                icon: const Icon(Icons.arrow_back_ios_new, size: 16),
-                label: Text(routeContext.tr('설정')),
-                onPressed: back,
-              ),
+            drawer: showShellActions ? const MobileProjectDrawer() : null,
+            appBar: _categoryHeader(
+              routeContext,
+              '설정',
+              key: const ValueKey('settings-index-back'),
+              showShellActions: showShellActions,
+              backgroundColor: category == _Category.accounts
+                  ? routeContext.quotaPage
+                  : null,
             ),
-            body: _categoryNavigator(category),
+            body: category == _Category.shortcuts
+                ? TerminalShortcutSettingsPage(
+                    sessionType: SessionType.tmux,
+                    fromSettings: true,
+                    editorAppBar: (context) => _categoryHeader(
+                      context,
+                      '터미널 콤보',
+                      key: const ValueKey('settings-combos-back'),
+                      showShellActions: true,
+                    ),
+                  )
+                : category.page(),
           );
         },
-      ),
-    );
-  }
+      );
+
+  AppBar _categoryHeader(
+    BuildContext context,
+    String label, {
+    required Key key,
+    required bool showShellActions,
+    Color? backgroundColor,
+  }) => AppBar(
+    backgroundColor: backgroundColor,
+    automaticallyImplyLeading: showShellActions,
+    toolbarHeight: 44,
+    titleSpacing: 6,
+    title: TextButton.icon(
+      key: key,
+      icon: const Icon(Icons.arrow_back_ios_new, size: 16),
+      label: Text(context.tr(label), overflow: TextOverflow.ellipsis),
+      onPressed: () => Navigator.of(context).pop(),
+    ),
+    actions: showShellActions ? _phoneActions(context) : null,
+  );
 
   Widget _categoryNavigator(_Category category) {
     final navigator = navigators[category]!;
@@ -307,8 +350,11 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
                   onPopWithResult: (_) => phoneNavigator.currentState?.pop(),
                   child: Navigator(
                     key: phoneNavigator,
-                    onGenerateRoute: (_) =>
-                        MaterialPageRoute<void>(builder: _phoneIndex),
+                    onGenerateInitialRoutes: (_, _) => [
+                      MaterialPageRoute<void>(builder: _phoneIndex),
+                      if (widget._initial == _Category.accounts)
+                        _phoneCategoryRoute(widget._initial),
+                    ],
                   ),
                 ),
         );
@@ -351,31 +397,5 @@ class _SettingsCommands extends SearchDelegate<_Category?> {
             onTap: () => close(context, category),
           ),
     ],
-  );
-}
-
-class _ShortcutProfiles extends StatelessWidget {
-  const _ShortcutProfiles();
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(toolbarHeight: 44, title: Text(context.tr('단축키'))),
-    body: SafeArea(
-      child: ListView(
-        children: [
-          for (final type in SessionType.values)
-            ListTile(
-              title: Text(type.wireValue),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) =>
-                      TerminalShortcutSettingsPage(sessionType: type),
-                ),
-              ),
-            ),
-        ],
-      ),
-    ),
   );
 }

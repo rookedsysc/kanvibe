@@ -121,6 +121,7 @@ pub fn create_usage_result(
     plan_name: Option<String>,
 ) -> AiUsageAccountResult {
     AiUsageAccountResult {
+        remaining_reset_passes: None,
         provider: account.provider,
         account_id: account.account_id.clone(),
         label: account.label.clone(),
@@ -157,6 +158,7 @@ fn create_failed_usage(
     fetched_at: String,
 ) -> AiUsageAccountResult {
     AiUsageAccountResult {
+        remaining_reset_passes: None,
         provider: account.provider,
         account_id: account.account_id.clone(),
         label: account.label.clone(),
