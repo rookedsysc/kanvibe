@@ -420,6 +420,21 @@ pub struct FakeTabs {
 }
 
 impl MobileTerminalTabs for FakeTabs {
+    fn preview_window_close(
+        &self,
+        _task_id: &str,
+        _window_id: &str,
+    ) -> Result<Option<Vec<String>>, String> {
+        Ok(Some(vec!["codex".into()]))
+    }
+    fn close_window(&self, _task_id: &str, window_id: &str) -> Result<(), String> {
+        let command = kanvibe_terminal::terminal_tabs::build_tmux_kill_window_command(window_id);
+        self.runner
+            .exec_git(&command, None, &ExecGitOptions::default())
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     fn create_terminal_tab(&self, task_id: &str) -> Result<(), String> {
         let task = self
             .tasks

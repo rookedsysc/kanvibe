@@ -535,6 +535,23 @@ impl MobileBridge for DesktopServices {
         )
     }
 
+    fn preview_mobile_window_close(
+        &self,
+        task_id: &str,
+        window_id: &str,
+    ) -> BridgeResult<Option<Vec<String>>> {
+        self.mirror
+            .preview_mobile_window_close(task_id, window_id)
+            .map_err(from_mirror)
+    }
+    fn close_mobile_window(&self, task_id: &str, window_id: &str) -> BridgeResult<Value> {
+        to_json(
+            self.mirror
+                .close_mobile_window(task_id, window_id)
+                .map_err(from_mirror)?,
+        )
+    }
+
     fn get_mobile_pane_close_info(&self, task_id: &str, pane_id: &str) -> BridgeResult<Value> {
         to_json(
             self.mirror

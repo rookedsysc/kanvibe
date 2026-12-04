@@ -11,7 +11,10 @@ const appTranslations = <String, (String, String)>{
   "설치됨": ("Installed", "已安装"),
   "설치되지 않음": ("Not installed", "未安装"),
   "메모를 불러오지 못했습니다. 다시 시도": ("Could not load memo. Retry", "未能加载备注。重试"),
-  "Hooks 상태를 불러오지 못했습니다. 다시 시도": ("Could not load hook status. Retry", "未能加载 Hooks 状态。重试"),
+  "Hooks 상태를 불러오지 못했습니다. 다시 시도": (
+    "Could not load hook status. Retry",
+    "未能加载 Hooks 状态。重试",
+  ),
   "5시간 사용량": ("5-hour usage", "5 小时用量"),
   "실행 중인 에이전트 세션이 없습니다.": ("No active agent sessions.", "暂无活跃的智能体会话。"),
   "에이전트 세션": ("Agent sessions", "智能体会话"),
@@ -334,6 +337,20 @@ const appTranslations = <String, (String, String)>{
     "The desktop terminal stream failed. Check the session and desktop logs.",
     "电脑终端数据流出错，请检查会话状态和桌面日志。",
   ),
+  "현재 터미널 탭 닫기": ("Close current terminal window", "关闭当前终端窗口"),
+  "터미널 창을 닫을까요?": ("Close this terminal window?", "关闭此终端窗口？"),
+  "이 터미널 창의 모든 pane을 닫습니다.": (
+    "All panes in this terminal window will close.",
+    "此终端窗口中的所有面板都将关闭。",
+  ),
+  "실행 중인 프로세스를 확인하지 못했습니다. 이 창의 모든 pane을 닫습니다.": (
+    "Running processes could not be checked. All panes in this window will close.",
+    "无法检查正在运行的进程。此窗口中的所有面板都将关闭。",
+  ),
+  "이 창을 닫으면 {names} 프로세스가 종료됩니다.": (
+    "Closing this window will end the following processes: {names}.",
+    "关闭此窗口将终止以下进程：{names}。",
+  ),
   "탭 닫기": ("Close tab", "关闭标签页"),
   "탭을 닫을까요?": ("Close this tab?", "关闭此标签页？"),
   "탭을 닫지 못했습니다. 잠시 뒤 다시 시도해 주세요.": (
@@ -355,6 +372,7 @@ const appTranslations = <String, (String, String)>{
   "작업 메모": ("Task memo", "任务备忘"),
   "메모 저장": ("Save memo", "保存备忘"),
   "이 작업에 남길 메모": ("Write a note for this task", "为此任务写下备忘"),
+  "명령 전송": ("Send command", "发送命令"),
   "명령 입력": ("Command input", "输入命令"),
   "단축키 바 펼치기": ("Expand shortcut bar", "展开快捷栏"),
   "단축키 바 표시": ("Show shortcut bar", "显示快捷栏"),

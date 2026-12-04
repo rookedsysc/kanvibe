@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kanvibe_mobile/src/common/constants/app_theme.dart';
@@ -278,7 +279,7 @@ void main() {
   }
 
   testWidgets('다른 window에 있는 pane 링크에는 입력을 연결하지 않는다', (tester) async {
-    await pumpDetail(
+    final client = await pumpDetail(
       tester,
       size: const Size(390, 844),
       initialWindowId: '@10',
@@ -286,9 +287,79 @@ void main() {
     );
     expect(find.byType(PaneTerminalView), findsNothing);
     expect(find.text('해당 터미널 탭을 찾지 못했습니다.'), findsOneWidget);
+    final primaryModifier = switch (Theme.of(
+      tester.element(find.byType(TaskDetailScreen)),
+    ).platform) {
+      TargetPlatform.iOS || TargetPlatform.macOS => LogicalKeyboardKey.metaLeft,
+      _ => LogicalKeyboardKey.controlLeft,
+    };
+    Future<void> toggleChat() async {
+      await tester.sendKeyDownEvent(primaryModifier);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(primaryModifier);
+      await tester.pumpAndSettle();
+    }
+
+    await toggleChat();
+    expect(
+      client.paneChatModeCalls.where(
+        (call) => call.name == 'set-pane-chat-mode',
+      ),
+      isEmpty,
+    );
     await tester.tap(find.text('터미널 열기'));
     await tester.pumpAndSettle();
     expect(find.byType(PaneTerminalView), findsOneWidget);
+    await toggleChat();
+    expect(client.paneChatModesByTask[_task.id], {'%19': true});
+  });
+
+  testWidgets('잘못된 pane 링크에서 에이전트 세션의 창을 한 번에 연다', (tester) async {
+    final client = FakeDesktopClient(surfaces: _surfaces)
+      ..onJsonRequest = (method, segments, query, body) async {
+        if (method == 'GET' &&
+            segments.join('/') == 'tasks/task-1/live-ai-sessions') {
+          return {
+            'success': true,
+            'liveSessions': {
+              'taskId': 'task-1',
+              'sessions': [
+                {
+                  'provider': 'claude',
+                  'sessionId': 's1',
+                  'state': 'running',
+                  'terminalWindow': {'windowId': '@11', 'windowName': 'second'},
+                },
+              ],
+            },
+          };
+        }
+        return {
+          'success': true,
+          'settings': {'doneAlertDismissed': true},
+        };
+      };
+    await pumpDetail(
+      tester,
+      size: const Size(390, 844),
+      initialWindowId: '@10',
+      initialPaneId: '%21',
+      desktopClient: client,
+    );
+    expect(find.text('해당 터미널 탭을 찾지 못했습니다.'), findsOneWidget);
+    expect(client.openedPanes, isEmpty);
+
+    final sessionsTab = find.byKey(const ValueKey('task-dock-sessions'));
+    await tester.ensureVisible(sessionsTab);
+    await tester.tap(sessionsTab);
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsIdentifier('ai-session-terminal'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('해당 터미널 탭을 찾지 못했습니다.'), findsNothing);
+    expect(client.openedPanes.keys, ['%21']);
   });
 
   group('알림 읽음', () {
@@ -367,7 +438,7 @@ void main() {
     });
   }
 
-  testWidgets('작은 화면의 명령 입력과 Enter는 지정한 pane에만 전송된다', (tester) async {
+  testWidgets('작은 화면에서 pane별 명령을 편집하고 선택한 pane에만 보낸다', (tester) async {
     final client = await pumpDetail(
       tester,
       size: const Size(320, 568),
@@ -375,13 +446,43 @@ void main() {
       initialPaneId: '%20',
     );
     expect(client.openedPanes.keys, ['%20']);
-    await tester.tap(find.text('명령 입력'));
+    final draftControl = find.bySemanticsIdentifier('terminal-command-draft');
+    final field = find.descendant(
+      of: draftControl,
+      matching: find.byType(TextField),
+    );
+    final send = find.byTooltip('명령 전송');
+    await tester.tap(send);
+    expect(client.writtenInput['%20'], isNull);
+    await tester.tap(field);
     await tester.pump();
     expect(tester.testTextInput.isVisible, isTrue);
-    await tester.tap(find.byTooltip('Enter'));
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'echo 한',
+        selection: TextSelection.collapsed(offset: 6),
+        composing: TextRange(start: 5, end: 6),
+      ),
+    );
     await tester.pump();
-    expect(client.writtenInput['%20'], ['\r']);
-    expect(client.writtenInput['%19'], isNull);
+    await tester.tap(send);
+    expect(client.writtenInput['%20'], isNull);
+    await tester.enterText(field, 'echo 한글');
+    await tester.tap(find.text('claude').first);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    await tester.enterText(field, 'pwd');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    expect(client.writtenInput['%19'], ['pwd', '\r']);
+    await tester.tap(find.text('zsh').first);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, 'echo 한글');
+    await tester.tap(send);
+    await tester.pump();
+    expect(client.writtenInput['%20'], ['echo 한글', '\r']);
+    expect(client.writtenInput['%19'], ['pwd', '\r']);
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
     final input = tester.getRect(find.byKey(const ValueKey('terminal-input')));
     final nav = tester.getRect(find.byKey(const ValueKey('nav-kanban')));
     expect(input.bottom, lessThanOrEqualTo(nav.top));
@@ -998,6 +1099,75 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('bash'), findsOneWidget);
     expect(find.text('claude'), findsNothing);
+  });
+
+  testWidgets('창을 왕복하면 마지막 pane의 선택과 스트림과 초안을 복원한다', (tester) async {
+    final client = await pumpDetail(tester, size: phoneSize);
+    final field = find.descendant(
+      of: find.bySemanticsIdentifier('terminal-command-draft'),
+      matching: find.byType(TextField),
+    );
+
+    await tester.tap(find.bySemanticsIdentifier('terminal-tab-%20'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field, 'echo second pane');
+    await tester.tap(find.bySemanticsIdentifier('terminal-window-@11'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<PaneTerminalView>(find.byType(PaneTerminalView)).pane.id,
+      '%21',
+    );
+    expect(client.closedPanes, contains('%20'));
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+
+    await tester.tap(find.bySemanticsIdentifier('terminal-window-@10'));
+    await tester.pumpAndSettle();
+    final selected = find.bySemanticsIdentifier('terminal-tab-%20');
+    expect(tester.widget<Semantics>(selected).properties.selected, isTrue);
+    expect(
+      tester.widget<PaneTerminalView>(find.byType(PaneTerminalView)).pane.id,
+      '%20',
+    );
+    expect(client.openedPanes.keys, contains('%20'));
+    expect(
+      tester.widget<TextField>(field).controller!.text,
+      'echo second pane',
+    );
+    await tester.tap(find.byTooltip('명령 전송'));
+    await tester.pump();
+    expect(client.writtenInput['%20'], ['echo second pane', '\r']);
+  });
+
+  testWidgets('기억한 pane이 사라지면 선택한 창의 남은 pane을 연다', (tester) async {
+    final client = await pumpDetail(tester, size: phoneSize);
+    final firstWindow = find.bySemanticsIdentifier('terminal-window-@10');
+    final secondWindow = find.bySemanticsIdentifier('terminal-window-@11');
+    final terminal = find.byType(PaneTerminalView);
+
+    await tester.tap(find.bySemanticsIdentifier('terminal-tab-%20'));
+    await tester.pumpAndSettle();
+    await tester.tap(secondWindow);
+    await tester.pumpAndSettle();
+
+    client.onFetchSurfaces = () async => TaskSurfaces(
+      sessionType: _surfaces.sessionType,
+      tabs: [
+        MirrorTab(
+          id: _twoPaneWindow.id,
+          name: _twoPaneWindow.name,
+          panes: [_twoPaneWindow.panes.first],
+        ),
+        _secondWindow,
+      ],
+    );
+    final container = ProviderScope.containerOf(tester.element(terminal));
+    container.invalidate(surfacesProvider(_task.id));
+    await tester.pumpAndSettle();
+    expect(tester.widget<PaneTerminalView>(terminal).pane.id, '%21');
+
+    await tester.tap(firstWindow);
+    await tester.pumpAndSettle();
+    expect(tester.widget<PaneTerminalView>(terminal).pane.id, '%19');
   });
 
   testWidgets('폰에서는 고른 pane 하나만 화면에 보인다', (tester) async {
@@ -2071,6 +2241,51 @@ void main() {
 
     String selectedPaneId(WidgetTester tester) =>
         tester.widget<PaneTerminalView>(find.byType(PaneTerminalView)).pane.id;
+
+    testWidgets('창을 닫기 전에 확인하고 마지막 창을 보존한다', (tester) async {
+      final client = await pumpClosable(
+        tester,
+        onRunCommand: (command) async => command.name == 'preview-window-close'
+            ? {
+                'ok': true,
+                'processNames': ['vim'],
+              }
+            : closedResult(['%21']),
+      );
+      final closeWindow = find.bySemanticsIdentifier(
+        'close-terminal-window-@10',
+      );
+      await tester.tap(closeWindow);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('이 창을 닫으면 vim 프로세스가 종료됩니다.'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, '취소'));
+      await tester.pumpAndSettle();
+      expect(selectedPaneId(tester), '%19');
+      expect(client.commandCalls.map((command) => command.name), [
+        'preview-window-close',
+      ]);
+
+      await tester.tap(closeWindow);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.widgetWithText(TextButton, '닫기'));
+      await tester.pumpAndSettle();
+      expect(client.commandCalls.map((command) => command.name), [
+        'preview-window-close',
+        'preview-window-close',
+        'close-window',
+      ]);
+      expect(client.commandCalls.last.fields, {
+        'taskId': 'task-1',
+        'windowId': '@10',
+      });
+      expect(selectedPaneId(tester), '%21');
+      expect(
+        find.bySemanticsIdentifier('close-terminal-window-tab%21'),
+        findsNothing,
+      );
+    });
 
     testWidgets('유휴 셸은 확인 없이 닫고 선택은 다음 탭으로 넘어간다', (tester) async {
       final client = await pumpClosable(
