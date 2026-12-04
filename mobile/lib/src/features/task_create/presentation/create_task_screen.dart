@@ -336,13 +336,11 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
           : TextInputType.text,
       onTap: dialog && !_titleTapped
           ? () {
+              // Reattach with a text keyboard after the initial keyboardless focus.
+              _titleFocus.unfocus();
               setState(() => _titleTapped = true);
               WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted && _titleFocus.hasFocus) {
-                  _titleFocus.context
-                      ?.findAncestorStateOfType<EditableTextState>()
-                      ?.requestKeyboard();
-                }
+                if (mounted) _titleFocus.requestFocus();
               });
             }
           : null,
