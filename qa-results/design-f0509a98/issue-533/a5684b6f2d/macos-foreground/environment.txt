@@ -1,0 +1,5 @@
+ProductName:		macOS
+ProductVersion:		15.8.2
+BuildVersion:		24H232
+
+Apple M1 (Virtual)

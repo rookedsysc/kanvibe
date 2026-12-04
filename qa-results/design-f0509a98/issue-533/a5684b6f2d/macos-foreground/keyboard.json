@@ -1,0 +1,61 @@
+[
+  {
+    "phase": "start",
+    "driver": "keyboard",
+    "indexedNodes": 1000,
+    "availableFeeds": 900,
+    "activeSeconds": 60,
+    "retentionSeconds": 300
+  },
+  {
+    "phase": "active",
+    "framework": {
+      "draw": {
+        "samples": 390,
+        "p95us": 7823,
+        "p99us": 12427
+      },
+      "dirtyToPresent": {
+        "samples": 117,
+        "p95us": 24870,
+        "p99us": 153092
+      },
+      "presentInterval": {
+        "samples": 116,
+        "p95us": 170655,
+        "p99us": 6236930
+      },
+      "detectedRefreshMicros": [
+        16666
+      ]
+    },
+    "frames": 377,
+    "frameP95us": 18577,
+    "frameP99us": 546642,
+    "keys": 300,
+    "inputSamples": 189,
+    "inputP95us": 17509,
+    "inputP99us": 20882,
+    "maxCenterError": [
+      0.5,
+      0.5
+    ],
+    "updates": 12000,
+    "maxMountedNodes": 4,
+    "maxSubscriptions": 5,
+    "maxPreviewBytes": 333,
+    "layoutPasses": 2
+  },
+  {
+    "phase": "retention",
+    "rssBytes": [],
+    "closedSubscriptions": 0,
+    "reopenedSubscriptions": 0,
+    "finalSubscriptions": 0,
+    "rssAfterCloseBytes": null,
+    "rssAfterReopenBytes": null,
+    "rssAfterFinalCloseBytes": null,
+    "peakMountedNodes": 6,
+    "peakPreviewBytes": 478
+  }
+]
