@@ -9,9 +9,11 @@ use serde_json::{Value, json};
 
 use crate::harness::*;
 
-const SUPPORTED: [&str; 8] = [
+const SUPPORTED: &[&str] = &[
     "delete-task",
     "remove-task-registration",
+    "preview-window-close",
+    "close-window",
     "get-tab-close-info",
     "close-tab",
     "start-session",

@@ -110,6 +110,33 @@ impl TaskTerminalAttacher for TerminalBridge {
 }
 
 impl MobileTerminalTabs for TerminalTabService {
+    fn preview_window_close(
+        &self,
+        task_id: &str,
+        window_id: &str,
+    ) -> Result<Option<Vec<String>>, String> {
+        let result = self.preview_terminal_tab_close(task_id, window_id);
+        if !result.is_ok {
+            return Err(result.error.unwrap_or_else(|| "터미널 탭 조회 실패".into()));
+        }
+        if result.should_close_window {
+            return Err("마지막 탭은 닫을 수 없습니다".into());
+        }
+        Ok(result.process_names)
+    }
+    fn close_window(&self, task_id: &str, window_id: &str) -> Result<(), String> {
+        let result = self
+            .close_terminal_tab_preserving_last(task_id, window_id)
+            .map_err(|e| e.to_string())?;
+        if !result.is_ok {
+            return Err(result.error.unwrap_or_else(|| "터미널 탭 닫기 실패".into()));
+        }
+        if result.should_close_window == Some(true) {
+            return Err("마지막 탭은 닫을 수 없습니다".into());
+        }
+        Ok(())
+    }
+
     fn create_terminal_tab(&self, task_id: &str) -> Result<(), String> {
         let result = TerminalTabService::create_terminal_tab(self, task_id)
             .map_err(|error| error.to_string())?;

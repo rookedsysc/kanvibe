@@ -35,7 +35,7 @@ use kanvibe_domain::terminal_tabs::TerminalTabShortcutCommand;
 use serde_json::{Value, json};
 
 const CONNECTING: &str = "터미널에 연결하고 있습니다…";
-const INFO_PANEL: &str = "작업 정보";
+const INFO_PANEL: &str = "작업 속성";
 const BACK_TO_TERMINAL: &str = "← 터미널";
 
 fn init_app(cx: &mut TestAppContext, data_dir: PathBuf) -> Arc<Database> {
@@ -370,6 +370,51 @@ fn refresh(detail: &mut Detail) {
 // ───────────── 첫 조회·새로 고침 ─────────────
 
 #[gpui::test]
+fn retrying_a_pane_link_opens_the_original_target(cx: &mut TestAppContext) {
+    let dir = target_temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf());
+    let mut stored = task(&database, "linked terminal", no_session);
+    let registry = cx.update(|cx| {
+        cx.global::<AppServices>()
+            .runtime()
+            .unwrap()
+            .terminal_registry()
+            .clone()
+    });
+    let target = registry.create_local_terminal_tab(&stored.id);
+    let other = registry.create_local_terminal_tab(&stored.id);
+    let mut detail = open_detail(
+        cx,
+        &format!("{}?windowId={}&paneId={}", stored.id, target.id, target.id),
+    );
+    assert!(detail.has(
+        "alert",
+        "요청한 터미널을 열지 못했습니다. 다시 시도해 주세요."
+    ));
+    assert!(!detail.is_terminal_focused());
+
+    stored.session_type = Some(SessionType::Terminal);
+    stored.session_name = Some("linked-terminal".into());
+    update_task(&database.connection(), &stored).unwrap();
+    refresh(&mut detail);
+    assert!(
+        registry
+            .list_local_terminal_tabs(&stored.id)
+            .iter()
+            .any(|tab| tab.id == other.id && tab.is_active)
+    );
+
+    detail.click("button", "다시 시도");
+    assert!(!detail.has("button", "다시 시도"));
+    assert!(
+        registry
+            .list_local_terminal_tabs(&stored.id)
+            .iter()
+            .any(|tab| tab.id == target.id && tab.is_active)
+    );
+}
+
+#[gpui::test]
 fn refresh_replaces_the_shown_task_with_the_latest_data(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let database = init_app(cx, dir.path().to_path_buf());
@@ -693,17 +738,21 @@ fn pressing_pr_again_while_looking_up_starts_no_second_lookup(cx: &mut TestAppCo
         cx,
         after(2, failure("kanban.fetchAndSavePrUrl", "second lookup")),
     );
-    add_fault(cx, delay("kanban.fetchAndSavePrUrl", 1_000));
+    add_fault(
+        cx,
+        ServiceFault {
+            ms: Some(1_000),
+            ..failure("kanban.fetchAndSavePrUrl", "first lookup")
+        },
+    );
     let mut detail = open_detail(cx, &stored.id);
     detail.keys("ctrl-1");
     detail.click("button", "PR 찾기");
     detail.click("button", "PR 찾기");
     assert_eq!(detail.pending_prompt(), None);
     detail.advance(Duration::from_millis(1_000));
-    assert_eq!(
-        detail.pending_prompt().as_deref(),
-        Some("이 브랜치에 연결된 PR을 찾지 못했습니다.")
-    );
+    let message = detail.pending_prompt().expect("first lookup completed");
+    assert!(message.contains("first lookup"), "{message}");
     detail.answer_prompt("OK");
     assert_eq!(detail.pending_prompt(), None);
 }
@@ -1049,13 +1098,13 @@ fn shell_search_overlays_keep_focus_across_task_detail_renders(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn closing_a_panel_returns_input_focus_to_the_terminal(cx: &mut TestAppContext) {
+fn selecting_the_terminal_tab_restores_input_focus(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let database = init_app(cx, dir.path().to_path_buf());
     let stored = task(&database, "task title", |_| {});
     let mut detail = open_detail(cx, &stored.id);
     detail.keys("ctrl-1");
-    detail.click("button", "닫기");
+    detail.click("button", "터미널");
     assert!(!detail.has("heading", INFO_PANEL));
     assert!(detail.is_terminal_focused());
 }
@@ -1125,7 +1174,7 @@ fn a_slow_diff_does_not_hold_the_task_screen_or_terminal_input(cx: &mut TestAppC
     detail.keys("ctrl-1");
     assert!(detail.has("heading", INFO_PANEL));
     assert!(detail.has("heading", "slow diff task"));
-    detail.click("button", "닫기");
+    detail.click("button", "터미널");
     assert!(!detail.has("heading", INFO_PANEL));
     assert!(!detail.has("status", CONNECTING));
     assert!(detail.is_terminal_focused());

@@ -115,7 +115,7 @@ const appTranslations = <String, (String, String)>{
   "전체 작업": ("All tasks", "全部任务"),
   "세션 정렬": ("Sort sessions", "会话排序"),
   "세션 상태": ("Session state", "会话状态"),
-  "최근 활동": ("Last activity", "最近活动"),
+  "최근 활동": ("Recent activity", "近期活动"),
   "작업 이름": ("Task name", "任务名称"),
   "전체": ("All", "全部"),
   "다시 시도": ("Retry", "重试"),
@@ -1176,6 +1176,30 @@ const appTranslations = <String, (String, String)>{
     "Check the diagram source and dimensions.",
     "请检查图表源代码和尺寸。",
   ),
+  "작업 변경 파일 {count}개": ("{count} changed task files", "任务更改了 {count} 个文件"),
+  "작업 속성": ("Task properties", "任务属性"),
+  "기기 설정": ("Device settings", "设备设置"),
+  "현재 터미널 탭 닫기": ("Close current terminal window", "关闭当前终端窗口"),
+  "터미널 창을 닫을까요?": ("Close this terminal window?", "关闭此终端窗口？"),
+  "이 터미널 창의 모든 pane을 닫습니다.": (
+    "All panes in this terminal window will close.",
+    "此终端窗口中的所有面板都将关闭。",
+  ),
+  "실행 중인 프로세스를 확인하지 못했습니다. 이 창의 모든 pane을 닫습니다.": (
+    "Running processes could not be checked. All panes in this window will close.",
+    "无法检查正在运行的进程。此窗口中的所有面板都将关闭。",
+  ),
+  "이 창을 닫으면 {names} 프로세스가 종료됩니다.": (
+    "Closing this window will end the following processes: {names}.",
+    "关闭此窗口将终止以下进程：{names}。",
+  ),
+  "훅 상태": ("Hook status", "钩子状态"),
+  "세션 훅": ("Session hooks", "会话钩子"),
+  "작업 메모": ("Task memo", "任务备忘"),
+  "메모 저장": ("Save memo", "保存备忘"),
+  "이 작업에 남길 메모": ("Write a note for this task", "为此任务写下备忘"),
+  "명령 전송": ("Send command", "发送命令"),
+  "명령 입력": ("Command input", "输入命令"),
 };
 
 final englishTranslations = appTranslations.map(

@@ -527,7 +527,10 @@
     "configure": "Configure"
   },
   "taskDetail": {
+    "taskProperties": "Task properties",
+    "recentActivity": "Recent activity",
     "paneRouteUnavailable": "The requested terminal window or pane is unavailable.",
+    "paneRouteRetry": "Could not open the requested terminal. Try again.",
     "findPullRequest": "Find pull request",
     "memo": "Memo",
     "memoTooLong": "Enter up to 16,000 characters without NUL.",

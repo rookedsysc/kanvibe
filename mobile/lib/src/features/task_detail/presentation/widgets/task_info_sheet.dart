@@ -15,10 +15,11 @@ import '../../../board/domain/board_task.dart';
 /// 담는 항목과 순서는 데스크탑 정보 패널을 따른다. 변경량과 날짜를 함께 보여 준다.
 /// 날짜는 현재 기기의 시간대와 언어로 표시한다.
 class TaskInfoSheet extends StatelessWidget {
-  const TaskInfoSheet({required this.task, this.memo, super.key});
+  const TaskInfoSheet({required this.task, this.memo, this.onEdit, super.key});
 
   final BoardTask task;
   final Widget? memo;
+  final VoidCallback? onEdit;
 
   String _date(BuildContext context, DateTime value) {
     final local = value.toLocal();
@@ -32,20 +33,73 @@ class TaskInfoSheet extends StatelessWidget {
       /// 설명은 길이에 상한이 없다. 흐르게 두지 않으면 긴 설명을 단 태스크에서만 시트가 넘친다
       child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
-          AppSizes.p24,
+          memo == null ? AppSizes.p24 : AppSizes.p12,
           AppSizes.p12,
-          AppSizes.p24,
+          memo == null ? AppSizes.p24 : AppSizes.p12,
           AppSizes.p24,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (memo == null) _SheetHandle(),
+            if (memo == null)
+              _SheetHandle()
+            else
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      [
+                        ?task.projectName,
+                        context.tr(task.status.label),
+                      ].join(' · '),
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                  ),
+                  if (onEdit != null)
+                    TextButton.icon(
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_outlined, size: 14),
+                      label: Text(context.tr('정보 수정')),
+                    ),
+                ],
+              ),
             SizedBox(height: AppSizes.p16),
             Text(task.title, style: Theme.of(context).textTheme.titleMedium),
             SizedBox(height: AppSizes.p16),
-            if (memo != null) memo!,
+            if (memo != null) ...[
+              Text(
+                context.tr('설명'),
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+              if (task.description?.isNotEmpty == true)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(task.description!),
+                ),
+              const SizedBox(height: 20),
+              memo!,
+              if (task.createdAt != null || task.updatedAt != null) ...[
+                const SizedBox(height: 24),
+                Text(
+                  context.tr('최근 활동'),
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                if (task.createdAt != null)
+                  Text(
+                    '${context.tr("생성 시각")} · ${_date(context, task.createdAt!)}',
+                  ),
+                if (task.updatedAt != null && task.updatedAt != task.createdAt)
+                  Text(
+                    '${context.tr("수정 시각")} · ${_date(context, task.updatedAt!)}',
+                  ),
+              ],
+              const Divider(height: 36),
+              Text(
+                context.tr('작업 속성'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ],
             if (task.branchName != null) TaskDiffSummary(taskId: task.id),
             _InfoRow(
               label: context.tr('상태'),
@@ -88,7 +142,7 @@ class TaskInfoSheet extends StatelessWidget {
                 label: context.tr('우선순위'),
                 value: context.tr(task.priority!.label),
               ),
-            if (task.description != null) ...[
+            if (memo == null && task.description != null) ...[
               SizedBox(height: AppSizes.p16),
               Text(
                 context.tr('설명'),

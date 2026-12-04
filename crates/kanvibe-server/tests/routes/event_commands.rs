@@ -84,6 +84,8 @@ async fn connected_message_lists_the_supported_commands() {
     let commands = [
         "delete-task",
         "remove-task-registration",
+        "preview-window-close",
+        "close-window",
         "get-tab-close-info",
         "close-tab",
         "start-session",
