@@ -1,3 +1,6 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:kanvibe_mobile/src/features/board/presentation/task_quick_search_screen.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -101,6 +104,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final boardTitle = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text('칸반'),
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(boardTitle).didExceedMaxLines,
+      isFalse,
+    );
     await tester.tap(find.byKey(const ValueKey('nav-list')));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('전체 태스크 검색'));
@@ -108,6 +119,11 @@ void main() {
     expect(find.byType(Dialog), findsOneWidget);
     expect(find.text('빠른 검색'), findsOneWidget);
     expect(tester.testTextInput.isVisible, isFalse);
+    final searchDialog = find.byType(TaskQuickSearchScreen);
+    expect(
+      tester.getSize(searchDialog).height,
+      closeTo(178.5 + size.height * .53, 1),
+    );
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
@@ -115,6 +131,83 @@ void main() {
     expect(find.byKey(const ValueKey('nav-list')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final tab in ['kanban', 'list']) {
+    testWidgets('세션으로 전환하면 $tab 보드 검색과 키보드가 닫힌다', (tester) async {
+      await tester.binding.setSurfaceSize(phoneSize);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        wrapWithApp(
+          const BoardScreen(),
+          client: FakeDesktopClient(
+            board: boardWith(
+              progress: const [
+                {
+                  'id': 't2',
+                  'title': '진행 중 작업',
+                  'status': 'progress',
+                  'projectId': 'p1',
+                },
+              ],
+            ),
+          ),
+          size: phoneSize,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final boardTab = find.byKey(ValueKey('nav-$tab'));
+      await tester.tap(boardTab);
+      await tester.pumpAndSettle();
+      if (tab == 'kanban') {
+        tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('현재 보드에서 찾기'));
+        await tester.pumpAndSettle();
+      }
+      void expectSearchResult() {
+        if (tab == 'kanban') {
+          expect(find.text('1/1'), findsOneWidget);
+        } else {
+          expect(find.text('할 일 하나'), findsNothing);
+          expect(
+            find.byWidgetPredicate((w) => w is Text && w.data == '진행 중 작업'),
+            findsOneWidget,
+          );
+        }
+      }
+
+      final searchField = find.byType(TextField);
+      await tester.enterText(searchField, '진행 중 작업');
+      await tester.pumpAndSettle();
+      expectSearchResult();
+      expect(tester.testTextInput.isVisible, isTrue);
+      final resultBefore = tester.getTopLeft(
+        find.byWidgetPredicate((w) => w is Text && w.data == '진행 중 작업'),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('nav-sessions')));
+      await tester.pumpAndSettle();
+      expect(searchField, findsNothing);
+      expect(find.text('1/1'), findsNothing);
+      expect(find.byTooltip('다음 결과'), findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+
+      await tester.tap(boardTab);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .getTopLeft(
+              find.byWidgetPredicate((w) => w is Text && w.data == '진행 중 작업'),
+            )
+            .dx,
+        closeTo(resultBefore.dx, 1),
+      );
+      expect(tester.widget<TextField>(searchField).controller!.text, '진행 중 작업');
+      expectSearchResult();
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+  }
 
   for (final size in [const Size(320, 844), phoneSize, tabletSize]) {
     testWidgets('변경량이 있는 카드의 배지는 제목 옆에, PR은 오른쪽 아래에 둔다: $size', (tester) async {
