@@ -265,8 +265,11 @@ impl BoardView {
             let project_rows = projects
                 .into_iter()
                 .map(|project| {
-                    let selected = self.filters.selected_project_ids.is_empty()
-                        || self.filters.selected_project_ids.contains(&project.id);
+                    let selected = self
+                        .filters
+                        .selected_project_ids
+                        .as_ref()
+                        .is_none_or(|ids| ids.contains(&project.id));
                     let icon = self
                         .board
                         .as_ref()

@@ -9,7 +9,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use kanvibe_domain::i18n::Translator;
-use kanvibe_domain::task::{KanbanTask, TASK_STATUS_ORDER, TaskPriority, TaskStatus};
+use kanvibe_domain::task::{KanbanTask, TaskPriority, TaskStatus};
 use kanvibe_domain::task_diff_stats::TaskDiffStats;
 use kanvibe_services::kanban::TasksByStatus;
 
@@ -78,7 +78,9 @@ impl BoardView {
             deletion_states: self.deletion_states.clone(),
             move_states: self.move_states.clone(),
         };
-        TASK_STATUS_ORDER
+        self.filters
+            .status_order()
+            .to_vec()
             .into_iter()
             .map(|status| {
                 self.render_column(

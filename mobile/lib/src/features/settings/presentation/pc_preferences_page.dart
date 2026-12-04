@@ -15,10 +15,10 @@ class PcPreferencesPage extends ConsumerStatefulWidget {
   const PcPreferencesPage({
     super.key,
     this.sync = false,
-    this.embedded = false,
+    this.onBackToSettings,
   });
   final bool sync;
-  final bool embedded;
+  final VoidCallback? onBackToSettings;
   @override
   ConsumerState<PcPreferencesPage> createState() => _PcPreferencesPageState();
 }
@@ -70,9 +70,17 @@ class _PcPreferencesPageState extends ConsumerState<PcPreferencesPage> {
         ?.activeConnection;
     return Scaffold(
       appBar: AppBar(
-        automaticallyImplyLeading: !widget.embedded,
+        automaticallyImplyLeading: false,
         toolbarHeight: 44,
-        title: Text(context.tr(widget.sync ? '동기화' : '일반')),
+        titleSpacing: widget.onBackToSettings == null ? null : 6,
+        title: widget.onBackToSettings == null
+            ? Text(context.tr(widget.sync ? '동기화' : '일반'))
+            : TextButton.icon(
+                key: const ValueKey('settings-index-back'),
+                icon: const Icon(Icons.arrow_back_ios_new, size: 16),
+                label: Text(context.tr('설정')),
+                onPressed: widget.onBackToSettings,
+              ),
         actions: [
           IconButton(
             tooltip: context.tr('새로고침'),
@@ -94,6 +102,7 @@ class _PcPreferencesPageState extends ConsumerState<PcPreferencesPage> {
               data: (value) {
                 if (widget.sync) {
                   return PcSyncSection(
+                    showPageTitle: widget.onBackToSettings != null,
                     state: value,
                     interval: _interval,
                     form: _form,
@@ -106,6 +115,24 @@ class _PcPreferencesPageState extends ConsumerState<PcPreferencesPage> {
                 return ListView(
                   padding: const EdgeInsets.all(AppSizes.p16),
                   children: [
+                    if (widget.onBackToSettings != null)
+                      Text(
+                        context.tr('일반'),
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                    const DeviceThemeSetting(),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.language),
+                      title: Text(context.tr('화면 및 언어')),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const DevicePreferencesScreen(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSizes.p16),
                     Text(
                       connection?.displayName ?? context.tr('연결된 PC'),
                       style: Theme.of(context).textTheme.titleMedium,
@@ -113,80 +140,83 @@ class _PcPreferencesPageState extends ConsumerState<PcPreferencesPage> {
                     const SizedBox(height: AppSizes.p8),
                     Text(context.tr('이 설정은 선택한 PC의 데스크탑과 모바일에 함께 적용됩니다.')),
                     const SizedBox(height: AppSizes.p16),
-                    if (!widget.sync)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.palette_outlined),
-                        title: Text(context.tr('화면 테마')),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const DevicePreferencesScreen(),
-                          ),
-                        ),
-                      ),
                     Card(
                       child: Padding(
                         padding: const EdgeInsets.all(AppSizes.p16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (!widget.sync)
-                              Semantics(
-                                identifier: 'pc-default-session',
-                                child: DropdownButtonFormField<SessionType>(
-                                  key: ValueKey(
-                                    value.settings.defaultSessionType,
-                                  ),
-                                  initialValue:
-                                      value.settings.defaultSessionType,
-                                  decoration: InputDecoration(
-                                    labelText: context.tr('새 태스크 기본 세션'),
-                                  ),
-                                  items: [
-                                    for (final type in SessionType.values)
-                                      DropdownMenuItem(
-                                        value: type,
-                                        child: Text(type.wireValue),
-                                      ),
-                                  ],
-                                  onChanged: busy
-                                      ? null
-                                      : (type) {
-                                          if (type != null) {
-                                            ref
-                                                .read(
-                                                  pcSettingsProvider.notifier,
-                                                )
-                                                .save(defaultSessionType: type);
-                                          }
-                                        },
+                            Semantics(
+                              identifier: 'pc-default-session',
+                              child: DropdownButtonFormField<SessionType>(
+                                key: ValueKey(
+                                  value.settings.defaultSessionType,
                                 ),
-                              ),
-                            if (!widget.sync)
-                              Semantics(
-                                identifier: 'pc-vim-mode',
-                                child: SwitchListTile.adaptive(
-                                  key: const ValueKey('settings-vim-toggle'),
-                                  contentPadding: EdgeInsets.zero,
-                                  title: Text(context.tr('Vim 키 바인딩 켜기')),
-                                  subtitle: Text(
-                                    context.tr(
-                                      '칸반에서 H·J·K·L로 이동하고 /로 작업을 검색합니다.',
+                                initialValue: value.settings.defaultSessionType,
+                                decoration: InputDecoration(
+                                  labelText: context.tr('새 태스크 기본 세션'),
+                                ),
+                                items: [
+                                  for (final type in SessionType.values)
+                                    DropdownMenuItem(
+                                      value: type,
+                                      child: Text(type.wireValue),
                                     ),
-                                  ),
-                                  value:
-                                      value.settings.isVimModeEnabled ?? false,
-                                  onChanged:
-                                      busy ||
-                                          value.settings.isVimModeEnabled ==
-                                              null
-                                      ? null
-                                      : (enabled) => ref
-                                            .read(pcSettingsProvider.notifier)
-                                            .save(isVimModeEnabled: enabled),
-                                ),
+                                ],
+                                onChanged: busy
+                                    ? null
+                                    : (type) {
+                                        if (type != null) {
+                                          ref
+                                              .read(pcSettingsProvider.notifier)
+                                              .save(defaultSessionType: type);
+                                        }
+                                      },
                               ),
+                            ),
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(context.tr('기존 세션 일괄 변경')),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: busy
+                                  ? null
+                                  : () => showDialog<void>(
+                                      context: context,
+                                      builder: (context) => AlertDialog(
+                                        scrollable: true,
+                                        content:
+                                            const BulkSessionChangeSection(),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.of(context).pop(),
+                                            child: Text(context.tr('닫기')),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                            ),
+                            Semantics(
+                              identifier: 'pc-vim-mode',
+                              child: SwitchListTile.adaptive(
+                                key: const ValueKey('settings-vim-toggle'),
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(context.tr('Vim 키 바인딩 켜기')),
+                                subtitle: Text(
+                                  context.tr(
+                                    '칸반에서 H·J·K·L로 이동하고 /로 작업을 검색합니다.',
+                                  ),
+                                ),
+                                value: value.settings.isVimModeEnabled ?? false,
+                                onChanged:
+                                    busy ||
+                                        value.settings.isVimModeEnabled == null
+                                    ? null
+                                    : (enabled) => ref
+                                          .read(pcSettingsProvider.notifier)
+                                          .save(isVimModeEnabled: enabled),
+                              ),
+                            ),
                             if (value.error != null)
                               Padding(
                                 padding: const EdgeInsets.only(
@@ -203,8 +233,6 @@ class _PcPreferencesPageState extends ConsumerState<PcPreferencesPage> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: AppSizes.p16),
-                    const BulkSessionChangeSection(),
                     const SizedBox(height: AppSizes.p16),
                   ],
                 );
