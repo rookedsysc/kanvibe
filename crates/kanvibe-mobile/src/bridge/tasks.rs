@@ -19,6 +19,8 @@ use crate::error::{MobileError, MobileResult};
 /// 열어 두면 화면에 없는 경로로 임의의 호스트에 세션을 여는 요청을 만들 수 있다
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MobileTaskDraft {
+    pub title: Option<String>,
+    pub status: Option<String>,
     pub project_id: String,
     pub branch_name: String,
     pub base_branch: Option<String>,
@@ -83,7 +85,14 @@ impl MobileBridge {
         };
         let priority = read_enum_value(TaskPriority::parse, draft.priority.as_deref(), "우선순위")?;
         let input = CreateTaskInput {
-            title: draft.branch_name.clone(),
+            title: draft
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|title| !title.is_empty())
+                .unwrap_or(&draft.branch_name)
+                .to_string(),
+            status: read_enum_value(TaskStatus::parse, draft.status.as_deref(), "상태")?,
             branch_name: Some(branch_name),
             project_id: Some(draft.project_id.clone()),
             base_branch,

@@ -229,6 +229,16 @@
     "loadingMore": "Loading..."
   },
   "task": {
+    "updated": "Updated",
+    "cardStatus": {
+      "todo": "Todo",
+      "progress": "In progress",
+      "pending": "Pending",
+      "review": "In review",
+      "done": "Done"
+    },
+    "name": "Task name",
+    "statusLabel": "Status",
     "descriptionLabel": "Description",
     "descriptionPlaceholder": "Task description (optional)",
     "project": "Project",

@@ -115,7 +115,7 @@ const appTranslations = <String, (String, String)>{
   "전체 작업": ("All tasks", "全部任务"),
   "세션 정렬": ("Sort sessions", "会话排序"),
   "세션 상태": ("Session state", "会话状态"),
-  "최근 활동": ("Recent activity", "近期活动"),
+  "최근 활동": ("Last activity", "最近活动"),
   "작업 이름": ("Task name", "任务名称"),
   "전체": ("All", "全部"),
   "다시 시도": ("Retry", "重试"),
@@ -1200,6 +1200,8 @@ const appTranslations = <String, (String, String)>{
   "이 작업에 남길 메모": ("Write a note for this task", "为此任务写下备忘"),
   "명령 전송": ("Send command", "发送命令"),
   "명령 입력": ("Command input", "输入命令"),
+  "작업 이름 입력": ("Enter a task name", "输入任务名称"),
+  "작업 만들기": ("Create task", "创建任务"),
 };
 
 final englishTranslations = appTranslations.map(

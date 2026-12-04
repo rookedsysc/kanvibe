@@ -274,6 +274,8 @@ impl MobileBridge for DesktopServices {
     fn create_mobile_task(&self, draft: &Value) -> BridgeResult<Value> {
         let text = |name: &str| draft.get(name).and_then(Value::as_str).map(str::to_string);
         let draft = MobileTaskDraft {
+            title: text("title"),
+            status: text("status"),
             project_id: text("projectId").unwrap_or_default(),
             branch_name: text("branchName").unwrap_or_default(),
             base_branch: text("baseBranch"),
