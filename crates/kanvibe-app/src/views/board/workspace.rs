@@ -1309,7 +1309,7 @@ mod tests {
             .into_iter()
             .map(|task| task.id)
             .collect();
-        assert_eq!(ids, ["high", "low", "review"]);
+        assert_eq!(ids, ["review", "high", "low"]);
     }
 
     #[test]

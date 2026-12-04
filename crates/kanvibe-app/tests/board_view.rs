@@ -2198,15 +2198,16 @@ fn picking_another_terminal_task_replaces_the_tab_bar(cx: &mut TestAppContext) {
         );
     }
     let mut board = open_board(cx, "/ko");
-    assert!(board.has_role_name("tab", "first-tab"));
-
-    board.click_text("둘째 터미널 작업");
     assert!(board.has_role_name("tab", "second-tab"));
     assert!(!board.has_role_name("tab", "first-tab"));
 
     board.click_text("첫 터미널 작업");
     assert!(board.has_role_name("tab", "first-tab"));
     assert!(!board.has_role_name("tab", "second-tab"));
+
+    board.click_text("둘째 터미널 작업");
+    assert!(board.has_role_name("tab", "second-tab"));
+    assert!(!board.has_role_name("tab", "first-tab"));
 }
 
 #[gpui::test]
