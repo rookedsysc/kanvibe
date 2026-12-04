@@ -1,0 +1,46 @@
+{
+  "preview": {
+    "type": "command-result",
+    "requestId": "qa-1",
+    "ok": true,
+    "processNames": [
+      "bash"
+    ]
+  },
+  "foreign": {
+    "type": "command-result",
+    "requestId": "qa-2",
+    "ok": false,
+    "code": "pane-not-found",
+    "error": "이미 닫혔거나 이 태스크에 없는 탭입니다"
+  },
+  "closedTabs": [
+    {
+      "id": "@0",
+      "name": "bash",
+      "panes": [
+        {
+          "id": "%0",
+          "tabId": "@0",
+          "tabName": "bash",
+          "command": "bash",
+          "left": 0,
+          "top": 0,
+          "width": 80,
+          "height": 24
+        }
+      ]
+    }
+  ],
+  "last": {
+    "type": "command-result",
+    "requestId": "qa-4",
+    "ok": false,
+    "code": "last-tab",
+    "error": "마지막 탭은 닫을 수 없습니다"
+  },
+  "tmuxRemainingWindows": {
+    "task": "@0",
+    "otherSession": "@2"
+  }
+}
