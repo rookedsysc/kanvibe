@@ -90,7 +90,7 @@ void main() {
       });
       return aiResponse(data);
     });
-    await mountAi(
+    final container = await mountAi(
       tester,
       const Scaffold(body: BoardSessionDestination(snapshot: snapshot)),
       client,
@@ -121,6 +121,9 @@ void main() {
       key: 'kanvibe_session_sort_v1',
     );
     expect(stored, '[{"field":"status","direction":"asc"}]');
+    await tester.pumpWidget(const SizedBox());
+    container.dispose();
+    await tester.pump();
   });
 
   testWidgets('같은 에이전트에서는 최근 활동을 보조 기준으로 사용한다', (tester) async {
