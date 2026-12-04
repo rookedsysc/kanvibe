@@ -149,10 +149,13 @@ impl Render for SessionSortPicker {
             for (index, key) in draft.iter().enumerate() {
                 let field = key.field;
                 let label = tr.translate(field.name());
-                let direction = tr.translate(if key.direction == BoardSortDirection::Desc {
-                    "descending"
-                } else {
-                    "ascending"
+                let direction = tr.translate(match (field, key.direction) {
+                    (SessionSortField::LastActivityAt, BoardSortDirection::Desc) => "newestFirst",
+                    (SessionSortField::LastActivityAt, BoardSortDirection::Asc) => "oldestFirst",
+                    (SessionSortField::Status, BoardSortDirection::Asc) => "runningFirst",
+                    (SessionSortField::Status, BoardSortDirection::Desc) => "idleFirst",
+                    (_, BoardSortDirection::Asc) => "alphabetical",
+                    (_, BoardSortDirection::Desc) => "reverseAlphabetical",
                 });
                 let mut row = div()
                     .flex()
