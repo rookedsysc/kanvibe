@@ -1,0 +1,45 @@
+{
+  "device": "emulator-5582",
+  "model": "sdk_gphone64_x86_64",
+  "android": "15",
+  "build": "Flutter profile Android APK with real production screens, controlled desktop source",
+  "input": "ADB service",
+  "captures": [
+    {
+      "state": "child-preview",
+      "viewport": [
+        9.0,
+        162.5,
+        372.0,
+        571.5
+      ],
+      "panes": [
+        {
+          "id": "[<(pane, 128, %1, codex)>]",
+          "xywh": [
+            -194.0,
+            275.0,
+            244.0,
+            420.0
+          ]
+        },
+        {
+          "id": "[<(pane, 124, %2, codex)>]",
+          "xywh": [
+            -194.0,
+            705.0,
+            244.0,
+            420.0
+          ]
+        }
+      ],
+      "focus": null,
+      "selected": null,
+      "rect": null,
+      "dx": null,
+      "dy": null,
+      "zoom": 1.0,
+      "name": "child-390.png"
+    }
+  ]
+}
