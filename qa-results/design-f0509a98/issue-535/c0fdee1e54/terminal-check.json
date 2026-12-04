@@ -1,0 +1,8 @@
+{
+  "source": "c0fdee1e54b0858353fa68bc9296af82aef35f52",
+  "preset": "tmux",
+  "comboName": "History find",
+  "keys": "Ctrl+r",
+  "observedBashReadlineState": "(reverse-i-search)",
+  "result": "passed"
+}
