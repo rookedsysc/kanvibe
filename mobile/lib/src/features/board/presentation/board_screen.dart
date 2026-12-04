@@ -259,6 +259,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
   Widget build(BuildContext context) {
     final board = ref.watch(boardProvider);
     final destination = ref.watch(boardDestinationProvider);
+    final showBoardControls = destination != BoardDestination.sessions;
     final paneCount = ref.watch(runningAiPanesProvider).value?.length;
     final filtered = ref.watch(filteredBoardProvider);
     final useListOrder =
@@ -331,7 +332,8 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         ),
       ),
     );
-    final boardDrawerControls = <Widget>[
+    final taskKind = ref.watch(boardTaskKindProvider);
+    final boardControls = <Widget>[
       ListTile(
         leading: const Icon(Icons.find_in_page_outlined),
         title: Text(context.tr('현재 보드에서 찾기')),
@@ -349,7 +351,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         child: DropdownButtonHideUnderline(
           child: DropdownButton<BoardTaskKind>(
             isExpanded: true,
-            value: ref.watch(boardTaskKindProvider),
+            value: taskKind,
             items: [
               for (final kind in BoardTaskKind.values)
                 DropdownMenuItem(
@@ -456,9 +458,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
               ),
             ),
           if (destination == BoardDestination.kanban ||
-              (destination == BoardDestination.list &&
-                  MediaQuery.sizeOf(context).width >=
-                      AppSizes.tabletBreakpoint))
+              MediaQuery.sizeOf(context).width > 760)
             IconButton(
               padding: const EdgeInsets.all(4),
               tooltip: context.tr('새 태스크'),
@@ -479,7 +479,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         ],
       ),
       drawer: MediaQuery.sizeOf(context).width <= 760
-          ? MobileProjectDrawer(boardControls: boardDrawerControls)
+          ? MobileProjectDrawer(boardControls: boardControls)
           : Drawer(
               child: SafeArea(
                 child: ListView(
@@ -501,7 +501,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                       title: Text(context.tr('프로젝트 필터')),
                       trailing: const ProjectFilterButton(),
                     ),
-                    ...boardDrawerControls,
+                    ...boardControls,
                     ListTile(
                       title: Text(context.tr('데스크톱 연결')),
                       subtitle: connection == null
@@ -611,7 +611,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
             // 이전 카드를 보여 주는 동안 갱신이 실패했으면 그 사실을 숨기지 않는다
             if (board.hasError && board.hasValue)
               _BoardStaleNotice(onRetry: () => ref.invalidate(boardProvider)),
-            if (_isFinding && !_isWorkspace)
+            if (showBoardControls && _isFinding && !_isWorkspace)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
                 child: Row(
@@ -675,6 +675,10 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                                   sortButton(true),
                                 )
                               : _KanbanBoard(
+                                  key: PageStorageKey((
+                                    'kanban',
+                                    connection?.id,
+                                  )),
                                   snapshot: snapshot,
                                   cardBuilder: (task, node) =>
                                       _card(task, snapshot, node),
@@ -775,7 +779,11 @@ Future<void> _createTask(
 
 /// 태블릿 배치. 상태별 칸을 옆으로 늘어놓는다
 class _KanbanBoard extends StatefulWidget {
-  const _KanbanBoard({required this.snapshot, required this.cardBuilder});
+  const _KanbanBoard({
+    super.key,
+    required this.snapshot,
+    required this.cardBuilder,
+  });
   final BoardSnapshot snapshot;
   final Widget Function(BoardTask, FocusNode) cardBuilder;
   @override
@@ -929,6 +937,7 @@ class _KanbanBoardState extends State<_KanbanBoard> {
                     if (!_collapsed.contains(status))
                       Expanded(
                         child: SingleChildScrollView(
+                          key: PageStorageKey(status),
                           child: Column(
                             children: [
                               if (snapshot.tasksIn(status).isEmpty)
@@ -1325,6 +1334,7 @@ class _TaskCard extends ConsumerWidget {
                     MaterialPageRoute<void>(
                       builder: (_) => LiveAiSessionsScreen(
                         taskId: task.id,
+                        project: task.projectName ?? task.projectId ?? '',
                         onSelectWindow: (windowId) {
                           Navigator.of(context).pushReplacement(
                             MaterialPageRoute<void>(

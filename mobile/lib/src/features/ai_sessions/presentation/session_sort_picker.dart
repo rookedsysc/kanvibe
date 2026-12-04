@@ -18,6 +18,8 @@ class SessionSortController extends AsyncNotifier<List<SessionSortKey>> {
   static const _key = 'kanvibe_session_sort_v1';
   static const _storage = FlutterSecureStorage();
 
+  Future<bool> _lastSave = Future.value(true);
+
   @override
   Future<List<SessionSortKey>> build() async {
     final raw = await _storage.read(key: _key);
@@ -29,7 +31,12 @@ class SessionSortController extends AsyncNotifier<List<SessionSortKey>> {
     }
   }
 
-  Future<bool> save(List<SessionSortKey> draft) async {
+  Future<bool> save(List<SessionSortKey> draft) {
+    final keys = List<SessionSortKey>.unmodifiable(draft);
+    return _lastSave = _lastSave.then((_) => _write(keys));
+  }
+
+  Future<bool> _write(List<SessionSortKey> draft) async {
     try {
       await _storage.write(
         key: _key,

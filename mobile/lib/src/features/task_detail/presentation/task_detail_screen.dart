@@ -865,6 +865,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                       ),
                       TaskDockTab.sessions => LiveAiSessionsScreen(
                         taskId: _task.id,
+                        project: _task.projectName ?? _task.projectId ?? '',
                         onSelectWindow: (windowId) {
                           final pane = surfaces.value?.surfaces.allPanes
                               .where((p) => p.tabId == windowId)

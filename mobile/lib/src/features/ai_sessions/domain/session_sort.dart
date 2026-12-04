@@ -13,7 +13,7 @@ typedef SessionSortValues = ({
 List<SessionSortKey> readSessionSort(Object? raw) {
   if (raw is! List) return const [];
   final seen = <SessionSortField>{};
-  return [
+  return List.unmodifiable([
     for (final item in raw.whereType<Map>())
       for (final field in SessionSortField.values)
         if (item['field'] == field.name && seen.add(field))
@@ -25,7 +25,7 @@ List<SessionSortKey> readSessionSort(Object? raw) {
               _ => field == SessionSortField.lastActivityAt,
             },
           ),
-  ];
+  ]);
 }
 
 int _statusRank(String status) => switch (status) {
@@ -41,10 +41,13 @@ int compareSessions(
   SessionSortValues right,
   List<SessionSortKey> keys,
 ) {
-  for (final key
-      in keys.isEmpty
-          ? const [(field: SessionSortField.lastActivityAt, descending: true)]
-          : keys) {
+  final hasActivity = keys.any(
+    (key) => key.field == SessionSortField.lastActivityAt,
+  );
+  final effectiveKeys = hasActivity
+      ? keys
+      : [...keys, (field: SessionSortField.lastActivityAt, descending: true)];
+  for (final key in effectiveKeys) {
     final int cmp;
     switch (key.field) {
       case SessionSortField.lastActivityAt:

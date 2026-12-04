@@ -16,9 +16,11 @@ class LiveAiSessionsScreen extends ConsumerWidget {
   const LiveAiSessionsScreen({
     required this.taskId,
     this.onSelectWindow,
+    this.project = '',
     super.key,
   });
   final String taskId;
+  final String project;
   final ValueChanged<String>? onSelectWindow;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -99,8 +101,8 @@ class LiveAiSessionsScreen extends ConsumerWidget {
                         for (final session
                             in ([...snapshot.sessions]..sort(
                               (a, b) => compareSessions(
-                                _sortValues(a),
-                                _sortValues(b),
+                                a.sortValues(taskId: taskId, project: project),
+                                b.sortValues(taskId: taskId, project: project),
                                 keys,
                               ),
                             )))
@@ -237,12 +239,3 @@ class _LiveSessionCard extends StatelessWidget {
     );
   }
 }
-
-SessionSortValues _sortValues(LiveAiSession session) => (
-  id: session.sessionId ?? session.terminalWindowId ?? '',
-  title: session.currentTask ?? session.provider,
-  project: '',
-  agent: session.provider,
-  status: session.state,
-  lastActivityAt: session.lastActiveAt,
-);
