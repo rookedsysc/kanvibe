@@ -155,3 +155,59 @@ fn unread_pane_has_no_current_cursor() {
     };
     assert!(!is_pane_chat_cursor_current(None, Some(&cursor)));
 }
+
+#[test]
+fn tool_completion_from_another_provider_or_session_replaces_timeline() {
+    use crate::providers::AiSessionProvider;
+
+    let mut calling = AggregatedAiMessage::plain(AiMessageRole::Tool, None, "Read file");
+    calling.tool_call = Some((AiSessionProvider::Codex, "call-a".to_owned()));
+    calling.tool_status = Some(ToolStatus::Running);
+    let previous = advance_pane_chat_timeline(None, Some("session-a"), &[calling.clone()]).timeline;
+
+    let mut completed = calling;
+    completed.tool_status = Some(ToolStatus::Completed);
+    completed.full_text.push_str("\n\nresult");
+    assert!(
+        advance_pane_chat_timeline(Some(&previous), Some("session-b"), &[completed.clone()])
+            .is_replaced
+    );
+    completed.tool_call = Some((AiSessionProvider::Claude, "call-a".to_owned()));
+    assert!(
+        advance_pane_chat_timeline(Some(&previous), Some("session-a"), &[completed]).is_replaced
+    );
+}
+
+#[test]
+fn reconnect_catches_up_after_an_older_tool_row_changes_without_an_append() {
+    use crate::providers::AiSessionProvider;
+
+    let mut call = AggregatedAiMessage::plain(AiMessageRole::Tool, None, "Read file");
+    call.tool_call = Some((AiSessionProvider::Codex, "call-a".to_owned()));
+    call.tool_status = Some(ToolStatus::Running);
+    let mut entries = vec![call, message("Later row")];
+    let previous = advance_pane_chat_timeline(None, Some("session-a"), &entries).timeline;
+    let cursor = PaneChatCursor {
+        epoch: previous.epoch.clone(),
+        seq: 2,
+    };
+    assert!(is_pane_chat_cursor_current(Some(&previous), Some(&cursor)));
+
+    entries[0].tool_status = Some(ToolStatus::Completed);
+    entries[0].full_text.push_str("\n\nresult");
+    let updated = advance_pane_chat_timeline(Some(&previous), Some("session-a"), &entries);
+    assert_eq!(updated.timeline.epoch, previous.epoch);
+    assert_eq!(updated.changed_rows, [row(1, entries[0].clone())]);
+    assert!(!is_pane_chat_cursor_current(
+        Some(&updated.timeline),
+        Some(&cursor)
+    ));
+
+    entries.push(message("New row"));
+    let appended = advance_pane_chat_timeline(Some(&updated.timeline), Some("session-a"), &entries);
+    let next_cursor = PaneChatCursor { seq: 3, ..cursor };
+    assert!(is_pane_chat_cursor_current(
+        Some(&appended.timeline),
+        Some(&next_cursor)
+    ));
+}

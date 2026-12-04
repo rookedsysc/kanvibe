@@ -579,6 +579,16 @@ class FakeDesktopClient implements DesktopClient {
     Map<String, dynamic>? body,
     Duration timeout = const Duration(seconds: 30),
   }) async {
+    if (method == 'GET' &&
+        segments.join('/') == 'directories' &&
+        query?['sshHost'] == null) {
+      return {
+        'directories': await fetchProjectDirectories(
+          connection,
+          query?['path'] ?? '~',
+        ),
+      };
+    }
     final handler = onJsonRequest;
     if (handler == null &&
         method == 'GET' &&

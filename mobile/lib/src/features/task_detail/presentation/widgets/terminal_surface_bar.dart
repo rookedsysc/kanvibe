@@ -5,28 +5,33 @@ import '../../../../common/constants/app_sizes.dart';
 import '../../../../common/l10n/app_localizations.dart';
 import '../../domain/mirror_pane.dart';
 
-/// A window owns its pane selector. All actions keep the host's original pane ID.
 class TerminalSurfaceBar extends StatelessWidget {
   const TerminalSurfaceBar({
     required this.surfaces,
     required this.selected,
+    required this.onWindowSelected,
     required this.onSelected,
     required this.chatToggle,
     required this.isCreating,
     required this.closingTab,
     required this.onCreate,
     required this.onClose,
+    required this.onWindowClose,
+    required this.isClosingWindow,
     super.key,
   });
 
   final TaskSurfaces surfaces;
   final MirrorPane selected;
+  final ValueChanged<MirrorTab> onWindowSelected;
   final ValueChanged<MirrorPane> onSelected;
   final Widget chatToggle;
   final bool isCreating;
   final ({String paneId, String? progressLabel})? closingTab;
   final VoidCallback? onCreate;
   final ValueChanged<MirrorPane>? onClose;
+  final ValueChanged<MirrorTab>? onWindowClose;
+  final bool isClosingWindow;
 
   @override
   Widget build(BuildContext context) {
@@ -39,16 +44,58 @@ class TerminalSurfaceBar extends StatelessWidget {
         children: [
           _Strip(
             key: const ValueKey('terminal-window-strip'),
-            trailing: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Text(
-                surfaces.sessionType.name,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  identifier: 'create-terminal-tab',
+                  child: IconButton(
+                    tooltip: context.tr(isCreating ? '터미널 추가 중…' : '터미널 탭 추가'),
+                    onPressed: onCreate,
+                    icon: isCreating
+                        ? const SizedBox.square(
+                            dimension: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(
+                            Icons.add,
+                            size: 16,
+                            color: AppColors.textSecondary,
+                          ),
+                  ),
                 ),
-              ),
+                if (windows.length > 1)
+                  Semantics(
+                    identifier: 'close-terminal-window-${window.id}',
+                    child: IconButton(
+                      tooltip: context.tr('현재 터미널 탭 닫기'),
+                      onPressed: onWindowClose == null
+                          ? null
+                          : () => onWindowClose!(window),
+                      icon: isClosingWindow
+                          ? const SizedBox.square(
+                              dimension: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(
+                              Icons.close,
+                              size: 15,
+                              color: AppColors.textSecondary,
+                            ),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(
+                    surfaces.sessionType.name,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
             ),
             children: [
               for (final tab in windows)
@@ -62,27 +109,8 @@ class TerminalSurfaceBar extends StatelessWidget {
                     size: 13,
                     color: AppColors.textSecondary,
                   ),
-                  onTap: () => onSelected(
-                    identical(tab, window) ? selected : tab.panes.first,
-                  ),
+                  onTap: () => onWindowSelected(tab),
                 ),
-              Semantics(
-                identifier: 'create-terminal-tab',
-                child: IconButton(
-                  tooltip: context.tr(isCreating ? '터미널 추가 중…' : '터미널 탭 추가'),
-                  onPressed: onCreate,
-                  icon: isCreating
-                      ? const SizedBox.square(
-                          dimension: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(
-                          Icons.add,
-                          size: 16,
-                          color: AppColors.textSecondary,
-                        ),
-                ),
-              ),
             ],
           ),
           _Strip(

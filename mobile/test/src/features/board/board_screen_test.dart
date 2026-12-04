@@ -532,6 +532,10 @@ void main() {
     expect(find.text('전체 프로젝트'), findsOneWidget);
     expect(find.text('프로젝트 관리'), findsOneWidget);
     expect(find.byTooltip('보드 메뉴'), findsNothing);
+    await tester.tap(find.byTooltip('프로젝트 등록'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byTooltip('닫기'), findsOneWidget);
   });
 
   testWidgets('폰 리스트 기본 순서에서는 진행 중 구획이 할 일 위에 표시된다', (tester) async {
@@ -625,9 +629,9 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('설정 메뉴'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('데스크톱 연결'));
+    final connection = find.byKey(const ValueKey('settings-category-connections'));
+    await tester.ensureVisible(connection);
+    await tester.tap(connection);
     await tester.pumpAndSettle();
 
     expect(find.byType(DesktopConnectionsScreen), findsOneWidget);

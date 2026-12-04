@@ -25,24 +25,42 @@ impl AiAccountsView {
         &self,
         theme: &ThemeTokens,
         account: &AiAccountSummary,
+        manage: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let usage = self.model.usage.usage_for(account).cloned();
+        let usage = self
+            .model
+            .usage
+            .usage_for(account)
+            .filter(|_| account.is_logged_in)
+            .cloned();
         let now_ms = cx.global::<AppServices>().clock.now_ms();
         let usage_translator = Translator::new(self.screen.route.locale, "taskDetail.aiUsage");
-        let summary = self.render_account_summary(theme, account, cx);
+        let summary = self.render_account_summary(theme, account, manage, cx);
+        let reset = usage.as_ref().map(|sample| {
+            super::usage_block::render_reset_badge(
+                theme,
+                &usage_translator,
+                sample.remaining_reset_passes,
+            )
+        });
         let removal_failure = self.render_removal_failure(theme, account, cx);
         div()
             .flex()
             .flex_col()
             .gap(spacing(2.0))
-            .rounded(radius::MD)
-            .border_1()
-            .border_color(theme.border.subtle)
-            .bg(theme.background.page)
-            .px(spacing(3.0))
-            .py(spacing(2.0))
-            .child(summary)
+            .border_t_1()
+            .border_color(theme.border.default)
+            .px(px(18.))
+            .py(px(17.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().flex_1().min_w_0().child(summary))
+                    .children(reset),
+            )
             .children(
                 usage.map(|usage| render_account_usage(theme, &usage_translator, &usage, now_ms)),
             )
@@ -55,6 +73,7 @@ impl AiAccountsView {
         &self,
         theme: &ThemeTokens,
         account: &AiAccountSummary,
+        manage: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let accounts = self.translator("aiAccounts");
@@ -90,10 +109,9 @@ impl AiAccountsView {
                 self.plan_name(account)
                     .map(|plan| render_plan_badge(theme, plan)),
             )
-            .child(self.render_login_button(theme, account, requires_login, cx))
+            .children(manage.then(|| self.render_login_button(theme, account, requires_login, cx)))
             .children(
-                account
-                    .is_removable
+                (manage && account.is_removable)
                     .then(|| self.render_remove_button(theme, account, cx)),
             )
             .into_any_element()
@@ -130,7 +148,7 @@ impl AiAccountsView {
     }
 
     /// `shrink-0 rounded-md bg-brand-primary px-2 py-1 text-[11px] text-white hover:bg-brand-hover`
-    fn render_login_button(
+    pub(super) fn render_login_button(
         &self,
         theme: &ThemeTokens,
         account: &AiAccountSummary,

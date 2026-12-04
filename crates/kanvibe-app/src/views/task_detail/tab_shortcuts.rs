@@ -15,6 +15,11 @@ impl TaskDetailView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The window owns this command even when a terminal pane has focus.
+        if command == TerminalTabShortcutCommand::CloseWindow {
+            cx.propagate();
+            return;
+        }
         let is_terminal_visible = self
             .snapshot()
             .is_some_and(|snapshot| snapshot.has_terminal())

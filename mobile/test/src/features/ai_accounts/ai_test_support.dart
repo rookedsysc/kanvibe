@@ -36,12 +36,32 @@ class AiMemoryConnections extends ConnectionStore {
 class AiStreamClient extends DesktopClient {
   AiStreamClient(Future<http.Response> Function(http.Request) handler)
     : super(httpClient: MockClient(handler));
+  @override
+  DesktopEventStream openEventStream(DesktopConnection connection) {
+    final events = StreamController<Map<String, dynamic>>.broadcast();
+    return DesktopEventStream(
+      events: events.stream,
+      readCloseCode: () => null,
+      onClose: events.close,
+    );
+  }
+
   final frames = StreamController<String>();
   final writes = <String>[];
   final sizes = <({int cols, int rows})>[];
   List<String>? loginSegments;
   int closes = 0;
   int? closeCode;
+  @override
+  DesktopEventStream openEventStream(DesktopConnection connection) {
+    final events = StreamController<Map<String, dynamic>>.broadcast();
+    return DesktopEventStream(
+      events: events.stream,
+      onClose: events.close,
+      readCloseCode: () => null,
+    );
+  }
+
   @override
   PaneStream openAuthenticatedTerminal(
     DesktopConnection connection,

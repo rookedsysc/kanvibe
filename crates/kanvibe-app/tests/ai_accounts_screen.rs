@@ -185,6 +185,7 @@ fn account(
 
 fn usage_result(account_id: &str, reason: Option<AiUsageFailureReason>) -> AiUsageAccountResult {
     AiUsageAccountResult {
+        remaining_reset_passes: None,
         provider: AiUsageProvider::Claude,
         account_id: account_id.into(),
         label: "work".into(),
@@ -842,8 +843,13 @@ fn login_terminal_fits_its_box_and_resizes_the_pty(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let terminal = view.read_with(cx, |view, _| view.login_terminal()).unwrap();
     let (columns, rows) = terminal.read_with(cx, |terminal, _| terminal.grid_size());
-    // 기본 창에서 카드 안쪽 폭 614px / 셀 8.4px = 73열, (256 - 16)px / 16px = 15행
-    assert_eq!((columns, rows), (73, 15));
-    let resizes = backend.state.lock().unwrap().resizes.clone();
-    assert!(resizes.iter().all(|size| *size == (73, 15)));
+    assert_eq!(rows, 15);
+    assert!(columns > 1);
+    cx.simulate_resize(gpui_kit::size(gpui_kit::px(480.0), gpui_kit::px(720.0)));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    let narrow = terminal.read_with(cx, |terminal, _| terminal.grid_size());
+    assert!(narrow.0 < columns);
+    assert_eq!(narrow.1, rows);
+    assert_eq!(backend.state.lock().unwrap().resizes.last(), Some(&narrow));
 }

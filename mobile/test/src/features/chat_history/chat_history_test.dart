@@ -237,6 +237,46 @@ void main() {
     expect(find.text('이전 질문'), findsOneWidget);
     expect(find.byTooltip('메시지 복사'), findsNWidgets(2));
   });
+  testWidgets('역순 전사에서 긴 도구를 펼쳐도 선택한 행의 위치를 유지한다', (tester) async {
+    await tester.binding.setSurfaceSize(phoneSize);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      wrapWithApp(
+        Scaffold(
+          body: ListView(
+            reverse: true,
+            children: [
+              const SizedBox(height: 240),
+              ChatMessageTile(
+                provider: 'codex',
+                message: ChatMessage(
+                  role: 'tool',
+                  toolName: 'Read',
+                  text: [
+                    '파일 읽기',
+                    ...List.generate(75, (index) => '결과 $index'),
+                  ].join('\n\n'),
+                ),
+              ),
+              const SizedBox(height: 800),
+            ],
+          ),
+        ),
+        client: FakeDesktopClient(),
+        size: phoneSize,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final summary = find.widgetWithText(TextButton, 'Read');
+    final before = tester.getTopLeft(summary).dy;
+    await tester.tap(summary);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(summary).dy, closeTo(before, 1));
+    await tester.tap(summary);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(summary).dy, closeTo(before, 1));
+  });
+
   testWidgets('도구와 추론은 접어서 보여주고 펼치면 전문과 시간을 읽는다', (tester) async {
     final client = DesktopClient(
       httpClient: MockClient(
@@ -271,6 +311,7 @@ void main() {
     expect(find.text('읽을 답변'), findsOneWidget);
     expect(find.text('숨겨진 추론 전문'), findsNothing);
     expect(find.text('숨겨진 도구 결과'), findsNothing);
+    expect(find.text('도구 실행 1건 · 추론 1개'), findsOneWidget);
     await tester.tap(find.text('추론 과정'));
     await tester.pumpAndSettle();
     expect(find.text('숨겨진 추론 전문'), findsOneWidget);

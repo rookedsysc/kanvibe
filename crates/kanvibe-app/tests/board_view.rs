@@ -149,6 +149,55 @@ fn open_board(cx: &mut TestAppContext, path: &str) -> Board {
     board
 }
 
+#[gpui::test]
+fn open_board_header_reloads_usage_after_provider_refresh(cx: &mut TestAppContext) {
+    use kanvibe_app::views::ai_accounts::AiAccountsView;
+
+    let data = tempfile::tempdir().expect("data directory");
+    init_app(cx, data.path().to_path_buf(), true);
+    let cache_target = "aiUsage.getCachedAiUsageSnapshot";
+    cx.update(|cx| {
+        cx.global::<AppServices>()
+            .faults()
+            .expect("qa faults")
+            .add(result_fault(cache_target, serde_json::Value::Null));
+    });
+    let mut board = open_board(cx, "/ko");
+    assert!(board.has_role_name("button", "Codex · —"));
+
+    let snapshot = serde_json::json!({
+        "fetchedAt": "2026-11-13T00:00:00Z",
+        "accounts": [{
+            "provider": "codex",
+            "accountId": "fixture",
+            "label": "Codex",
+            "status": "ok",
+            "fetchedAt": "2026-11-13T00:00:00Z",
+            "windows": [{"kind": "session", "usedPercent": 28}]
+        }]
+    });
+    cx.update(|cx| {
+        let faults = cx.global::<AppServices>().faults().expect("qa faults");
+        faults.clear(cache_target);
+        faults.add(result_fault(cache_target, snapshot.clone()));
+        faults.add(result_fault("aiUsage.getAiUsageSnapshot", snapshot));
+    });
+    let (details, details_cx) = cx
+        .add_window_view(|window, cx| AppWindow::new("/ko/ai-accounts?provider=codex", window, cx));
+    details_cx.update(|_, cx| {
+        let details = details
+            .read(cx)
+            .screen()
+            .clone()
+            .downcast::<AiAccountsView>()
+            .expect("provider route renders AI accounts");
+        details.update(cx, |view, cx| view.refresh_usage(cx));
+    });
+
+    board.draw();
+    assert!(board.has_role_name("button", "Codex · 28%"));
+}
+
 impl Board {
     fn shell_read<T>(&mut self, read: impl FnOnce(&LocaleShell, &gpui_kit::App) -> T) -> T {
         let shell = self.shell.clone();
@@ -379,7 +428,7 @@ fn returning_to_the_board_draws_the_last_cards_while_the_data_reloads(cx: &mut T
     assert!(board.has_text("보드 카드"));
     board.add_fault("kanban.getTasksByStatus", FaultMode::Hang, None, None);
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     assert!(board.has_text("보드 카드"));
     assert!(board.has_text("+ 새 작업"));
@@ -528,7 +577,7 @@ fn the_board_reuses_the_view_mode_it_read_instead_of_reading_it_again(cx: &mut T
     let mut board = open_board(cx, "/ko");
     save_app_setting(&database.connection(), "board_view_mode", "kanban").unwrap();
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     let view = board.view.clone();
     assert_eq!(
@@ -1482,7 +1531,7 @@ fn picking_a_filter_before_the_saved_filter_arrives_keeps_the_pick(cx: &mut Test
             argument_match: None,
         });
     });
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
     board.cx.update(|window, cx| {
         window.dispatch_action(
             Box::new(kanvibe_app::shortcuts::ToggleNotificationCenter),
@@ -1620,7 +1669,7 @@ fn the_project_filter_survives_leaving_and_returning_to_the_board(cx: &mut TestA
     board.keys("escape");
     assert!(board.current_path().contains("projects="));
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     assert!(board.has_text("로컬 작업") && !board.has_text("원격 작업"));
     assert!(board.current_path().contains("projects="));
@@ -1634,7 +1683,7 @@ fn clearing_the_project_filter_is_not_restored_on_return(cx: &mut TestAppContext
     board.click(role_name("option", "local-app"));
     board.keys("escape");
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     assert!(board.has_text("로컬 작업") && board.has_text("원격 작업"));
     assert!(!board.current_path().contains("projects="));
@@ -2501,6 +2550,28 @@ fn registry_dialog_shows_the_scan_form_and_registered_projects(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn registry_editor_is_centered_and_escape_returns_to_the_registry(cx: &mut TestAppContext) {
+    let (mut board, _database) = host_board(cx);
+    board.click(role_name("button", "프로젝트 스캔"));
+    board.click(role_name("button", "편집"));
+    let dialog = board.find(role_name("dialog", "프로젝트 편집")).unwrap();
+    let viewport = board.cx.update(|window, _| window.viewport_size());
+    // The semantic layer covers the panel inside its one-pixel border.
+    assert!((dialog.size.width - gpui_kit::px(470.)).abs() <= gpui_kit::px(2.));
+    assert!(
+        (dialog.origin.x + dialog.size.width / 2. - viewport.width / 2.).abs() <= gpui_kit::px(1.)
+    );
+    assert!(
+        (dialog.origin.y + dialog.size.height / 2. - viewport.height / 2.).abs()
+            <= gpui_kit::px(1.)
+    );
+    assert!(board.has_role_name("button", "아이콘 선택"));
+    board.keys("escape");
+    assert!(!board.has_role_name("dialog", "프로젝트 편집"));
+    assert!(board.has_role_name("dialog", "프로젝트 스캔"));
+}
+
+#[gpui::test]
 fn escape_closes_the_registry_dialog(cx: &mut TestAppContext) {
     let (mut board, _database) = host_board(cx);
     board.click(role_name("button", "프로젝트 스캔"));
@@ -2658,6 +2729,7 @@ fn sync_status(phase: BackgroundTaskSyncPhase, is_running: bool) -> BoardEvent {
             completed_stages: 1,
             review_needed: false,
             board_updated: false,
+            last_completed_at: None,
             error: None,
         },
     })
@@ -3059,6 +3131,7 @@ fn confirmed_deletion_removes_the_project(cx: &mut TestAppContext) {
     let (mut board, database) = host_board(cx);
     board.click(role_name("button", "프로젝트 스캔"));
     board.click(role_name("button", "삭제"));
+    board.click(role_name("button", "등록 삭제"));
     let names: Vec<String> =
         kanvibe_db::repositories::projects::list_projects(&database.connection())
             .unwrap()
@@ -3074,6 +3147,7 @@ fn deleting_project_keeps_the_scan_button_and_marks_the_row(cx: &mut TestAppCont
     board.add_fault("project.deleteProject", FaultMode::Hang, None, None);
     board.click(role_name("button", "프로젝트 스캔"));
     board.click(role_name("button", "삭제"));
+    board.click(role_name("button", "등록 삭제"));
     assert!(board.has_role_name("button", "삭제 중…"));
     assert!(board.has_role_name("button", "스캔 및 등록"));
 }
@@ -3084,6 +3158,7 @@ fn failed_deletion_keeps_the_reason_and_retry_deletes_the_same_project(cx: &mut 
     board.fault("project.deleteProject", "project is busy");
     board.click(role_name("button", "프로젝트 스캔"));
     board.click(role_name("button", "삭제"));
+    board.click(role_name("button", "등록 삭제"));
     assert!(board.find(text_contains("project is busy")).is_some());
     board.cx.update(|_, cx| {
         cx.global::<AppServices>()
@@ -3117,6 +3192,7 @@ fn deletion_failing_after_close_is_announced_by_toast(cx: &mut TestAppContext) {
     });
     board.click(role_name("button", "프로젝트 스캔"));
     board.click(role_name("button", "삭제"));
+    board.click(role_name("button", "등록 삭제"));
     assert!(board.has_role_name("button", "삭제 중…"), "deleting");
     board.keys("escape");
     assert!(!board.has_role_name("dialog", "프로젝트 스캔"), "closed");
@@ -5487,13 +5563,13 @@ fn returning_from_the_detail_starts_focus_on_that_task_once(cx: &mut TestAppCont
             cx,
         )
     });
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
     // 포커스된 카드에서 Enter는 그 작업 상세로 간다
     board.keys("enter");
     assert_eq!(board.current_path(), format!("/ko/task/{}", target.id));
     // 한 번 꺼낸 기록은 남지 않는다
     let mut next = open_board(cx, "/ko");
-    next.return_to_board_via("/ko/settings");
+    next.return_to_board_via("/ko/pane-layout");
     next.keys("enter");
     assert_eq!(next.current_path(), "/ko");
 }

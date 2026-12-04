@@ -370,6 +370,51 @@ fn refresh(detail: &mut Detail) {
 // ───────────── 첫 조회·새로 고침 ─────────────
 
 #[gpui::test]
+fn retrying_a_pane_link_opens_the_original_target(cx: &mut TestAppContext) {
+    let dir = target_temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf());
+    let mut stored = task(&database, "linked terminal", no_session);
+    let registry = cx.update(|cx| {
+        cx.global::<AppServices>()
+            .runtime()
+            .unwrap()
+            .terminal_registry()
+            .clone()
+    });
+    let target = registry.create_local_terminal_tab(&stored.id);
+    let other = registry.create_local_terminal_tab(&stored.id);
+    let mut detail = open_detail(
+        cx,
+        &format!("{}?windowId={}&paneId={}", stored.id, target.id, target.id),
+    );
+    assert!(detail.has(
+        "alert",
+        "요청한 터미널을 열지 못했습니다. 다시 시도해 주세요."
+    ));
+    assert!(!detail.is_terminal_focused());
+
+    stored.session_type = Some(SessionType::Terminal);
+    stored.session_name = Some("linked-terminal".into());
+    update_task(&database.connection(), &stored).unwrap();
+    refresh(&mut detail);
+    assert!(
+        registry
+            .list_local_terminal_tabs(&stored.id)
+            .iter()
+            .any(|tab| tab.id == other.id && tab.is_active)
+    );
+
+    detail.click("button", "다시 시도");
+    assert!(!detail.has("button", "다시 시도"));
+    assert!(
+        registry
+            .list_local_terminal_tabs(&stored.id)
+            .iter()
+            .any(|tab| tab.id == target.id && tab.is_active)
+    );
+}
+
+#[gpui::test]
 fn refresh_replaces_the_shown_task_with_the_latest_data(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let database = init_app(cx, dir.path().to_path_buf());
@@ -693,17 +738,21 @@ fn pressing_pr_again_while_looking_up_starts_no_second_lookup(cx: &mut TestAppCo
         cx,
         after(2, failure("kanban.fetchAndSavePrUrl", "second lookup")),
     );
-    add_fault(cx, delay("kanban.fetchAndSavePrUrl", 1_000));
+    add_fault(
+        cx,
+        ServiceFault {
+            ms: Some(1_000),
+            ..failure("kanban.fetchAndSavePrUrl", "first lookup")
+        },
+    );
     let mut detail = open_detail(cx, &stored.id);
     detail.keys("ctrl-1");
     detail.click("button", "PR 찾기");
     detail.click("button", "PR 찾기");
     assert_eq!(detail.pending_prompt(), None);
     detail.advance(Duration::from_millis(1_000));
-    assert_eq!(
-        detail.pending_prompt().as_deref(),
-        Some("이 브랜치에 연결된 PR을 찾지 못했습니다.")
-    );
+    let message = detail.pending_prompt().expect("first lookup completed");
+    assert!(message.contains("first lookup"), "{message}");
     detail.answer_prompt("OK");
     assert_eq!(detail.pending_prompt(), None);
 }
@@ -962,6 +1011,42 @@ fn entering_the_detail_focuses_the_terminal_input(cx: &mut TestAppContext) {
     let stored = task(&database, "task title", |_| {});
     let mut detail = open_detail(cx, &stored.id);
     assert!(detail.is_terminal_focused());
+}
+
+#[gpui::test]
+fn mac_window_close_reaches_the_window_from_a_focused_terminal(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let database = init_app(cx, dir.path().to_owned());
+    cx.update(|cx| cx.global_mut::<ShortcutState>().platform = ShortcutPlatform::Mac);
+    let task = task(&database, "window close", |_| {});
+    let path = format!("/ko/task/{}", task.id);
+    let board = cx.add_window(|window, cx| AppWindow::new("/ko", window, cx));
+    for keys in ["cmd-shift-w", "cmd-shift-ㅈ", "cmd-ㅉ"] {
+        let handle = cx.add_window(|window, cx| AppWindow::new(&path, window, cx));
+        let mut visual = VisualTestContext::from_window(handle.into(), cx);
+        visual.run_until_parked();
+        let detail = handle
+            .read_with(&visual, |app, _| {
+                app.screen().clone().downcast::<TaskDetailView>().unwrap()
+            })
+            .unwrap();
+        assert!(
+            visual.update(|window, cx| {
+                let parent = detail.read(cx).focus_handle(cx);
+                window
+                    .focused(cx)
+                    .is_some_and(|focus| focus != parent && parent.contains(&focus, window))
+            }),
+            "the terminal must have focus before {keys}"
+        );
+        visual.simulate_keystrokes(keys);
+        visual.run_until_parked();
+        assert!(
+            handle.read_with(&visual, |_, _| ()).is_err(),
+            "{keys} must close the focused detail window"
+        );
+        assert!(board.read_with(&visual, |_, _| ()).is_ok());
+    }
 }
 
 #[gpui::test]

@@ -219,12 +219,16 @@ fn read_claude_windows(
         classify_rejected_response(context, account, rejected, &fresh.credentials)
     })?;
     let plan_name = read_claude_subscription_type(&fresh.credentials);
-    Ok(finish_usage_result(
+    let mut result = finish_usage_result(
         context,
         account,
         to_claude_usage_windows(&payload),
         plan_name,
-    ))
+    );
+    result.remaining_reset_passes = payload
+        .get("remaining_reset_passes")
+        .and_then(Value::as_u64);
+    Ok(result)
 }
 
 pub fn read_claude_usage(context: &UsageContext, account: &AiUsageAccount) -> AiUsageAccountResult {

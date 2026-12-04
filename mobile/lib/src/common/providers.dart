@@ -428,7 +428,14 @@ class TaskSurfacesController extends AsyncNotifier<TaskSurfacesState> {
   /// 탭을 닫기 전에 확인이 필요한지 데스크탑에 묻는다. 빈 목록이면 유휴 셸이라 바로 닫아도 된다.
   ///
   /// 조회 실패는 호출한 화면이 "확인을 거치는 쪽"으로 처리하도록 그대로 던진다.
-  Future<List<String>> fetchCloseProcesses(String paneId) async {
+  Future<List<String>> fetchCloseProcesses(String paneId) async =>
+      await _closeProcesses(DesktopCommand.getTabCloseInfo(taskId, paneId)) ??
+      [];
+
+  Future<List<String>?> fetchWindowCloseProcesses(String windowId) =>
+      _closeProcesses(DesktopCommand.previewWindowClose(taskId, windowId));
+
+  Future<List<String>?> _closeProcesses(DesktopCommand command) async {
     final connection = (await ref.read(connectionControllerProvider.future))
         .activeConnection;
     if (connection == null) {
@@ -438,11 +445,11 @@ class TaskSurfacesController extends AsyncNotifier<TaskSurfacesState> {
     }
     final result = await ref
         .read(desktopClientProvider)
-        .runCommand(connection, DesktopCommand.getTabCloseInfo(taskId, paneId));
+        .runCommand(connection, command);
     final processNames = result['processNames'];
     return processNames is List
         ? processNames.whereType<String>().toList()
-        : [];
+        : null;
   }
 
   /// 데스크탑 앱 설정에 저장된 이 태스크의 pane별 채팅 모드를 읽는다. true가 채팅 UI, false가 직접 터미널로 되돌린 pane이다.
@@ -489,7 +496,13 @@ class TaskSurfacesController extends AsyncNotifier<TaskSurfacesState> {
   /// pane 하나를 닫고 갱신된 탭 목록을 상태에 싣는다. 건너뛰었거나 화면이 바뀌었으면 null이다.
   ///
   /// 그 사이 이미 닫힌 pane(`pane-not-found`)은 닫으려던 결과와 같으므로 목록만 다시 받아 성공으로 센다.
-  Future<TaskSurfaces?> closeTab(String paneId) async {
+  Future<TaskSurfaces?> closeTab(String paneId) =>
+      _close(DesktopCommand.closeTab(taskId, paneId));
+
+  Future<TaskSurfaces?> closeWindow(String windowId) =>
+      _close(DesktopCommand.closeWindow(taskId, windowId));
+
+  Future<TaskSurfaces?> _close(DesktopCommand command) async {
     if (state.isLoading || !state.hasValue || state.requireValue.isMutating) {
       return null;
     }
@@ -507,7 +520,7 @@ class TaskSurfacesController extends AsyncNotifier<TaskSurfacesState> {
         );
       }
       if (!ref.mounted || generation != _generation) return null;
-      final surfaces = await _closePane(connection, paneId);
+      final surfaces = await _closeTarget(connection, command);
       if (!ref.mounted || generation != _generation) return null;
       state = AsyncData(TaskSurfacesState(surfaces));
       return surfaces;
@@ -518,16 +531,13 @@ class TaskSurfacesController extends AsyncNotifier<TaskSurfacesState> {
     }
   }
 
-  Future<TaskSurfaces> _closePane(
+  Future<TaskSurfaces> _closeTarget(
     DesktopConnection connection,
-    String paneId,
+    DesktopCommand command,
   ) async {
     final client = ref.read(desktopClientProvider);
     try {
-      final result = await client.runCommand(
-        connection,
-        DesktopCommand.closeTab(taskId, paneId),
-      );
+      final result = await client.runCommand(connection, command);
       return TaskSurfaces.fromJson(result['surfaces'] as Map<String, dynamic>);
     } on DesktopCommandFailure catch (failure) {
       if (failure.code != 'pane-not-found') rethrow;

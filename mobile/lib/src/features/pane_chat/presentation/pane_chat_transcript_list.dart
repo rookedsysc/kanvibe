@@ -7,6 +7,7 @@ import '../../../common/constants/app_colors.dart';
 import '../../../common/constants/app_sizes.dart';
 import '../../chat_history/domain/chat_history.dart';
 import '../../chat_history/presentation/chat_message_tile.dart';
+import '../../chat_history/presentation/chat_transcript_rows.dart';
 import '../application/pane_chat_controller.dart';
 import '../domain/pane_chat.dart';
 
@@ -32,9 +33,6 @@ class PaneChatTranscriptList extends ConsumerStatefulWidget {
 
 class _PaneChatTranscriptListState
     extends ConsumerState<PaneChatTranscriptList> {
-  /// 떠 있는 채팅 버튼이 가장 오래된 메시지를 가리지 않도록 비워 두는 높이
-  static const _floatingToggleInset = AppSizes.minTouchTarget + AppSizes.p24;
-
   final _scroll = ScrollController();
 
   @override
@@ -96,10 +94,14 @@ class _PaneChatTranscriptListState
     final isAgentWorking =
         snapshot.canSend &&
         ref.watch(paneChatAgentWorkingProvider(widget.target));
-    final entries = _buildEntries(messages, pendingPrompt, isAgentWorking);
+    final rows = chatTranscriptRows(messages);
+    final workingIndex = isAgentWorking ? 0 : -1;
+    final pendingIndex = pendingPrompt == null ? -1 : (isAgentWorking ? 1 : 0);
+    final firstRow = (isAgentWorking ? 1 : 0) + (pendingPrompt == null ? 0 : 1);
+    final rowCount = firstRow + rows.length;
     final entryIndexes = {
-      for (var index = 0; index < entries.length; index++)
-        entries[index].key: index,
+      for (var index = 0; index < rows.length; index++)
+        rows[index].key: firstRow + index,
     };
     final provider = snapshot.provider ?? 'AI';
     return Stack(
@@ -115,52 +117,44 @@ class _PaneChatTranscriptListState
               findChildIndexCallback: (key) => entryIndexes[key],
               controller: _scroll,
               reverse: true,
+              shrinkWrap: true,
               padding: const EdgeInsets.fromLTRB(
+                AppSizes.p12,
                 AppSizes.p16,
-                _floatingToggleInset,
-                AppSizes.p16,
+                AppSizes.p12,
                 AppSizes.p16,
               ),
               itemCount:
-                  entries.length +
-                  (snapshot.transcript.nextCursor != null ? 1 : 0),
+                  rowCount + (snapshot.transcript.nextCursor != null ? 1 : 0),
               itemBuilder: (context, index) {
-                if (index == entries.length) {
+                if (index == rowCount) {
                   return const Padding(
                     padding: EdgeInsets.all(AppSizes.p16),
                     child: Text('최근 대화를 표시합니다. 이전 대화는 채팅 History에서 볼 수 있습니다.'),
                   );
                 }
-                final entry = entries[index];
-                if (entry.isWorkingIndicator) {
-                  return _AgentWorkingIndicator(key: entry.key);
+                if (index == workingIndex) {
+                  return const _AgentWorkingIndicator(
+                    key: ValueKey('pane-chat-working'),
+                  );
                 }
-                if (entry.isPending) {
+                if (index == pendingIndex) {
                   return Semantics(
-                    key: entry.key,
+                    key: const ValueKey('pane-chat-pending'),
                     identifier: 'pane-chat-pending',
                     child: Opacity(
                       opacity: 0.6,
                       child: ChatMessageTile(
-                        message: entry.messages.single,
+                        message: ChatMessage(
+                          role: 'user',
+                          text: pendingPrompt!,
+                        ),
                         provider: provider,
                       ),
                     ),
                   );
                 }
-                if (entry.messages.length > 1) {
-                  return _ToolRunCard(
-                    key: entry.key,
-                    messages: entry.messages,
-                    messageKeys: entry.messageKeys,
-                    provider: provider,
-                    taskId: widget.target.taskId,
-                    sessionId: snapshot.transcript.sessionId,
-                  );
-                }
-                return ChatMessageTile(
-                  key: entry.key,
-                  message: entry.messages.single,
+                return rows[index - firstRow].render(
                   provider: provider,
                   taskId: widget.target.taskId,
                   sessionId: snapshot.transcript.sessionId,
@@ -191,90 +185,6 @@ class _PaneChatTranscriptListState
       ],
     );
   }
-
-  /// 최신순 메시지를 목록 항목으로 바꾼다. 연달아 나온 도구 실행과 추론은 한 묶음으로 접는다
-  List<_TranscriptEntry> _buildEntries(
-    List<ChatMessage> messages,
-    String? pendingPrompt,
-    bool isAgentWorking,
-  ) {
-    final occurrences = <(String, DateTime?, String), int>{};
-    final messageKeys = <LocalKey>[
-      for (final message in messages)
-        ValueKey((
-          message.role,
-          message.timestamp,
-          message.text,
-          occurrences.update(
-            (message.role, message.timestamp, message.text),
-            (count) => count + 1,
-            ifAbsent: () => 0,
-          ),
-        )),
-    ];
-    final entries = <_TranscriptEntry>[
-      // 목록이 뒤집혀 있어 맨 앞 항목이 대화 맨 아래, 보낸 메시지 바로 밑에 놓인다
-      if (isAgentWorking)
-        const _TranscriptEntry(
-          key: ValueKey('pane-chat-working'),
-          messages: [],
-          messageKeys: [],
-          isWorkingIndicator: true,
-        ),
-      if (pendingPrompt != null)
-        _TranscriptEntry(
-          key: const ValueKey('pane-chat-pending'),
-          messages: [ChatMessage(role: 'user', text: pendingPrompt)],
-          messageKeys: const [],
-          isPending: true,
-        ),
-    ];
-    var start = 0;
-    while (start < messages.length) {
-      var end = start + 1;
-      if (_isToolRunMessage(messages[start])) {
-        while (end < messages.length && _isToolRunMessage(messages[end])) {
-          end++;
-        }
-      }
-      final isRun = end - start > 1;
-      entries.add(
-        _TranscriptEntry(
-          // 묶음에 새 실행이 덧붙어도 펼친 상태가 유지되도록 가장 오래된 메시지의 키를 쓴다
-          key: isRun
-              ? ValueKey(('pane-chat-tool-run', messageKeys[end - 1]))
-              : messageKeys[start],
-          messages: messages.sublist(start, end),
-          messageKeys: messageKeys.sublist(start, end),
-        ),
-      );
-      start = end;
-    }
-    return entries;
-  }
-
-  bool _isToolRunMessage(ChatMessage message) =>
-      message.role == 'tool' || message.role == 'reasoning';
-}
-
-class _TranscriptEntry {
-  const _TranscriptEntry({
-    required this.key,
-    required this.messages,
-    required this.messageKeys,
-    this.isPending = false,
-    this.isWorkingIndicator = false,
-  });
-
-  final LocalKey key;
-
-  /// 최신순. 둘 이상이면 접어서 보여 주는 도구 실행 묶음이다
-  final List<ChatMessage> messages;
-  final List<LocalKey> messageKeys;
-  final bool isPending;
-
-  /// 메시지가 아니라 에이전트가 작업 중임을 알리는 자리
-  final bool isWorkingIndicator;
 }
 
 /// 보낸 메시지를 에이전트가 처리하는 동안 대화 맨 아래에 붙는 표시.
@@ -354,104 +264,6 @@ class _AgentWorkingIndicatorState extends State<_AgentWorkingIndicator>
             ],
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// 연달아 실행한 도구와 추론을 한 줄로 접어 답변 본문이 먼저 읽히게 한다
-class _ToolRunCard extends StatefulWidget {
-  const _ToolRunCard({
-    required this.messages,
-    required this.messageKeys,
-    required this.provider,
-    required this.taskId,
-    required this.sessionId,
-    super.key,
-  });
-
-  final List<ChatMessage> messages;
-  final List<LocalKey> messageKeys;
-  final String provider;
-  final String taskId;
-  final String? sessionId;
-
-  @override
-  State<_ToolRunCard> createState() => _ToolRunCardState();
-}
-
-class _ToolRunCardState extends State<_ToolRunCard> {
-  bool _expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final toolCount = widget.messages
-        .where((message) => message.role == 'tool')
-        .length;
-    final reasoningCount = widget.messages.length - toolCount;
-    final summary = [
-      if (toolCount > 0) '도구 실행 $toolCount개',
-      if (reasoningCount > 0) '추론 $reasoningCount개',
-    ].join(' · ');
-    return Container(
-      margin: const EdgeInsets.only(bottom: AppSizes.p16),
-      decoration: BoxDecoration(
-        color: context.colors.bgSurface,
-        border: Border.all(color: context.colors.borderDefault),
-        borderRadius: BorderRadius.circular(AppSizes.radiusLg),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            expanded: _expanded,
-            child: InkWell(
-              onTap: () => setState(() => _expanded = !_expanded),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: AppSizes.minTouchTarget,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.check,
-                        size: AppSizes.p16,
-                        color: AppColors.statusDone,
-                      ),
-                      const SizedBox(width: AppSizes.p8),
-                      Expanded(
-                        child: Text(
-                          summary,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: context.colors.textSecondary),
-                        ),
-                      ),
-                      Icon(
-                        _expanded ? Icons.expand_more : Icons.chevron_right,
-                        size: AppSizes.p16,
-                        color: context.colors.textSecondary,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          if (_expanded)
-            // 실행한 순서대로 읽히도록 오래된 것부터 놓는다
-            for (var index = widget.messages.length - 1; index >= 0; index--)
-              ChatMessageTile(
-                key: widget.messageKeys[index],
-                message: widget.messages[index],
-                provider: widget.provider,
-                taskId: widget.taskId,
-                sessionId: widget.sessionId,
-              ),
-        ],
       ),
     );
   }

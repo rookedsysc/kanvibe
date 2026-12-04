@@ -1,3 +1,4 @@
+import '../../../common/widgets/management_colors.dart';
 import '../../../common/l10n/app_localizations.dart';
 
 import 'package:flutter/material.dart';
@@ -9,12 +10,18 @@ import '../../../common/constants/app_sizes.dart';
 import '../../../common/constants/app_theme.dart';
 import '../../../common/network/desktop_connection.dart';
 import '../../../common/providers.dart';
+import '../../board/presentation/widgets/board_navigation.dart';
 
 /// 데스크탑을 처음 연결하거나 목록에 새 PC를 추가하는 화면.
 class ConnectionScreen extends ConsumerStatefulWidget {
-  const ConnectionScreen({this.isAdding = false, super.key});
+  const ConnectionScreen({
+    this.isAdding = false,
+    this.showNavigation = false,
+    super.key,
+  });
 
   final bool isAdding;
+  final bool showNavigation;
 
   @override
   ConsumerState<ConnectionScreen> createState() => _ConnectionScreenState();
@@ -75,7 +82,10 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
       return;
     }
     if (failureReason == null && widget.isAdding) {
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      Navigator.of(
+        context,
+        rootNavigator: true,
+      ).popUntil((route) => route.isFirst);
       return;
     }
     setState(() {
@@ -94,120 +104,160 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: widget.isAdding ? AppBar(title: Text(context.tr('PC 추가'))) : null,
+      backgroundColor: context.managementPage,
+      bottomNavigationBar: widget.showNavigation
+          ? const BoardNavigation(settingsSelected: true)
+          : null,
+      appBar: AppBar(
+        backgroundColor: context.managementPage,
+        toolbarHeight: 44,
+        title: Text(
+          context.tr('데스크톱 연결'),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
       body: SafeArea(
-        child: Center(
+        child: Align(
+          alignment: Alignment.topCenter,
           child: SingleChildScrollView(
-            padding: EdgeInsets.all(AppSizes.p24),
+            padding: const EdgeInsets.fromLTRB(14, 20, 14, 24),
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: 420),
+              constraints: BoxConstraints(maxWidth: 580),
               child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Image.asset(
-                        'assets/branding/kanvibe-logo.png',
-                        width: 180,
-                        color: context.colors.textPrimary,
-                        semanticLabel: 'KanVibe',
-                      ),
-                    ),
-                    SizedBox(height: AppSizes.p32),
                     Text(
-                      context.tr(widget.isAdding ? '새 PC 연결' : '데스크탑에 연결'),
-                      style: Theme.of(context).textTheme.titleMedium,
+                      context.tr('데스크톱 연결'),
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.w600),
                     ),
-                    SizedBox(height: AppSizes.p8),
-                    Text(
-                      context.tr(
-                        'PC의 KanVibe 설정에서 연결 코드를 만든 다음 입력해 주세요. 등록한 PC는 목록에서 다시 선택할 수 있습니다.',
+                    const SizedBox(height: 32),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: context.managementCard,
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(color: context.managementBorder),
                       ),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    SizedBox(height: AppSizes.p24),
-                    TextFormField(
-                      controller: _nameController,
-                      decoration: InputDecoration(
-                        labelText: context.tr('PC 이름 (선택)'),
-                        helperText: context.tr('비워 두면 주소가 표시됩니다'),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            TextFormField(
+                              controller: _nameController,
+                              decoration: InputDecoration(
+                                labelText: context.tr('PC 이름 (선택)'),
+                              ),
+                              textInputAction: TextInputAction.next,
+                            ),
+                            SizedBox(height: AppSizes.p16),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  flex: 2,
+                                  child: TextFormField(
+                                    controller: _hostController,
+                                    decoration: InputDecoration(
+                                      labelText: context.tr('데스크탑 주소'),
+                                    ),
+                                    keyboardType: TextInputType.url,
+                                    autocorrect: false,
+                                    style: monoStyle(
+                                      fontSize: 14,
+                                      color: context.colors.textPrimary,
+                                    ),
+                                    validator: (value) =>
+                                        (value ?? '').trim().isEmpty
+                                        ? context.tr('주소를 입력해 주세요')
+                                        : null,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _portController,
+                                    decoration: InputDecoration(
+                                      labelText: context.tr('포트'),
+                                    ),
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                    ],
+                                    style: monoStyle(
+                                      fontSize: 14,
+                                      color: context.colors.textPrimary,
+                                    ),
+                                    validator: (value) {
+                                      final port = int.tryParse(
+                                        (value ?? '').trim(),
+                                      );
+                                      return port == null ||
+                                              port < 1 ||
+                                              port > 65535
+                                          ? context.tr(
+                                              '1~65535 사이의 포트를 입력해 주세요',
+                                            )
+                                          : null;
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                            SizedBox(height: AppSizes.p16),
+                            TextFormField(
+                              controller: _codeController,
+                              decoration: InputDecoration(
+                                labelText: context.tr('연결 코드'),
+                                helperText: context.tr('데스크탑 화면에 뜬 6자리 숫자'),
+                              ),
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(6),
+                              ],
+                              style: monoStyle(
+                                fontSize: 20,
+                                color: context.colors.textPrimary,
+                              ),
+                              validator: (value) =>
+                                  (value ?? '').trim().length != 6
+                                  ? context.tr('6자리를 입력해 주세요')
+                                  : null,
+                            ),
+                            if (_failureMessage != null) ...[
+                              SizedBox(height: AppSizes.p16),
+                              Text(
+                                context.tr(_failureMessage!),
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: AppColors.statusError),
+                              ),
+                            ],
+                            SizedBox(height: AppSizes.p24),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(72, 44),
+                                  backgroundColor: context.managementAccent,
+                                ),
+                                onPressed: _isConnecting ? null : _connect,
+                                child: _isConnecting
+                                    ? SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : Text(context.tr('연결')),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      textInputAction: TextInputAction.next,
-                    ),
-                    SizedBox(height: AppSizes.p16),
-                    TextFormField(
-                      controller: _hostController,
-                      decoration: InputDecoration(
-                        labelText: context.tr('데스크탑 주소'),
-                        helperText: context.tr('같은 네트워크에서 보이는 IP 주소'),
-                      ),
-                      keyboardType: TextInputType.url,
-                      autocorrect: false,
-                      style: monoStyle(
-                        fontSize: 14,
-                        color: context.colors.textPrimary,
-                      ),
-                      validator: (value) => (value ?? '').trim().isEmpty
-                          ? context.tr('주소를 입력해 주세요')
-                          : null,
-                    ),
-                    SizedBox(height: AppSizes.p16),
-                    TextFormField(
-                      controller: _portController,
-                      decoration: InputDecoration(labelText: context.tr('포트')),
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      style: monoStyle(
-                        fontSize: 14,
-                        color: context.colors.textPrimary,
-                      ),
-                      validator: (value) {
-                        final port = int.tryParse((value ?? '').trim());
-                        return port == null || port < 1 || port > 65535
-                            ? context.tr('1~65535 사이의 포트를 입력해 주세요')
-                            : null;
-                      },
-                    ),
-                    SizedBox(height: AppSizes.p16),
-                    TextFormField(
-                      controller: _codeController,
-                      decoration: InputDecoration(
-                        labelText: context.tr('연결 코드'),
-                        helperText: context.tr('데스크탑 화면에 뜬 6자리 숫자'),
-                      ),
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(6),
-                      ],
-                      style: monoStyle(
-                        fontSize: 20,
-                        color: context.colors.textPrimary,
-                      ),
-                      validator: (value) => (value ?? '').trim().length != 6
-                          ? context.tr('6자리를 입력해 주세요')
-                          : null,
-                    ),
-                    if (_failureMessage != null) ...[
-                      SizedBox(height: AppSizes.p16),
-                      Text(
-                        context.tr(_failureMessage!),
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: AppColors.statusError),
-                      ),
-                    ],
-                    SizedBox(height: AppSizes.p24),
-                    FilledButton(
-                      onPressed: _isConnecting ? null : _connect,
-                      child: _isConnecting
-                          ? SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Text(context.tr('연결')),
                     ),
                   ],
                 ),

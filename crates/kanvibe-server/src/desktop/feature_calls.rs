@@ -76,6 +76,7 @@ impl DesktopServices {
             | FeatureCall::UpdateProjectColor { .. }
             | FeatureCall::ProjectTasks { .. }
             | FeatureCall::ProjectBranchTask { .. }
+            | FeatureCall::EditProject { .. }
             | FeatureCall::DeleteProject { .. } => self.run_board_feature(call),
             FeatureCall::DiffStats
             | FeatureCall::TaskDiff { .. }
@@ -119,6 +120,12 @@ impl DesktopServices {
             FeatureCall::ProjectBranchTask { project_id, branch } => features
                 .get_mobile_project_branch_task(&project_id, branch.as_deref())
                 .map(|task| field("task", task)),
+            FeatureCall::RegisterProject { body } => features
+                .register_mobile_project(&body)
+                .map(|project| field("project", project)),
+            FeatureCall::EditProject { project_id, body } => features
+                .edit_mobile_project(&project_id, &body)
+                .map(|()| Ok(Map::new())),
             FeatureCall::DeleteProject { project_id } => features
                 .delete_mobile_project(&project_id)
                 .map(|()| Ok(Map::new())),
@@ -187,9 +194,14 @@ impl DesktopServices {
             FeatureCall::Settings => features
                 .get_mobile_settings()
                 .map(|settings| field("settings", settings)),
-            FeatureCall::UpdateSettings { body } => features
-                .update_mobile_settings(&body)
-                .map(|settings| field("settings", settings)),
+            FeatureCall::UpdateSettings { body } => {
+                features.update_mobile_settings(&body).map(|settings| {
+                    if body.get("isVimModeEnabled").is_some() {
+                        self.runtime.board_notifier().broadcast_board_update();
+                    }
+                    field("settings", settings)
+                })
+            }
             FeatureCall::SessionChangeTargets { session_type } => features
                 .get_mobile_session_change_targets(session_type.as_deref())
                 .map(|targets| field("targets", targets)),

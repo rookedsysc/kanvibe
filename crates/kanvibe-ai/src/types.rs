@@ -69,6 +69,14 @@ pub struct AiMessageFile {
     pub change: AiFileChange,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolStatus {
+    Running,
+    Completed,
+    Failed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AggregatedAiMessage {
@@ -82,6 +90,11 @@ pub struct AggregatedAiMessage {
     /// 도구 호출 메시지일 때 그 도구의 이름
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_status: Option<ToolStatus>,
+    /// Provider-scoped identity used to recognize in-place updates in a pane transcript.
+    #[serde(skip)]
+    pub(crate) tool_call: Option<(AiSessionProvider, String)>,
     /// 이 도구 호출이 만들거나 고친 파일
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files: Option<Vec<AiMessageFile>>,
@@ -98,6 +111,8 @@ impl AggregatedAiMessage {
             is_truncated: false,
             attachments: None,
             tool_name: None,
+            tool_status: None,
+            tool_call: None,
             files: None,
         }
     }

@@ -161,6 +161,15 @@ impl ProjectService {
         records::all_projects(&self.database)
     }
 
+    pub fn project_home_directory(&self, ssh_host: Option<&str>) -> ServiceResult<String> {
+        let Some(host) = normalize_host(ssh_host) else {
+            return Ok(self.repositories.local_home_directory().to_string());
+        };
+        self.repositories
+            .exec_git(r#"printf '%s' "$HOME""#, Some(host))
+            .map_err(crate::error::ServiceError::new)
+    }
+
     pub fn get_available_hosts(&self) -> Vec<String> {
         self.repositories.available_hosts()
     }

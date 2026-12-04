@@ -1,7 +1,6 @@
 import '../../settings/presentation/pc_settings_screen.dart';
 import '../../ai_sessions/presentation/widgets/running_ai_badge.dart';
 import '../../ai_sessions/presentation/live_ai_sessions_screen.dart';
-import '../../ai_accounts/presentation/ai_accounts_screen.dart';
 import '../../ai_accounts/presentation/ai_usage_screen.dart';
 import '../../diff/presentation/widgets/task_diff_summary.dart';
 import '../../pane_layouts/presentation/pane_layouts_screen.dart';
@@ -20,7 +19,7 @@ import '../../../common/constants/app_sizes.dart';
 import '../../../common/constants/app_theme.dart';
 import '../../../common/providers.dart';
 import '../../../common/l10n/app_localizations.dart';
-import '../../settings/presentation/device_preferences_screen.dart';
+import 'widgets/project_drawer_list.dart';
 import '../application/board_sort_controller.dart';
 import '../application/board_pagination_controller.dart';
 import '../domain/board_view_options.dart';
@@ -49,7 +48,6 @@ import '../application/task_deletion.dart';
 import '../data/board_snapshot.dart';
 import '../domain/board_task.dart';
 import '../domain/task_status.dart';
-import 'widgets/project_filter_button.dart';
 import 'widgets/desktop_filter_button.dart';
 import 'widgets/task_delete_dialogs.dart';
 
@@ -445,7 +443,8 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
           ),
           const NotificationCenterButton(),
           const HeaderUsageIndicators(),
-          if (destination == BoardDestination.kanban)
+          if (destination == BoardDestination.kanban &&
+              MediaQuery.sizeOf(context).width > 340)
             TextButton.icon(
               onPressed: () => ref
                   .read(boardDestinationProvider.notifier)
@@ -497,10 +496,8 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                         },
                       ),
                     const Divider(),
-                    ListTile(
-                      title: Text(context.tr('프로젝트 필터')),
-                      trailing: const ProjectFilterButton(),
-                    ),
+                    if (connection != null)
+                      ProjectDrawerList(connection: connection),
                     ...boardControls,
                     ListTile(
                       title: Text(context.tr('데스크톱 연결')),
@@ -529,7 +526,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                           }
                           final page = switch (action) {
                             'pc-settings' => const PcSettingsScreen(),
-                            'ai-accounts' => const AiAccountsScreen(),
+                            'ai-accounts' => const PcSettingsScreen.accounts(),
                             'ai-usage' => const AiUsageScreen(),
                             'pane-layouts' => const PaneLayoutsScreen(),
                             _ => null,
@@ -537,13 +534,6 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                           if (page != null) {
                             Navigator.of(context).push(
                               MaterialPageRoute<void>(builder: (_) => page),
-                            );
-                          }
-                          if (action == 'preferences') {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const DevicePreferencesScreen(),
-                              ),
                             );
                           }
                           if (action == 'register' && connection != null) {
@@ -581,10 +571,6 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                           PopupMenuItem(
                             value: 'refresh',
                             child: Text(context.tr('새로고침')),
-                          ),
-                          PopupMenuItem(
-                            value: 'preferences',
-                            child: Text(context.tr('기기 설정')),
                           ),
                         ],
                       ),

@@ -14,8 +14,9 @@ use super::messages::{
 };
 use crate::jsonl::AppendedJsonLines;
 use crate::message_files::with_tool_call;
-use crate::message_text::{make_preview_message, truncate_text_to};
+use crate::message_text::{make_preview_message, record_transcript_message, truncate_text_to};
 use crate::node_path;
+use crate::providers::AiSessionProvider;
 use crate::session_listing::determine_match_scope;
 use crate::types::{AggregatedAiMessage, AiSessionReaderContext};
 
@@ -63,6 +64,7 @@ pub(crate) struct CodexSessionTranscript {
     pub newest_first_order: Option<Vec<usize>>,
     seen_messages: HashSet<String>,
     tool_names: HashMap<String, String>,
+    pending_tools: HashMap<String, usize>,
 }
 
 /// 같은 이벤트 목록인지 가리는 열쇠
@@ -221,10 +223,16 @@ fn read_transcript_event(
             continue;
         }
         let timestamp = event_timestamp(event);
-        let message_key =
-            create_codex_message_key(message.role, timestamp, &message.text, &message.attachments);
-        if !transcript.seen_messages.insert(message_key) {
-            continue;
+        if message.tool_status.is_none() {
+            let message_key = create_codex_message_key(
+                message.role,
+                timestamp,
+                &message.text,
+                &message.attachments,
+            );
+            if !transcript.seen_messages.insert(message_key) {
+                continue;
+            }
         }
         if !is_selected_message(context, &message.role, &message.text, &message.attachments) {
             continue;
@@ -238,12 +246,14 @@ fn read_transcript_event(
             &message.text,
             message.attachments.clone(),
         );
-        if let Some(preview) = preview {
-            transcript.messages.push(with_tool_call(
-                preview,
-                message.tool_name.as_deref(),
-                &message.files,
-            ));
+        if let Some(mut preview) = preview {
+            preview.tool_status = message.tool_status;
+            preview.tool_call = message.call_id.map(|id| (AiSessionProvider::Codex, id));
+            record_transcript_message(
+                &mut transcript.messages,
+                &mut transcript.pending_tools,
+                with_tool_call(preview, message.tool_name.as_deref(), &message.files),
+            );
             transcript.newest_first_order = None;
             #[cfg(test)]
             tests::record_built_message();

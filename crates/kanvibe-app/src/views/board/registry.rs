@@ -22,8 +22,8 @@ use crate::components::{TailwindText, box_shadows};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 
-/// 대화상자 폭(`max-w-2xl`)
-const REGISTRY_WIDTH: f32 = 672.0;
+/// 등록 폼 대화상자의 최대 폭.
+const REGISTRY_WIDTH: f32 = 470.0;
 
 /// 검색어에 맞는 등록 프로젝트
 pub(super) fn registry_projects(projects: &[Project], query: &str) -> Vec<Project> {
@@ -46,12 +46,15 @@ pub(super) fn registry_count_label(matched: usize, total: usize, query: &str) ->
 impl BoardView {
     pub(super) fn open_project_registry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.is_registry_open = true;
+        self.registry_editor = None;
         // TS는 닫힌 대화상자를 내리므로 다시 열면 상태가 새로 시작한다
         self.registry = RegistryState {
             generation: self.registry.generation + 1,
             ..RegistryState::default()
         };
         let input = self.registry.folder.input.clone();
+        self.registry_name
+            .update(cx, |field, cx| field.set_text("", cx));
         self.registry_path
             .update(cx, |field, cx| field.set_text(input, cx));
         self.registry_search
@@ -62,7 +65,25 @@ impl BoardView {
     }
 
     pub(super) fn close_project_registry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.registry_editor.is_some() {
+            self.close_project_editor(window, cx);
+            return;
+        }
+        if self.registry.delete.confirm.take().is_some() {
+            cx.notify();
+            return;
+        }
+        if self.registry_returns_to_settings && self.registry.show_registration {
+            self.registry.show_registration = false;
+            cx.notify();
+            return;
+        }
         self.is_registry_open = false;
+        if self.registry_returns_to_settings {
+            self.registry_returns_to_settings = false;
+            self.screen.navigator.go_back(cx);
+            return;
+        }
         self.board_focus.focus(window, cx);
         cx.notify();
     }
@@ -76,6 +97,8 @@ impl BoardView {
         if !self.is_registry_open {
             return None;
         }
+        let registry_theme = theme.project_management();
+        let theme = &registry_theme;
         let labels = Translator::new(self.locale(), "settings");
         let common = Translator::new(self.locale(), "common");
         let projects = self
@@ -95,7 +118,11 @@ impl BoardView {
             .unwrap_or_default();
         let query = self.registry_search.read(cx).text().to_string();
         let matched = registry_projects(&projects, &query);
-        let title = labels.translate("scanTitle");
+        let title = labels.translate(if self.registry_returns_to_settings {
+            "registryEditor.register"
+        } else {
+            "scanTitle"
+        });
         let close_label = common.translate("close");
         let header = div()
             .flex()
@@ -132,52 +159,228 @@ impl BoardView {
             labels.translate("projectList"),
             registry_count_label(matched.len(), projects.len(), &query)
         );
-        let rows: Vec<AnyElement> = if projects.is_empty() {
-            let message = labels.translate("noProjects");
-            vec![
-                div()
-                    .relative()
-                    .text_scale(text_scale::SM)
-                    .text_color(theme.text.muted)
-                    .child(message.clone())
-                    .child(qa_text_layer("status", &message))
-                    .into_any_element(),
-            ]
-        } else if matched.is_empty() {
-            let message = labels.translate("noMatchingProjects");
-            vec![
-                div()
-                    .relative()
-                    .text_scale(text_scale::SM)
-                    .text_color(theme.text.muted)
-                    .child(message.clone())
-                    .child(qa_text_layer("status", &message))
-                    .into_any_element(),
-            ]
-        } else {
-            matched
-                .iter()
-                .map(|project| {
-                    self.registry_row(theme, &labels, project, displays.get(&project.id), cx)
-                })
-                .collect()
+        let render_rows = |view: &Self, cx: &mut Context<Self>| -> Vec<AnyElement> {
+            if projects.is_empty() {
+                let message = labels.translate("noProjects");
+                vec![
+                    div()
+                        .relative()
+                        .text_scale(text_scale::SM)
+                        .text_color(theme.text.muted)
+                        .child(message.clone())
+                        .child(qa_text_layer("status", &message))
+                        .into_any_element(),
+                ]
+            } else if matched.is_empty() {
+                let message = labels.translate("noMatchingProjects");
+                vec![
+                    div()
+                        .relative()
+                        .text_scale(text_scale::SM)
+                        .text_color(theme.text.muted)
+                        .child(message.clone())
+                        .child(qa_text_layer("status", &message))
+                        .into_any_element(),
+                ]
+            } else {
+                matched
+                    .iter()
+                    .map(|project| {
+                        view.registry_row(theme, &labels, project, displays.get(&project.id), cx)
+                    })
+                    .collect()
+            }
         };
-        let search = (!projects.is_empty()).then(|| {
-            let placeholder = labels.translate("projectSearchPlaceholder");
-            div()
+        let search = || {
+            (!projects.is_empty()).then(|| {
+                let placeholder = labels.translate("projectSearchPlaceholder");
+                div()
+                    .relative()
+                    .h(px(34.0))
+                    .flex()
+                    .items_center()
+                    .rounded(radius::MD)
+                    .border_1()
+                    .border_color(theme.border.default)
+                    .bg(theme.background.page)
+                    .px(spacing(3.0))
+                    .text_scale(text_scale::SM)
+                    .child(self.registry_search.clone())
+                    .child(qa_text_layer("searchbox", &placeholder))
+            })
+        };
+        let viewport = self.overlay_viewport(window);
+        let confirm = |cx: &mut Context<Self>| {
+            self.registry.delete.confirm.as_ref().map(|(_, name)| {
+                let title = labels.translate_with("deleteConfirm", &[("name", name)]);
+                let mut actions = div().flex().gap(px(8.)).justify_end();
+                for (id, label, remove) in [
+                    ("registry-cancel-delete", common.translate("cancel"), false),
+                    (
+                        "registry-confirm-delete",
+                        labels.translate("registryEditor.unregister"),
+                        true,
+                    ),
+                ] {
+                    actions = actions.child(
+                        div()
+                            .id(id)
+                            .relative()
+                            .cursor_pointer()
+                            .rounded(px(4.))
+                            .border_1()
+                            .px(px(10.))
+                            .py(px(7.))
+                            .text_color(if remove {
+                                theme.status.error
+                            } else {
+                                theme.text.primary
+                            })
+                            .child(label.clone())
+                            .child(qa_button_layer(&label, &label))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if remove {
+                                    this.confirm_project_deletion(cx);
+                                } else {
+                                    this.registry.delete.confirm = None;
+                                    cx.notify();
+                                }
+                            })),
+                    );
+                }
+                let layer = div()
+                    .id("registry-confirm-backdrop")
+                    .occlude()
+                    .w(viewport.width)
+                    .h(viewport.height)
+                    .bg(theme.background.overlay)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.registry.delete.confirm = None;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .id("registry-confirm-dialog")
+                            .relative()
+                            .occlude()
+                            .track_focus(&self.dialog_focus)
+                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                                if event.keystroke.key == "escape" {
+                                    cx.stop_propagation();
+                                    this.registry.delete.confirm = None;
+                                    cx.notify();
+                                }
+                            }))
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .flex()
+                            .flex_col()
+                            .gap(px(16.))
+                            .w(px(470.))
+                            .max_w(viewport.width - px(24.))
+                            .p(px(20.))
+                            .rounded(px(8.))
+                            .border_1()
+                            .border_color(theme.border.default)
+                            .bg(theme.background.surface)
+                            .child(qa_text_layer("dialog", &title))
+                            .child(
+                                div()
+                                    .css_weight(600)
+                                    .child(labels.translate("registryEditor.removeTitle")),
+                            )
+                            .child(
+                                div()
+                                    .text_scale(text_scale::SM)
+                                    .text_color(theme.text.secondary)
+                                    .child(title),
+                            )
+                            .child(actions),
+                    );
+                deferred(anchored().position(point(px(0.), px(0.))).child(layer))
+                    .with_priority(MODAL_LAYER_PRIORITY + 2)
+            })
+        };
+        let manager = self.registry_returns_to_settings.then(|| {
+            let label = labels.translate("registryEditor.register");
+            let title = labels.translate("registryEditor.manage");
+            let x = if self.sidebar_folded {
+                px(0.)
+            } else {
+                px(209.)
+            };
+            let content = div()
+                .id("project-registry-manager")
                 .relative()
-                .h(px(34.0))
-                .flex()
-                .items_center()
-                .rounded(radius::MD)
-                .border_1()
-                .border_color(theme.border.default)
+                .occlude()
+                .w(viewport.width - x)
+                .h(viewport.height - px(42.))
                 .bg(theme.background.page)
-                .px(spacing(3.0))
-                .text_scale(text_scale::SM)
-                .child(self.registry_search.clone())
-                .child(qa_text_layer("searchbox", &placeholder))
+                .overflow_y_scroll()
+                .child(
+                    div()
+                        .max_w(px(950.))
+                        .px(px(30.))
+                        .pt(px(26.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(16.))
+                        .child(
+                            div()
+                                .relative()
+                                .text_size(px(28.))
+                                .css_weight(600)
+                                .child(title.clone())
+                                .child(qa_text_layer("heading", &title)),
+                        )
+                        .child(
+                            div()
+                                .mt(px(42.))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(labels.translate("registryEditor.list"))
+                                .children(search().map(|field| div().w(px(200.)).child(field))),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(theme.border.default)
+                                .overflow_hidden()
+                                .children(render_rows(self, cx)),
+                        )
+                        .child(
+                            div()
+                                .id("open-register-project")
+                                .relative()
+                                .cursor_pointer()
+                                .self_start()
+                                .bg(theme.brand.primary)
+                                .px(px(12.))
+                                .py(px(8.))
+                                .rounded(px(5.))
+                                .child(label.clone())
+                                .child(qa_button_layer(&label, &label))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.registry.show_registration = true;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .children(confirm(cx));
+            deferred(anchored().position(point(x, px(42.))).child(content))
+                .with_priority(MODAL_LAYER_PRIORITY)
+                .into_any_element()
         });
+        let editor = self.project_edit_dialog(theme, &labels, window, cx);
+        if self.registry_returns_to_settings && !self.registry.show_registration {
+            return Some(div().children(manager).children(editor).into_any_element());
+        }
         let body = div()
             .id("registry-body")
             .min_h_0()
@@ -186,7 +389,7 @@ impl BoardView {
             .py(spacing(4.0))
             .child(self.render_scan_form(theme, &labels, &common, &ssh_hosts, cx))
             .children(self.render_scan_outcome(theme, &labels, cx))
-            .child(
+            .children((!self.registry_returns_to_settings).then(|| {
                 div()
                     .mt(spacing(5.0))
                     .flex()
@@ -198,10 +401,15 @@ impl BoardView {
                             .text_color(theme.text.muted)
                             .child(list_title),
                     )
-                    .children(search)
-                    .child(div().flex().flex_col().gap(spacing(2.0)).children(rows)),
-            );
-        let viewport = self.overlay_viewport(window);
+                    .children(search())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(spacing(2.0))
+                            .children(render_rows(self, cx)),
+                    )
+            }));
         let dialog = div()
             .id("project-registry")
             .track_focus(&self.dialog_focus)
@@ -216,6 +424,7 @@ impl BoardView {
             .flex()
             .flex_col()
             .w(px(REGISTRY_WIDTH))
+            .max_w(viewport.width - px(32.))
             .max_h(viewport.height * 0.85)
             .overflow_hidden()
             .rounded(radius::XL)
@@ -236,10 +445,16 @@ impl BoardView {
             .justify_center()
             .bg(theme.background.overlay)
             .on_click(cx.listener(|this, _, window, cx| this.close_project_registry(window, cx)))
-            .child(dialog.on_click(|_, _, cx| cx.stop_propagation()));
+            .child(dialog.on_click(|_, _, cx| cx.stop_propagation()))
+            .children(confirm(cx));
         Some(
-            deferred(anchored().position(point(px(0.0), px(0.0))).child(backdrop))
-                .with_priority(MODAL_LAYER_PRIORITY)
+            div()
+                .children(manager)
+                .children(editor)
+                .child(
+                    deferred(anchored().position(point(px(0.0), px(0.0))).child(backdrop))
+                        .with_priority(MODAL_LAYER_PRIORITY + 1),
+                )
                 .into_any_element(),
         )
     }
@@ -252,10 +467,33 @@ impl BoardView {
         ssh_hosts: &[String],
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let host_select =
-            (!ssh_hosts.is_empty()).then(|| self.render_host_select(theme, common, ssh_hosts, cx));
+        let host_select = self.render_host_select(theme, common, ssh_hosts, cx);
         let is_pending = self.registry.scan.is_pending;
         let scan_label = labels.translate(if is_pending { "scanning" } else { "scanButton" });
+        let name = self.registry_name.read(cx).text().trim();
+        let enabled = !is_pending
+            && !name.is_empty()
+            && name.chars().count() <= 48
+            && !self.registry.folder.submitted_path().is_empty();
+        let register_label = labels.translate("registryEditor.register");
+        let mut register = div()
+            .id("registry-register")
+            .relative()
+            .rounded(radius::MD)
+            .bg(theme.brand.primary)
+            .text_color(theme.text.inverse)
+            .flex()
+            .justify_center()
+            .p(spacing(2.0))
+            .child(register_label.clone())
+            .child(qa_button_layer(&register_label, &register_label));
+        if enabled {
+            register = register
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| this.register_selected_project(cx)));
+        } else {
+            register = register.opacity(0.5);
+        }
         let hover_background = theme.brand.hover;
         let mut scan_button = div()
             .id("registry-scan")
@@ -287,8 +525,32 @@ impl BoardView {
             .border_color(theme.border.default)
             .bg(theme.background.page)
             .p(spacing(3.0))
-            .children(host_select)
+            .child(labels.translate("registryEditor.desktop"))
+            .child(host_select)
+            .child(labels.translate("registryEditor.folder"))
             .child(self.render_folder_input(theme, labels, cx))
+            .children(self.registry_returns_to_settings.then(|| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(labels.translate("registryEditor.selected"))
+                    .child(
+                        div()
+                            .text_scale(text_scale::XS)
+                            .text_color(theme.text.muted)
+                            .child(self.registry.folder.submitted_path()),
+                    )
+            }))
+            .child(labels.translate("registryEditor.projectName"))
+            .child(
+                div()
+                    .h(px(32.))
+                    .border_1()
+                    .border_color(theme.border.default)
+                    .child(self.registry_name.clone()),
+            )
+            .child(register)
             .child(scan_button)
     }
 
@@ -348,7 +610,7 @@ impl BoardView {
                         .children(items),
                 ),
             )
-            .with_priority(MODAL_LAYER_PRIORITY + 1)
+            .with_priority(MODAL_LAYER_PRIORITY + 3)
         });
         div()
             .id("registry-host-select")
@@ -389,10 +651,7 @@ impl BoardView {
         labels: &Translator,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let dropdown = self
-            .registry
-            .folder
-            .is_open
+        let dropdown = (self.registry_returns_to_settings || self.registry.folder.is_open)
             .then(|| self.render_folder_dropdown(theme, labels, cx));
         div()
             .id("registry-folder-input")
@@ -493,35 +752,37 @@ impl BoardView {
                 .text_color(theme.text.muted)
                 .child(text)
         };
-        deferred(
-            anchored().child(
-                div()
-                    .id("registry-folder-dropdown")
-                    .occlude()
-                    .mt(spacing(1.0))
-                    .w(px(FORM_CONTENT_WIDTH))
-                    .max_h(px(240.0))
-                    .overflow_y_scroll()
-                    .rounded(radius::MD)
-                    .border_1()
-                    .border_color(theme.border.default)
-                    .bg(theme.background.surface)
-                    .shadow(box_shadows(&theme.shadow.lg))
-                    .child(
-                        tiny(breadcrumb)
-                            .mono(400)
-                            .border_b_1()
-                            .border_color(theme.border.default),
-                    )
-                    .children(content)
-                    .child(
-                        tiny(labels.translate("folderNavHint"))
-                            .border_t_1()
-                            .border_color(theme.border.default),
-                    ),
-            ),
-        )
-        .with_priority(MODAL_LAYER_PRIORITY + 1)
+        let list = div()
+            .id("registry-folder-dropdown")
+            .occlude()
+            .mt(spacing(1.0))
+            .w_full()
+            .max_h(px(180.0))
+            .overflow_y_scroll()
+            .rounded(radius::MD)
+            .border_1()
+            .border_color(theme.border.default)
+            .bg(theme.background.surface)
+            .shadow(box_shadows(&theme.shadow.lg))
+            .child(
+                tiny(breadcrumb)
+                    .mono(400)
+                    .border_b_1()
+                    .border_color(theme.border.default),
+            )
+            .children(content)
+            .child(
+                tiny(labels.translate("folderNavHint"))
+                    .border_t_1()
+                    .border_color(theme.border.default),
+            );
+        if self.registry_returns_to_settings {
+            list.into_any_element()
+        } else {
+            deferred(anchored().child(div().w(px(FORM_CONTENT_WIDTH)).child(list)))
+                .with_priority(MODAL_LAYER_PRIORITY + 2)
+                .into_any_element()
+        }
     }
 
     fn folder_row(
@@ -644,6 +905,37 @@ impl BoardView {
             "deleteProject"
         });
         let (project_id, project_name) = (project.id.clone(), project.name.clone());
+        let board_label = labels.translate("registryEditor.openKanban");
+        let board_project_id = project.id.clone();
+        let open_board = div()
+            .id(gpui_kit::SharedString::from(format!(
+                "registry-board-{}",
+                project.id
+            )))
+            .relative()
+            .flex_none()
+            .h(px(32.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .rounded(px(5.))
+            .border_1()
+            .border_color(theme.border.default)
+            .text_scale(text_scale::XS)
+            .cursor_pointer()
+            .child(board_label.clone())
+            .child(qa_button_layer(&board_label, &board_label))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.is_registry_open = false;
+                this.registry_returns_to_settings = false;
+                let filters = this.filters.get_mut();
+                filters.selected_desktops.clear();
+                filters.selected_project_ids = vec![board_project_id.clone()];
+                this.sync_project_filter_query(cx);
+                this.show_destination(super::BoardViewMode::Kanban, window, cx);
+                this.board_focus.focus(window, cx);
+                cx.notify();
+            }));
         let mut delete_button = div()
             .id(gpui_kit::SharedString::from(format!(
                 "registry-delete-{}",
@@ -651,6 +943,14 @@ impl BoardView {
             )))
             .relative()
             .flex_none()
+            .w(px(46.))
+            .h(px(32.))
+            .flex()
+            .justify_center()
+            .items_center()
+            .rounded(px(5.))
+            .border_1()
+            .border_color(theme.border.default)
             .text_scale(text_scale::XS)
             .text_color(theme.status.error)
             .child(delete_label.clone())
@@ -683,29 +983,38 @@ impl BoardView {
         });
         div()
             .relative()
-            .rounded(radius::MD)
-            .bg(theme.background.page)
-            .p(spacing(2.0))
+            .border_b_1()
+            .border_color(theme.border.default)
+            .bg(theme.background.surface)
+            .px(px(16.))
+            .py(px(14.))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
                     .gap(spacing(3.0))
-                    .child(project_summary(theme, labels, project, icon))
-                    .child(delete_button),
+                    .child(project_summary(theme, project, icon))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(6.0))
+                            .items_center()
+                            .child(open_board)
+                            .child(self.edit_project_button(theme, labels, project, cx))
+                            .child(delete_button),
+                    ),
             )
             .children(failure_banner)
             .into_any_element()
     }
 }
 
-/// 스캔 폼 안쪽 폭(대화상자 672 - 테두리 2 - 본문 px-5 40 - 폼 테두리 2 - 폼 p-3 24)
-const FORM_CONTENT_WIDTH: f32 = 604.0;
+/// 스캔 폼 안쪽 폭(대화상자 등록 폭 - 테두리 2 - 본문 px-5 40 - 폼 테두리 2 - 폼 p-3 24)
+const FORM_CONTENT_WIDTH: f32 = REGISTRY_WIDTH - 68.;
 
 fn project_summary(
     theme: &ThemeTokens,
-    labels: &Translator,
     project: &Project,
     icon: Option<AnyElement>,
 ) -> impl IntoElement {
@@ -736,16 +1045,6 @@ fn project_summary(
                         .child(format!("{host}:"))
                 }))
                 .child(project.repo_path.clone()),
-        )
-        .child(
-            div()
-                .text_scale(text_scale::XS)
-                .text_color(theme.text.muted)
-                .child(format!(
-                    "{}: {}",
-                    labels.translate("defaultBranch"),
-                    project.default_branch
-                )),
         )
 }
 

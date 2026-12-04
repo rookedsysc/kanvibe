@@ -186,16 +186,20 @@ fn bar_color(theme: &ThemeTokens, used_percent: f64) -> Rgba {
 }
 
 /// `UsageWindowRow`: 라벨·비율, `mt-1 h-1.5 rounded-full bg-bg-page` 막대, 초기화 시각
-fn render_window_row(context: &UsageCardContext<'_>, window: &AiUsageWindow) -> Div {
-    let theme = context.theme;
+fn render_window_row(
+    theme: &ThemeTokens,
+    usage: &Translator,
+    now_ms: i64,
+    window: &AiUsageWindow,
+) -> Div {
     let label = window
         .model_name
         .clone()
-        .unwrap_or_else(|| context.usage.translate(window_kind_key(window.kind)));
+        .unwrap_or_else(|| usage.translate(window_kind_key(window.kind)));
     let reset_text = window
         .resets_at
         .as_deref()
-        .and_then(|resets_at| format_reset_time(resets_at, context.now_ms));
+        .and_then(|resets_at| format_reset_time(resets_at, now_ms));
     let fraction = (window.used_percent / 100.0).clamp(0.0, 1.0) as f32;
     div()
         .child(
@@ -204,15 +208,15 @@ fn render_window_row(context: &UsageCardContext<'_>, window: &AiUsageWindow) -> 
                 .justify_between()
                 .child(visible_text(label, text_scale::XS).text_color(theme.text.secondary))
                 .child(
-                    visible_text(percent_text(window.used_percent), text_scale::XS)
-                        .css_weight(500)
+                    visible_text(percent_text(window.used_percent), text_scale::XL)
+                        .css_weight(600)
                         .text_color(theme.text.primary),
                 ),
         )
         .child(
             div()
                 .mt(spacing(1.0))
-                .h(px(6.0))
+                .h(px(5.0))
                 .overflow_hidden()
                 .rounded(radius::FULL)
                 .bg(theme.background.page)
@@ -226,7 +230,7 @@ fn render_window_row(context: &UsageCardContext<'_>, window: &AiUsageWindow) -> 
         )
         .children(reset_text.map(|time| {
             visible_text(
-                context.usage.translate_with("resetsAt", &[("time", &time)]),
+                usage.translate_with("resetsAt", &[("time", &time)]),
                 text_scale::PX_11,
             )
             .mt(spacing(1.0))
@@ -235,27 +239,58 @@ fn render_window_row(context: &UsageCardContext<'_>, window: &AiUsageWindow) -> 
 }
 
 /// 딸릴 기간 한도가 없는 모델 쿼터는 들여쓸 대상이 없어 그대로 나열한다
-fn render_window_group(context: &UsageCardContext<'_>, group: &UsageWindowGroup<'_>) -> Div {
+fn render_window_group(
+    theme: &ThemeTokens,
+    usage: &Translator,
+    now_ms: i64,
+    group: &UsageWindowGroup<'_>,
+) -> Div {
     let scoped_rows = group
         .scoped
         .iter()
-        .map(|window| render_window_row(context, window));
+        .map(|window| render_window_row(theme, usage, now_ms, window));
     let column = div().flex().flex_col().gap(spacing(2.0));
     let Some(total) = group.total else {
         return column.children(scoped_rows);
     };
     let scoped: Vec<Div> = scoped_rows.collect();
     column
-        .child(render_window_row(context, total))
+        .child(render_window_row(theme, usage, now_ms, total))
         .children((!scoped.is_empty()).then(|| {
             div()
                 .flex()
                 .flex_col()
                 .gap(spacing(2.0))
                 .border_l_1()
-                .border_color(context.theme.border.subtle)
+                .border_color(theme.border.subtle)
                 .pl(spacing(2.0))
                 .children(scoped)
+        }))
+}
+
+/// Place at most two quota periods per row, wrapping inside a narrow dock.
+pub(crate) fn render_quota_windows(
+    theme: &ThemeTokens,
+    usage: &Translator,
+    now_ms: i64,
+    windows: &[AiUsageWindow],
+) -> Div {
+    let groups = group_windows_by_period(windows);
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(15.))
+        .children(groups.chunks(2).map(|pair| {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(26.))
+                .children(pair.iter().map(|group| {
+                    render_window_group(theme, usage, now_ms, group)
+                        .min_w_0()
+                        .flex_grow(1.)
+                        .flex_basis(px(260.))
+                }))
         }))
 }
 
@@ -349,15 +384,27 @@ fn manage_accounts_link(
 
 /// `AccountUsageBlock`
 fn render_account(context: &UsageCardContext<'_>, result: &AiUsageAccountResult) -> Div {
-    let groups = group_windows_by_period(&result.windows);
+    let theme = context.theme;
     div()
-        .children(render_account_identity(context.theme, result))
-        .children((!groups.is_empty()).then(|| {
-            div().flex().flex_col().gap(spacing(2.0)).children(
-                groups
-                    .iter()
-                    .map(|group| render_window_group(context, group)),
-            )
+        .border_t_1()
+        .border_color(theme.border.default)
+        .px(px(18.))
+        .py(px(17.))
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .justify_between()
+                .gap(px(8.))
+                .children(render_account_identity(theme, result))
+                .child(crate::views::ai_accounts::usage_block::render_reset_badge(
+                    theme,
+                    context.usage,
+                    result.remaining_reset_passes,
+                )),
+        )
+        .children((!result.windows.is_empty()).then(|| {
+            render_quota_windows(theme, context.usage, context.now_ms, &result.windows).mt(px(18.))
         }))
         .children(
             result
@@ -385,16 +432,16 @@ pub fn render_provider_card(
         .border_1()
         .border_color(theme.border.subtle)
         .bg(theme.background.surface)
-        .p(spacing(2.5))
         .child(
             div()
-                .mb(spacing(2.0))
+                .px(px(18.))
+                .py(px(17.))
                 .flex()
                 .items_center()
                 .gap(spacing(1.5))
-                .child(ai_provider_icon(session_provider(group.provider), 15.0))
+                .child(ai_provider_icon(session_provider(group.provider), 30.0))
                 .child(
-                    visible_text(provider_title(group.provider), text_scale::XS)
+                    visible_text(provider_title(group.provider), text_scale::LG)
                         .css_weight(600)
                         .text_color(theme.text.primary),
                 ),
@@ -433,6 +480,7 @@ mod tests {
         plan_name: Option<&str>,
     ) -> AiUsageAccountResult {
         AiUsageAccountResult {
+            remaining_reset_passes: None,
             provider,
             account_id: label.to_string(),
             label: label.to_string(),

@@ -76,6 +76,7 @@ fn create_snapshot(used_percent: f64, resets_at: Option<&str>) -> AiUsageSnapsho
     AiUsageSnapshot {
         fetched_at: "2026-08-10T06:00:00.000Z".to_string(),
         accounts: vec![AiUsageAccountResult {
+            remaining_reset_passes: None,
             provider: AiUsageProvider::Claude,
             account_id: "account-uuid".to_string(),
             label: "me@example.com".to_string(),
@@ -98,6 +99,7 @@ fn create_failed_snapshot(fetched_at: &str, reason: AiUsageFailureReason) -> AiU
     AiUsageSnapshot {
         fetched_at: fetched_at.to_string(),
         accounts: vec![AiUsageAccountResult {
+            remaining_reset_passes: None,
             provider: AiUsageProvider::Claude,
             account_id: "account-uuid".to_string(),
             label: "me@example.com".to_string(),
@@ -191,6 +193,26 @@ fn failed_fetch_carries_last_values_and_keeps_reason() {
         Some(AiUsageFailureReason::RateLimited)
     );
     assert_eq!(snapshot.accounts[0].plan_name.as_deref(), Some("max"));
+}
+
+#[test]
+fn partial_response_keeps_fresh_zero_reset_passes_with_carried_windows() {
+    let fixture = fixture();
+    let mut cached = create_snapshot(22.0, FAR_FUTURE);
+    cached.accounts[0].remaining_reset_passes = Some(1);
+    fixture.aggregator.set(cached);
+    fixture.service.get_ai_usage_snapshot(false).unwrap();
+
+    let mut partial = create_failed_snapshot(
+        "2026-08-10T06:05:00.000Z",
+        AiUsageFailureReason::EmptyResponse,
+    );
+    partial.accounts[0].remaining_reset_passes = Some(0);
+    fixture.aggregator.set(partial);
+    let snapshot = fixture.service.get_ai_usage_snapshot(false).unwrap();
+
+    assert_eq!(snapshot.accounts[0].windows[0].used_percent, 22.0);
+    assert_eq!(snapshot.accounts[0].remaining_reset_passes, Some(0));
 }
 
 #[test]
@@ -311,6 +333,52 @@ fn non_reusable_requests_always_aggregate() {
     let snapshot = fixture.service.get_ai_usage_snapshot(false).unwrap();
     assert_eq!(fixture.aggregator.calls.load(Ordering::SeqCst), 2);
     assert_eq!(snapshot.accounts[0].windows[0].used_percent, 80.0);
+}
+
+#[test]
+fn a_slow_old_account_refresh_cannot_replace_a_new_accounts_cached_sample() {
+    use std::sync::mpsc;
+    struct DelayedFirst {
+        first: AtomicUsize,
+        started: mpsc::Sender<()>,
+        resume: Mutex<mpsc::Receiver<()>>,
+    }
+    impl UsageSnapshotAggregator for DelayedFirst {
+        fn aggregate(&self, _: &[AiAccountRegistration]) -> AiUsageSnapshot {
+            let is_old = self.first.fetch_add(1, Ordering::SeqCst) == 0;
+            if is_old {
+                self.started.send(()).unwrap();
+                self.resume.lock().unwrap().recv().unwrap();
+            }
+            let mut snapshot = create_snapshot(if is_old { 12.0 } else { 75.0 }, None);
+            snapshot.accounts[0].account_id = if is_old { "old" } else { "new" }.into();
+            snapshot.accounts[0].remaining_reset_passes = Some(if is_old { 5 } else { 0 });
+            snapshot
+        }
+    }
+    let (started, wait_for_first) = mpsc::channel();
+    let (resume, pause) = mpsc::channel();
+    let fixture = fixture();
+    let service = Arc::new(AiUsageService::new(
+        fixture.store,
+        Arc::new(DelayedFirst {
+            first: AtomicUsize::new(0),
+            started,
+            resume: Mutex::new(pause),
+        }),
+        fixture.clock,
+        Arc::new(|_| {}),
+    ));
+    let old = service.clone();
+    let old = std::thread::spawn(move || old.get_ai_usage_snapshot(false).unwrap());
+    wait_for_first.recv().unwrap();
+    let latest = service.get_ai_usage_snapshot(false).unwrap();
+    resume.send(()).unwrap();
+    old.join().unwrap();
+    let cached = service.get_cached_ai_usage_snapshot().unwrap().unwrap();
+    assert_eq!(cached.accounts[0].account_id, to_cached_account_id("new"));
+    assert_eq!(cached.accounts[0].remaining_reset_passes, Some(0));
+    assert_eq!(latest.accounts[0].account_id, "new");
 }
 
 #[test]
