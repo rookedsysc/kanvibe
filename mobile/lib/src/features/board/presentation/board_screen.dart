@@ -131,10 +131,13 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
     final task = await showDialog<BoardTask>(
       context: context,
       requestFocus: false,
-      builder: (_) => const ShellDialog(
-        maxWidth: 620,
-        maxHeight: 626,
-        child: TaskQuickSearchScreen(),
+      builder: (_) => LayoutBuilder(
+        builder: (context, viewport) => ShellDialog(
+          maxWidth: 620,
+          // Keep header and search field legible while the results use 53% of the usable viewport.
+          maxHeight: 178.5 + viewport.maxHeight * .53,
+          child: const TaskQuickSearchScreen(),
+        ),
       ),
     );
     if (mounted && task != null) _openTask(task);
@@ -217,6 +220,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
   Widget build(BuildContext context) {
     final board = ref.watch(boardProvider);
     final destination = ref.watch(boardDestinationProvider);
+    final showBoardControls = destination != BoardDestination.sessions;
     final paneCount = ref.watch(runningAiPanesProvider).value?.length;
     final filteredBoard = ref.watch(filteredBoardProvider);
     final connection = ref
@@ -240,13 +244,18 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 44,
+        backgroundColor: context.shellSide,
+        shape: Border(bottom: BorderSide(color: context.shellEdge, width: 1)),
         actionsIconTheme: const IconThemeData(size: 18),
         titleSpacing: 0,
         leadingWidth: 40,
         title: Row(
           children: [
-            Icon(destination.icon, size: 16),
-            const SizedBox(width: 6),
+            if (destination != BoardDestination.kanban ||
+                MediaQuery.sizeOf(context).width > 760) ...[
+              Icon(destination.icon, size: 16),
+              const SizedBox(width: 6),
+            ],
             Flexible(
               child: Text(
                 context.tr(destination.label),
@@ -277,13 +286,24 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                 padding: EdgeInsets.zero,
               ),
             ),
-          if (destination == BoardDestination.kanban)
+          if (destination == BoardDestination.kanban ||
+              MediaQuery.sizeOf(context).width > 760)
             IconButton(
+              padding: const EdgeInsets.all(4),
               tooltip: context.tr('새 태스크'),
               onPressed: board.value == null
                   ? null
                   : () => _createTask(context, board.requireValue),
-              icon: const Icon(Icons.add, size: 20),
+              icon: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: const Color(0xff4569ca),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(Icons.add, size: 18, color: Colors.white),
+              ),
             ),
         ],
       ),
@@ -394,7 +414,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            if (destination != BoardDestination.sessions)
+            if (showBoardControls)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
                 child: Row(
@@ -460,7 +480,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
             // 이전 카드를 보여 주는 동안 갱신이 실패했으면 그 사실을 숨기지 않는다
             if (board.hasError && board.hasValue)
               _BoardStaleNotice(onRetry: () => ref.invalidate(boardProvider)),
-            if (_isFinding)
+            if (showBoardControls && _isFinding)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
                 child: Row(
@@ -521,6 +541,10 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                               ? _workspace(snapshot, connection?.id ?? '')
                               : !_isWorkspace
                               ? _KanbanBoard(
+                                  key: PageStorageKey((
+                                    'kanban',
+                                    connection?.id,
+                                  )),
                                   snapshot: snapshot,
                                   cardBuilder: (task) => _card(task, snapshot),
                                 )
@@ -615,7 +639,11 @@ Future<void> _createTask(BuildContext context, BoardSnapshot board) async {
 
 /// 태블릿 배치. 상태별 칸을 옆으로 늘어놓는다
 class _KanbanBoard extends StatelessWidget {
-  const _KanbanBoard({required this.snapshot, required this.cardBuilder});
+  const _KanbanBoard({
+    super.key,
+    required this.snapshot,
+    required this.cardBuilder,
+  });
   final BoardSnapshot snapshot;
   final Widget Function(BoardTask) cardBuilder;
   static const _columnWidth = 320.0;
@@ -643,6 +671,7 @@ class _KanbanBoard extends StatelessWidget {
                     const SizedBox(height: AppSizes.p8),
                     Expanded(
                       child: SingleChildScrollView(
+                        key: PageStorageKey(status),
                         child: Column(
                           children: [
                             if (snapshot.tasksIn(status).isEmpty)

@@ -55,19 +55,18 @@ class NotificationCenterButton extends ConsumerWidget {
     );
     return Semantics(
       identifier: 'notification-center',
+      value: [
+        if (unread > 0) context.tr('읽지 않은 알림 {count}개', {'count': unread}),
+        if (syncRunning) context.tr('백그라운드 동기화 진행 중'),
+      ].join(', '),
       child: IconButton(
         constraints: _notificationButtonConstraints,
         onPressed: () => showNotificationCenter(context),
         tooltip: context.tr('알림'),
         icon: Badge(
           isLabelVisible: unread > 0 || syncRunning,
-          label: syncRunning
-              ? Icon(
-                  Icons.sync,
-                  size: 12,
-                  semanticLabel: context.tr('백그라운드 동기화 진행 중'),
-                )
-              : Text(unread > 99 ? '99+' : '$unread'),
+          backgroundColor: context.shellAccent,
+          smallSize: 5,
           child: Icon(Icons.notifications_outlined),
         ),
       ),
@@ -203,6 +202,15 @@ class _NotificationCenterScreenState
         ?.activeConnection;
     final isUpdating = inbox.value?.isUpdating == true;
     if (widget.compact) {
+      final actionStyle = OutlinedButton.styleFrom(
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
+        side: BorderSide(color: context.shellEdge),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+        minimumSize: const Size(0, 32),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      );
       return Scaffold(
         backgroundColor: context.shellPanel,
         body: Column(
@@ -217,7 +225,7 @@ class _NotificationCenterScreenState
                       child: Text(
                         context.tr('알림 센터'),
                         style: const TextStyle(
-                          fontSize: 18,
+                          fontSize: 16,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -233,8 +241,8 @@ class _NotificationCenterScreenState
                 onRefresh: () => ref.refresh(notificationInboxProvider.future),
                 child: ListView(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
+                    horizontal: 18,
+                    vertical: 18,
                   ),
                   physics: const AlwaysScrollableScrollPhysics(),
                   children: [
@@ -244,6 +252,7 @@ class _NotificationCenterScreenState
                         Semantics(
                           identifier: 'notifications-mark-all-read',
                           child: OutlinedButton.icon(
+                            style: actionStyle,
                             onPressed:
                                 isUpdating ||
                                     (inbox.value?.unreadCount ?? 0) == 0
@@ -254,6 +263,7 @@ class _NotificationCenterScreenState
                           ),
                         ),
                         OutlinedButton.icon(
+                          style: actionStyle,
                           onPressed: connection == null
                               ? null
                               : () => Navigator.of(context).push(
@@ -267,6 +277,7 @@ class _NotificationCenterScreenState
                         ),
                       ],
                     ),
+                    const SizedBox(height: 10),
                     ...inbox.when(
                       loading: () => [const LinearProgressIndicator()],
                       error: (_, _) => [
@@ -286,7 +297,18 @@ class _NotificationCenterScreenState
                         for (final notice in value.notifications)
                           ListTile(
                             key: ValueKey(notice.id),
-                            contentPadding: EdgeInsets.zero,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                            ),
+                            minTileHeight: 55,
+                            minLeadingWidth: 16,
+                            horizontalTitleGap: 10,
+                            shape: Border(
+                              bottom: BorderSide(
+                                color: context.shellEdge,
+                                width: .5,
+                              ),
+                            ),
                             dense: true,
                             leading: const Icon(
                               Icons.notifications_none,
