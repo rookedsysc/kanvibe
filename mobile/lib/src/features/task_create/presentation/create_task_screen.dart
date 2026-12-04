@@ -258,7 +258,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
                           width: 44,
                           height: 44,
                         ),
-                        visualDensity: VisualDensity.compact,
+                        visualDensity: VisualDensity.standard,
                         tooltip: context.tr('닫기'),
                         onPressed: () => Navigator.of(context).pop(),
                         icon: const Icon(Icons.close, size: 18),
@@ -425,7 +425,14 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
       enabled: !_isCreating,
       maxLines: 3,
       style: fieldStyle,
-      decoration: decoration('설명'),
+      decoration: dialog
+          ? decoration('설명').copyWith(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 7,
+              ),
+            )
+          : decoration('설명'),
     );
     final priority = DropdownButtonFormField<TaskPriority?>(
       style: fieldStyle,
@@ -505,7 +512,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
                       Expanded(child: labelled('우선순위', priority)),
                     ],
                   ),
-                  gap,
+                  const SizedBox(height: 12),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -545,7 +552,7 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
                         ?.copyWith(color: Theme.of(context).colorScheme.error),
                   ),
                 ],
-                SizedBox(height: AppSizes.p24),
+                SizedBox(height: widget.asDialog ? 14 : AppSizes.p24),
                 if (widget.asDialog)
                   Wrap(
                     alignment: WrapAlignment.end,
