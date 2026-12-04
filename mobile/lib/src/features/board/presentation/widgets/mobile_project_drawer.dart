@@ -14,7 +14,7 @@ import 'mobile_shell_theme.dart';
 import 'task_project_icon.dart';
 
 class MobileProjectDrawer extends ConsumerStatefulWidget {
-  const MobileProjectDrawer({super.key, required this.boardControls});
+  const MobileProjectDrawer({super.key, this.boardControls = const []});
 
   final List<Widget> boardControls;
   @override

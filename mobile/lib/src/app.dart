@@ -1,3 +1,4 @@
+import 'features/settings/application/app_shortcuts.dart';
 import 'features/notifications/domain/operational_warning.dart';
 
 import 'dart:async';
@@ -158,6 +159,18 @@ class _KanvibeMobileAppState extends ConsumerState<KanvibeMobileApp>
 
     return MaterialApp(
       navigatorKey: _navigatorKey,
+      builder: (context, child) => CallbackShortcuts(
+        bindings: {
+          readAppActivator(
+            ref.watch(appShortcutsProvider).value,
+            AppShortcut.back,
+            Theme.of(context).platform,
+          ): () {
+            _navigatorKey.currentState?.maybePop();
+          },
+        },
+        child: child!,
+      ),
       onGenerateRoute: taskLinkRoute,
       onGenerateInitialRoutes: (name) => [
         MaterialPageRoute<void>(

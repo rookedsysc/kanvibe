@@ -78,6 +78,94 @@ impl ShortcutParts {
     }
 }
 
+/// Parse a user-entered chord strictly, including the symbols printed on Apple keyboards.
+pub fn parse_typed_shortcut(
+    text: &str,
+    platform: ShortcutPlatform,
+) -> Option<super::key_event::ShortcutKeyEvent> {
+    use super::key_event::{ModifierState, ShortcutKeyEvent};
+    let mut expanded = String::new();
+    for c in text.trim().chars() {
+        match c {
+            '⌘' => expanded.push_str(" Cmd "),
+            '⌥' => expanded.push_str(" Alt "),
+            '⇧' => expanded.push_str(" Shift "),
+            '⌃' => expanded.push_str(" Ctrl "),
+            '↑' => expanded.push_str(" ArrowUp "),
+            '↓' => expanded.push_str(" ArrowDown "),
+            '←' => expanded.push_str(" ArrowLeft "),
+            '→' => expanded.push_str(" ArrowRight "),
+            c => expanded.push(c),
+        }
+    }
+    let mut key = None;
+    let mut modifiers = ModifierState::default();
+    for group in expanded.split('+') {
+        if group.trim().is_empty() {
+            return None;
+        }
+        for token in group.split_whitespace() {
+            if let Some(mut modifier) = ShortcutModifier::parse_token(token) {
+                if modifier == ShortcutModifier::Mod {
+                    modifier = ShortcutModifier::platform_mod(platform);
+                }
+                let flag = match modifier {
+                    ShortcutModifier::Meta => &mut modifiers.has_meta,
+                    ShortcutModifier::Ctrl => &mut modifiers.has_ctrl,
+                    ShortcutModifier::Alt => &mut modifiers.has_alt,
+                    ShortcutModifier::Shift => &mut modifiers.has_shift,
+                    ShortcutModifier::Mod => unreachable!(),
+                };
+                if std::mem::replace(flag, true) {
+                    return None;
+                }
+            } else {
+                let named = [
+                    "Enter",
+                    "Tab",
+                    "Space",
+                    "Escape",
+                    "Backspace",
+                    "Delete",
+                    "Insert",
+                    "Home",
+                    "End",
+                    "PageUp",
+                    "PageDown",
+                    "ArrowUp",
+                    "ArrowDown",
+                    "ArrowLeft",
+                    "ArrowRight",
+                ];
+                let upper = token.to_ascii_uppercase();
+                let value = if let Some(name) =
+                    named.iter().find(|name| name.eq_ignore_ascii_case(token))
+                {
+                    name.to_string()
+                } else if token.eq_ignore_ascii_case("esc") {
+                    "Escape".into()
+                } else if token.len() == 1 && token.as_bytes()[0].is_ascii_graphic()
+                    || upper
+                        .strip_prefix('F')
+                        .and_then(|s| s.parse::<u8>().ok())
+                        .is_some_and(|n| (1..=24).contains(&n) && upper == format!("F{n}"))
+                {
+                    upper
+                } else {
+                    return None;
+                };
+                if key.replace(value).is_some() {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(ShortcutKeyEvent {
+        key: key?,
+        modifiers,
+    })
+}
+
 /// 키 이름을 정규 표기로 맞춘다. 한 글자는 대문자로, 여러 글자는 첫 글자만 대문자로 바꾼다.
 pub(crate) fn normalize_key_token(token: &str) -> String {
     let trimmed_token = token.trim();

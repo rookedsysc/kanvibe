@@ -38,7 +38,10 @@ enum _Category {
     ),
     _Category.connections => const DesktopConnectionsScreen(embedded: true),
     _Category.accounts => const AiAccountsScreen(embedded: true),
-    _Category.shortcuts => const _ShortcutProfiles(),
+    _Category.shortcuts => const TerminalShortcutSettingsPage(
+      sessionType: SessionType.tmux,
+      fromSettings: true,
+    ),
     _Category.layout => const PaneLayoutsScreen(),
   };
 }
@@ -250,31 +253,54 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
           if (category == _Category.general || category == _Category.sync) {
             return category.page(onBackToSettings: back);
           }
+          final showShellActions =
+              category == _Category.shortcuts || category == _Category.accounts;
           return Scaffold(
-            drawer: category == _Category.accounts
-                ? const MobileProjectDrawer(boardControls: [])
-                : null,
-            appBar: AppBar(
-              automaticallyImplyLeading: category == _Category.accounts,
+            drawer: showShellActions ? const MobileProjectDrawer() : null,
+            appBar: _categoryHeader(
+              routeContext,
+              '설정',
+              key: const ValueKey('settings-index-back'),
+              showShellActions: showShellActions,
               backgroundColor: category == _Category.accounts
                   ? routeContext.quotaPage
                   : null,
-              actions: category == _Category.accounts
-                  ? _phoneActions(routeContext)
-                  : null,
-              toolbarHeight: 44,
-              titleSpacing: 6,
-              title: TextButton.icon(
-                key: const ValueKey('settings-index-back'),
-                icon: const Icon(Icons.arrow_back_ios_new, size: 16),
-                label: Text(routeContext.tr('설정')),
-                onPressed: back,
-              ),
             ),
-            body: category.page(),
+            body: category == _Category.shortcuts
+                ? TerminalShortcutSettingsPage(
+                    sessionType: SessionType.tmux,
+                    fromSettings: true,
+                    editorAppBar: (context) => _categoryHeader(
+                      context,
+                      '터미널 콤보',
+                      key: const ValueKey('settings-combos-back'),
+                      showShellActions: true,
+                    ),
+                  )
+                : category.page(),
           );
         },
       );
+
+  AppBar _categoryHeader(
+    BuildContext context,
+    String label, {
+    required Key key,
+    required bool showShellActions,
+    Color? backgroundColor,
+  }) => AppBar(
+    backgroundColor: backgroundColor,
+    automaticallyImplyLeading: showShellActions,
+    toolbarHeight: 44,
+    titleSpacing: 6,
+    title: TextButton.icon(
+      key: key,
+      icon: const Icon(Icons.arrow_back_ios_new, size: 16),
+      label: Text(context.tr(label), overflow: TextOverflow.ellipsis),
+      onPressed: () => Navigator.of(context).pop(),
+    ),
+    actions: showShellActions ? _phoneActions(context) : null,
+  );
 
   Widget _categoryNavigator(_Category category) {
     final navigator = navigators[category]!;
@@ -371,31 +397,5 @@ class _SettingsCommands extends SearchDelegate<_Category?> {
             onTap: () => close(context, category),
           ),
     ],
-  );
-}
-
-class _ShortcutProfiles extends StatelessWidget {
-  const _ShortcutProfiles();
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(toolbarHeight: 44, title: Text(context.tr('단축키'))),
-    body: SafeArea(
-      child: ListView(
-        children: [
-          for (final type in SessionType.values)
-            ListTile(
-              title: Text(type.wireValue),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) =>
-                      TerminalShortcutSettingsPage(sessionType: type),
-                ),
-              ),
-            ),
-        ],
-      ),
-    ),
   );
 }

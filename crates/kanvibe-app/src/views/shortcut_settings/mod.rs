@@ -4,12 +4,16 @@
 
 pub mod model;
 
+use gpui_kit::assets::IconName;
+use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement, IntoElement, KeystrokeEvent, ParentElement,
-    Render, ScrollHandle, Styled, Subscription, Task, Window, WindowId, div, px,
+    AnyElement, App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
+    KeystrokeEvent, ParentElement, Render, ScrollHandle, Styled, Subscription, Task, Window,
+    WindowId, div, px,
 };
 use kanvibe_db::app_settings_service::AppSettingsService;
 use kanvibe_domain::i18n::Translator;
+use kanvibe_domain::platform::ShortcutPlatform;
 use kanvibe_domain::shortcuts::bindings::{
     ShortcutBindings, ShortcutCommandDefinition, ShortcutCommandId, shortcut_command_definitions,
 };
@@ -30,8 +34,8 @@ use crate::views::settings::controls::{keyed_id, pressable, scrollbar_color, vis
 use crate::views::settings::service_call::{call_database_read, call_database_service, failure};
 use model::{RecordingKeyOutcome, SHORTCUT_GROUP_ORDER, ShortcutNotice, ShortcutSettingsModel};
 
-/// `max-w-3xl`
-const CONTENT_MAX_WIDTH: f32 = 768.0;
+/// 설정 본문 안에서 읽을 수 있는 단축키 목록의 최대 폭.
+const CONTENT_MAX_WIDTH: f32 = 820.0;
 /// TS 비활성 버튼(`disabled:opacity-40`)
 const DISABLED_OPACITY: f32 = 0.4;
 
@@ -41,6 +45,13 @@ pub struct ShortcutSettingsView {
     is_title_set: bool,
     pub model: ShortcutSettingsModel,
     scroll_handle: ScrollHandle,
+    search: Option<Entity<InputState>>,
+    search_events: Option<Subscription>,
+    chord_input: Option<Entity<InputState>>,
+    chord_events: Option<Subscription>,
+    confirm_reset: bool,
+    return_focus: Option<FocusHandle>,
+    modal_focus: FocusHandle,
     /// 녹화 중인 창. 녹화가 끝나거나 화면이 사라지면 표시를 지운다
     capturing_window: Option<WindowId>,
     _recording_keys: Option<Subscription>,
@@ -57,6 +68,13 @@ impl ShortcutSettingsView {
             is_title_set: false,
             model: ShortcutSettingsModel::new(platform),
             scroll_handle: ScrollHandle::new(),
+            search: None,
+            search_events: None,
+            confirm_reset: false,
+            chord_input: None,
+            chord_events: None,
+            return_focus: None,
+            modal_focus: cx.focus_handle(),
             capturing_window: None,
             _recording_keys: None,
             _saved_bindings: cx.observe_global::<ShortcutState>(|this, cx| {
@@ -137,34 +155,91 @@ impl ShortcutSettingsView {
     ) {
         self.model.toggle_recording(command_id);
         if self.model.recording.is_some() {
-            self.start_capture(window, cx);
+            self.return_focus = window.focused(cx);
+            let chord = self.model.bindings.shortcut(command_id);
+            let display = format_shortcut_for_display(chord, self.model.platform);
+            let input = cx.new(|cx| InputState::new(window, cx).default_value(display));
+            self.chord_events =
+                Some(
+                    cx.subscribe_in(&input, window, |view, input, event, window, cx| {
+                        use gpui_kit::base::input::InputEvent;
+                        match event {
+                            InputEvent::Change => {
+                                view.model.update_typed_chord(&input.read(cx).value());
+                                cx.notify();
+                            }
+                            InputEvent::PressEnter { .. } => view.apply_recording(window, cx),
+                            _ => {}
+                        }
+                    }),
+                );
+            self.model.draft = Some(chord.to_owned());
+            input.update(cx, |state, cx| {
+                state.focus(window, cx);
+                state.select_all(window, cx);
+            });
+            self.chord_input = Some(input);
+            let id = window.window_handle().window_id();
+            begin_shortcut_capture(id, cx);
+            self.capturing_window = Some(id);
         } else {
-            self.stop_capture(cx);
+            self.dismiss_dialog(window, cx);
         }
         cx.notify();
     }
 
-    /// 이 창에서 재배정할 수 있는 키만 녹화한다. 고정 메뉴 키는 앱에 남긴다
-    fn start_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// 녹화 창에서 입력을 먼저 받아 고정 메뉴 키의 충돌도 표시한다.
+    pub fn start_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let window_id = window.window_handle().window_id();
-        begin_shortcut_capture(window_id, cx);
-        self.capturing_window = Some(window_id);
+        self.model.draft = None;
+        self.model.notice = None;
+        self.modal_focus.focus(window, cx);
+        cx.notify();
         let view = cx.entity().downgrade();
         self._recording_keys = Some(cx.intercept_keystrokes(
             move |event: &KeystrokeEvent, window, cx| {
-                if window.window_handle().window_id() != window_id
-                    || crate::app_menu::fixed_shortcut_action(&event.keystroke, cx).is_some()
-                {
+                if window.window_handle().window_id() != window_id {
                     return;
                 }
                 cx.stop_propagation();
-                let _ = view.update(cx, |this, cx| this.handle_recording_keystroke(event, cx));
+                let reserved =
+                    crate::app_menu::fixed_shortcut_action(&event.keystroke, cx).is_some();
+                let _ = view.update(cx, |this, cx| {
+                    if reserved {
+                        this.model.notice = Some(ShortcutNotice::Reserved);
+                        this.model.draft = None;
+                        cx.notify();
+                    } else if event.keystroke.key == "enter"
+                        && event.keystroke.modifiers == gpui_kit::Modifiers::default()
+                        && this.model.draft.is_some()
+                    {
+                        this.apply_recording(window, cx);
+                    } else {
+                        this.handle_recording_keystroke(event, cx);
+                        if let Some(draft) = &this.model.draft
+                            && let Some(input) = &this.chord_input
+                        {
+                            let display = format_shortcut_for_display(draft, this.model.platform);
+                            input.update(cx, |state, cx| {
+                                state.set_value(display, window, cx);
+                                state.focus(window, cx);
+                                state.select_all(window, cx);
+                            });
+                            this._recording_keys = None;
+                        }
+                        if this.model.recording.is_none() {
+                            this.restore_focus(window, cx);
+                        }
+                    }
+                });
             },
         ));
     }
 
     fn stop_capture(&mut self, cx: &mut App) {
         self._recording_keys = None;
+        self.chord_events = None;
+        self.chord_input = None;
         if let Some(window_id) = self.capturing_window.take() {
             end_shortcut_capture(window_id, cx);
         }
@@ -173,12 +248,24 @@ impl ShortcutSettingsView {
     fn handle_recording_keystroke(&mut self, event: &KeystrokeEvent, cx: &mut Context<Self>) {
         let key_event = shortcut_event_from_keystroke(&event.keystroke);
         match self.model.handle_recording_key(&key_event) {
-            RecordingKeyOutcome::Save(bindings) => {
-                self.stop_capture(cx);
-                self.persist(bindings, cx);
-            }
+            RecordingKeyOutcome::Captured => {}
             RecordingKeyOutcome::Cancelled => self.stop_capture(cx),
             RecordingKeyOutcome::Continue => {}
+        }
+        cx.notify();
+    }
+
+    fn restore_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(focus) = self.return_focus.take() {
+            focus.focus(window, cx);
+        }
+    }
+
+    fn apply_recording(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(bindings) = self.model.apply_recording() {
+            self.stop_capture(cx);
+            self.persist(bindings, cx);
+            self.restore_focus(window, cx);
         }
         cx.notify();
     }
@@ -196,6 +283,14 @@ impl ShortcutSettingsView {
             self.persist(bindings, cx);
         }
         cx.notify();
+    }
+}
+
+fn scope_name(id: ShortcutCommandId) -> &'static str {
+    match id.scope() {
+        kanvibe_domain::shortcuts::bindings::ShortcutScope::Global => "global",
+        kanvibe_domain::shortcuts::bindings::ShortcutScope::Board => "board",
+        kanvibe_domain::shortcuts::bindings::ShortcutScope::TaskDetail => "taskDetail",
     }
 }
 
@@ -222,37 +317,410 @@ impl Render for ShortcutSettingsView {
         let title = self.translator("settings").translate("shortcuts.title");
         set_window_title_once(&mut self.is_title_set, &title, window);
         let theme = *cx.global::<ThemeTokens>();
+        if self.search.is_none() {
+            let label = self.translator("settings").translate("shortcuts.search");
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(label));
+            self.search_events = Some(
+                cx.subscribe(&input, |_, _, _: &gpui_kit::base::input::InputEvent, cx| {
+                    cx.notify()
+                }),
+            );
+            self.search = Some(input);
+        }
         let mut sections = Vec::new();
         for group in SHORTCUT_GROUP_ORDER {
             sections.push(self.render_group(&theme, group, cx));
         }
-        // 스크롤바 홈은 페이지 바탕이 아니라 창 바탕(html 캔버스)을 비춘다
+        let settings = self.translator("settings");
+        let wide = f32::from(window.viewport_size().width)
+            >= crate::views::settings::page::WIDE_LAYOUT_MIN_WIDTH;
+        let catalog = div()
+            .relative()
+            .w_full()
+            .max_w(px(CONTENT_MAX_WIDTH))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(190.))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .border_1()
+                            .border_color(theme.border.default)
+                            .rounded(radius::MD)
+                            .bg(theme.background.surface)
+                            .px(px(10.))
+                            .py(px(4.))
+                            .child(
+                                gpui_kit::svg()
+                                    .path(IconName::Search.path())
+                                    .size(px(16.))
+                                    .flex_none()
+                                    .text_color(theme.text.muted),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .children(self.search.as_ref().map(Input::new)),
+                            ),
+                    )
+                    .child(self.render_reset_all_button(&theme, &settings, cx)),
+            )
+            .child(
+                div()
+                    .py(px(10.))
+                    .text_scale(text_scale::XS)
+                    .text_color(theme.text.muted)
+                    .child(settings.translate("shortcuts.catalogHint")),
+            )
+            .children(self.screen.navigator.locale_shell(cx).map(|shell| {
+                let label = self.translator("commandPalette").translate("title");
+                div().flex().mb(px(22.)).child(shortcut_button(
+                    pressable(
+                        "shortcut-open-palette",
+                        "button",
+                        label.clone(),
+                        label.clone(),
+                    )
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .rounded(radius::MD)
+                    .border_1()
+                    .border_color(theme.border.default)
+                    .bg(theme.button_neutral.base)
+                    .px(px(8.))
+                    .py(px(4.))
+                    .text_scale(text_scale::XS)
+                    .child(
+                        gpui_kit::svg()
+                            .path(IconName::Keyboard.path())
+                            .size(px(14.)),
+                    )
+                    .child(label),
+                    &theme,
+                    false,
+                    move |_, window, cx| {
+                        shell.update(cx, |shell, cx| shell.open_command_palette(window, cx));
+                    },
+                ))
+            }))
+            .children(
+                self.model
+                    .recording
+                    .is_none()
+                    .then(|| self.render_notice(&theme))
+                    .flatten(),
+            )
+            .children(sections)
+            .children(self.fixed_navigation(&theme, cx))
+            .child(crate::qa::targets::qa_text_layer("group", &title));
         let page = div()
             .w_full()
             .min_h_full()
             .bg(theme.background.page)
-            .px(spacing(6.0))
-            .py(spacing(8.0))
+            .px(px(if wide { 30. } else { 14. }))
+            .pt(px(if wide { 14. } else { 10. }))
+            .pb(px(50.))
+            .children(
+                self.screen
+                    .navigator
+                    .locale_shell(cx)
+                    .is_none()
+                    .then(|| self.render_back_link(&theme)),
+            )
             .child(
                 div()
-                    .mx_auto()
-                    .w_full()
-                    .max_w(px(CONTENT_MAX_WIDTH))
-                    .child(self.render_back_link(&theme))
-                    .child(self.render_header(&theme, cx))
-                    .children(self.render_notice(&theme))
-                    .children(sections),
-            );
-        div().size_full().child(scroll_area(
-            "shortcut-settings-scroll",
-            &self.scroll_handle,
-            scrollbar_color(&theme),
-            page,
-        ))
+                    .h(px(39.))
+                    .flex()
+                    .items_center()
+                    .text_scale(text_scale::LG)
+                    .css_weight(600)
+                    .child(title),
+            )
+            .child(catalog);
+        div()
+            .size_full()
+            .child(scroll_area(
+                "shortcut-settings-scroll",
+                &self.scroll_handle,
+                scrollbar_color(&theme),
+                page,
+            ))
+            .children(self.render_dialog(&theme, window, cx))
     }
 }
 
 impl ShortcutSettingsView {
+    fn fixed_navigation(&self, theme: &ThemeTokens, cx: &App) -> Vec<AnyElement> {
+        let settings = self.translator("settings");
+        let query = self
+            .search
+            .as_ref()
+            .map(|input| input.read(cx).value().trim().to_lowercase())
+            .unwrap_or_default();
+        type FixedGroup = (&'static str, &'static [(&'static str, &'static str)]);
+        let groups: &[FixedGroup] = &[
+            (
+                "kanbanKeys",
+                &[
+                    ("cardVertical", "↑ / ↓"),
+                    ("cardHorizontal", "← / →"),
+                    ("cardOpen", "Enter"),
+                    ("cardWindow", "Shift+Enter"),
+                    ("cardMenu", "Shift+F10"),
+                    ("vimMove", "H / J / K / L"),
+                    ("vimCreate", "N"),
+                    ("vimPalette", ":"),
+                    ("vimFind", "/"),
+                    ("vimDelete", "D D"),
+                ],
+            ),
+            (
+                "listKeys",
+                &[
+                    ("listVertical", "↑ / ↓"),
+                    ("listOpen", "Enter"),
+                    ("listSelect", "Space"),
+                ],
+            ),
+            (
+                "graphKeys",
+                &[
+                    ("graphVertical", "↑ / ↓"),
+                    ("graphHorizontal", "← / →"),
+                    ("graphBounds", "Home / End"),
+                    ("graphToggle", "Space"),
+                    ("graphOpen", "Enter"),
+                    ("graphZoom", "+ / −"),
+                    ("graphFit", "0"),
+                ],
+            ),
+        ];
+        groups
+            .iter()
+            .filter_map(|(group, commands)| {
+                let context = settings.translate(&format!("shortcuts.{group}"));
+                let matches_context = context.to_lowercase().contains(&query);
+                let rows = commands
+                    .iter()
+                    .filter_map(|(action, chord)| {
+                        let label = settings.translate(&format!("shortcuts.fixed.{action}"));
+                        (matches_context
+                            || label.to_lowercase().contains(&query)
+                            || chord.to_lowercase().contains(&query))
+                        .then(|| {
+                            div()
+                                .min_h(px(45.))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(8.))
+                                .px(px(2.))
+                                .border_b_1()
+                                .border_color(theme.border.subtle)
+                                .child(visible_text(label).text_scale(text_scale::SM))
+                                .child(render_shortcut_code(theme, chord.to_string()))
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                (!rows.is_empty()).then(|| {
+                    div()
+                        .mb(px(22.))
+                        .child(
+                            visible_text(context)
+                                .py(px(8.))
+                                .border_b_1()
+                                .border_color(theme.border.strong)
+                                .text_scale(text_scale::SM),
+                        )
+                        .children(rows)
+                        .into_any_element()
+                })
+            })
+            .collect()
+    }
+
+    fn render_dialog(
+        &self,
+        theme: &ThemeTokens,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        use crate::components::dialog::{
+            DialogWidth, dialog_actions, dialog_panel, dialog_title, modal_layer,
+        };
+        let settings = self.translator("settings");
+        let common = self.translator("common");
+        let reset = self.confirm_reset;
+        let title = if reset {
+            settings.translate("shortcuts.resetAll")
+        } else {
+            let id = self.model.recording?;
+            let def = shortcut_command_definitions()
+                .iter()
+                .find(|def| def.id == id)?;
+            let command = describe_command(def, self.screen.route.locale);
+            settings.translate_with("shortcuts.recordTitle", &[("command", &command)])
+        };
+        let cancel = common.translate("cancel");
+        let apply = if reset {
+            settings.translate("shortcuts.resetAll")
+        } else {
+            settings.translate("shortcuts.apply")
+        };
+        let buttons = dialog_actions()
+            .mt(px(8.))
+            .child(shortcut_button(
+                pressable(
+                    "shortcut-record-cancel",
+                    "button",
+                    cancel.clone(),
+                    cancel.clone(),
+                )
+                .rounded(radius::MD)
+                .border_1()
+                .border_color(theme.border.default)
+                .px(px(10.))
+                .py(px(6.))
+                .child(cancel),
+                theme,
+                false,
+                cx.listener(|this, _, window, cx| this.dismiss_dialog(window, cx)),
+            ))
+            .child(shortcut_button(
+                pressable(
+                    "shortcut-record-apply",
+                    "button",
+                    apply.clone(),
+                    apply.clone(),
+                )
+                .rounded(radius::MD)
+                .bg(theme.brand.primary)
+                .text_color(theme.text.inverse)
+                .px(px(10.))
+                .py(px(6.))
+                .child(apply),
+                theme,
+                !reset && self.model.draft.is_none(),
+                cx.listener(move |this, _, window, cx| {
+                    if reset {
+                        this.confirm_reset = false;
+                        this.reset_all(cx);
+                        this.restore_focus(window, cx);
+                    } else {
+                        this.apply_recording(window, cx);
+                    }
+                }),
+            ));
+        let panel = dialog_panel(theme, DialogWidth::Medium)
+            .max_w(px(if reset { 448. } else { 468. }))
+            .id("shortcut-record-modal")
+            .track_focus(&self.modal_focus)
+            .on_key_down(
+                cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        this.dismiss_dialog(window, cx);
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .gap(px(8.))
+                    .child(dialog_title(theme, title))
+                    .child({
+                        let close = common.translate("close");
+                        shortcut_button(
+                            pressable("shortcut-record-close", "button", close.clone(), close)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .size(px(28.))
+                                .rounded(radius::MD)
+                                .child(
+                                    gpui_kit::svg()
+                                        .path(IconName::X.path())
+                                        .size(px(16.))
+                                        .text_color(theme.text.muted),
+                                ),
+                            theme,
+                            false,
+                            cx.listener(|this, _, window, cx| this.dismiss_dialog(window, cx)),
+                        )
+                    }),
+            )
+            .children(self.chord_input.as_ref().filter(|_| !reset).map(|input| {
+                let listen = settings.translate(if self._recording_keys.is_some() {
+                    "shortcuts.recording"
+                } else {
+                    "shortcuts.listen"
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(visible_text(settings.translate("shortcuts.typeChord")))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .border_1()
+                                    .border_color(theme.border.strong)
+                                    .rounded(radius::MD)
+                                    .px(px(8.))
+                                    .py(px(5.))
+                                    .child(Input::new(input)),
+                            )
+                            .child(shortcut_button(
+                                pressable(
+                                    "shortcut-listen",
+                                    "button",
+                                    listen.clone(),
+                                    listen.clone(),
+                                )
+                                .child(listen),
+                                theme,
+                                false,
+                                cx.listener(|this, _, window, cx| this.start_capture(window, cx)),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_scale(text_scale::XS)
+                            .text_color(theme.text.muted)
+                            .child(settings.translate("shortcuts.recordHint")),
+                    )
+            }))
+            .children(self.render_notice(theme))
+            .child(buttons);
+        Some(modal_layer(theme, window.viewport_size(), panel))
+    }
+
+    fn dismiss_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_reset = false;
+        self.model.recording = None;
+        self.model.draft = None;
+        self.model.notice = None;
+        self.stop_capture(cx);
+        self.restore_focus(window, cx);
+        cx.notify();
+    }
+
     /// `mb-8 inline-flex items-center gap-3 text-xs font-medium text-text-muted`(body 줄 안이라 3px 내려앉는다)
     fn render_back_link(&self, theme: &ThemeTokens) -> impl IntoElement {
         let title = self.translator("settings").translate("shortcuts.title");
@@ -308,44 +776,13 @@ impl ShortcutSettingsView {
             reset_all,
             theme,
             !self.model.is_loaded,
-            cx.listener(|this, _, _, cx| this.reset_all(cx)),
+            cx.listener(|this, _, window, cx| {
+                this.return_focus = window.focused(cx);
+                this.confirm_reset = true;
+                this.modal_focus.focus(window, cx);
+                cx.notify();
+            }),
         )
-    }
-
-    fn render_header(&self, theme: &ThemeTokens, cx: &mut Context<Self>) -> impl IntoElement {
-        let settings = self.translator("settings");
-        let reset_all = self.render_reset_all_button(theme, &settings, cx);
-        div()
-            .mb(spacing(6.0))
-            .flex()
-            .items_start()
-            .justify_between()
-            .gap(spacing(4.0))
-            .child(
-                div()
-                    .child(
-                        div()
-                            .text_scale(text_scale::LG)
-                            .css_weight(600)
-                            .text_color(theme.text.primary)
-                            .child(settings.translate("shortcuts.title")),
-                    )
-                    .child(
-                        div()
-                            .mt(spacing(1.0))
-                            .text_scale(text_scale::SM)
-                            .text_color(theme.text.muted)
-                            .child(settings.translate("shortcuts.pageDescription")),
-                    )
-                    .child(
-                        div()
-                            .mt(spacing(1.0))
-                            .text_scale(text_scale::XS)
-                            .text_color(theme.text.muted)
-                            .child(settings.translate("shortcuts.recordHint")),
-                    ),
-            )
-            .child(reset_all)
     }
 
     /// `mb-4 rounded-md border border-status-warning/20 bg-status-warning/15 px-3 py-2 text-xs text-status-warning`
@@ -361,10 +798,18 @@ impl ShortcutSettingsView {
                     "shortcuts.conflict",
                     &[(
                         "command",
-                        &describe_command(definition, self.screen.route.locale),
+                        &format!(
+                            "{} · {}",
+                            describe_command(definition, self.screen.route.locale),
+                            settings.translate(&format!(
+                                "shortcuts.contexts.{}",
+                                scope_name(definition.id)
+                            ))
+                        ),
                     )],
                 )
             }
+            ShortcutNotice::Reserved => settings.translate("shortcuts.reserved"),
             ShortcutNotice::Unsupported => settings.translate("shortcuts.unsupported"),
             ShortcutNotice::SaveFailed => settings.translate("shortcuts.saveFailed"),
             ShortcutNotice::LoadFailed => settings.translate("shortcuts.loadFailed"),
@@ -400,29 +845,49 @@ impl ShortcutSettingsView {
             kanvibe_domain::shortcuts::bindings::ShortcutCommandGroup::Board => "board",
             kanvibe_domain::shortcuts::bindings::ShortcutCommandGroup::Terminal => "terminal",
         };
+        let query = self
+            .search
+            .as_ref()
+            .map(|i| i.read(cx).value().trim().to_lowercase())
+            .unwrap_or_default();
         let definitions: Vec<_> = shortcut_command_definitions()
             .iter()
-            .filter(|definition| definition.group == group)
+            .filter(|definition| {
+                definition.group == group
+                    && (query.is_empty()
+                        || describe_command(definition, self.screen.route.locale)
+                            .to_lowercase()
+                            .contains(&query)
+                        || [
+                            self.model.bindings.shortcut(definition.id),
+                            definition.default_shortcut.as_str(),
+                        ]
+                        .into_iter()
+                        .any(|shortcut| shortcut_matches(shortcut, &query, self.model.platform))
+                        || settings
+                            .translate(&format!("shortcuts.groups.{group_key}"))
+                            .to_lowercase()
+                            .contains(&query))
+            })
             .collect();
+        if definitions.is_empty() {
+            return div().into_any_element();
+        }
         let last_index = definitions.len().saturating_sub(1);
         let mut rows = Vec::new();
         for (index, definition) in definitions.into_iter().enumerate() {
             rows.push(self.render_row(theme, definition, index == last_index, cx));
         }
         div()
-            .mb(spacing(6.0))
-            .rounded(radius::LG)
-            .border_1()
-            .border_color(theme.border.default)
-            .bg(theme.background.surface)
+            .mb(px(22.))
             .child(
                 div()
                     .border_b_1()
-                    .border_color(theme.border.default)
-                    .px(spacing(4.0))
-                    .py(spacing(3.0))
-                    .text_scale(text_scale::XS)
-                    .text_color(theme.text.muted)
+                    .border_color(theme.border.strong)
+                    .py(px(8.))
+                    .text_scale(text_scale::SM)
+                    .css_weight(600)
+                    .text_color(theme.text.secondary)
                     .child(settings.translate(&format!("shortcuts.groups.{group_key}"))),
             )
             .children(rows)
@@ -442,17 +907,38 @@ impl ShortcutSettingsView {
             self.model.bindings.shortcut(definition.id),
             self.model.platform,
         );
+        let defaults =
+            format_shortcut_for_display(&definition.default_shortcut, self.model.platform);
+        let scope = scope_name(definition.id);
+        let detail = format!(
+            "{} · {} {}",
+            self.translator("settings")
+                .translate(&format!("shortcuts.contexts.{scope}")),
+            self.translator("settings")
+                .translate("shortcuts.defaultLabel"),
+            defaults
+        );
         let row = div()
             .flex()
             .items_center()
             .justify_between()
             .gap(spacing(3.0))
-            .px(spacing(4.0))
-            .py(spacing(3.0))
+            .min_h(px(45.))
+            .px(px(2.))
+            .py(px(6.))
             .child(
-                visible_text(label)
-                    .text_scale(text_scale::SM)
-                    .text_color(theme.text.primary),
+                div()
+                    .child(
+                        visible_text(label)
+                            .text_scale(text_scale::SM)
+                            .text_color(theme.text.primary),
+                    )
+                    .child(
+                        div()
+                            .text_scale(text_scale::XS)
+                            .text_color(theme.text.muted)
+                            .child(detail),
+                    ),
             )
             .child(
                 div()
@@ -577,4 +1063,28 @@ fn shortcut_button(
         return element.opacity(DISABLED_OPACITY);
     }
     crate::views::settings::controls::make_pressable(element, theme, false, on_click)
+}
+
+fn shortcut_matches(shortcut: &str, query: &str, platform: ShortcutPlatform) -> bool {
+    shortcut.to_lowercase().contains(query)
+        || format_shortcut_for_display(shortcut, platform)
+            .to_lowercase()
+            .contains(query)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcut_search_accepts_platform_display_and_stored_notation() {
+        for (platform, displayed) in [
+            (ShortcutPlatform::Linux, "ctrl+shift+o"),
+            (ShortcutPlatform::Mac, "cmd+shift+o"),
+        ] {
+            assert!(shortcut_matches("Mod+Shift+O", displayed, platform));
+            assert!(shortcut_matches("Mod+Shift+O", "mod+shift+o", platform));
+            assert!(!shortcut_matches("Mod+Shift+P", displayed, platform));
+        }
+    }
 }

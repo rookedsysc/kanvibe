@@ -930,7 +930,7 @@ impl BoardView {
                 this.registry_returns_to_settings = false;
                 let filters = this.filters.get_mut();
                 filters.selected_desktops.clear();
-                filters.selected_project_ids = vec![board_project_id.clone()];
+                filters.selected_project_ids = Some(vec![board_project_id.clone()]);
                 this.sync_project_filter_query(cx);
                 this.show_destination(super::BoardViewMode::Kanban, window, cx);
                 this.board_focus.focus(window, cx);

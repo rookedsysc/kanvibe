@@ -629,7 +629,9 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
-    final connection = find.byKey(const ValueKey('settings-category-connections'));
+    final connection = find.byKey(
+      const ValueKey('settings-category-connections'),
+    );
     await tester.ensureVisible(connection);
     await tester.tap(connection);
     await tester.pumpAndSettle();
