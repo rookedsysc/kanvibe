@@ -359,7 +359,8 @@ impl SessionGraph {
         cx.notify();
     }
     fn scale_at(&mut self, zoom: f32, anchor: (f32, f32)) {
-        let next = zoom.clamp(0.25, 2.5);
+        let scene = self.scene();
+        let next = self.clamp_zoom(zoom, &scene);
         let ratio = next / self.zoom;
         self.offset = (
             anchor.0 - (anchor.0 - self.offset.0) * ratio,
@@ -627,13 +628,27 @@ impl Render for SessionGraph {
         }
         for index in layout.cards_in(seen) {
             let node = &layout.nodes[index];
-            mounted.insert(node.id.clone());
-            cards.push(self.card(node, index, &theme, cx));
+            if z < camera::OVERVIEW_SCALE && self.selection.lineage.first() != Some(&node.id) {
+                let b = node.bounds;
+                cards.push(
+                    div()
+                        .absolute()
+                        .left(px(dx + b.x * z))
+                        .top(px(dy + b.y * z))
+                        .w(px(b.w * z))
+                        .h(px(b.h * z))
+                        .bg(theme.border.strong)
+                        .into_any_element(),
+                );
+            } else {
+                mounted.insert(node.id.clone());
+                cards.push(self.card(node, index, &theme, cx));
+            }
         }
         self.previews.retain(|k, _| mounted.contains(k));
         #[cfg(feature = "session-graph-profile")]
         {
-            self.profile_counts.0 = mounted.len();
+            self.profile_counts.0 = cards.len();
             self.profile_counts.1 += usize::from(geometry_changed);
         }
         let overlay = canvas(
