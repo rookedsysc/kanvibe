@@ -332,18 +332,38 @@ impl BoardView {
         labels: &HeaderLabels,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let label = labels.settings.translate("scanTitle");
         let hover_border = theme.brand.primary;
-        icon_button(
-            "board-scan",
-            icon_paths::FOLDER_PLUS,
-            labels.settings.translate("scanTitle"),
-            theme.text.secondary,
-        )
-        .border_1()
-        .border_color(theme.border.default)
-        .bg(theme.background.surface)
-        .hover(move |style| style.border_color(hover_border))
-        .on_click(cx.listener(|this, _, window, cx| this.open_project_registry(window, cx)))
+        let ring = crate::components::focus_ring(theme);
+        div()
+            .id("board-scan")
+            .role(gpui_kit::Role::Button)
+            .aria_label(label.clone())
+            .tab_index(0)
+            .focus_visible(move |style| style.shadow(ring))
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .p(px(6.))
+            .rounded(radius::MD)
+            .border_1()
+            .border_color(theme.border.default)
+            .bg(theme.background.surface)
+            .text_color(theme.text.primary)
+            .cursor_pointer()
+            .hover(move |style| style.border_color(hover_border))
+            .child(
+                svg()
+                    .path(icon_paths::FOLDER_PLUS)
+                    .size(px(20.))
+                    .flex_none()
+                    .text_color(theme.text.secondary),
+            )
+            .child(label.clone())
+            .child(qa_button_layer(&label, &label))
+            .on_click(cx.listener(|this, _, window, cx| this.open_project_registry(window, cx)))
     }
 
     pub(super) fn render_new_task_button(
