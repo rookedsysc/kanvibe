@@ -10,7 +10,6 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Window, div, point, px,
 };
 use kanvibe_domain::i18n::Translator;
-use kanvibe_domain::task::TASK_STATUS_ORDER;
 
 use super::BoardView;
 use super::HeaderPopover;
@@ -158,8 +157,11 @@ pub(super) fn find_text_matches(view: &BoardView, query: &str) -> Vec<FindTextMa
     }
     let displayed = view.displayed_tasks();
     let mut matches = Vec::new();
-    for task in TASK_STATUS_ORDER
-        .into_iter()
+    for task in view
+        .filters
+        .status_order()
+        .iter()
+        .copied()
         .flat_map(|status| super::board_model::column(&displayed, status).clone())
     {
         let project_name = task
@@ -366,6 +368,28 @@ impl BoardView {
     }
 
     /// 포커스된 카드에서 방향대로 옮긴다. 포커스된 카드가 없으면 첫 카드로 들어간다
+    pub(super) fn restore_hidden_card_focus(
+        &mut self,
+        columns: Vec<Vec<String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(id) = self.focused_card(window)
+            && position_of(&columns, &id).is_none()
+            && let Some((col, row)) = position_of(&self.previous_card_columns, &id)
+        {
+            let target = (0..columns.len())
+                .min_by_key(|&n| (columns[n].is_empty(), n.abs_diff(col), n))
+                .and_then(|n| columns[n].get(row.min(columns[n].len().saturating_sub(1))));
+            if let Some(next) = target {
+                self.card_focus_handle(next, cx).focus(window, cx);
+            } else {
+                self.board_focus.focus(window, cx);
+            }
+        }
+        self.previous_card_columns = columns;
+    }
+
     fn move_card_focus(
         &mut self,
         focused: Option<&str>,

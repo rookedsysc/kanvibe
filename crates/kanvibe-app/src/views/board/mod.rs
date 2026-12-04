@@ -150,6 +150,7 @@ pub(crate) struct OpenContextMenu {
 /// 헤더에서 열린 팝오버
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HeaderPopover {
+    StatusFilter,
     ProjectFilter,
     DesktopFilter,
     Sort,
@@ -157,9 +158,11 @@ pub(crate) enum HeaderPopover {
 
 pub struct BoardView {
     screen: ScreenContext,
-    task_content: Option<Entity<crate::views::task_detail::TaskDetailView>>,
+    route_content: Option<gpui_kit::AnyView>,
     services: Option<Arc<BoardServices>>,
     view_mode: BoardViewMode,
+    session_sort: Entity<crate::components::session_sort_picker::SessionSortPicker>,
+    global_sessions: Option<session_destination::GlobalSessionPoll>,
     sidebar_folded: bool,
     header_usage: Option<kanvibe_ai::usage::types::AiUsageSnapshot>,
     load_status: RouteLoadStatus,
@@ -180,6 +183,8 @@ pub struct BoardView {
     pending_done_move: Option<(String, TaskStatus)>,
     is_done_dont_ask_checked: bool,
     open_popover: Option<HeaderPopover>,
+    sort_draft: Option<BoardSortPreference>,
+    sort_menu: Option<header_popovers::SortMenu>,
     popover_highlight: usize,
     /// 프로젝트 필터 목록 스크롤(키보드로 고른 항목을 보이게 굴린다)
     project_options_scroll: ScrollHandle,
@@ -189,6 +194,8 @@ pub struct BoardView {
     menu_focus: FocusHandle,
     dialog_focus: FocusHandle,
     card_focus: HashMap<String, FocusHandle>,
+    collapsed_columns: std::collections::HashSet<TaskStatus>,
+    previous_card_columns: Vec<Vec<String>>,
     card_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     board_focus: FocusHandle,
     page_scroll: ScrollHandle,
@@ -211,6 +218,7 @@ pub struct BoardView {
     workspace_terminal_focus: FocusHandle,
     workspace_terminal: workspace::WorkspaceTerminal,
     is_registry_open: bool,
+    registry_returns_to_settings: bool,
     registry_search: Entity<BoardTextField>,
     registry_path: Entity<BoardTextField>,
     registry: registry_actions::RegistryState,
@@ -234,13 +242,13 @@ pub struct BoardView {
 }
 
 impl BoardView {
-    pub(crate) fn for_task(
+    pub(crate) fn for_route(
         screen: ScreenContext,
-        detail: Entity<crate::views::task_detail::TaskDetailView>,
+        content: gpui_kit::AnyView,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut shell = Self::new(screen, cx);
-        shell.task_content = Some(detail);
+        shell.route_content = Some(content);
         shell
     }
 
@@ -266,11 +274,16 @@ impl BoardView {
             let navigator = screen.navigator.clone();
             cx.new(|cx| NotificationCenterButton::new(locale, navigator, cx))
         };
+        let session_sort = cx.new(|cx| {
+            crate::components::session_sort_picker::SessionSortPicker::new(screen.route.locale, cx)
+        });
         let mut view = Self {
             screen,
-            task_content: None,
+            route_content: None,
             services,
             view_mode,
+            session_sort,
+            global_sessions: None,
             sidebar_folded: false,
             header_usage: None,
             load_status: RouteLoadStatus::default(),
@@ -287,6 +300,8 @@ impl BoardView {
             pending_done_move: None,
             is_done_dont_ask_checked: false,
             open_popover: None,
+            sort_draft: None,
+            sort_menu: None,
             popover_highlight: 0,
             project_options_scroll: ScrollHandle::new(),
             is_popover_keyboard_navigated: false,
@@ -295,6 +310,8 @@ impl BoardView {
             menu_focus: cx.focus_handle(),
             dialog_focus: cx.focus_handle(),
             card_focus: HashMap::new(),
+            collapsed_columns: Default::default(),
+            previous_card_columns: Vec::new(),
             card_bounds: Rc::default(),
             board_focus: cx.focus_handle(),
             page_scroll: ScrollHandle::new(),
@@ -314,6 +331,7 @@ impl BoardView {
             workspace_terminal_focus: cx.focus_handle(),
             workspace_terminal: workspace::WorkspaceTerminal::default(),
             is_registry_open: false,
+            registry_returns_to_settings: false,
             registry_search,
             registry_path,
             registry: Default::default(),
@@ -331,6 +349,8 @@ impl BoardView {
             _app_event_subscriptions: Vec::new(),
             task_kind_window: None,
         };
+        cx.observe(&view.session_sort, |_, _, cx| cx.notify())
+            .detach();
         MotionPreference::ensure_loaded(cx);
         view.subscribe_to_app_events(cx);
         view.load_unknown_view_mode(cx);
@@ -796,9 +816,36 @@ pub(crate) fn inline_load_error(
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.subscribe_text_fields(window, cx);
-        if let Some(detail) = self.task_content.clone() {
+        if let Some(detail) = self.route_content.clone() {
             let theme = *cx.global::<ThemeTokens>();
-            let shell = self.render_shell(detail.into_any_element(), window, cx);
+            use crate::routes::AppRoute;
+            use crate::views::settings::page::{WIDE_LAYOUT_MIN_WIDTH, render_category_nav};
+            let category = match self.screen.route.route {
+                AppRoute::ShortcutSettings => Some("keyboard"),
+                AppRoute::AiAccounts => Some("accounts"),
+                AppRoute::PaneLayout => Some("layout"),
+                _ => None,
+            };
+            let content = if let Some(category) = category {
+                let wide = f32::from(window.viewport_size().width) >= WIDE_LAYOUT_MIN_WIDTH;
+                let settings = kanvibe_domain::i18n::Translator::new(self.locale(), "settings");
+                let nav = render_category_nav(
+                    &settings,
+                    category,
+                    &theme,
+                    wide,
+                    |this: &mut Self, id, cx| this.screen.navigator.open_settings_category(id, cx),
+                    cx,
+                );
+                let page = div().size_full().flex();
+                let page = if wide { page } else { page.flex_col() };
+                page.child(nav)
+                    .child(div().flex_1().min_h_0().min_w_0().child(detail))
+                    .into_any_element()
+            } else {
+                detail.into_any_element()
+            };
+            let shell = self.render_shell(content, window, cx);
             return div()
                 .id("task-window-shell")
                 .relative()
@@ -808,8 +855,25 @@ impl Render for BoardView {
                 .into_any_element();
         }
         self.claim_initial_focus(window, cx);
+        if query_value(&self.screen.route.search, "manageProjects") == Some("1") {
+            let remaining = self
+                .screen
+                .route
+                .search
+                .trim_start_matches('?')
+                .split('&')
+                .filter(|pair| pair.split('=').next() != Some("manageProjects"))
+                .collect::<Vec<_>>()
+                .join("&");
+            self.replace_board_search(remaining, cx);
+            self.registry_returns_to_settings = true;
+            self.open_project_registry(window, cx);
+        }
         self.restore_task_kind_session(window, cx);
         self.ensure_board_polls(window, cx);
+        if self.view_mode != BoardViewMode::AgentSessions {
+            self.global_sessions = None;
+        }
         let theme = *cx.global::<ThemeTokens>();
         let viewport = window.viewport_size();
         let is_workspace = self.view_mode == BoardViewMode::Workspace;

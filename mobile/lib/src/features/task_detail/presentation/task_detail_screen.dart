@@ -1,3 +1,4 @@
+import '../../settings/presentation/pc_settings_screen.dart';
 import '../../board/presentation/widgets/board_navigation.dart';
 import '../../board/presentation/widgets/header_usage_indicators.dart';
 import '../../notifications/presentation/notification_center_screen.dart';
@@ -641,6 +642,14 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     final headerActions =
         <({String id, String label, IconData icon, VoidCallback? onPressed})>[
           (
+            id: 'settings',
+            label: context.tr('설정'),
+            icon: Icons.settings_outlined,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const PcSettingsScreen()),
+            ),
+          ),
+          (
             id: 'create-task-from-current',
             label: _isPreparingCreateTask ? '불러오는 중…' : '새 태스크',
             icon: Icons.add_task,
@@ -942,6 +951,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                       ),
                       TaskDockTab.sessions => LiveAiSessionsScreen(
                         taskId: _task.id,
+                        project: _task.projectName ?? _task.projectId ?? '',
                         onSelectWindow: (windowId) {
                           final taskSurfaces = surfaces.value?.surfaces;
                           final window = taskSurfaces?.tabs

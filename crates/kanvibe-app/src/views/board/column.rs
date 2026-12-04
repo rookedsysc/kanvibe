@@ -9,7 +9,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use kanvibe_domain::i18n::Translator;
-use kanvibe_domain::task::{KanbanTask, TASK_STATUS_ORDER, TaskPriority, TaskStatus};
+use kanvibe_domain::task::{KanbanTask, TaskPriority, TaskStatus};
 use kanvibe_domain::task_diff_stats::TaskDiffStats;
 use kanvibe_services::kanban::TasksByStatus;
 
@@ -78,7 +78,9 @@ impl BoardView {
             deletion_states: self.deletion_states.clone(),
             move_states: self.move_states.clone(),
         };
-        TASK_STATUS_ORDER
+        self.filters
+            .status_order()
+            .to_vec()
             .into_iter()
             .map(|status| {
                 self.render_column(
@@ -103,7 +105,7 @@ impl BoardView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let labels = Translator::new(self.locale(), "board.columns");
+        let labels = Translator::new(self.locale(), "task.cardStatus");
         let label = status_label(&labels, status).to_uppercase();
         let count = match status {
             TaskStatus::Done => self
@@ -114,7 +116,12 @@ impl BoardView {
             _ => tasks.len(),
         };
         let viewport_height = f32::from(window.viewport_size().height);
-        let body = self.render_column_body(theme, status, tasks, render_data, window, cx);
+        let collapsed = self.collapsed_columns.contains(&status);
+        let body = if collapsed {
+            Vec::new()
+        } else {
+            self.render_column_body(theme, status, tasks, render_data, window, cx)
+        };
         let drop_background = theme.brand.subtle;
         let drop_ring = theme.border.brand;
         let reflow = self.column_reflows.entry(status).or_default().clone();
@@ -123,20 +130,65 @@ impl BoardView {
             .map(|task| task.id.as_str())
             .collect::<Vec<_>>()
             .join(",");
+        let dark = theme.mode == crate::theme::ThemeMode::Dark;
         let column = div()
+            .bg(if dark {
+                gpui_kit::rgb(0x101114)
+            } else {
+                theme.background.surface
+            })
             .flex_1()
-            .min_w(px(284.0))
-            .max_w(px(340.0))
+            .min_w(px(188.0))
+            .max_w_full()
             .overflow_hidden()
             .rounded(radius::LG)
             .border_1()
-            .border_color(theme.border.default)
-            .child(render_column_header(theme, status, label, count))
+            .border_color(if dark {
+                gpui_kit::rgb(0x2d2f35)
+            } else {
+                theme.border.default
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .id(("toggle-column", status as usize))
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .cursor_pointer()
+                            .child(render_column_header(theme, status, label.clone(), count))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.collapsed_columns.remove(&status) {
+                                    this.collapsed_columns.insert(status);
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id(("create-in-column", status as usize))
+                            .relative()
+                            .cursor_pointer()
+                            .px(px(8.))
+                            .child("+")
+                            .child(super::header::qa_button_layer(&format!("{label} +"), ""))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_create_task(None, window, cx);
+                                if let Some(modal) = &this.create_task {
+                                    modal
+                                        .update(cx, |modal, _| modal.initial_status = Some(status));
+                                }
+                            })),
+                    ),
+            )
             .child(
                 div()
                     .id(status.as_str())
                     .min_h(px(viewport_height - COLUMN_BODY_VIEWPORT_OFFSET))
-                    .p(spacing(2.0))
+                    .p(px(6.))
                     .drag_over::<DraggedTask>(move |style, _, _, _| {
                         style.bg(drop_background).border_1().border_color(drop_ring)
                     })

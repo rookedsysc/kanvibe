@@ -187,9 +187,14 @@ impl DesktopServices {
             FeatureCall::Settings => features
                 .get_mobile_settings()
                 .map(|settings| field("settings", settings)),
-            FeatureCall::UpdateSettings { body } => features
-                .update_mobile_settings(&body)
-                .map(|settings| field("settings", settings)),
+            FeatureCall::UpdateSettings { body } => {
+                features.update_mobile_settings(&body).map(|settings| {
+                    if body.get("isVimModeEnabled").is_some() {
+                        self.runtime.board_notifier().broadcast_board_update();
+                    }
+                    field("settings", settings)
+                })
+            }
             FeatureCall::SessionChangeTargets { session_type } => features
                 .get_mobile_session_change_targets(session_type.as_deref())
                 .map(|targets| field("targets", targets)),

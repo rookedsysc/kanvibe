@@ -41,24 +41,30 @@ impl BoardView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let labels = HeaderLabels::new(self.locale());
-        let controls = vec![
-            self.render_task_kind_filter(theme, &labels, cx)
-                .into_any_element(),
-            self.render_desktop_filter(theme, &labels, cx)
-                .into_any_element(),
-            self.render_sort_button(theme, &labels, cx)
-                .into_any_element(),
-        ];
+        let statuses = self.render_status_filter(theme, cx);
+        let kind = self.render_task_kind_filter(theme, &labels, cx);
+        let desktops = self.render_desktop_filter(theme, &labels, cx);
+        let sort = self.render_sort_button(theme, &labels, cx);
         div()
             .flex()
             .items_center()
             .justify_between()
-            .px(px(12.0))
+            .pl(px(20.0))
+            .pr(px(20.) - crate::components::scroll_area::PAGE_SCROLLBAR_WIDTH)
             .min_h(px(38.0))
             .border_b_1()
             .border_color(theme.border.default)
             .bg(theme.background.surface)
-            .children(controls)
+            .child(statuses)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(kind)
+                    .child(desktops)
+                    .child(sort),
+            )
     }
 
     fn render_task_kind_filter(
@@ -121,7 +127,18 @@ impl BoardView {
         is_full_width: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let placeholder = labels.board.translate("allProjects");
+        let placeholder = labels.board.translate(
+            if self
+                .filters
+                .selected_project_ids
+                .as_ref()
+                .is_some_and(Vec::is_empty)
+            {
+                "noProjectsSelected"
+            } else {
+                "allProjects"
+            },
+        );
         let selected_names = self.selected_project_names();
         let trigger_text = if selected_names.is_empty() {
             placeholder.clone()
@@ -250,13 +267,19 @@ impl BoardView {
             .relative()
             .flex()
             .flex_none()
-            .h(px(34.0))
+            .h(px(28.0))
+            .min_w(px(if self.view_mode == super::BoardViewMode::Workspace {
+                62.
+            } else {
+                66.
+            }))
+            .justify_center()
             .items_center()
-            .gap(px(6.0))
+            .gap(px(4.0))
             .rounded(radius::MD)
             .border_1()
-            .px(px(10.0))
-            .text_scale(text_scale::SM)
+            .px(px(6.0))
+            .text_scale(text_scale::XS)
             .css_weight(500)
             .cursor_pointer()
             .on_click(cx.listener(|this, _, window, cx| {
@@ -291,25 +314,19 @@ impl BoardView {
                 .child(active_count.to_string())
                 .child(qa_text_layer("status", &active_count.to_string()))
         });
-        let popover = (self.open_popover == Some(HeaderPopover::Sort))
-            .then(|| self.render_sort_popover(theme, labels, cx));
-        div()
-            .relative()
-            .flex_none()
-            .child(
-                styled
-                    .child(
-                        svg()
-                            .path(icon_paths::SORT_LINES)
-                            .size(px(18.0))
-                            .flex_none()
-                            .text_color(icon_color),
-                    )
-                    .child(label.clone())
-                    .children(count_badge)
-                    .child(qa_button_layer(&label, &label)),
-            )
-            .children(popover)
+        div().relative().flex_none().child(
+            styled
+                .child(
+                    svg()
+                        .path(icon_paths::SORT_LINES)
+                        .size(px(18.0))
+                        .flex_none()
+                        .text_color(icon_color),
+                )
+                .child(label.clone())
+                .children(count_badge)
+                .child(qa_button_layer(&label, &label)),
+        )
     }
 
     pub(super) fn render_scan_button(
@@ -375,9 +392,9 @@ impl BoardView {
         .border_1()
         .border_color(gpui_kit::transparent_black())
         .hover(move |style| style.border_color(hover_border).bg(hover_background))
-        .on_click(cx.listener(|this, _, _, cx| {
+        .on_click(cx.listener(|this, _, window, cx| {
             let navigator = this.screen.navigator.clone();
-            navigator.navigate("/settings", cx);
+            navigator.open_settings(window.focused(cx), cx);
         }))
     }
 
