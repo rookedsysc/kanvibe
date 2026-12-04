@@ -172,7 +172,9 @@ class _DesktopConnectionsScreenState
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-      bottomNavigationBar: showNavigation ? const BoardNavigation() : null,
+      bottomNavigationBar: showNavigation
+          ? const BoardNavigation(settingsSelected: true)
+          : null,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(14, 20, 14, 24),
@@ -227,6 +229,7 @@ class _DesktopConnectionsScreenState
                             overflow: TextOverflow.ellipsis,
                             style: monoStyle(fontSize: 12),
                           ),
+                          if (selected) Text(context.tr('현재 사용 중')),
                           if (!connection.isEncrypted)
                             Text(
                               context.tr(
@@ -247,7 +250,13 @@ class _DesktopConnectionsScreenState
                             Icon(
                               Icons.check_circle,
                               color: AppColors.brandPrimary,
-                              semanticLabel: '현재 PC',
+                            )
+                          else
+                            TextButton(
+                              onPressed: _busyId == null
+                                  ? () => _select(connection)
+                                  : null,
+                              child: Text(context.tr('선택')),
                             ),
                           IconButton(
                             onPressed: _busyId == null

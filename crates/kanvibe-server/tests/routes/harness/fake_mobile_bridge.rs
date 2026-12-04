@@ -29,6 +29,15 @@ impl MobileBridge for FakeBridge {
         self.call("get_mobile_board", json!(is_deduplicated))
     }
 
+    fn project_home_directory(&self, ssh_host: Option<&str>) -> BridgeResult<String> {
+        Ok(if ssh_host.is_some() {
+            "/srv/remote"
+        } else {
+            "/home/tester"
+        }
+        .into())
+    }
+
     fn get_mobile_directories(&self, path: &str) -> BridgeResult<Value> {
         self.call("get_mobile_directories", json!(path))
     }

@@ -209,6 +209,10 @@ impl ProjectCatalog for ProjectService {
         ProjectService::get_available_hosts(self)
     }
 
+    fn project_home_directory(&self, ssh_host: Option<&str>) -> ServiceResult<String> {
+        ProjectService::project_home_directory(self, ssh_host)
+    }
+
     fn list_subdirectories(&self, parent_path: &str, ssh_host: Option<&str>) -> Vec<String> {
         ProjectService::list_subdirectories(self, parent_path, ssh_host)
     }

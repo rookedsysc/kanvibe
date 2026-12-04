@@ -155,11 +155,10 @@ class _RegistryBrowserState extends ConsumerState<_RegistryBrowser> {
         .watch(registeredProjectsProvider(widget.connection))
         .value
         ?.projects;
-    String normalized(String path) => path.replaceFirst(RegExp(r'/+$'), '');
     final registeredPaths = {
       for (final project in registered ?? [])
         if (project.sshHost == state.sshHost && project.repoPath != null)
-          normalized(project.repoPath!),
+          state.comparisonPath(project.repoPath!),
     };
     ref.listen(provider.select((value) => (value.path, value.isLoading)), (
       _,
@@ -257,7 +256,7 @@ class _RegistryBrowserState extends ConsumerState<_RegistryBrowser> {
                               state.isBusy ||
                               _nameController.text.trim().isEmpty ||
                               registeredPaths.contains(
-                                normalized(state.path),
+                                state.comparisonPath(state.path),
                               ) ||
                               !state.hasDirectory ||
                               _pathController.text != state.path
@@ -448,7 +447,9 @@ class _RegistryBrowserState extends ConsumerState<_RegistryBrowser> {
                           itemCount: matches.length,
                           itemBuilder: (context, index) {
                             final name = matches[index];
-                            final path = '${normalized(state.path)}/$name';
+                            final path = state.comparisonPath(
+                              '${state.path}/$name',
+                            );
                             return Semantics(
                               identifier: 'project-folder-$name',
                               child: ListTile(

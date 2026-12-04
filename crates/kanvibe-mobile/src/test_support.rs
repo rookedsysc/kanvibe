@@ -379,6 +379,15 @@ impl ProjectCatalog for FakeProjectCatalog {
         lock(&self.hosts).clone()
     }
 
+    fn project_home_directory(&self, ssh_host: Option<&str>) -> ServiceResult<String> {
+        Ok(if ssh_host.is_some() {
+            "/srv/remote"
+        } else {
+            "/home/tester"
+        }
+        .into())
+    }
+
     fn list_subdirectories(&self, parent_path: &str, ssh_host: Option<&str>) -> Vec<String> {
         self.calls
             .record(format!("list_subdirectories {parent_path} {ssh_host:?}"));

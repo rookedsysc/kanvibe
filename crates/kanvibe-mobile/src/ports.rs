@@ -106,6 +106,7 @@ pub trait ProjectCatalog: Send + Sync {
     fn get_project_by_id(&self, project_id: &str) -> ServiceResult<Option<Project>>;
     fn get_project_branches(&self, project_id: &str) -> ServiceResult<Vec<String>>;
     fn get_available_hosts(&self) -> Vec<String>;
+    fn project_home_directory(&self, ssh_host: Option<&str>) -> ServiceResult<String>;
     fn list_subdirectories(&self, parent_path: &str, ssh_host: Option<&str>) -> Vec<String>;
     fn register_project(
         self: Arc<Self>,

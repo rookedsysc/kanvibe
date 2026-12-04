@@ -127,6 +127,8 @@ const appTranslations = <String, (String, String)>{
   "PC 추가": ("Add PC", "添加电脑"),
   "PC 이름 수정": ("Rename PC", "修改电脑名称"),
   "현재 PC": ("Current PC", "当前电脑"),
+  "현재 사용 중": ("Currently in use", "当前使用中"),
+  "선택": ("Select", "选择"),
   "PC를 선택하면 해당 PC의 보드로 이동합니다.": (
     "Choose a PC to open its board.",
     "选择电脑以打开其看板。",

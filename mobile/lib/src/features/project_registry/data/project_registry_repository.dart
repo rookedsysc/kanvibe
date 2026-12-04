@@ -11,21 +11,26 @@ class ProjectRegistryRepository {
         (await client.requestJson(connection, 'GET', ['hosts']))['hosts']
             as List,
       );
-  Future<List<String>> browse(
+  Future<({List<String> directories, String? homeDirectory})> browse(
     DesktopConnection connection,
     String path,
-    String? sshHost,
-  ) async {
-    if (sshHost == null) {
-      return client.fetchProjectDirectories(connection, path);
-    }
+    String? sshHost, {
+    required bool includeHome,
+  }) async {
     final value = await client.requestJson(
       connection,
       'GET',
       ['directories'],
-      query: {'path': path, 'sshHost': sshHost},
+      query: {
+        'path': path,
+        'sshHost': ?sshHost,
+        if (includeHome) 'includeHome': '1',
+      },
     );
-    return List<String>.unmodifiable(value['directories'] as List);
+    return (
+      directories: List<String>.unmodifiable(value['directories'] as List),
+      homeDirectory: value['homeDirectory'] as String?,
+    );
   }
 
   Future<ProjectScanResult> register(
@@ -41,7 +46,7 @@ class ProjectRegistryRepository {
       body: {
         'name': name,
         'path': path,
-        if (sshHost != null) 'sshHost': sshHost,
+        'sshHost': ?sshHost,
       },
     );
     final project = response['project'] as Map;
@@ -88,7 +93,7 @@ class ProjectRegistryRepository {
       connection,
       'PATCH',
       ['projects', projectId],
-      body: {'name': name, if (icon != null) 'iconDataUrl': icon},
+      body: {'name': name, 'iconDataUrl': ?icon},
     );
   }
 

@@ -24,12 +24,65 @@ Map<String, dynamic> scanResult() => {
   },
 };
 void main() {
+  testWidgets('홈에서 등록된 폴더를 표시하고 해당 호스트의 중복 등록을 막는다', (tester) async {
+    final client = AiStreamClient((request) async {
+      final query = request.url.queryParameters;
+      final remote = query['sshHost'] == 'work';
+      switch (request.url.pathSegments.last) {
+        case 'board':
+          return aiResponse({
+            'success': true,
+            'board': {
+              'projects': [
+                {'id': 'p', 'name': 'Repo', 'repoPath': '/home/dev/repo'},
+              ],
+              'tasks': [],
+            },
+          });
+        case 'hosts':
+          return aiResponse({
+            'success': true,
+            'hosts': ['work'],
+          });
+        default:
+          return aiResponse({
+            'success': true,
+            if (query['includeHome'] == '1')
+              'homeDirectory': remote ? '/srv/dev' : '/home/dev',
+            'directories': query['path'] == '~' ? ['repo'] : [],
+          });
+      }
+    });
+    await mountAi(
+      tester,
+      const ProjectRegistryScreen(connection: fixturePc),
+      client,
+    );
+    await tester.ensureVisible(find.text('repo'));
+    expect(find.text('이미 등록됨'), findsOneWidget);
+    await tester.tap(find.text('repo'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('project-register')))
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.text('이 PC의 로컬 폴더'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('work').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('repo'));
+    expect(find.text('이미 등록됨'), findsNothing);
+  });
+
   testWidgets('데스크톱 A의 늦은 조회가 B의 선택과 등록 요청을 바꾸지 않는다', (tester) async {
     final lateA = Completer<http.Response>();
     final registered = <(String, String)>[];
     final client = AiStreamClient((req) async {
-      if (req.url.path.endsWith('/hosts'))
+      if (req.url.path.endsWith('/hosts')) {
         return aiResponse({'hosts': [], 'success': true});
+      }
       if (req.method == 'POST' && req.url.path.endsWith('/projects')) {
         expect(jsonDecode(req.body)['name'], 'B project');
         registered.add((req.url.host, jsonDecode(req.body)['path'] as String));

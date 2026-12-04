@@ -251,6 +251,13 @@ impl MobileFeatures {
         Ok(ssh_host)
     }
 
+    pub fn project_home_directory(&self, ssh_host: Option<&str>) -> MobileResult<String> {
+        let host = ssh_host
+            .map(|host| self.read_mobile_ssh_host(Some(&Value::String(host.to_string()))))
+            .transpose()?;
+        Ok(self.projects.project_home_directory(host.as_deref())?)
+    }
+
     pub fn get_mobile_remote_directories(
         &self,
         parent_path: &str,

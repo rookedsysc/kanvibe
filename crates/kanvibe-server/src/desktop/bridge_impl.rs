@@ -147,6 +147,10 @@ impl MobileBridge for DesktopServices {
         to_json(mobile(self.board.get_mobile_board(is_deduplicated))?)
     }
 
+    fn project_home_directory(&self, ssh_host: Option<&str>) -> BridgeResult<String> {
+        mobile(self.features.project_home_directory(ssh_host))
+    }
+
     fn get_mobile_directories(&self, path: &str) -> BridgeResult<Value> {
         to_json(mobile(self.board.get_mobile_directories(path))?)
     }
