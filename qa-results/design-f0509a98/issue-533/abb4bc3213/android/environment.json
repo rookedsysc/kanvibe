@@ -1,0 +1,19 @@
+{
+  "source": "abb4bc32134644fc05b6f71e8476bd537e507521",
+  "startedUtc": "2026-12-04T02:25:27.024304+00:00",
+  "load": [
+    3.56640625,
+    4.185546875,
+    4.4306640625
+  ],
+  "uname": "7.0.0-44-generic",
+  "cpus": 16,
+  "gpu": "emulation",
+  "android": "google/sdk_gphone64_x86_64/emu64xa:15/AE3A.240806.043/12960925:userdebug/dev-keys",
+  "api": "35",
+  "abi": "x86_64",
+  "cores": "4",
+  "vsync": "16666666",
+  "size": "Physical size: 1080x2400\nOverride size: 390x844",
+  "density": "Physical density: 420\nOverride density: 160"
+}
