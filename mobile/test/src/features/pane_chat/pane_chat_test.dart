@@ -1406,7 +1406,6 @@ void main() {
     );
     final container = setup(client);
     addTearDown(client.close);
-    addTearDown(container.dispose);
     await pumpChat(tester, container);
     final summary = find.text('도구 실행 6건');
     final transcript = find
@@ -1437,6 +1436,7 @@ void main() {
     expect(tester.getTopLeft(summary).dy, closeTo(before, 1));
     expect(find.text('명령 0'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
     await tester.pump();
   });
 
