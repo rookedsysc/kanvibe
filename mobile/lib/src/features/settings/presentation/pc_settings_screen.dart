@@ -28,10 +28,13 @@ enum _Category {
   final String label;
   final IconData icon;
 
-  Widget page() => switch (this) {
-    _Category.general => const PcPreferencesPage(embedded: true),
+  Widget page({VoidCallback? onBackToSettings}) => switch (this) {
+    _Category.general => PcPreferencesPage(onBackToSettings: onBackToSettings),
     _Category.notifications => const NotificationSettingsScreen(),
-    _Category.sync => const PcPreferencesPage(sync: true, embedded: true),
+    _Category.sync => PcPreferencesPage(
+      sync: true,
+      onBackToSettings: onBackToSettings,
+    ),
     _Category.connections => const DesktopConnectionsScreen(),
     _Category.accounts => const AiAccountsScreen(),
     _Category.shortcuts => const _ShortcutProfiles(),
@@ -232,20 +235,26 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
     if (navigator == null) return;
     navigator.push(
       MaterialPageRoute<void>(
-        builder: (routeContext) => Scaffold(
-          appBar: AppBar(
-            automaticallyImplyLeading: false,
-            toolbarHeight: 44,
-            titleSpacing: 6,
-            title: TextButton.icon(
-              key: const ValueKey('settings-index-back'),
-              icon: const Icon(Icons.arrow_back_ios_new, size: 16),
-              label: Text(routeContext.tr('설정')),
-              onPressed: () => Navigator.of(routeContext).pop(),
+        builder: (routeContext) {
+          void back() => Navigator.of(routeContext).pop();
+          if (category == _Category.general || category == _Category.sync) {
+            return category.page(onBackToSettings: back);
+          }
+          return Scaffold(
+            appBar: AppBar(
+              automaticallyImplyLeading: false,
+              toolbarHeight: 44,
+              titleSpacing: 6,
+              title: TextButton.icon(
+                key: const ValueKey('settings-index-back'),
+                icon: const Icon(Icons.arrow_back_ios_new, size: 16),
+                label: Text(routeContext.tr('설정')),
+                onPressed: back,
+              ),
             ),
-          ),
-          body: _categoryNavigator(category),
-        ),
+            body: _categoryNavigator(category),
+          );
+        },
       ),
     );
   }

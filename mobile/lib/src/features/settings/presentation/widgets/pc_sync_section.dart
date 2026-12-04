@@ -12,6 +12,7 @@ import 'pc_request_failure.dart';
 
 class PcSyncSection extends ConsumerWidget {
   const PcSyncSection({
+    required this.showPageTitle,
     required this.state,
     required this.interval,
     required this.form,
@@ -20,6 +21,7 @@ class PcSyncSection extends ConsumerWidget {
     required this.save,
     super.key,
   });
+  final bool showPageTitle;
   final PcSettingsState state;
   final TextEditingController interval;
   final GlobalKey<FormState> form;
@@ -109,8 +111,15 @@ class PcSyncSection extends ConsumerWidget {
       ),
     );
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
+      padding: EdgeInsets.fromLTRB(16, showPageTitle ? 8 : 18, 16, 28),
       children: [
+        if (showPageTitle) ...[
+          Text(
+            context.tr('동기화'),
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 8),
+        ],
         heading('워크트리 동기화'),
         group([
           InkWell(
