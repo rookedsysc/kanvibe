@@ -285,15 +285,9 @@ fn tool_calls_carry_names_and_apply_patch_files() {
             ),
             (
                 AiMessageRole::Tool,
-                "docs/plan.md\nsrc/app.ts",
+                "docs/plan.md\nsrc/app.ts\n\nSuccess. Updated the following files",
                 Some("apply_patch"),
                 Some(patch_files)
-            ),
-            (
-                AiMessageRole::Tool,
-                "Success. Updated the following files",
-                Some("apply_patch"),
-                None
             ),
         ]
     );

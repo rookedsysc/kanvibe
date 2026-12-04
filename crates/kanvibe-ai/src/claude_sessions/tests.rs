@@ -368,7 +368,8 @@ mod history_readers {
         let context = context_for(local_host(&home), &cwd);
         let detail =
             read_claude_session_detail(&context, "claude-session", Some(&file), None, Some(20))
-                .unwrap();
+                .unwrap()
+                .expect("the fixture contains the requested Claude session");
         let tool_rows = detail
             .messages
             .iter()
