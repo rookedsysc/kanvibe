@@ -95,11 +95,22 @@ Finder _control(String id) => find.byKey(ValueKey(id));
 Future<void> _openDrawer(WidgetTester tester) async {
   tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
   await tester.pumpAndSettle();
-  if (_control('project-filter').evaluate().isNotEmpty) {
-    await tester.ensureVisible(_control('project-filter'));
-    await tester.tap(_control('project-filter'));
-    await tester.pumpAndSettle();
-  }
+}
+
+Future<void> _openFilter(WidgetTester tester) async {
+  await _openDrawer(tester);
+  if (_control('project-filter').evaluate().isEmpty) return;
+  final drawer = find
+      .descendant(of: find.byType(Drawer), matching: find.byType(Scrollable))
+      .first;
+  await tester.scrollUntilVisible(
+    _control('project-filter').hitTestable(),
+    100,
+    scrollable: drawer,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(_control('project-filter').hitTestable());
+  await tester.pumpAndSettle();
 }
 
 Future<void> _closeFilter(WidgetTester tester) async {
@@ -358,7 +369,7 @@ void main() {
           .getSemanticsData()
           .flagsCollection
           .isChecked,
-      CheckedState.isTrue,
+      CheckedState.isFalse,
     );
   });
 

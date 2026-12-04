@@ -24,7 +24,8 @@ import '../application/board_pagination_controller.dart';
 import '../domain/board_view_options.dart';
 import '../domain/task_priority.dart';
 import 'task_quick_search_screen.dart';
-import 'widgets/board_sort_sheet.dart';
+import '../../../common/widgets/ordered_sort_editor.dart';
+import 'widgets/board_sort_dialog.dart';
 import 'widgets/board_status_filter.dart';
 import 'widgets/board_navigation.dart';
 import 'widgets/mobile_project_drawer.dart';
@@ -258,11 +259,9 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
           ),
           onPressed: connection == null
               ? null
-              : () => showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  useSafeArea: true,
-                  builder: (_) => const BoardSortSheet(),
+              : () => showOrderedSortDialog(
+                  context,
+                  (_) => const BoardSortDialog(),
                 ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -277,6 +276,48 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
     final searchChord = ref
         .watch(appShortcutsProvider)
         .value?[AppShortcut.search];
+    final boardDrawerControls = <Widget>[
+      ListTile(
+        leading: const Icon(Icons.find_in_page_outlined),
+        title: Text(context.tr('현재 보드에서 찾기')),
+        onTap: () {
+          Navigator.of(context).pop();
+          setState(() => _isFinding = !_isFinding);
+        },
+      ),
+      ListTile(
+        title: Text(context.tr('데스크톱 필터')),
+        trailing: const DesktopFilterButton(),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<BoardTaskKind>(
+            isExpanded: true,
+            value: ref.watch(boardTaskKindProvider),
+            items: [
+              for (final kind in BoardTaskKind.values)
+                DropdownMenuItem(
+                  value: kind,
+                  child: Text(
+                    context.tr(switch (kind) {
+                      BoardTaskKind.all => '전체',
+                      BoardTaskKind.project => '프로젝트 본체',
+                      BoardTaskKind.task => '일반 태스크',
+                    }),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (kind) {
+              if (kind != null) {
+                ref.read(boardTaskKindProvider.notifier).select(kind);
+              }
+            },
+          ),
+        ),
+      ),
+    ];
     final body = Scaffold(
       appBar: AppBar(
         toolbarHeight: 44,
@@ -346,7 +387,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
         ],
       ),
       drawer: MediaQuery.sizeOf(context).width <= 760
-          ? const MobileProjectDrawer()
+          ? MobileProjectDrawer(boardControls: boardDrawerControls)
           : Drawer(
               child: SafeArea(
                 child: ListView(
@@ -368,6 +409,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                       title: Text(context.tr('프로젝트 필터')),
                       trailing: const ProjectFilterButton(),
                     ),
+                    ...boardDrawerControls,
                     ListTile(
                       title: Text(context.tr('데스크톱 연결')),
                       subtitle: connection == null
@@ -495,7 +537,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
               else
                 Container(
                   constraints: const BoxConstraints(minHeight: 37),
-                  padding: const EdgeInsets.only(left: 6, right: 21),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: Row(
                     children: [
                       const Expanded(child: BoardStatusFilter()),
@@ -1104,6 +1146,7 @@ class _TaskCard extends ConsumerWidget {
                   MaterialPageRoute<void>(
                     builder: (_) => LiveAiSessionsScreen(
                       taskId: task.id,
+                      project: task.projectName ?? task.projectId ?? '',
                       onSelectWindow: (windowId) {
                         Navigator.of(context).pushReplacement(
                           MaterialPageRoute<void>(

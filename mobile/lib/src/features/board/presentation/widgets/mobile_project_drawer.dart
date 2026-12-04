@@ -14,7 +14,9 @@ import 'mobile_shell_theme.dart';
 import 'task_project_icon.dart';
 
 class MobileProjectDrawer extends ConsumerStatefulWidget {
-  const MobileProjectDrawer({super.key});
+  const MobileProjectDrawer({super.key, this.boardControls = const []});
+
+  final List<Widget> boardControls;
   @override
   ConsumerState<MobileProjectDrawer> createState() =>
       _MobileProjectDrawerState();
@@ -195,7 +197,9 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
                 TaskProjectIcon(dataUrl: project.iconDataUrl),
                 () => controller?.toggleProject(
                   project.id,
-                  allIds: projects.map((project) => project.id),
+                  allIds: board.requireValue.creatableProjects.map(
+                    (project) => project.id,
+                  ),
                 ),
                 checked: selected == null || selected.contains(project.id),
               ),
@@ -224,6 +228,7 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
                   : () =>
                         open(RegisteredProjectsScreen(connection: connection)),
             ),
+            ...widget.boardControls,
           ],
         ),
       ),

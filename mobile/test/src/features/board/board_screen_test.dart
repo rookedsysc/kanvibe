@@ -64,7 +64,7 @@ void main() {
       find.byKey(const ValueKey('status-filter-todo')),
     );
     final sort = tester.getRect(find.byTooltip('보드 정렬'));
-    expect(sort, const Rect.fromLTWH(330, 45.5, 39, 34));
+    expect(sort, const Rect.fromLTWH(345, 45.5, 39, 34));
     expect(rankedChip.center.dy, sort.center.dy);
     expect(find.bySemanticsLabel('할 일 1'), findsOneWidget);
     expect(find.bySemanticsLabel('진행 중 2'), findsOneWidget);
@@ -159,12 +159,28 @@ void main() {
       final boardTab = find.byKey(ValueKey('nav-$tab'));
       await tester.tap(boardTab);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('현재 보드에서 찾기'));
-      await tester.pumpAndSettle();
+      if (tab == 'kanban') {
+        tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('현재 보드에서 찾기'));
+        await tester.pumpAndSettle();
+      }
+      void expectSearchResult() {
+        if (tab == 'kanban') {
+          expect(find.text('1/1'), findsOneWidget);
+        } else {
+          expect(find.text('할 일 하나'), findsNothing);
+          expect(
+            find.byWidgetPredicate((w) => w is Text && w.data == '진행 중 작업'),
+            findsOneWidget,
+          );
+        }
+      }
+
       final searchField = find.byType(TextField);
       await tester.enterText(searchField, '진행 중 작업');
       await tester.pumpAndSettle();
-      expect(find.text('1/1'), findsOneWidget);
+      expectSearchResult();
       expect(tester.testTextInput.isVisible, isTrue);
       final resultBefore = tester.getTopLeft(
         find.byWidgetPredicate((w) => w is Text && w.data == '진행 중 작업'),
@@ -188,7 +204,7 @@ void main() {
         closeTo(resultBefore.dx, 1),
       );
       expect(tester.widget<TextField>(searchField).controller!.text, '진행 중 작업');
-      expect(find.text('1/1'), findsOneWidget);
+      expectSearchResult();
       expect(tester.testTextInput.isVisible, isFalse);
     });
   }
@@ -541,9 +557,9 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('설정 메뉴'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('데스크톱 연결'));
+    await tester.tap(
+      find.byKey(const ValueKey('settings-category-connections')),
+    );
     await tester.pumpAndSettle();
 
     expect(find.byType(DesktopConnectionsScreen), findsOneWidget);

@@ -314,25 +314,19 @@ impl BoardView {
                 .child(active_count.to_string())
                 .child(qa_text_layer("status", &active_count.to_string()))
         });
-        let popover = (self.open_popover == Some(HeaderPopover::Sort))
-            .then(|| self.render_sort_popover(theme, labels, cx));
-        div()
-            .relative()
-            .flex_none()
-            .child(
-                styled
-                    .child(
-                        svg()
-                            .path(icon_paths::SORT_LINES)
-                            .size(px(18.0))
-                            .flex_none()
-                            .text_color(icon_color),
-                    )
-                    .child(label.clone())
-                    .children(count_badge)
-                    .child(qa_button_layer(&label, &label)),
-            )
-            .children(popover)
+        div().relative().flex_none().child(
+            styled
+                .child(
+                    svg()
+                        .path(icon_paths::SORT_LINES)
+                        .size(px(18.0))
+                        .flex_none()
+                        .text_color(icon_color),
+                )
+                .child(label.clone())
+                .children(count_badge)
+                .child(qa_button_layer(&label, &label)),
+        )
     }
 
     pub(super) fn render_scan_button(

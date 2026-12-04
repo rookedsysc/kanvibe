@@ -92,12 +92,12 @@ pub fn compare_sessions(
     right: &SessionSortValues<'_>,
     keys: &[SessionSortKey],
 ) -> Ordering {
-    let fallback = [SessionSortKey {
+    let fallback = SessionSortKey {
         field: SessionSortField::LastActivityAt,
         direction: BoardSortDirection::Desc,
-    }];
-    let keys = if keys.is_empty() { &fallback[..] } else { keys };
-    for key in keys {
+    };
+    let has_activity = keys.iter().any(|key| key.field == fallback.field);
+    for key in keys.iter().chain((!has_activity).then_some(&fallback)) {
         let ordering = match key.field {
             SessionSortField::LastActivityAt => {
                 match (left.last_activity_at, right.last_activity_at) {
@@ -129,6 +129,41 @@ pub fn compare_sessions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn activity_breaks_agent_ties_unless_explicitly_sorted_ascending() {
+        let older = SessionSortValues {
+            id: "older",
+            title: "Alpha",
+            project: "Project",
+            agent: "Codex",
+            status: "running",
+            last_activity_at: Some(1),
+        };
+        let newer = SessionSortValues {
+            id: "newer",
+            title: "Zulu",
+            last_activity_at: Some(2),
+            ..older
+        };
+        let agent = SessionSortKey {
+            field: SessionSortField::Agent,
+            direction: BoardSortDirection::Asc,
+        };
+        let activity = SessionSortKey {
+            field: SessionSortField::LastActivityAt,
+            direction: BoardSortDirection::Asc,
+        };
+
+        assert_eq!(
+            compare_sessions(&older, &newer, &[agent]),
+            Ordering::Greater
+        );
+        assert_eq!(
+            compare_sessions(&older, &newer, &[agent, activity]),
+            Ordering::Less
+        );
+    }
 
     #[test]
     fn stale_and_duplicate_fields_do_not_discard_valid_later_criteria() {
