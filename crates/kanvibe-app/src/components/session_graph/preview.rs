@@ -19,7 +19,7 @@ use kanvibe_domain::i18n::{Locale, Translator};
 use kanvibe_runtime::DesktopRuntime;
 use kanvibe_services::project::session_graph::SessionGraphBinding;
 use kanvibe_terminal::pane_chat::subscription::{
-    PaneChatSubscriberOwner, PaneChatSubscriptionRequest,
+    PaneChatPushSender, PaneChatSubscriberOwner, PaneChatSubscriptionRequest,
 };
 
 use crate::theme::ThemeTokens;
@@ -176,15 +176,54 @@ pub(super) struct BranchUpdate {
     pub activity: Option<PaneChatAgentActivity>,
 }
 
+#[derive(Clone)]
+pub(super) enum PreviewSource {
+    Desktop(Arc<DesktopRuntime>),
+    #[cfg(feature = "session-graph-profile")]
+    Fixture(Arc<super::profile::Feeds>),
+}
+
+impl PreviewSource {
+    fn runtime(&self) -> Option<&Arc<DesktopRuntime>> {
+        match self {
+            Self::Desktop(runtime) => Some(runtime),
+            #[cfg(feature = "session-graph-profile")]
+            Self::Fixture(_) => None,
+        }
+    }
+    fn subscribe(
+        &self,
+        owner: PaneChatSubscriberOwner,
+        request: PaneChatSubscriptionRequest,
+        listener: PaneChatPushSender,
+    ) {
+        match self {
+            Self::Desktop(runtime) => {
+                runtime
+                    .pane_chat()
+                    .set_pane_chat_subscriptions(owner, &[request], listener);
+            }
+            #[cfg(feature = "session-graph-profile")]
+            Self::Fixture(feeds) => feeds.subscribe(owner, request.target.pane_id, listener),
+        }
+    }
+    fn unsubscribe(&self, owner: PaneChatSubscriberOwner) {
+        match self {
+            Self::Desktop(runtime) => runtime.pane_chat().clear_pane_chat_subscriptions(owner),
+            #[cfg(feature = "session-graph-profile")]
+            Self::Fixture(feeds) => feeds.unsubscribe(owner),
+        }
+    }
+}
+
 pub(super) struct PanePreview {
     binding: SessionGraphBinding,
     locale: Locale,
-    runtime: Arc<DesktopRuntime>,
+    source: PreviewSource,
     owner: PaneChatSubscriberOwner,
     tail: Tail,
     zoom: f32,
     refreshing: bool,
-    visible: bool,
     load: Task<()>,
     feed: Task<()>,
     children: Task<()>,
@@ -195,9 +234,7 @@ impl EventEmitter<BranchUpdate> for PanePreview {}
 
 impl Drop for PanePreview {
     fn drop(&mut self) {
-        self.runtime
-            .pane_chat()
-            .clear_pane_chat_subscriptions(self.owner);
+        self.source.unsubscribe(self.owner);
     }
 }
 
@@ -205,25 +242,45 @@ impl PanePreview {
     pub fn new(
         binding: SessionGraphBinding,
         locale: Locale,
-        runtime: Arc<DesktopRuntime>,
+        source: PreviewSource,
         zoom: f32,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut this = Self {
             binding,
             locale,
-            runtime,
+            source,
             zoom,
             owner: PaneChatSubscriberOwner(NEXT_GRAPH_OWNER.fetch_add(1, Ordering::Relaxed)),
             tail: Tail::default(),
             refreshing: false,
-            visible: false,
             load: Task::ready(()),
             feed: Task::ready(()),
             children: Task::ready(()),
             graph: None,
         };
-        this.load_snapshot(cx);
+        match &this.source {
+            PreviewSource::Desktop(_) => this.load_snapshot(cx),
+            #[cfg(feature = "session-graph-profile")]
+            PreviewSource::Fixture(feeds) => {
+                let pane = this.binding.pane.pane_id.as_deref().expect("profile pane");
+                let seq = feeds.sequence(pane);
+                this.tail = Tail {
+                    launch: Some(format!("launch-{pane}")),
+                    epoch: Some(pane.to_string()),
+                    activity: Some(PaneChatAgentActivity::Working),
+                    screen: format!("command output {seq}"),
+                    ..Default::default()
+                };
+                this.subscribe(
+                    Some(PaneChatCursor {
+                        epoch: pane.to_string(),
+                        seq,
+                    }),
+                    cx,
+                );
+            }
+        }
         this
     }
     pub fn zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
@@ -232,16 +289,9 @@ impl PanePreview {
             cx.notify();
         }
     }
-    pub fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
-        if self.visible != visible {
-            self.visible = visible;
-            self.load_snapshot(cx);
-            if !visible {
-                self.children = Task::ready(());
-            } else {
-                self.refresh_graph(false, cx);
-            }
-        }
+    #[cfg(feature = "session-graph-profile")]
+    pub fn retained_bytes(&self) -> usize {
+        self.tail.screen.len() + self.tail.rows.values().map(String::len).sum::<usize>()
     }
     pub fn binding(&self) -> &SessionGraphBinding {
         &self.binding
@@ -257,17 +307,18 @@ impl PanePreview {
         if self.refreshing {
             return;
         }
+        let Some(runtime) = self.source.runtime().cloned() else {
+            return;
+        };
         self.refreshing = true;
-        let runtime = self.runtime.clone();
         let binding = self.binding.clone();
-        let visible = self.visible;
         let read = cx.background_spawn(async move {
             let snap = runtime
                 .pane_chat()
                 .get_sequenced_pane_chat_snapshot(
                     &binding.task_id,
                     binding.pane.pane_id.as_deref(),
-                    visible,
+                    true,
                 )
                 .ok()?;
             (snap.pane_id == binding.pane.pane_id && snap.provider == Some(binding.pane.provider))
@@ -277,10 +328,6 @@ impl PanePreview {
             let snapshot = read.await;
             let _ = view.update(cx, |this, cx| {
                 this.refreshing = false;
-                if this.visible && !visible {
-                    this.load_snapshot(cx);
-                    return;
-                }
                 let cursor = snapshot.as_ref().and_then(|s| {
                     Some(PaneChatCursor {
                         epoch: s.transcript.epoch.clone()?,
@@ -302,17 +349,17 @@ impl PanePreview {
         let output = mailbox.clone();
         let sender = Mutex::new(sender);
         let provider = self.binding.pane.provider;
-        self.runtime.pane_chat().set_pane_chat_subscriptions(
+        self.source.subscribe(
             self.owner,
-            &[PaneChatSubscriptionRequest {
+            PaneChatSubscriptionRequest {
                 target: PaneChatSubscriptionTarget {
                     task_id: self.binding.task_id.clone(),
                     pane_id,
                     detail: PaneChatSubscriptionDetail::Chat,
-                    should_include_screen: self.visible,
+                    should_include_screen: true,
                 },
                 cursor,
-            }],
+            },
             Arc::new(move |event| {
                 output.lock().expect("graph preview").apply(event, provider);
                 let _ = sender.lock().expect("graph signal").try_send(());
@@ -358,15 +405,13 @@ impl PanePreview {
         let status_changed = self.tail.activity != next.activity;
         let topology_changed = self.tail.topology_seq != next.topology_seq;
         self.tail = next;
-        let graph_invalidated =
-            scope_changed || (!self.visible && topology_changed && self.graph.is_some());
-        if graph_invalidated {
+        if scope_changed {
             self.graph = None;
         }
-        if graph_invalidated || status_changed {
+        if scope_changed || status_changed {
             self.emit_branch(cx);
         }
-        if self.visible && (scope_changed || topology_changed) {
+        if scope_changed || topology_changed {
             self.refresh_graph(topology_changed, cx);
         }
         cx.notify();
@@ -377,7 +422,9 @@ impl PanePreview {
         else {
             return;
         };
-        let runtime = self.runtime.clone();
+        let Some(runtime) = self.source.runtime().cloned() else {
+            return;
+        };
         let binding = self.binding.clone();
         let requested_session = session.clone();
         self.children = cx.spawn(async move |view, cx| {

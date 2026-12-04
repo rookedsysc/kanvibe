@@ -355,7 +355,7 @@ impl BoardView {
         MotionPreference::ensure_loaded(cx);
         view.subscribe_to_app_events(cx);
         view.load_unknown_view_mode(cx);
-        view._subscriptions.push(
+        view._app_event_subscriptions.push(
             cx.observe_global::<crate::views::ai_accounts::UsageSnapshotUpdated>(
                 Self::load_header_usage,
             ),

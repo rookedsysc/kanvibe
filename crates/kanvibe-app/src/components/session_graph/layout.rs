@@ -49,6 +49,27 @@ pub(super) struct Node {
     pub bounds: Box2,
 }
 
+/// A prefix maximum lets viewport queries skip earlier vertical intervals, including long edges.
+#[derive(Default)]
+struct VerticalIndex(Vec<(f32, f32, usize)>);
+impl VerticalIndex {
+    fn from_intervals(intervals: impl Iterator<Item = (f32, f32, usize)>) -> Self {
+        let mut rows = intervals.collect::<Vec<_>>();
+        rows.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let mut end = f32::NEG_INFINITY;
+        for row in &mut rows {
+            end = end.max(row.1);
+            row.1 = end;
+        }
+        Self(rows)
+    }
+    fn candidates(&self, view: Box2) -> impl Iterator<Item = usize> + '_ {
+        let lo = self.0.partition_point(|r| r.1 < view.y);
+        let hi = self.0.partition_point(|r| r.0 <= view.y + view.h);
+        self.0[lo..hi].iter().map(|r| r.2)
+    }
+}
+
 impl Node {
     fn sort_values(&self) -> SessionSortValues<'_> {
         let id = match &self.id {
@@ -73,6 +94,10 @@ pub(super) struct Layout {
     pub session_count: usize,
     pub nodes: Vec<Node>,
     pub visible: Vec<usize>,
+    pub order: HashMap<NodeId, usize>,
+    pub roots: Vec<usize>,
+    cards: VerticalIndex,
+    wires: VerticalIndex,
     pub width: f32,
     pub height: f32,
 }
@@ -91,6 +116,10 @@ impl Layout {
             session_count: 0,
             nodes: vec![],
             visible: vec![],
+            order: HashMap::new(),
+            roots: vec![],
+            cards: Default::default(),
+            wires: Default::default(),
             width: 0.,
             height: 0.,
         };
@@ -202,12 +231,30 @@ impl Layout {
         ];
         let gap = (view_width * 0.026).clamp(20., 34.);
         let mut y = 12.;
-        for index in roots {
+        for &index in &roots {
             y = this.place(index, (12., y), 0, &widths, gap, collapsed) + 18.;
         }
+        this.roots = roots;
+        this.cards = VerticalIndex::from_intervals(this.visible.iter().map(|&i| {
+            let b = this.nodes[i].bounds;
+            (b.y, b.y + b.h, i)
+        }));
+        this.wires = VerticalIndex::from_intervals(this.visible.iter().filter_map(|&i| {
+            let p = this.nodes[this.nodes[i].parent?].bounds;
+            let b = this.nodes[i].bounds;
+            Some((p.y.min(b.y) + 21., p.y.max(b.y) + 23., i))
+        }));
         this
     }
 
+    pub fn cards_in(&self, view: Box2) -> impl Iterator<Item = usize> + '_ {
+        self.cards
+            .candidates(view)
+            .filter(move |&i| self.nodes[i].bounds.overlaps(view))
+    }
+    pub fn edges_in(&self, view: Box2) -> impl Iterator<Item = usize> + '_ {
+        self.wires.candidates(view)
+    }
     fn add(
         &mut self,
         parent: Option<usize>,
@@ -317,6 +364,8 @@ impl Layout {
             _ => 68.,
         };
         self.nodes[index].bounds = Box2 { x, y, w: width, h };
+        self.order
+            .insert(self.nodes[index].id.clone(), self.visible.len());
         self.visible.push(index);
         self.width = self.width.max(x + width);
         self.height = self.height.max(y + h);

@@ -1,6 +1,9 @@
+mod camera;
 mod grid;
 mod layout;
 mod preview;
+#[cfg(feature = "session-graph-profile")]
+pub mod profile;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -26,7 +29,7 @@ use kanvibe_domain::session_sort::SessionSortKey;
 use kanvibe_runtime::DesktopRuntime;
 use kanvibe_services::project::session_graph::{SessionGraphBinding, SessionGraphSnapshot};
 use layout::{Box2, Layout, Node, NodeId};
-use preview::{BranchUpdate, PanePreview};
+use preview::{BranchUpdate, PanePreview, PreviewSource};
 
 #[derive(Clone)]
 pub struct OpenSessionPane {
@@ -56,6 +59,13 @@ pub struct SessionGraph {
     show_summary: bool,
     locale: Locale,
     runtime: Option<Arc<DesktopRuntime>>,
+    preview_source: Option<PreviewSource>,
+    #[cfg(feature = "session-graph-profile")]
+    profile_counts: (usize, usize),
+    #[cfg(feature = "session-graph-profile")]
+    measured_focus: Rc<Cell<Option<(f32, f32, u64)>>>,
+    #[cfg(feature = "session-graph-profile")]
+    profile_input: Rc<Cell<Option<std::time::Instant>>>,
     source: SessionGraphSnapshot,
     ready: bool,
     error: bool,
@@ -65,6 +75,7 @@ pub struct SessionGraph {
     sort_picker: Entity<SessionSortPicker>,
     sort_keys: Vec<SessionSortKey>,
     _sort_subscription: Subscription,
+    counts: Option<[usize; 3]>,
     branches: HashMap<NodeId, BranchUpdate>,
     layout: Option<Rc<Layout>>,
     view_size: (f32, f32),
@@ -73,8 +84,10 @@ pub struct SessionGraph {
     offset: (f32, f32),
     drag: Option<(f32, f32)>,
     focus: FocusHandle,
+    selection: camera::Selection,
     previews: HashMap<NodeId, (Entity<PanePreview>, Subscription)>,
     _poll: Option<PollingSubscription<Result<SessionGraphSnapshot, String>>>,
+    status_read: Option<Task<()>>,
     open: Task<()>,
 }
 impl EventEmitter<OpenSessionPane> for SessionGraph {}
@@ -130,7 +143,9 @@ impl SessionGraph {
                                     .collect();
                                 this.branches
                                     .retain(|id, _| bindings.get(id) == previous.get(id));
+                                this.status_read = None;
                                 this.source = source;
+                                this.counts = None;
                                 this.layout = None;
                             }
                             let mut activity_changed = false;
@@ -154,6 +169,7 @@ impl SessionGraph {
                                 cx.notify();
                             }
                             this.error = false;
+                            this.refresh_hidden_status(cx);
                         }
                         Err(_) => {
                             this.error = true;
@@ -180,7 +196,15 @@ impl SessionGraph {
             sort_picker,
             sort_keys,
             _sort_subscription: sort_subscription,
+            counts: None,
             locale,
+            preview_source: runtime.clone().map(PreviewSource::Desktop),
+            #[cfg(feature = "session-graph-profile")]
+            profile_counts: (0, 0),
+            #[cfg(feature = "session-graph-profile")]
+            measured_focus: Rc::default(),
+            #[cfg(feature = "session-graph-profile")]
+            profile_input: Rc::default(),
             runtime,
             source: Default::default(),
             ready: false,
@@ -195,9 +219,11 @@ impl SessionGraph {
             zoom: 1.,
             offset: (0., 0.),
             drag: None,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
+            selection: Default::default(),
             previews: HashMap::new(),
             _poll: poll,
+            status_read: None,
             open: Task::ready(()),
         }
     }
@@ -207,9 +233,117 @@ impl SessionGraph {
     pub fn set_scope(&mut self, scope: Option<HashSet<String>>, cx: &mut Context<Self>) {
         if self.scope != scope {
             self.scope = scope;
+            self.status_read = None;
+            self.refresh_hidden_status(cx);
+            self.counts = None;
             self.layout = None;
             cx.notify();
         }
+    }
+    // Offscreen status drives filters and sorting without retaining screen feeds.
+    fn refresh_hidden_status(&mut self, cx: &mut Context<Self>) {
+        let Some(runtime) = self.runtime.clone() else {
+            return;
+        };
+        if self.status_read.is_some() {
+            return;
+        }
+        let hidden: Vec<_> = self
+            .source
+            .bindings
+            .iter()
+            .filter_map(|binding| {
+                let key = NodeId::Pane(binding.task_id.clone(), binding.pane.pane_id.clone()?);
+                (!self.previews.contains_key(&key)
+                    && self
+                        .scope
+                        .as_ref()
+                        .is_none_or(|scope| scope.contains(&binding.task_id)))
+                .then(|| (key, binding.clone()))
+            })
+            .collect();
+        if hidden.is_empty() {
+            return;
+        }
+        self.status_read = Some(cx.spawn(async move |view, cx| {
+            // Bound each batch so a large graph can publish partial results.
+            for chunk in hidden.chunks(8) {
+                let bindings = chunk.to_vec();
+                let runtime = runtime.clone();
+                let states = cx
+                    .background_spawn(async move {
+                        bindings
+                            .into_iter()
+                            .filter_map(|(key, binding)| {
+                                let snapshot = runtime
+                                    .pane_chat()
+                                    .get_sequenced_pane_chat_snapshot(
+                                        &binding.task_id,
+                                        binding.pane.pane_id.as_deref(),
+                                        false,
+                                    )
+                                    .ok()?;
+                                let matches = snapshot.pane_id == binding.pane.pane_id
+                                    && snapshot.provider == Some(binding.pane.provider);
+                                let (launch, session, activity, time) = if matches {
+                                    (
+                                        snapshot.target_token,
+                                        snapshot.transcript.session_id,
+                                        Some(snapshot.agent_activity),
+                                        snapshot
+                                            .transcript
+                                            .messages
+                                            .first()
+                                            .and_then(|m| m.timestamp.as_deref())
+                                            .and_then(crate::qa::options::parse_iso_utc_ms),
+                                    )
+                                } else {
+                                    (None, None, None, None)
+                                };
+                                Some((key, launch, session, activity, time))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .await;
+                if view
+                    .update(cx, |this, cx| {
+                        let mut changed = false;
+                        for (key, launch, session, activity, time) in states {
+                            if this.previews.contains_key(&key) {
+                                continue;
+                            }
+                            let branch = this.branches.entry(key).or_default();
+                            let stale_graph = branch.graph.as_ref().is_some_and(|graph| {
+                                branch.launch != launch
+                                    || Some(&graph.session_id) != session.as_ref()
+                            });
+                            if stale_graph
+                                || branch.launch != launch
+                                || branch.activity != activity
+                                || branch.last_activity != time
+                            {
+                                if stale_graph {
+                                    branch.graph = None;
+                                }
+                                branch.launch = launch;
+                                branch.activity = activity;
+                                branch.last_activity = time;
+                                changed = true;
+                            }
+                        }
+                        if changed {
+                            this.counts = None;
+                            this.layout = None;
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let _ = view.update(cx, |this, _| this.status_read = None);
+        }));
     }
     fn scene(&mut self) -> Rc<Layout> {
         self.layout
@@ -232,19 +366,39 @@ impl SessionGraph {
         binding: &SessionGraphBinding,
         cx: &mut Context<Self>,
     ) -> Option<Entity<PanePreview>> {
-        let runtime = self.runtime.clone()?;
+        let source = self.preview_source.clone()?;
         let zoom = self.zoom;
         let (entity, _) = self.previews.entry(key.clone()).or_insert_with(|| {
             let preview =
-                cx.new(|cx| PanePreview::new(binding.clone(), self.locale, runtime, zoom, cx));
+                cx.new(|cx| PanePreview::new(binding.clone(), self.locale, source, zoom, cx));
             let sub = cx.subscribe(&preview, move |this, _, branch: &BranchUpdate, cx| {
-                let changed = this.branches.get(&key).is_none_or(|previous| {
-                    previous.launch != branch.launch
-                        || previous.graph != branch.graph
-                        || previous.activity != branch.activity
-                });
+                let previous = this.branches.get(&key);
+                let previous_activity = previous.and_then(|b| b.activity);
+                let children = branch
+                    .graph
+                    .as_ref()
+                    .map(|g| g.roots.as_slice())
+                    .unwrap_or_default();
+                let old_children = previous
+                    .and_then(|b| b.graph.as_ref())
+                    .map(|g| g.roots.as_slice())
+                    .unwrap_or_default();
+                let status_changed = previous_activity != branch.activity;
+                let sort_status = this
+                    .sort_keys
+                    .iter()
+                    .any(|k| k.field == kanvibe_domain::session_sort::SessionSortField::Status);
+                let layout_changed = old_children != children
+                    || (previous.and_then(|b| b.launch.as_ref()) != branch.launch.as_ref()
+                        && !children.is_empty())
+                    || this.filter.includes(previous_activity)
+                        != this.filter.includes(branch.activity)
+                    || (status_changed && sort_status);
+                if status_changed {
+                    this.counts = None;
+                }
                 this.branches.insert(key.clone(), branch.clone());
-                if changed {
+                if layout_changed {
                     this.layout = None;
                 }
                 cx.notify();
@@ -318,7 +472,8 @@ impl SessionGraph {
         cx.notify();
     }
     fn scale_at(&mut self, zoom: f32, anchor: (f32, f32)) {
-        let next = zoom.clamp(0.25, 2.5);
+        let scene = self.scene();
+        let next = self.clamp_zoom(zoom, &scene);
         let ratio = next / self.zoom;
         self.offset = (
             anchor.0 - (anchor.0 - self.offset.0) * ratio,
@@ -327,6 +482,7 @@ impl SessionGraph {
         self.zoom = next;
     }
     fn wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.selection.centered = false;
         let d = event.delta.pixel_delta(px(18.));
         if event.modifiers.control || event.modifiers.platform {
             let (x, y) = self.origin.get();
@@ -351,6 +507,7 @@ impl SessionGraph {
         }
         let p = (f32::from(event.position.x), f32::from(event.position.y));
         if let Some(old) = self.drag.replace(p) {
+            self.selection.centered = false;
             self.offset.0 += p.0 - old.0;
             self.offset.1 += p.1 - old.1;
             cx.notify();
@@ -442,6 +599,10 @@ impl SessionGraph {
             toggle(header).into_any_element()
         };
         let mut card = div()
+            .id(("session-graph-node", index))
+            .role(gpui_kit::Role::TreeItem)
+            .aria_label(node.title.clone())
+            .aria_selected(self.selection.lineage.first() == Some(&node.id))
             .absolute()
             .left(px(self.offset.0 + b.x * z))
             .top(px(self.offset.1 + b.y * z))
@@ -449,7 +610,11 @@ impl SessionGraph {
             .h(px(b.h * z))
             .rounded(px(6. * z))
             .border_1()
-            .border_color(theme.border.default)
+            .border_color(if self.selection.lineage.first() == Some(&node.id) {
+                theme.brand.primary
+            } else {
+                theme.border.default
+            })
             .bg(theme.background.surface)
             .p(px(8. * z))
             .flex()
@@ -458,6 +623,40 @@ impl SessionGraph {
             .text_size(px(13. * z))
             .text_color(theme.text.primary)
             .child(header);
+        if !node.children.is_empty() {
+            card = card.aria_expanded(!self.collapsed.contains(&node.id));
+        }
+        if self.selection.lineage.first() == Some(&node.id) {
+            card = card.aria_active_descendant();
+        }
+        #[cfg(feature = "session-graph-profile")]
+        if self.selection.centered && self.selection.lineage.first() == Some(&node.id) {
+            let input = self.profile_input.clone();
+            let measured = self.measured_focus.clone();
+            let origin = self.origin.clone();
+            let (width, height) = self.view_size;
+            card = card.child(
+                canvas(
+                    move |bounds, _, _| {
+                        let center = bounds.center();
+                        let (x, y) = origin.get();
+                        (
+                            (f32::from(center.x) - x - width / 2.).abs(),
+                            (f32::from(center.y) - y - height / 2.).abs(),
+                        )
+                    },
+                    move |_, (x, y), _, _| {
+                        if let Some(start) = input.take() {
+                            measured.set(Some((x, y, start.elapsed().as_micros() as u64)));
+                        }
+                    },
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+        }
         if node.pane.is_some() && !node.children.is_empty() {
             card = card.child(toggle(
                 div()
@@ -518,7 +717,11 @@ impl Render for SessionGraph {
         let labels = Translator::new(self.locale, "taskDetail");
         let origin = self.origin.clone();
         let view = cx.entity().downgrade();
+        let geometry_changed = self.layout.is_none();
         let layout = self.scene();
+        if geometry_changed {
+            self.restore_selection(&layout);
+        }
         let z = self.zoom;
         let (dx, dy) = self.offset;
         let (w, h) = self.view_size;
@@ -531,7 +734,7 @@ impl Render for SessionGraph {
         let mut mounted = HashSet::new();
         let mut cards = vec![];
         let mut wires = vec![];
-        for &index in &layout.visible {
+        for index in layout.edges_in(seen) {
             let node = &layout.nodes[index];
             let b = node.bounds;
             if let Some(parent) = node.parent {
@@ -552,32 +755,31 @@ impl Render for SessionGraph {
                     ));
                 }
             }
-            if b.overlaps(seen) {
+        }
+        for index in layout.cards_in(seen) {
+            let node = &layout.nodes[index];
+            if z < camera::OVERVIEW_SCALE && self.selection.lineage.first() != Some(&node.id) {
+                let b = node.bounds;
+                cards.push(
+                    div()
+                        .absolute()
+                        .left(px(dx + b.x * z))
+                        .top(px(dy + b.y * z))
+                        .w(px(b.w * z))
+                        .h(px(b.h * z))
+                        .bg(theme.border.strong)
+                        .into_any_element(),
+                );
+            } else {
                 mounted.insert(node.id.clone());
                 cards.push(self.card(node, index, &theme, cx));
             }
         }
-        let bindings: Vec<_> = self
-            .source
-            .bindings
-            .iter()
-            .filter(|binding| {
-                self.scope
-                    .as_ref()
-                    .is_none_or(|scope| scope.contains(&binding.task_id))
-            })
-            .filter_map(|binding| {
-                let key = NodeId::Pane(binding.task_id.clone(), binding.pane.pane_id.clone()?);
-                Some((key, binding.clone()))
-            })
-            .collect();
-        let scoped: HashSet<_> = bindings.iter().map(|(key, _)| key.clone()).collect();
-        self.previews.retain(|key, _| scoped.contains(key));
-        for (key, binding) in bindings {
-            let visible = mounted.contains(&key);
-            if let Some(preview) = self.preview(key, &binding, cx) {
-                preview.update(cx, |preview, cx| preview.set_visible(visible, cx));
-            }
+        self.previews.retain(|k, _| mounted.contains(k));
+        #[cfg(feature = "session-graph-profile")]
+        {
+            self.profile_counts.0 = cards.len();
+            self.profile_counts.1 += usize::from(geometry_changed);
         }
         let overlay = canvas(
             move |bounds, window, cx| {
@@ -635,11 +837,14 @@ impl Render for SessionGraph {
         };
         let graph = div()
             .id("session-graph-canvas")
+            .role(gpui_kit::Role::Tree)
+            .aria_label(labels.translate("liveSessions.title"))
             .relative()
             .flex_1()
             .min_h_0()
             .overflow_hidden()
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::graph_key))
             .bg(theme.background.page)
             .on_scroll(cx.listener(Self::wheel))
             .on_mouse_move(cx.listener(Self::drag))
@@ -671,16 +876,11 @@ impl Render for SessionGraph {
                     .cursor_pointer()
                     .px(px(5.))
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selection.centered = false;
                         let (w, h) = this.view_size;
                         if multiplier == 0. {
                             let scene = this.scene();
-                            this.zoom = (w / (scene.width + 24.))
-                                .min(h / (scene.height + 24.))
-                                .clamp(0.25, 2.5);
-                            this.offset = (
-                                (w - scene.width * this.zoom) / 2.,
-                                (h - scene.height * this.zoom) / 2.,
-                            );
+                            this.fit(&scene);
                         } else {
                             this.scale_at(this.zoom * multiplier, (w / 2., h / 2.));
                         }
@@ -689,12 +889,34 @@ impl Render for SessionGraph {
                     .child(label),
             );
         }
-        let eligible: Vec<_> = self
-            .source
-            .bindings
-            .iter()
-            .filter(|b| self.scope.as_ref().is_none_or(|s| s.contains(&b.task_id)))
-            .collect();
+        let counts = *self.counts.get_or_insert_with(|| {
+            let mut counts = [0; 3];
+            for binding in &self.source.bindings {
+                if self
+                    .scope
+                    .as_ref()
+                    .is_some_and(|s| !s.contains(&binding.task_id))
+                {
+                    continue;
+                }
+                counts[0] += 1;
+                let status = binding
+                    .pane
+                    .pane_id
+                    .as_ref()
+                    .and_then(|id| {
+                        self.branches
+                            .get(&NodeId::Pane(binding.task_id.clone(), id.clone()))
+                    })
+                    .and_then(|b| b.activity);
+                match status {
+                    Some(PaneChatAgentActivity::Working) => counts[1] += 1,
+                    Some(PaneChatAgentActivity::Idle) => counts[2] += 1,
+                    _ => {}
+                }
+            }
+            counts
+        });
         let mut filters = div()
             .flex()
             .gap(px(5.))
@@ -709,21 +931,7 @@ impl Render for SessionGraph {
         .into_iter()
         .enumerate()
         {
-            let count = eligible
-                .iter()
-                .filter(|binding| {
-                    let status = binding
-                        .pane
-                        .pane_id
-                        .as_ref()
-                        .and_then(|p| {
-                            self.branches
-                                .get(&NodeId::Pane(binding.task_id.clone(), p.clone()))
-                        })
-                        .and_then(|b| b.activity);
-                    filter.includes(status)
-                })
-                .count();
+            let count = counts[index];
             filters = filters.child(
                 div()
                     .id(("session-filter", index))

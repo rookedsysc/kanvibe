@@ -1,0 +1,64 @@
+[
+  {
+    "phase": "start",
+    "build": "ff45caab",
+    "indexedNodes": 1000,
+    "availableFeeds": 900,
+    "keyboardTarget": true,
+    "driver": "output",
+    "configFile": "/data/user/0/com.kanvibe.kanvibe_mobile/code_cache/session-graph-profile.json",
+    "activeSeconds": 60,
+    "retentionSeconds": 0,
+    "rssBytes": 232329216
+  },
+  {
+    "phase": "calibration",
+    "focused": true,
+    "painted": 0,
+    "rastered": 0
+  },
+  {
+    "phase": "active",
+    "frames": 1202,
+    "buildP95us": 2652,
+    "rasterP95us": 15086,
+    "vsyncOverheadP95us": 638,
+    "frameP95us": 18094,
+    "frameP99us": 22076,
+    "keys": 0,
+    "focusSamples": 0,
+    "paintedFocusSamples": 0,
+    "inputToPaintP95us": null,
+    "maxCenterDx": 0.0,
+    "maxCenterDy": 0.0,
+    "focusSupersededByGesture": 0,
+    "inputP95us": null,
+    "inputP99us": null,
+    "updates": 11990,
+    "maxMountedNodes": 4,
+    "maxSubscriptions": 2,
+    "rssBytes": 236756992,
+    "build": "ff45caab"
+  },
+  {
+    "phase": "retention",
+    "build": "ff45caab",
+    "samples": 1,
+    "rssFirstBytes": 236756992,
+    "rssLastBytes": 236756992,
+    "rssMinBytes": 236756992,
+    "rssMaxBytes": 236756992,
+    "updates": 12000,
+    "closedSubscriptions": 0,
+    "reopenedSubscriptions": 2,
+    "finalSubscriptions": 0
+  },
+  {
+    "phase": "rss-samples",
+    "build": "ff45caab",
+    "offset": 0,
+    "bytes": [
+      236756992
+    ]
+  }
+]
