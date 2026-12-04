@@ -3,7 +3,7 @@
 
 use gpui_kit::{
     AnyElement, ClickEvent, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Size,
-    StatefulInteractiveElement, Styled, div, px,
+    StatefulInteractiveElement, Styled, div,
 };
 use kanvibe_domain::task::{KanbanTask, TaskStatus};
 
@@ -11,14 +11,9 @@ use super::TaskDetailView;
 use super::data::TaskDetailSnapshot;
 use super::layout_state::DetailPanel;
 use super::load_states::render_inline_load_error;
-use crate::components::{TailwindText, box_shadows, fade};
+use crate::components::{TailwindText, box_shadows};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
-
-/// `w-[360px]`
-const PANEL_WIDTH: f32 = 360.0;
-/// `left-[4.5rem]`
-const PANEL_LEFT: f32 = 72.0;
 
 /// TS `STATUS_TRANSITIONS`. 지금 상태는 버튼에서 뺀다
 pub const STATUS_TRANSITIONS: [(TaskStatus, &str); 4] = [
@@ -62,12 +57,66 @@ impl TaskDetailView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let title = match panel {
+            DetailPanel::Changes => self.translator.translate("dockTabs.changes"),
+            DetailPanel::PullRequest => self.translator.translate("dockTabs.pullRequest"),
             DetailPanel::Overview => self.translator.translate("info"),
             DetailPanel::Status => super::dock::status_panel_label(&self.translator),
             DetailPanel::LiveSessions => self.translator.translate("liveSessions.title"),
             DetailPanel::Usage => self.translator.translate("aiUsage.title"),
         };
         let body: AnyElement = match panel {
+            DetailPanel::Changes => {
+                return div()
+                    .size_full()
+                    .children(self.changes_view.clone())
+                    .into_any_element();
+            }
+            DetailPanel::PullRequest => {
+                let task = &snapshot.task;
+                let branches = task
+                    .branch_name
+                    .as_ref()
+                    .map(|head| match &task.base_branch {
+                        Some(base) => format!("{head} → {base}"),
+                        None => head.clone(),
+                    });
+                let url = task.pr_url.clone().unwrap_or_default();
+                div()
+                    .max_w(gpui_kit::px(920.))
+                    .p(spacing(4.))
+                    .rounded(radius::MD)
+                    .border_1()
+                    .border_color(theme.border.default)
+                    .bg(theme.background.surface)
+                    .flex()
+                    .flex_col()
+                    .gap(spacing(3.))
+                    .child(
+                        div()
+                            .text_scale(text_scale::LG)
+                            .css_weight(600)
+                            .child(task.title.clone()),
+                    )
+                    .children(branches.map(|value| div().text_color(theme.text.muted).child(value)))
+                    .child(self.render_diff_summary(theme, cx))
+                    .child(
+                        div()
+                            .relative()
+                            .id("task-pr-detail")
+                            .cursor_pointer()
+                            .text_color(theme.text.brand)
+                            .child(url.clone())
+                            .child(qa_target_layer(QaTargetDescription {
+                                role: "link",
+                                name: url.into(),
+                                text: String::new().into(),
+                            }))
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.open_pull_request(window, cx)
+                            })),
+                    )
+                    .into_any_element()
+            }
             DetailPanel::Overview => self.render_overview(theme, snapshot, viewport, cx),
             DetailPanel::Status => self.render_status_panel(theme, snapshot, cx),
             DetailPanel::LiveSessions => self.render_live_sessions_body(theme, cx),
@@ -78,20 +127,19 @@ impl TaskDetailView {
         };
         div()
             .id("task-detail-panel")
-            .occlude()
-            .absolute()
-            .top(spacing(3.0))
-            .bottom(spacing(3.0))
-            .left(px(PANEL_LEFT))
-            .w(px(PANEL_WIDTH))
+            .size_full()
             .overflow_y_scroll()
-            .rounded(radius::LG)
-            .border_1()
-            .border_color(theme.border.default)
-            .bg(fade(theme.background.surface, 0.95))
-            .shadow(box_shadows(&theme.shadow.lg))
-            .p(spacing(3.0))
-            .child(self.render_panel_header(theme, title, cx))
+            .bg(theme.background.page)
+            .px(if f32::from(viewport.width) >= 900. {
+                gpui_kit::px(30.)
+            } else {
+                gpui_kit::px(12.)
+            })
+            .py(gpui_kit::px(18.))
+            .children(
+                (panel != DetailPanel::Overview)
+                    .then(|| self.render_panel_header(theme, title, cx)),
+            )
             .child(body)
             .into_any_element()
     }

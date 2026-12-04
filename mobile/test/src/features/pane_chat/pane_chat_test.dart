@@ -1415,11 +1415,9 @@ void main() {
     await tester.tap(find.bySemanticsIdentifier('terminal-tab-%20'));
     await tester.pumpAndSettle();
     expect(toggle, findsNothing);
-    await tester.tap(find.byTooltip('태스크 메뉴'));
-    await tester.pumpAndSettle();
     expect(
       find.descendant(
-        of: find.bySemanticsIdentifier('chat-history'),
+        of: find.byKey(const ValueKey('task-dock-history')),
         matching: find.byIcon(Icons.history),
       ),
       findsOneWidget,
@@ -1435,9 +1433,7 @@ void main() {
     ('', 'codex', 'codex'),
     ('', '', 'pane'),
   ]) {
-    testWidgets('탭은 번호 없이 이름만 보이고 채팅은 정확한 pane과 초안을 유지한다: $readable', (
-      tester,
-    ) async {
+    testWidgets('pane의 순서와 이름을 구분하고 각 채팅 초안을 유지한다: $readable', (tester) async {
       const ids = ['same-uuid-prefix-0001', 'same-uuid-prefix-0002'];
       final client = _PaneFixtureClient(
         surfaces: TaskSurfaces(
@@ -1487,7 +1483,8 @@ void main() {
           findsOneWidget,
         );
       }
-      expect(find.textContaining(' · '), findsNothing);
+      expect(find.text('1 ·'), findsOneWidget);
+      expect(find.text('2 ·'), findsOneWidget);
       expect(find.byTooltip(ids.first), findsWidgets);
       await tester.enterText(find.byType(TextField).last, 'first pane draft');
       await tester.tap(find.bySemanticsIdentifier('terminal-tab-${ids.last}'));
@@ -1570,12 +1567,10 @@ void main() {
         tester.widget<TextField>(find.byType(TextField).last).controller!.text,
         'A draft',
       );
-      await tester.tap(find.byTooltip('태스크 메뉴'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('대화 기록'));
+      await tester.tap(find.byKey(const ValueKey('task-dock-history')));
       await tester.pumpAndSettle();
       await toggle();
-      await tester.pageBack();
+      await tester.tap(find.byKey(const ValueKey('task-dock-terminal')));
       await tester.pumpAndSettle();
       expect(find.text('현재 %19 답변'), findsOneWidget);
       expect(
@@ -1656,14 +1651,12 @@ void main() {
       tester.widget<TextField>(find.byType(TextField).last).controller!.text,
       '첫 pane 초안',
     );
-    await tester.tap(find.byTooltip('태스크 메뉴'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('대화 기록'));
+    await tester.tap(find.byKey(const ValueKey('task-dock-history')));
     await tester.pumpAndSettle();
     final readsInHistory = client.readTargets.length;
     await tester.pump(const Duration(seconds: 3));
     expect(client.readTargets.length, readsInHistory);
-    await tester.pageBack();
+    await tester.tap(find.byKey(const ValueKey('task-dock-terminal')));
     await tester.pumpAndSettle();
     expect(
       tester.widget<TextField>(find.byType(TextField).last).controller!.text,

@@ -8,8 +8,9 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use kanvibe_server::bridge::MobileBridge;
+use kanvibe_server::bridge::{FeatureCall, MobileBridge};
 use kanvibe_server::desktop::{DesktopServerConfig, DesktopServices};
+use kanvibe_services::board_notifier::BoardEvent;
 use serde_json::{Value, json};
 
 use support::{
@@ -69,4 +70,44 @@ fn terminals_created_through_mobile_routes_get_no_server_runtime_values() {
         .expect("모바일 탭 생성");
     let pane_id = created["paneId"].as_str().unwrap().to_string();
     assert_pane_environment_is_clean(&fixture, &pane_id, "모바일이 만든 탭 pane");
+}
+
+#[test]
+fn mobile_vim_toggle_reloads_the_desktop_board_after_save() {
+    let fixture = RuntimeFixture::new();
+    let services = open_services(&fixture);
+    let (send, receive) = std::sync::mpsc::channel();
+    let runtime = services.runtime.clone();
+    let _subscription = services.runtime.board_notifier().subscribe(move |event| {
+        if *event == BoardEvent::BoardUpdated {
+            send.send(runtime.app_settings().get_vim_mode_enabled().unwrap())
+                .unwrap();
+        }
+    });
+
+    for enabled in [true, false] {
+        let response = services
+            .run_mobile_feature(FeatureCall::UpdateSettings {
+                body: json!({ "isVimModeEnabled": enabled }),
+            })
+            .unwrap();
+        assert_eq!(response["settings"]["isVimModeEnabled"], enabled);
+        assert_eq!(receive.try_recv().unwrap(), enabled);
+    }
+
+    assert!(
+        services
+            .run_mobile_feature(FeatureCall::UpdateSettings {
+                body: json!({ "isVimModeEnabled": "invalid" }),
+            })
+            .is_err()
+    );
+    assert!(receive.try_recv().is_err());
+    assert!(
+        !services
+            .runtime
+            .app_settings()
+            .get_vim_mode_enabled()
+            .unwrap()
+    );
 }

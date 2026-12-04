@@ -9,6 +9,8 @@ pub enum DetailPanel {
     Overview,
     Status,
     LiveSessions,
+    Changes,
+    PullRequest,
     Usage,
 }
 
@@ -25,7 +27,8 @@ pub enum DockCommand {
     TogglePanel(DetailPanel),
     ToggleHistory,
     OpenPullRequest,
-    OpenInVsCode,
+    ShowTerminal,
+    ShowChanges,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +56,9 @@ fn dock_command(id: TaskDetailDockItemId) -> DockCommand {
         TaskDetailDockItemId::Chat => DockCommand::ToggleHistory,
         TaskDetailDockItemId::PullRequest => DockCommand::OpenPullRequest,
         TaskDetailDockItemId::LiveSessions => DockCommand::TogglePanel(DetailPanel::LiveSessions),
-        TaskDetailDockItemId::Vscode => DockCommand::OpenInVsCode,
+        TaskDetailDockItemId::Terminal => DockCommand::ShowTerminal,
+        TaskDetailDockItemId::Changes => DockCommand::ShowChanges,
+        TaskDetailDockItemId::Usage => DockCommand::TogglePanel(DetailPanel::Usage),
     }
 }
 
@@ -71,7 +76,7 @@ pub struct LayoutState {
 impl Default for LayoutState {
     fn default() -> Self {
         Self {
-            is_default_panel_dismissed: false,
+            is_default_panel_dismissed: true,
             sidebar_default_collapsed: None,
             active_panel: None,
             main_view: MainView::Terminal,
@@ -118,12 +123,22 @@ impl LayoutState {
         let visible = self.visible_panel(has_task);
         TASK_DETAIL_DOCK_ITEM_IDS
             .into_iter()
+            .filter(|id| {
+                *id != TaskDetailDockItemId::PullRequest
+                    || pr_url.is_some_and(|url| !url.trim().is_empty())
+            })
             .zip(1_u8..)
             .map(|(id, shortcut_position)| {
                 let is_active = match dock_command(id) {
                     DockCommand::TogglePanel(panel) => visible == Some(panel),
-                    DockCommand::ToggleHistory => self.main_view == MainView::History,
-                    DockCommand::OpenPullRequest | DockCommand::OpenInVsCode => false,
+                    DockCommand::ToggleHistory => {
+                        visible.is_none() && self.main_view == MainView::History
+                    }
+                    DockCommand::OpenPullRequest => visible == Some(DetailPanel::PullRequest),
+                    DockCommand::ShowChanges => visible == Some(DetailPanel::Changes),
+                    DockCommand::ShowTerminal => {
+                        visible.is_none() && self.main_view == MainView::Terminal
+                    }
                 };
                 DockEntry {
                     id,
@@ -133,7 +148,6 @@ impl LayoutState {
                         .flatten(),
                     is_busy: match id {
                         TaskDetailDockItemId::PullRequest => busy.is_opening_pull_request,
-                        TaskDetailDockItemId::Vscode => busy.is_opening_vscode,
                         _ => false,
                     },
                     shortcut_position,
@@ -169,14 +183,18 @@ mod tests {
 
     #[test]
     fn dock_order_follows_the_shared_dock_item_list() {
-        let entries = loaded_layout(true).dock_entries(true, None, DockBusyState::default());
+        let entries = loaded_layout(true).dock_entries(
+            true,
+            Some("https://example.org/pr/1"),
+            DockBusyState::default(),
+        );
         let ids: Vec<TaskDetailDockItemId> = entries.iter().map(|entry| entry.id).collect();
         assert_eq!(ids, TASK_DETAIL_DOCK_ITEM_IDS.to_vec());
         let positions: Vec<u8> = entries
             .iter()
             .map(|entry| entry.shortcut_position)
             .collect();
-        assert_eq!(positions, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(positions, [1, 2, 3, 4, 5, 6, 7, 8]);
     }
 
     #[test]
@@ -189,12 +207,12 @@ mod tests {
         );
         assert_eq!(
             dock_entry_at(&entries, 4).unwrap().command(),
-            DockCommand::OpenPullRequest
+            DockCommand::ShowChanges
         );
     }
 
     #[test]
-    fn pull_request_link_takes_slot_four_and_live_sessions_slot_five() {
+    fn pull_request_link_takes_slot_four_and_live_sessions_slot_six() {
         let pr_url = "https://github.com/acme/kanvibe-demo/pull/42";
         let entries =
             loaded_layout(true).dock_entries(true, Some(pr_url), DockBusyState::default());
@@ -203,28 +221,27 @@ mod tests {
             Some(pr_url)
         );
         assert_eq!(
-            dock_entry_at(&entries, 5).unwrap().id,
+            dock_entry_at(&entries, 6).unwrap().id,
             TaskDetailDockItemId::LiveSessions
         );
     }
 
     #[test]
-    fn usage_is_not_a_dock_entry_and_does_not_shift_numbers() {
+    fn usage_is_the_last_numbered_entry() {
         let entries = loaded_layout(true).dock_entries(true, None, DockBusyState::default());
-        assert_eq!(entries.len(), 6);
-        assert!(dock_entry_at(&entries, 7).is_none());
-        assert!(dock_entry_at(&entries, 0).is_none());
-        assert!(
-            entries
-                .iter()
-                .all(|entry| entry.command() != DockCommand::TogglePanel(DetailPanel::Usage))
+        assert_eq!(entries.len(), 7);
+        assert_eq!(
+            dock_entry_at(&entries, 7).unwrap().id,
+            TaskDetailDockItemId::Usage
         );
+        assert!(dock_entry_at(&entries, 0).is_none());
+        assert!(dock_entry_at(&entries, 8).is_none());
     }
 
     #[test]
-    fn default_expanded_setting_opens_the_overview_panel_until_dismissed() {
+    fn legacy_expanded_setting_starts_on_terminal() {
         let mut layout = loaded_layout(false);
-        assert_eq!(layout.visible_panel(true), Some(DetailPanel::Overview));
+        assert_eq!(layout.visible_panel(true), None);
         assert_eq!(layout.visible_panel(false), None);
 
         layout.close_panel();
@@ -250,6 +267,7 @@ mod tests {
     fn closing_the_default_panel_survives_a_settings_reload() {
         let mut layout = loaded_layout(false);
         layout.toggle_panel(DetailPanel::Overview, true);
+        layout.close_panel();
         layout.sidebar_default_collapsed = Some(false);
         assert_eq!(layout.visible_panel(true), None);
     }
@@ -290,7 +308,8 @@ mod tests {
             is_opening_pull_request: true,
             is_opening_vscode: false,
         };
-        let entries = loaded_layout(true).dock_entries(true, None, busy);
+        let entries =
+            loaded_layout(true).dock_entries(true, Some("https://example.org/pr/1"), busy);
         let busy_ids: Vec<TaskDetailDockItemId> = entries
             .iter()
             .filter(|entry| entry.is_busy)

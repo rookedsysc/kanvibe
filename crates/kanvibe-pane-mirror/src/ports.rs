@@ -64,6 +64,12 @@ pub trait TaskTerminalAttacher: Send + Sync {
 /// 탭 바의 새 탭 만들기(TS `terminalTabService.createTerminalTab`). 실패하면 사용자에게 보일 메시지를 돌려준다
 pub trait MobileTerminalTabs: Send + Sync {
     fn create_terminal_tab(&self, task_id: &str) -> Result<(), String>;
+    fn preview_window_close(
+        &self,
+        task_id: &str,
+        window_id: &str,
+    ) -> Result<Option<Vec<String>>, String>;
+    fn close_window(&self, task_id: &str, window_id: &str) -> Result<(), String>;
 }
 
 /// 미러 스트림을 띄우는 길. 스트림은 오래 살기 때문에 동시 실행 수를 제한하는 `exec_git`의 원격 경로를 쓰지 않는다

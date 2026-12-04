@@ -84,6 +84,7 @@ class PcSettingsController extends AsyncNotifier<PcSettingsState> {
 
   Future<bool> save({
     SessionType? defaultSessionType,
+    bool? isVimModeEnabled,
     bool? isSyncEnabled,
     int? intervalMinutes,
   }) async {
@@ -105,6 +106,7 @@ class PcSettingsController extends AsyncNotifier<PcSettingsState> {
           .saveSettings(
             connection,
             defaultSessionType: defaultSessionType,
+            isVimModeEnabled: isVimModeEnabled,
             isSyncEnabled:
                 isSyncEnabled ??
                 (intervalMinutes != null

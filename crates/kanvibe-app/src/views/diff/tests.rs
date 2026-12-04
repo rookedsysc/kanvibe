@@ -220,7 +220,7 @@ fn open_page<'a>(
 ) -> (Entity<DiffPage>, &'a mut VisualTestContext) {
     let source: SharedDiffSource = source;
     let task_id = task_id.to_string();
-    cx.add_window_view(move |_, cx| DiffPage::new(&task_id, Locale::Ko, files, source, cx))
+    cx.add_window_view(move |_, cx| DiffPage::new(&task_id, Locale::Ko, files, source, None, cx))
 }
 
 fn task_with_worktree() -> KanbanTask {

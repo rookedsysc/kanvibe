@@ -22,7 +22,7 @@ class BackgroundSyncCard extends ConsumerWidget {
   final String buttonIdentifier;
   final bool canStart;
 
-  String _message(BackgroundSyncStatus status) => switch (status.phase) {
+  static String message(BackgroundSyncStatus status) => switch (status.phase) {
     'worktrees' => 'worktree 탐색 중',
     'pull-requests' => 'PR 상태 확인 중',
     'pulls' => '변경 가져오는 중',
@@ -61,7 +61,7 @@ class BackgroundSyncCard extends ConsumerWidget {
         ? '동기화 상태 확인 중…'
         : current.isStarting == true
         ? '동기화 시작 중…'
-        : _message(status!);
+        : BackgroundSyncCard.message(status!);
     final errorMessage = error is DesktopRequestException
         ? error.message
         : error != null

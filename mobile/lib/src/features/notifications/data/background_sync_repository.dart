@@ -30,6 +30,9 @@ class BackgroundSyncRepository {
       isRunning: raw['isRunning'] == true,
       completedStages: raw['completedStages'] as int,
       reviewNeeded: raw['reviewNeeded'] == true,
+      lastCompletedAt: DateTime.tryParse(
+        raw['lastCompletedAt'] as String? ?? '',
+      ),
       boardUpdated: raw['boardUpdated'] == true,
       error: raw['error'] as String?,
     );

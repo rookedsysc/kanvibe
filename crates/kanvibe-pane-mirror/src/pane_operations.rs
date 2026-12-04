@@ -80,6 +80,68 @@ impl PaneMirror {
 
     /// pane 하나를 닫는다. 태스크별로 한 줄로 세워, 두 기기가 마지막 두 pane을 동시에 닫아도 하나는 남긴다
     pub fn close_mobile_pane(&self, task_id: &str, pane_id: &str) -> MirrorResult<ClosedPane> {
+        self.with_close_turn(task_id, || self.shared.close_session_pane(task_id, pane_id))
+    }
+
+    fn ensure_closable_window(&self, task_id: &str, window_id: &str) -> MirrorResult<()> {
+        let surfaces = self
+            .shared
+            .get_task_surfaces(task_id, &SurfaceQuery::default())?;
+        if !surfaces.tabs.iter().any(|tab| tab.id == window_id) {
+            return Err(PaneMirrorError::PaneNotFound);
+        }
+        if surfaces.tabs.len() < 2 {
+            return Err(PaneMirrorError::LastPane);
+        }
+        Ok(())
+    }
+
+    pub fn preview_mobile_window_close(
+        &self,
+        task_id: &str,
+        window_id: &str,
+    ) -> MirrorResult<Option<Vec<String>>> {
+        self.ensure_closable_window(task_id, window_id)?;
+        self.shared
+            .tabs
+            .preview_window_close(task_id, window_id)
+            .map_err(PaneMirrorError::Failed)
+    }
+
+    pub fn close_mobile_window(
+        &self,
+        task_id: &str,
+        window_id: &str,
+    ) -> MirrorResult<TaskSurfaces> {
+        self.with_close_turn(task_id, || {
+            self.ensure_closable_window(task_id, window_id)?;
+            self.shared
+                .tabs
+                .close_window(task_id, window_id)
+                .map_err(PaneMirrorError::Failed)?;
+            let mut remaining = None;
+            let closed = self.shared.poll_until(|| {
+                let surfaces = self
+                    .shared
+                    .get_task_surfaces(task_id, &SurfaceQuery::default())?;
+                if surfaces.tabs.iter().any(|tab| tab.id == window_id) {
+                    return Ok(false);
+                }
+                remaining = Some(surfaces);
+                Ok(true)
+            })?;
+            match (closed, remaining) {
+                (true, Some(surfaces)) => Ok(surfaces),
+                _ => Err(PaneMirrorError::Failed("탭이 닫히지 않았습니다.".into())),
+            }
+        })
+    }
+
+    fn with_close_turn<T>(
+        &self,
+        task_id: &str,
+        operation: impl FnOnce() -> MirrorResult<T>,
+    ) -> MirrorResult<T> {
         let queue = Arc::clone(
             lock(&self.shared.pane_close_queues)
                 .entry(task_id.to_string())
@@ -87,7 +149,7 @@ impl PaneMirror {
         );
         let result = {
             let _turn = lock(&queue);
-            self.shared.close_session_pane(task_id, pane_id)
+            operation()
         };
         let mut queues = lock(&self.shared.pane_close_queues);
         if queues

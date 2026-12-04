@@ -18,6 +18,7 @@ use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 use crate::views::settings::service_call::{call_service, failure};
 
 pub struct DescriptionEdit {
+    is_memo: bool,
     input: Entity<TextareaState>,
     is_saving: bool,
     error: Option<String>,
@@ -31,24 +32,34 @@ pub fn description_to_save(draft: &str, current: Option<&str>) -> Option<Option<
 }
 
 impl TaskDetailView {
-    pub(super) fn render_description(
+    pub(super) fn render_task_text(
         &self,
         theme: &ThemeTokens,
-        task: &KanbanTask,
+        value: Option<&str>,
+        is_memo: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if let Some(edit) = self.description_edit.as_ref() {
+        if let Some(edit) = self
+            .description_edit
+            .as_ref()
+            .filter(|edit| edit.is_memo == is_memo)
+        {
             return self.render_description_editor(theme, edit, cx);
         }
-        let (text, color) = match task.description.as_deref() {
+        let (text, color) = match value.filter(|text| !text.is_empty()) {
             Some(description) => (description.to_string(), theme.text.secondary),
             None => (
-                self.translator.translate("addDescription"),
+                self.translator
+                    .translate(if is_memo { "memo" } else { "addDescription" }),
                 theme.text.muted,
             ),
         };
         let mut body = div()
-            .id("task-description")
+            .id(if is_memo {
+                "task-memo"
+            } else {
+                "task-description"
+            })
             .relative()
             .w_full()
             .cursor_pointer()
@@ -61,17 +72,42 @@ impl TaskDetailView {
                 name: text.clone().into(),
                 text: text.into(),
             }))
-            .on_click(cx.listener(|view, _, window, cx| view.begin_description_edit(window, cx)));
-        if task.description.is_none() {
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.begin_description_edit(is_memo, window, cx)
+            }));
+        if is_memo {
+            body = body
+                .min_h(px(122.))
+                .rounded(px(5.))
+                .border_1()
+                .border_color(theme.border.default)
+                .p(px(10.))
+                .bg(theme.background.surface);
+        }
+        if value.is_none_or(str::is_empty) {
             body = body.italic();
         }
         body.into_any_element()
     }
 
-    fn begin_description_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn begin_description_edit(
+        &mut self,
+        is_memo: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.description_edit.is_some() {
+            return;
+        }
         let current = self
             .snapshot()
-            .and_then(|snapshot| snapshot.task.description.clone())
+            .and_then(|snapshot| {
+                if is_memo {
+                    Some(snapshot.memo.clone())
+                } else {
+                    snapshot.task.description.clone()
+                }
+            })
             .unwrap_or_default();
         // TS처럼 커서를 끝에 두고 편집 칸에 포커스한다
         let end = Position {
@@ -86,6 +122,7 @@ impl TaskDetailView {
         });
         input.update(cx, |state, cx| state.set_cursor_position(end, window, cx));
         self.description_edit = Some(DescriptionEdit {
+            is_memo,
             input,
             is_saving: false,
             error: None,
@@ -133,6 +170,51 @@ impl TaskDetailView {
             return;
         };
         let draft = edit.input.read(cx).value().to_string();
+        if edit.is_memo {
+            if draft.encode_utf16().count() > 16_000 || draft.contains(char::from(0)) {
+                edit.error = Some(self.translator.translate("memoTooLong"));
+                cx.notify();
+                return;
+            }
+            edit.is_saving = true;
+            let database = cx
+                .global::<crate::services::AppServices>()
+                .database()
+                .cloned();
+            let task_id = self.task_id.clone();
+            let save = cx.background_spawn(async move {
+                let database = database.ok_or_else(|| KANBAN_SERVICE_UNAVAILABLE.to_string())?;
+                let updated =
+                    kanvibe_db::repositories::task_memo::save(&database, &task_id, &draft)
+                        .map_err(|err| err.to_string())?;
+                Ok::<_, String>(updated.then_some(draft))
+            });
+            self._description_save = Some(cx.spawn(async move |this, cx| {
+                let result = save.await;
+                let _ = this.update(cx, |view, cx| {
+                    match result {
+                        Ok(Some(value)) => {
+                            if let super::DetailLoad::Loaded(snapshot) = &mut view.load {
+                                std::rc::Rc::make_mut(snapshot).memo = value;
+                            }
+                            view.description_edit = None;
+                        }
+                        other => {
+                            if let Some(edit) = view.description_edit.as_mut() {
+                                edit.is_saving = false;
+                                edit.error =
+                                    Some(other.err().unwrap_or_else(|| {
+                                        view.translator.translate("taskNotFound")
+                                    }));
+                            }
+                        }
+                    }
+                    cx.notify();
+                });
+            }));
+            cx.notify();
+            return;
+        }
         let current = self
             .snapshot()
             .and_then(|snapshot| snapshot.task.description.clone());
