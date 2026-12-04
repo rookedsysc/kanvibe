@@ -31,7 +31,7 @@ class PaneTerminalView extends ConsumerStatefulWidget {
     this.sessionType = SessionType.terminal,
     this.canRespondToDeviceQueries = false,
     this.isActive = true,
-    this.showCommandBar = false,
+    this.commandDraft,
     this.onToggleChat,
     super.key,
   });
@@ -44,7 +44,7 @@ class PaneTerminalView extends ConsumerStatefulWidget {
   final bool canPrepareDirectConnection;
   final bool canRespondToDeviceQueries;
   final bool isActive;
-  final bool showCommandBar;
+  final TextEditingController? commandDraft;
   final VoidCallback? onToggleChat;
 
   @override
@@ -268,7 +268,7 @@ class _PaneTerminalViewState extends ConsumerState<PaneTerminalView>
         return;
       }
       _connection = connection;
-      _stream = stream;
+      setState(() => _stream = stream);
       _lastSentSize = null;
       _subscription = stream.output.listen(
         (data) {
@@ -504,7 +504,7 @@ class _PaneTerminalViewState extends ConsumerState<PaneTerminalView>
       return _PaneStreamFailure(message: failureMessage, onRetry: _retryStream);
     }
 
-    final textStyle = widget.showCommandBar
+    final textStyle = widget.commandDraft != null
         ? _textStyle.copyWith(fontSize: 12, height: 1.65)
         : _textStyle;
     final metrics = TextPainter(
@@ -601,8 +601,10 @@ class _PaneTerminalViewState extends ConsumerState<PaneTerminalView>
             surfacesProvider(widget.taskId)
                 .select((state) => state.asData?.value.isMutating ?? false),
           ),
-      commandFocusNode: widget.showCommandBar ? _terminalFocus : null,
-      child: widget.showCommandBar
+      commandDraft: widget.commandDraft,
+      canSubmitCommand: widget.isActive && _stream != null,
+      terminalFocusNode: widget.commandDraft == null ? null : _terminalFocus,
+      child: widget.commandDraft != null
           ? ColoredBox(
               color: AppColors.terminalBg,
               child: Padding(

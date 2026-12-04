@@ -15,9 +15,11 @@ const MAX_REQUEST_ID_LENGTH: usize = 64;
 const MAX_SUBSCRIBED_PANES: usize = 4;
 
 /// 핸들러 표의 이름. `connected` 이벤트의 기능 목록과 디스패치가 같은 출처를 쓴다
-pub const SUPPORTED_COMMANDS: [&str; 8] = [
+pub const SUPPORTED_COMMANDS: &[&str] = &[
     "delete-task",
     "remove-task-registration",
+    "preview-window-close",
+    "close-window",
     "get-tab-close-info",
     "close-tab",
     "start-session",
@@ -167,6 +169,23 @@ async fn run_command(
                 return Err(CommandFailure::task_not_found());
             }
             Ok(single("failedPeerCount", json!(0)))
+        }
+        "preview-window-close" | "close-window" => {
+            let task_id = read_non_empty_string(&message, "taskId")?;
+            let window_id = read_non_empty_string(&message, "windowId")?;
+            if command == "preview-window-close" {
+                let names = bridge_call(state, move |bridge| {
+                    bridge.preview_mobile_window_close(&task_id, &window_id)
+                })
+                .await?;
+                Ok(single("processNames", json!(names)))
+            } else {
+                let surfaces = bridge_call(state, move |bridge| {
+                    bridge.close_mobile_window(&task_id, &window_id)
+                })
+                .await?;
+                Ok(single("surfaces", surfaces))
+            }
         }
         "get-tab-close-info" | "close-tab" => pane_command(state, command, &message).await,
         "start-session" => start_session(state, &message).await,
