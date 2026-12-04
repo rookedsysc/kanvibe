@@ -872,6 +872,8 @@
       }
     },
     "aiUsage": {
+      "resetPassCount": "Reset passes · {count}",
+      "resetPassUnknown": "Reset passes · Unreported",
       "title": "AI usage",
       "refresh": "Refresh",
       "loading": "Loading usage",
@@ -937,6 +939,10 @@
     "unsavedChanges": "Unsaved changes"
   },
   "aiAccounts": {
+    "profileConnectTitle": "Connect {provider} profile",
+    "connect": "Connect account",
+    "cancelConnect": "Cancel",
+    "noConnectedAccounts": "No connected accounts",
     "title": "AI accounts",
     "description": "Sign in to your Claude, Codex, and Gemini accounts here and see their plan and usage together.",
     "backToSettings": "Back to settings",

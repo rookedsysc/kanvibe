@@ -976,7 +976,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                         },
                       ),
                       TaskDockTab.hooks => TaskHookStatuses(taskId: _task.id),
-                      TaskDockTab.usage => const AiUsageScreen(),
+                      TaskDockTab.usage => const AiUsageScreen(embedded: true),
                       TaskDockTab.terminal => const SizedBox.shrink(),
                     },
                 ],

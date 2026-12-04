@@ -840,6 +840,8 @@
       }
     },
     "aiUsage": {
+      "resetPassCount": "剩余重置次数 · {count}",
+      "resetPassUnknown": "剩余重置次数 · 未提供",
       "title": "AI 用量",
       "refresh": "刷新",
       "loading": "正在加载用量",
@@ -905,6 +907,10 @@
     "unsavedChanges": "未保存的更改"
   },
   "aiAccounts": {
+    "profileConnectTitle": "连接 {provider} 配置文件",
+    "connect": "连接账户",
+    "cancelConnect": "取消",
+    "noConnectedAccounts": "无已连接的账户",
     "title": "AI 账号",
     "description": "在应用内登录 Claude、Codex 和 Gemini 账号，并一并查看订阅与用量。",
     "backToSettings": "返回设置",

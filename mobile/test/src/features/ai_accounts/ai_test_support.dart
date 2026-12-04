@@ -53,6 +53,16 @@ class AiStreamClient extends DesktopClient {
   int closes = 0;
   int? closeCode;
   @override
+  DesktopEventStream openEventStream(DesktopConnection connection) {
+    final events = StreamController<Map<String, dynamic>>.broadcast();
+    return DesktopEventStream(
+      events: events.stream,
+      onClose: events.close,
+      readCloseCode: () => null,
+    );
+  }
+
+  @override
   PaneStream openAuthenticatedTerminal(
     DesktopConnection connection,
     List<String> segments,

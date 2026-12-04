@@ -21,17 +21,42 @@ impl BoardView {
             cx,
             "aiUsage.getCachedAiUsageSnapshot",
             "[]".into(),
-            move || backend.get_cached_ai_usage_snapshot(),
+            move || {
+                let identities = backend.list_ai_accounts()?;
+                let mut cached = backend.get_cached_ai_usage_snapshot()?;
+                if let Some(snapshot) = &mut cached {
+                    snapshot.accounts.retain(|sample| {
+                        let mut matches = identities
+                            .iter()
+                            .filter(|a| a.is_logged_in && a.provider == sample.provider);
+                        let Some(first) = matches.next() else {
+                            return false;
+                        };
+                        let identity = if let Some(second) = matches.next() {
+                            std::iter::once(first)
+                                .chain(std::iter::once(second))
+                                .chain(matches)
+                                .find(|a| a.account_name.is_none())
+                        } else {
+                            Some(first)
+                        };
+                        identity.is_some_and(|a| {
+                            sample.account_id == a.account_id
+                                || sample.account_id == a.cached_account_id
+                        })
+                    });
+                }
+                Ok(cached)
+            },
         );
-        cx.spawn(async move |this, cx| {
-            if let Ok(Some(snapshot)) = request.await {
+        self._header_usage_load = Some(cx.spawn(async move |this, cx| {
+            if let Ok(snapshot) = request.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.header_usage = Some(snapshot);
+                    this.header_usage = snapshot;
                     cx.notify();
                 });
             }
-        })
-        .detach();
+        }));
     }
 
     fn render_usage_indicators(
@@ -383,15 +408,20 @@ impl BoardView {
         if !cfg!(target_os = "macos") {
             header = header.pr(crate::views::window_controls::WINDOW_CONTROLS_WIDTH + px(8.));
         }
-        let is_settings = matches!(
-            self.screen.route.route,
-            crate::routes::AppRoute::Settings
-                | crate::routes::AppRoute::ShortcutSettings
-                | crate::routes::AppRoute::PaneLayout
-                | crate::routes::AppRoute::AiAccounts
-        );
+        let is_settings =
+            matches!(
+                self.screen.route.route,
+                crate::routes::AppRoute::Settings
+                    | crate::routes::AppRoute::ShortcutSettings
+                    | crate::routes::AppRoute::PaneLayout
+            ) || (matches!(self.screen.route.route, crate::routes::AppRoute::AiAccounts)
+                && crate::views::ai_accounts::usage_provider(&self.screen.route.search).is_none());
         let destination_label = if self.is_registry_open && self.registry_returns_to_settings {
             Translator::new(self.locale(), "settings").translate("registryEditor.manage")
+        } else if matches!(self.screen.route.route, crate::routes::AppRoute::AiAccounts)
+            && !is_settings
+        {
+            Translator::new(self.locale(), "taskDetail.aiUsage").translate("title")
         } else if is_settings {
             Translator::new(self.locale(), "settings").translate("title")
         } else {

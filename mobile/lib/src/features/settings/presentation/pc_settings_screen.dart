@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../common/l10n/app_localizations.dart';
 import '../../ai_accounts/presentation/ai_accounts_screen.dart';
+import '../../ai_accounts/presentation/widgets/usage_provider_card.dart';
 import '../../board/presentation/board_screen.dart';
 import '../../board/presentation/widgets/board_navigation.dart';
 import '../../board/presentation/widgets/header_usage_indicators.dart';
@@ -36,20 +37,23 @@ enum _Category {
       onBackToSettings: onBackToSettings,
     ),
     _Category.connections => const DesktopConnectionsScreen(embedded: true),
-    _Category.accounts => const AiAccountsScreen(),
+    _Category.accounts => const AiAccountsScreen(embedded: true),
     _Category.shortcuts => const _ShortcutProfiles(),
     _Category.layout => const PaneLayoutsScreen(),
   };
 }
 
 class PcSettingsScreen extends StatefulWidget {
-  const PcSettingsScreen({super.key});
+  const PcSettingsScreen({super.key}) : _initial = _Category.general;
+  const PcSettingsScreen.accounts({super.key}) : _initial = _Category.accounts;
+
+  final _Category _initial;
   @override
   State<PcSettingsScreen> createState() => _PcSettingsScreenState();
 }
 
 class _PcSettingsScreenState extends State<PcSettingsScreen> {
-  _Category selected = _Category.general;
+  late _Category selected = widget._initial;
   final phoneNavigator = GlobalKey<NavigatorState>();
   final navigators = {
     for (final category in _Category.values)
@@ -131,15 +135,7 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
         titleSpacing: 4,
         leadingWidth: 48,
         title: const Text('KanVibe', style: TextStyle(fontSize: 12)),
-        actions: [
-          IconButton(
-            tooltip: context.tr('커맨드 팔레트'),
-            icon: const Icon(Icons.search, size: 18),
-            onPressed: _commands,
-          ),
-          const NotificationCenterButton(),
-          const HeaderUsageIndicators(),
-        ],
+        actions: _phoneActions(context),
       ),
       body: SafeArea(
         top: false,
@@ -230,10 +226,24 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
     );
   }
 
+  List<Widget> _phoneActions(BuildContext context) => [
+    IconButton(
+      tooltip: context.tr('커맨드 팔레트'),
+      icon: const Icon(Icons.search, size: 18),
+      onPressed: _commands,
+    ),
+    const NotificationCenterButton(),
+    const HeaderUsageIndicators(),
+  ];
+
   void _openPhoneCategory(_Category category) {
     final navigator = phoneNavigator.currentState;
     if (navigator == null) return;
-    navigator.push(
+    navigator.popUntil((route) => route.isFirst);
+    navigator.push(_phoneCategoryRoute(category));
+  }
+
+  MaterialPageRoute<void> _phoneCategoryRoute(_Category category) =>
       MaterialPageRoute<void>(
         builder: (routeContext) {
           void back() => Navigator.of(routeContext).pop();
@@ -241,8 +251,17 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
             return category.page(onBackToSettings: back);
           }
           return Scaffold(
+            drawer: category == _Category.accounts
+                ? const MobileProjectDrawer(boardControls: [])
+                : null,
             appBar: AppBar(
-              automaticallyImplyLeading: false,
+              automaticallyImplyLeading: category == _Category.accounts,
+              backgroundColor: category == _Category.accounts
+                  ? routeContext.quotaPage
+                  : null,
+              actions: category == _Category.accounts
+                  ? _phoneActions(routeContext)
+                  : null,
               toolbarHeight: 44,
               titleSpacing: 6,
               title: TextButton.icon(
@@ -255,9 +274,7 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
             body: category.page(),
           );
         },
-      ),
-    );
-  }
+      );
 
   Widget _categoryNavigator(_Category category) {
     final navigator = navigators[category]!;
@@ -307,8 +324,11 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
                   onPopWithResult: (_) => phoneNavigator.currentState?.pop(),
                   child: Navigator(
                     key: phoneNavigator,
-                    onGenerateRoute: (_) =>
-                        MaterialPageRoute<void>(builder: _phoneIndex),
+                    onGenerateInitialRoutes: (_, _) => [
+                      MaterialPageRoute<void>(builder: _phoneIndex),
+                      if (widget._initial == _Category.accounts)
+                        _phoneCategoryRoute(widget._initial),
+                    ],
                   ),
                 ),
         );

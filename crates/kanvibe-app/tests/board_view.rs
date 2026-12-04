@@ -149,6 +149,55 @@ fn open_board(cx: &mut TestAppContext, path: &str) -> Board {
     board
 }
 
+#[gpui::test]
+fn open_board_header_reloads_usage_after_provider_refresh(cx: &mut TestAppContext) {
+    use kanvibe_app::views::ai_accounts::AiAccountsView;
+
+    let data = tempfile::tempdir().expect("data directory");
+    init_app(cx, data.path().to_path_buf(), true);
+    let cache_target = "aiUsage.getCachedAiUsageSnapshot";
+    cx.update(|cx| {
+        cx.global::<AppServices>()
+            .faults()
+            .expect("qa faults")
+            .add(result_fault(cache_target, serde_json::Value::Null));
+    });
+    let mut board = open_board(cx, "/ko");
+    assert!(board.has_role_name("button", "Codex · —"));
+
+    let snapshot = serde_json::json!({
+        "fetchedAt": "2026-11-13T00:00:00Z",
+        "accounts": [{
+            "provider": "codex",
+            "accountId": "fixture",
+            "label": "Codex",
+            "status": "ok",
+            "fetchedAt": "2026-11-13T00:00:00Z",
+            "windows": [{"kind": "session", "usedPercent": 28}]
+        }]
+    });
+    cx.update(|cx| {
+        let faults = cx.global::<AppServices>().faults().expect("qa faults");
+        faults.clear(cache_target);
+        faults.add(result_fault(cache_target, snapshot.clone()));
+        faults.add(result_fault("aiUsage.getAiUsageSnapshot", snapshot));
+    });
+    let (details, details_cx) = cx
+        .add_window_view(|window, cx| AppWindow::new("/ko/ai-accounts?provider=codex", window, cx));
+    details_cx.update(|_, cx| {
+        let details = details
+            .read(cx)
+            .screen()
+            .clone()
+            .downcast::<AiAccountsView>()
+            .expect("provider route renders AI accounts");
+        details.update(cx, |view, cx| view.refresh_usage(cx));
+    });
+
+    board.draw();
+    assert!(board.has_role_name("button", "Codex · 28%"));
+}
+
 impl Board {
     fn shell_read<T>(&mut self, read: impl FnOnce(&LocaleShell, &gpui_kit::App) -> T) -> T {
         let shell = self.shell.clone();

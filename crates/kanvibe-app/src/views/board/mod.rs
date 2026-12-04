@@ -166,6 +166,7 @@ pub struct BoardView {
     global_sessions: Option<session_destination::GlobalSessionPoll>,
     sidebar_folded: bool,
     header_usage: Option<kanvibe_ai::usage::types::AiUsageSnapshot>,
+    _header_usage_load: Option<Task<()>>,
     load_status: RouteLoadStatus,
     board: RevisionTracked<Option<KanbanBoard>>,
     filters: RevisionTracked<BoardFilters>,
@@ -289,6 +290,7 @@ impl BoardView {
             global_sessions: None,
             sidebar_folded: false,
             header_usage: None,
+            _header_usage_load: None,
             load_status: RouteLoadStatus::default(),
             board: RevisionTracked::new(None),
             filters: RevisionTracked::new(filters),
@@ -359,6 +361,11 @@ impl BoardView {
         MotionPreference::ensure_loaded(cx);
         view.subscribe_to_app_events(cx);
         view.load_unknown_view_mode(cx);
+        view._subscriptions.push(
+            cx.observe_global::<crate::views::ai_accounts::UsageSnapshotUpdated>(
+                Self::load_header_usage,
+            ),
+        );
         view.load_header_usage(cx);
         // 같은 창에서 보드로 돌아오면 마지막 데이터로 바로 그리고 뒤에서 새로 읽는다(TS route cache)
         match view.remembered_board_snapshot(cx) {
@@ -840,7 +847,12 @@ impl Render for BoardView {
             use crate::views::settings::page::{WIDE_LAYOUT_MIN_WIDTH, render_category_nav};
             let category = match self.screen.route.route {
                 AppRoute::ShortcutSettings => Some("keyboard"),
-                AppRoute::AiAccounts => Some("accounts"),
+                AppRoute::AiAccounts
+                    if crate::views::ai_accounts::usage_provider(&self.screen.route.search)
+                        .is_none() =>
+                {
+                    Some("accounts")
+                }
                 AppRoute::PaneLayout => Some("layout"),
                 _ => None,
             };
