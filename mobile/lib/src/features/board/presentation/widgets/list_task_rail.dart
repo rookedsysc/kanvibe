@@ -39,6 +39,19 @@ class ListTaskRail extends StatelessWidget {
         );
   }
 
+  Color _railColor(BuildContext context, TaskStatus status) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return switch (status) {
+      TaskStatus.todo => context.shellMuted,
+      TaskStatus.progress => const Color(0xffb99846),
+      TaskStatus.pending =>
+        dark ? const Color(0xffdba777) : const Color(0xff8b5826),
+      TaskStatus.review => context.shellAccent,
+      TaskStatus.done =>
+        dark ? const Color(0xff72c7a7) : const Color(0xff287258),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final groups = {
@@ -156,7 +169,7 @@ class ListTaskRail extends StatelessWidget {
                                   decoration: BoxDecoration(
                                     border: Border(
                                       left: BorderSide(
-                                        color: group.key.color,
+                                        color: _railColor(context, group.key),
                                         width: 3,
                                       ),
                                     ),

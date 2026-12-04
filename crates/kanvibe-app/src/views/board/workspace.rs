@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, AppContext, Context, Focusable, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
+    ParentElement, Rgba, StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
 use kanvibe_domain::board_sort::BoardSortPreference;
 use kanvibe_domain::i18n::{Locale, Translator};
@@ -26,7 +26,7 @@ use super::task_filters::{
 use crate::components::TailwindText;
 use crate::routes::{AppRoute, LocalizedRoute};
 use crate::text_collation::LocaleCollator;
-use crate::theme::{ThemeTokens, radius, spacing, text_scale};
+use crate::theme::{ThemeMode, ThemeTokens, radius, spacing, text_scale};
 use crate::views::{ScreenContext, task_detail::TaskDetailView};
 
 pub(super) const LIST_SPLIT_WIDTH: f32 = 768.0;
@@ -38,6 +38,17 @@ const WORKSPACE_STATUS_ORDER: [TaskStatus; 5] = [
     TaskStatus::Pending,
     TaskStatus::Done,
 ];
+
+fn workspace_rail_color(mode: ThemeMode, status: TaskStatus) -> Rgba {
+    let (dark, light) = match status {
+        TaskStatus::Todo => (0x9599a4, 0x626977),
+        TaskStatus::Progress => (0xb99846, 0xb99846),
+        TaskStatus::Pending => (0xdba777, 0x8b5826),
+        TaskStatus::Review => (0x88a9ff, 0x365ab0),
+        TaskStatus::Done => (0x72c7a7, 0x287258),
+    };
+    rgb(if mode == ThemeMode::Dark { dark } else { light })
+}
 
 /// 세션이 붙은 작업인지
 pub(super) fn has_terminal_session(task: &KanbanTask) -> bool {
@@ -593,7 +604,7 @@ impl BoardView {
                     .w_full()
                     .mt(px(6.))
                     .border_l_2()
-                    .border_color(color)
+                    .border_color(workspace_rail_color(theme.mode, status))
                     .child(
                         div()
                             .flex()
