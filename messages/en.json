@@ -503,6 +503,7 @@
         "boardProjectFilter": "Project filter",
         "boardDesktopFilter": "Desktop filter",
         "commandPalette": "Command palette",
+        "refreshPage": "Refresh current page",
         "boardPageFind": "Find on page",
         "createTask": "Create task",
         "newWindow": "New window",

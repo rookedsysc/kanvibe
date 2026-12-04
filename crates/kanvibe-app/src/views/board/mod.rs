@@ -359,7 +359,7 @@ impl BoardView {
                 Self::receive_header_usage,
             ),
         );
-        view.load_header_usage(None, cx);
+        view.load_header_usage(None, true, cx);
         // 같은 창에서 보드로 돌아오면 마지막 데이터로 바로 그리고 뒤에서 새로 읽는다(TS route cache)
         match view.remembered_board_snapshot(cx) {
             Some(snapshot) => {
@@ -721,6 +721,19 @@ impl BoardView {
     /// 보드 이벤트(다른 창·hook·sync의 변경)를 받으면 다시 읽는다
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.begin_load(cx);
+    }
+
+    /// A manual reload also refreshes the header and the mounted list detail.
+    /// Board events and the polling timers retain their own refresh scopes.
+    pub(crate) fn refresh_visible_data(&mut self, cx: &mut Context<Self>) {
+        self.refresh(cx);
+        self.load_header_usage(None, false, cx);
+        if self.view_mode == BoardViewMode::Workspace
+            && self.route_content.is_none()
+            && let Some((_, detail)) = &self.workspace_detail
+        {
+            detail.update(cx, |detail, cx| detail.refresh(cx));
+        }
     }
 
     fn retry_load(&mut self, cx: &mut Context<Self>) {

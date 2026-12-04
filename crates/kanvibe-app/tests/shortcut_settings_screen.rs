@@ -91,6 +91,40 @@ fn loaded_model() -> ShortcutSettingsModel {
 }
 
 #[gpui::test]
+fn recording_brace_keeps_shift_when_the_platform_reports_only_the_symbol(cx: &mut TestAppContext) {
+    let _data_dir = init_app_with_database(cx);
+    let (view, cx) = open_shortcuts(cx);
+    for (command, keys, expected) in [
+        (
+            ShortcutCommandId::TerminalTabPrevious,
+            "ctrl-alt-{",
+            "Mod+Alt+Shift+[",
+        ),
+        (
+            ShortcutCommandId::TerminalTabNext,
+            "ctrl-alt-}",
+            "Mod+Alt+Shift+]",
+        ),
+    ] {
+        view.update_in(cx, |view, window, cx| {
+            view.toggle_recording(command, window, cx);
+            view.start_capture(window, cx);
+        });
+        cx.simulate_keystrokes(keys);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert_eq!(
+            view.read_with(cx, |view, _| view
+                .model
+                .bindings
+                .shortcut(command)
+                .to_owned()),
+            expected
+        );
+    }
+}
+
+#[gpui::test]
 fn recorded_combination_becomes_the_commands_new_shortcut(cx: &mut TestAppContext) {
     let _data_dir = init_app_with_database(cx);
     let (view, cx) = open_shortcuts(cx);

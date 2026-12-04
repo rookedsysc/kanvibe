@@ -32,12 +32,13 @@ pub(super) struct HeaderUsage {
 impl BoardView {
     pub(super) fn receive_header_usage(&mut self, cx: &mut Context<Self>) {
         let snapshot = cx.global::<UsageSnapshotUpdated>().0.clone();
-        self.load_header_usage(Some(snapshot), cx);
+        self.load_header_usage(Some(snapshot), true, cx);
     }
 
     pub(super) fn load_header_usage(
         &mut self,
         updated: Option<AiUsageSnapshot>,
+        can_reuse_recent_snapshot: bool,
         cx: &mut Context<Self>,
     ) {
         self.header_usage.timer = None;
@@ -73,8 +74,8 @@ impl BoardView {
                 call_service(
                     cx,
                     "aiUsage.getAiUsageSnapshot",
-                    r#"[{"canReuseRecentSnapshot":true}]"#.into(),
-                    move || backend.get_ai_usage_snapshot(true),
+                    format!("[{{\"canReuseRecentSnapshot\":{can_reuse_recent_snapshot}}}]"),
+                    move || backend.get_ai_usage_snapshot(can_reuse_recent_snapshot),
                 )
             }
         };
@@ -123,7 +124,7 @@ impl BoardView {
             let timer = cx.background_executor().timer(delay);
             state.timer = Some(cx.spawn(async move |this, cx| {
                 timer.await;
-                let _ = this.update(cx, |view, cx| view.load_header_usage(None, cx));
+                let _ = this.update(cx, |view, cx| view.load_header_usage(None, true, cx));
             }));
         }
     }

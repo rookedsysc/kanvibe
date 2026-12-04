@@ -9,7 +9,7 @@ use crate::components::terminal_tabs::TabCommand;
 
 impl TaskDetailView {
     /// 터미널이 보이지 않으면 탭 닫기는 창 닫기다(일반 앱처럼). 그 밖의 탭 명령은 터미널이 보일 때만 한다
-    pub(super) fn run_terminal_tab_shortcut(
+    pub(crate) fn run_terminal_tab_shortcut(
         &mut self,
         command: TerminalTabShortcutCommand,
         window: &mut Window,

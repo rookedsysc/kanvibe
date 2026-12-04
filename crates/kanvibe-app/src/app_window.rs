@@ -15,7 +15,7 @@ use crate::qa::targets::QaTargetRegistry;
 use crate::routes::AppRoute;
 use crate::shortcuts::{
     CloseWindow, NavigateBack, NavigateForward, OpenCommandPalette, OpenNewWindow, OpenTaskSearch,
-    RunTerminalTabCommand, TASK_DETAIL_KEY_CONTEXT, end_shortcut_capture,
+    RefreshPage, RunTerminalTabCommand, TASK_DETAIL_KEY_CONTEXT, end_shortcut_capture,
 };
 
 /// 창 루트 키 컨텍스트
@@ -273,6 +273,10 @@ impl AppWindow {
             }
             Self::build_screen(&self.history, cx)
         };
+        self.mount_current_screen(focus, cx);
+    }
+
+    fn mount_current_screen(&mut self, focus: Option<FocusHandle>, cx: &mut Context<Self>) {
         self.route_shell = Self::route_shell(&self.history, &self.screen, cx);
         self.rebuild_locale_shell_if_needed(cx);
         self.attach_screen_to_shell(cx);
@@ -389,6 +393,20 @@ impl AppWindow {
             .update(cx, |shell, cx| shell.toggle_quick_search(window, cx));
     }
 
+    fn refresh_page(&mut self, _: &RefreshPage, _: &mut Window, cx: &mut Context<Self>) {
+        if let Ok(board) = self.screen.clone().downcast::<BoardView>() {
+            board.update(cx, |board, cx| board.refresh_visible_data(cx));
+        } else if let Ok(detail) = self.screen.clone().downcast::<TaskDetailView>() {
+            detail.update(cx, |detail, cx| detail.refresh(cx));
+            if let Some(shell) = &self.route_shell {
+                shell.update(cx, |shell, cx| shell.refresh_visible_data(cx));
+            }
+        } else {
+            self.screen = Self::build_screen(&self.history, cx);
+            self.mount_current_screen(None, cx);
+        }
+    }
+
     fn handle_navigate_back(&mut self, _: &NavigateBack, _: &mut Window, cx: &mut Context<Self>) {
         if self.has_history_shortcut_blocker(cx) {
             return;
@@ -423,6 +441,17 @@ impl AppWindow {
     ) {
         if action.command == TerminalTabShortcutCommand::CloseWindow {
             window.remove_window();
+        } else if matches!(
+            action.command,
+            TerminalTabShortcutCommand::PreviousTab | TerminalTabShortcutCommand::NextTab
+        ) && let Ok(detail) = self.screen.clone().downcast::<TaskDetailView>()
+        {
+            // Sidebar and window-root focus are outside the detail view’s action path.
+            if !self.has_history_shortcut_blocker(cx) {
+                detail.update(cx, |detail, cx| {
+                    detail.run_terminal_tab_shortcut(action.command, window, cx)
+                });
+            }
         } else {
             cx.propagate();
         }
@@ -486,6 +515,7 @@ impl Render for AppWindow {
             .id("kanvibe-window")
             .key_context(self.key_context())
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(Self::refresh_page))
             .on_action(cx.listener(Self::handle_navigate_back))
             .on_action(cx.listener(Self::handle_navigate_forward))
             .on_action(cx.listener(Self::handle_terminal_tab_command))
