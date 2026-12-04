@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -9,6 +10,7 @@ import '../../../common/l10n/app_localizations.dart';
 import '../../../common/constants/app_colors.dart';
 import '../../../common/providers.dart';
 import '../../../common/network/desktop_client.dart';
+import '../../../common/network/desktop_connection.dart';
 import '../../board/domain/board_task.dart';
 import '../../board/presentation/widgets/task_project_icon.dart';
 import '../../chat_history/domain/chat_history.dart';
@@ -50,11 +52,11 @@ int _countChildren(List<AgentCallNode> nodes) =>
     nodes.fold(0, (n, child) => n + 1 + _countChildren(child.children));
 
 typedef _BindingKey = (String, String, String);
+typedef _PaneState = ({PaneChatAgentActivity activity, DateTime? lastActivity});
 typedef _ChildTree = ({
   String? launch,
   String? session,
   List<AgentCallNode> nodes,
-  PaneChatAgentActivity? activity,
 });
 typedef _NodeId = (String, String, String, String);
 
@@ -120,7 +122,71 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
 
   final _collapsed = <_NodeId>{};
   final _trees = <_BindingKey, _ChildTree>{};
-  final _latestActivity = <_BindingKey, DateTime?>{};
+  static const _statusBatchSize = 4;
+
+  final _paneStates = <_BindingKey, _PaneState?>{};
+  Set<_BindingKey> _statusKeys = {};
+  Set<_BindingKey> _visibleKeys = {};
+  DesktopConnection? _statusConnection;
+  Object? _statusRequest;
+
+  Future<void> _readPaneStates(
+    DesktopConnection? connection,
+    List<SessionPaneBinding> bindings,
+  ) async {
+    if (!mounted || connection == null || _statusRequest != null) return;
+    final request = Object();
+    _statusRequest = request;
+    final client = ref.read(desktopClientProvider);
+    final states = <_BindingKey, _PaneState?>{};
+    final panesToCheck = bindings
+        .where(
+          (binding) =>
+              !_visibleKeys.contains(binding.key) ||
+              !_paneStates.containsKey(binding.key),
+        )
+        .toList();
+    try {
+      for (var i = 0; i < panesToCheck.length; i += _statusBatchSize) {
+        if (!mounted || _statusRequest != request) return;
+        await Future.wait(
+          panesToCheck.skip(i).take(_statusBatchSize).map((binding) async {
+            try {
+              final snapshot = await client.fetchPaneChat(connection, (
+                taskId: binding.task.id,
+                paneId: binding.paneId,
+              ), includeScreen: false);
+              states[binding.key] = _stateFor(binding, snapshot);
+            } on Exception {
+              // Keep the last observed status until the next successful read.
+            }
+          }),
+        );
+      }
+      if (!mounted || _statusRequest != request) return;
+      states.removeWhere(
+        (key, _) => _visibleKeys.contains(key) && _paneStates.containsKey(key),
+      );
+      if (states.entries.any(
+        (entry) => _paneStates[entry.key] != entry.value,
+      )) {
+        setState(() => _paneStates.addAll(states));
+      }
+    } finally {
+      if (_statusRequest == request) _statusRequest = null;
+    }
+  }
+
+  _PaneState? _stateFor(SessionPaneBinding binding, PaneChatSnapshot snapshot) {
+    if (snapshot.provider != binding.provider ||
+        snapshot.paneId != binding.paneId) {
+      return null;
+    }
+    return (
+      activity: snapshot.agentActivity,
+      lastActivity: snapshot.transcript.messages.firstOrNull?.timestamp,
+    );
+  }
 
   @override
   void dispose() {
@@ -131,6 +197,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
   List<_GraphNode> _buildForest(
     List<SessionPaneBinding> panes,
     List<SessionSortKey> sort,
+    Map<_BindingKey, _PaneState?> paneStates,
   ) {
     final projects = <String, _GraphNode>{};
     final tasks = <String, _GraphNode>{};
@@ -168,12 +235,12 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
       taskNode.sortProject = project.title;
       paneNode.sortProject = project.title;
       paneNode.sortAgent = pane.provider;
-      paneNode.sortStatus = switch (tree?.activity) {
+      paneNode.sortStatus = switch (paneStates[pane.key]?.activity) {
         PaneChatAgentActivity.working => 'running',
         PaneChatAgentActivity.idle => 'waiting',
         _ => 'unknown',
       };
-      paneNode.lastActivity = _latestActivity[pane.key];
+      paneNode.lastActivity = paneStates[pane.key]?.lastActivity;
       taskNode.children.add(paneNode);
       final seen = <String>{};
       void append(_GraphNode parent, List<AgentCallNode> children) {
@@ -225,10 +292,21 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
     return roots..sort(compare);
   }
 
-  void _receiveTree(SessionPaneBinding binding, _ChildTree tree) {
+  void _receiveTree(
+    SessionPaneBinding binding,
+    _ChildTree tree,
+    PaneChatSnapshot snapshot,
+  ) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _trees[binding.key] == tree) return;
-      setState(() => _trees[binding.key] = tree);
+      if (!mounted || !_visibleKeys.contains(binding.key)) return;
+      final status = _stateFor(binding, snapshot);
+      if (_trees[binding.key] == tree && _paneStates[binding.key] == status) {
+        return;
+      }
+      setState(() {
+        _trees[binding.key] = tree;
+        _paneStates[binding.key] = status;
+      });
     });
   }
 
@@ -238,20 +316,45 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
     final ids = widget.tasks.map((t) => t.id).toSet();
     final all = graph.value?.bindings ?? const <SessionPaneBinding>[];
     final bindings = all.where((b) => ids.contains(b.task.id)).toList();
-    final liveKeys = all.map((b) => b.key).toSet();
-    _trees.removeWhere((key, _) => !liveKeys.contains(key));
+    final connection = ref
+        .watch(connectionControllerProvider)
+        .value
+        ?.activeConnection;
+    final statusKeys = bindings.map((binding) => binding.key).toSet();
+    if (_statusConnection != connection ||
+        !setEquals(_statusKeys, statusKeys)) {
+      if (_statusConnection != connection) {
+        _paneStates.clear();
+      } else {
+        _paneStates.removeWhere((key, _) => !statusKeys.contains(key));
+      }
+      _statusConnection = connection;
+      _statusKeys = statusKeys;
+      _statusRequest = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_statusConnection == connection &&
+            identical(_statusKeys, statusKeys)) {
+          unawaited(_readPaneStates(connection, bindings));
+        }
+      });
+    }
+    _trees.removeWhere((key, _) => !statusKeys.contains(key));
     List<SessionPaneBinding> matching(PaneChatAgentActivity? status) =>
         status == null
         ? bindings
-        : bindings.where((b) => _trees[b.key]?.activity == status).toList();
-    _latestActivity.removeWhere((key, _) => !liveKeys.contains(key));
+        : bindings
+              .where((b) => _paneStates[b.key]?.activity == status)
+              .toList();
     final roots = _buildForest(
       matching(_filter),
       ref.watch(sessionSortProvider).value ?? const [],
+      _paneStates,
     );
+    if (roots.isEmpty) _visibleKeys = {};
     final content = AiPolling(
       interval: const Duration(seconds: 5),
       onRefresh: () {
+        unawaited(_readPaneStates(connection, bindings));
         if (!ref.read(sessionGraphProvider).isLoading) {
           ref.invalidate(sessionGraphProvider);
         }
@@ -399,6 +502,12 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                             viewport.point2.x,
                             viewport.point2.y,
                           ).inflate(60);
+                          _visibleKeys = {
+                            for (final node in nodes)
+                              if (node.pane case final pane?
+                                  when node.box.overlaps(seen))
+                                pane.key,
+                          };
                           return SizedBox(
                             width: math.max(
                               extent.dx + 12,
@@ -521,12 +630,12 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                     }
                                                   }),
                                                   onOpen: widget.onOpenPane,
-                                                  onActivity: (time) =>
-                                                      _latestActivity[pane
-                                                              .key] =
-                                                          time,
-                                                  onTree: (tree) =>
-                                                      _receiveTree(pane, tree),
+                                                  onTree: (tree, snapshot) =>
+                                                      _receiveTree(
+                                                        pane,
+                                                        tree,
+                                                        snapshot,
+                                                      ),
                                                 ),
                                               ),
                                             if (node.child case final child?)
@@ -703,15 +812,13 @@ class _PanePreview extends ConsumerStatefulWidget {
     required this.onToggle,
     required this.onOpen,
     required this.onTree,
-    required this.onActivity,
   });
   final SessionPaneBinding binding;
   final int childrenCount;
   final bool collapsed;
   final VoidCallback onToggle;
   final OpenSessionPane onOpen;
-  final ValueChanged<_ChildTree> onTree;
-  final ValueChanged<DateTime?> onActivity;
+  final void Function(_ChildTree, PaneChatSnapshot) onTree;
   @override
   ConsumerState<_PanePreview> createState() => _PanePreviewState();
 }
@@ -773,7 +880,6 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
     final binding = widget.binding;
     final onOpen = widget.onOpen;
     final onTree = widget.onTree;
-    final onActivity = widget.onActivity;
     final target = (taskId: binding.task.id, paneId: binding.paneId);
     final chat = ref.watch(paneChatProvider(target)).value?.snapshot;
     final verified =
@@ -814,13 +920,11 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
                   ?.roots ??
               const <AgentCallNode>[];
     if (chat != null) {
-      onActivity(verified?.transcript.messages.firstOrNull?.timestamp);
       onTree((
         launch: verified?.targetToken,
         session: session,
         nodes: nodes,
-        activity: verified?.agentActivity,
-      ));
+      ), chat);
     }
     final status = switch (verified?.agentActivity) {
       PaneChatAgentActivity.working => context.tr('실행 중'),

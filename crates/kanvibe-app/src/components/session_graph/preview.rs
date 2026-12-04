@@ -184,6 +184,7 @@ pub(super) struct PanePreview {
     tail: Tail,
     zoom: f32,
     refreshing: bool,
+    visible: bool,
     load: Task<()>,
     feed: Task<()>,
     children: Task<()>,
@@ -216,6 +217,7 @@ impl PanePreview {
             owner: PaneChatSubscriberOwner(NEXT_GRAPH_OWNER.fetch_add(1, Ordering::Relaxed)),
             tail: Tail::default(),
             refreshing: false,
+            visible: false,
             load: Task::ready(()),
             feed: Task::ready(()),
             children: Task::ready(()),
@@ -228,6 +230,17 @@ impl PanePreview {
         if self.zoom != zoom {
             self.zoom = zoom;
             cx.notify();
+        }
+    }
+    pub fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        if self.visible != visible {
+            self.visible = visible;
+            self.load_snapshot(cx);
+            if !visible {
+                self.children = Task::ready(());
+            } else {
+                self.refresh_graph(false, cx);
+            }
         }
     }
     pub fn binding(&self) -> &SessionGraphBinding {
@@ -247,13 +260,14 @@ impl PanePreview {
         self.refreshing = true;
         let runtime = self.runtime.clone();
         let binding = self.binding.clone();
+        let visible = self.visible;
         let read = cx.background_spawn(async move {
             let snap = runtime
                 .pane_chat()
                 .get_sequenced_pane_chat_snapshot(
                     &binding.task_id,
                     binding.pane.pane_id.as_deref(),
-                    true,
+                    visible,
                 )
                 .ok()?;
             (snap.pane_id == binding.pane.pane_id && snap.provider == Some(binding.pane.provider))
@@ -263,6 +277,10 @@ impl PanePreview {
             let snapshot = read.await;
             let _ = view.update(cx, |this, cx| {
                 this.refreshing = false;
+                if this.visible && !visible {
+                    this.load_snapshot(cx);
+                    return;
+                }
                 let cursor = snapshot.as_ref().and_then(|s| {
                     Some(PaneChatCursor {
                         epoch: s.transcript.epoch.clone()?,
@@ -291,7 +309,7 @@ impl PanePreview {
                     task_id: self.binding.task_id.clone(),
                     pane_id,
                     detail: PaneChatSubscriptionDetail::Chat,
-                    should_include_screen: true,
+                    should_include_screen: self.visible,
                 },
                 cursor,
             }],
@@ -340,49 +358,56 @@ impl PanePreview {
         let status_changed = self.tail.activity != next.activity;
         let topology_changed = self.tail.topology_seq != next.topology_seq;
         self.tail = next;
-        if scope_changed {
+        let graph_invalidated =
+            scope_changed || (!self.visible && topology_changed && self.graph.is_some());
+        if graph_invalidated {
             self.graph = None;
         }
-        if scope_changed || status_changed {
+        if graph_invalidated || status_changed {
             self.emit_branch(cx);
         }
-        if scope_changed || topology_changed {
-            self.children = Task::ready(());
-            if self.tail.launch.is_some()
-                && let Some(session) = self.tail.session.clone()
-            {
-                let runtime = self.runtime.clone();
-                let binding = self.binding.clone();
-                let launch = self.tail.launch.clone();
-                self.children = cx.spawn(async move |view, cx| {
-                    if topology_changed {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(300))
-                            .await;
-                    }
-                    let graph = cx
-                        .background_spawn(async move {
-                            runtime
-                                .project()
-                                .get_task_agent_call_graph(
-                                    &binding.task_id,
-                                    binding.pane.provider,
-                                    &session,
-                                )
-                                .ok()
-                                .flatten()
-                        })
-                        .await;
-                    let _ = view.update(cx, |this, cx| {
-                        if this.tail.launch == launch {
-                            this.graph = graph;
-                            this.emit_branch(cx);
-                        }
-                    });
-                });
-            }
+        if self.visible && (scope_changed || topology_changed) {
+            self.refresh_graph(topology_changed, cx);
         }
         cx.notify();
+    }
+    fn refresh_graph(&mut self, topology_changed: bool, cx: &mut Context<Self>) {
+        self.children = Task::ready(());
+        let (Some(launch), Some(session)) = (self.tail.launch.clone(), self.tail.session.clone())
+        else {
+            return;
+        };
+        let runtime = self.runtime.clone();
+        let binding = self.binding.clone();
+        let requested_session = session.clone();
+        self.children = cx.spawn(async move |view, cx| {
+            if topology_changed {
+                cx.background_executor()
+                    .timer(Duration::from_millis(300))
+                    .await;
+            }
+            let graph = cx
+                .background_spawn(async move {
+                    runtime
+                        .project()
+                        .get_task_agent_call_graph(
+                            &binding.task_id,
+                            binding.pane.provider,
+                            &requested_session,
+                        )
+                        .ok()
+                        .flatten()
+                })
+                .await;
+            let _ = view.update(cx, |this, cx| {
+                if this.tail.launch.as_ref() == Some(&launch)
+                    && this.tail.session.as_ref() == Some(&session)
+                {
+                    this.graph = graph;
+                    this.emit_branch(cx);
+                }
+            });
+        });
     }
 }
 

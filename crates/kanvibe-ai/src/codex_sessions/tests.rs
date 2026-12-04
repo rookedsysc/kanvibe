@@ -720,6 +720,10 @@ fn live_sessions_pair_main_threads_with_recent_subagents() {
         &child_file,
         &json_lines(&[
             json!({ "type": "session_meta", "payload": { "id": OTHER_THREAD_ID, "parent_thread_id": THREAD_ID, "agent_nickname": "helper", "cwd": worktree_path, "timestamp": "2026-01-01T00:01:00.000Z" } }),
+            response_item(3, assistant_text("older child output")),
+            response_item(4, assistant_text("previous child output")),
+            response_item(5, assistant_text(&"가".repeat(200))),
+            response_item(6, assistant_text("child output")),
         ]),
     );
     let context = context(local_host(&home), &worktree_path);
@@ -738,6 +742,11 @@ fn live_sessions_pair_main_threads_with_recent_subagents() {
     let graph = read_codex_agent_call_graph(&context, THREAD_ID, live_windows(), now_ms).unwrap();
     assert_eq!(graph.len(), 1);
     assert_eq!(graph[0].task.as_deref(), Some("helper"));
+    assert_eq!(graph[0].preview.len(), 3);
+    assert_eq!(graph[0].preview[0].text, "child output");
+    assert!(graph[0].preview[1].is_truncated);
+    assert!(graph[0].preview[1].text.chars().count() <= 180);
+    assert_eq!(graph[0].preview[2].text, "previous child output");
     assert_eq!(graph[0].ended_at, None);
     assert_eq!(
         graph[0].started_at.as_deref(),

@@ -227,12 +227,11 @@ impl SessionGraph {
     }
     fn preview(
         &mut self,
-        node: &Node,
+        key: NodeId,
         binding: &SessionGraphBinding,
         cx: &mut Context<Self>,
     ) -> Option<Entity<PanePreview>> {
         let runtime = self.runtime.clone()?;
-        let key = node.id.clone();
         let zoom = self.zoom;
         let (entity, _) = self.previews.entry(key.clone()).or_insert_with(|| {
             let preview =
@@ -241,7 +240,7 @@ impl SessionGraph {
                 let changed = this.branches.get(&key).is_none_or(|previous| {
                     previous.launch != branch.launch
                         || previous.graph != branch.graph
-                        || this.filter != SessionFilter::All && previous.activity != branch.activity
+                        || previous.activity != branch.activity
                 });
                 this.branches.insert(key.clone(), branch.clone());
                 if changed {
@@ -480,7 +479,7 @@ impl SessionGraph {
             );
         }
         if let Some(binding) = &node.pane
-            && let Some(preview) = self.preview(node, binding, cx)
+            && let Some(preview) = self.preview(node.id.clone(), binding, cx)
         {
             card = card.child(
                 div()
@@ -540,7 +539,28 @@ impl Render for SessionGraph {
                 cards.push(self.card(node, index, &theme, cx));
             }
         }
-        self.previews.retain(|k, _| mounted.contains(k));
+        let bindings: Vec<_> = self
+            .source
+            .bindings
+            .iter()
+            .filter(|binding| {
+                self.scope
+                    .as_ref()
+                    .is_none_or(|scope| scope.contains(&binding.task_id))
+            })
+            .filter_map(|binding| {
+                let key = NodeId::Pane(binding.task_id.clone(), binding.pane.pane_id.clone()?);
+                Some((key, binding.clone()))
+            })
+            .collect();
+        let scoped: HashSet<_> = bindings.iter().map(|(key, _)| key.clone()).collect();
+        self.previews.retain(|key, _| scoped.contains(key));
+        for (key, binding) in bindings {
+            let visible = mounted.contains(&key);
+            if let Some(preview) = self.preview(key, &binding, cx) {
+                preview.update(cx, |preview, cx| preview.set_visible(visible, cx));
+            }
+        }
         let overlay = canvas(
             move |bounds, window, cx| {
                 let size = (f32::from(bounds.size.width), f32::from(bounds.size.height));
