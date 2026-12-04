@@ -166,6 +166,12 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('nav-list')));
     await tester.pumpAndSettle();
+    final listTitle = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text('리스트'),
+    );
+    expect(tester.getSize(listTitle).width, greaterThanOrEqualTo(40));
+    expect(find.byTooltip('새 태스크'), findsNothing);
     await tester.tap(find.byTooltip('전체 태스크 검색'));
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsOneWidget);
@@ -532,28 +538,33 @@ void main() {
     expect(find.byTooltip('닫기'), findsOneWidget);
   });
 
-  testWidgets('폰 리스트에서는 상태가 세로 구획으로 쌓인다', (tester) async {
+  testWidgets('폰 리스트 기본 순서에서는 진행 중 구획이 할 일 위에 표시된다', (tester) async {
     await tester.binding.setSurfaceSize(phoneSize);
-    final client = FakeDesktopClient(board: boardWith());
-
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = FakeDesktopClient(
+      board: boardWith(
+        progress: [
+          {
+            'id': 't2',
+            'title': '진행 작업',
+            'status': 'progress',
+            'projectId': 'p1',
+          },
+        ],
+      ),
+    );
     await tester.pumpWidget(
       wrapWithApp(const BoardScreen(), client: client, size: phoneSize),
     );
     await tester.pumpAndSettle();
-
     await tester.tap(find.byKey(const ValueKey('nav-list')));
     await tester.pumpAndSettle();
-    expect(find.byType(CustomScrollView), findsOneWidget);
-    for (final status in ['todo', 'progress', 'pending', 'review', 'done']) {
-      expect(
-        find.descendant(
-          of: find.byType(CustomScrollView),
-          matching: find.byKey(ValueKey('board-heading-$status')),
-        ),
-        findsOneWidget,
-        reason: '$status 구획 머리글이 보여야 한다',
-      );
-    }
+    final todo = tester.getTopLeft(find.byKey(const ValueKey('list-task-t1')));
+    final progress = tester.getTopLeft(
+      find.byKey(const ValueKey('list-task-t2')),
+    );
+    expect(progress.dx, todo.dx);
+    expect(progress.dy, lessThan(todo.dy));
   });
 
   testWidgets('태블릿에서는 상태가 옆으로 늘어선 칸이 된다', (tester) async {

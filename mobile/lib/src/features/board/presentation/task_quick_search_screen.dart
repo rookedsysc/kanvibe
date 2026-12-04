@@ -9,6 +9,19 @@ import 'widgets/mobile_shell_theme.dart';
 import '../domain/board_task.dart';
 import '../domain/board_view_options.dart';
 
+Future<BoardTask?> showTaskQuickSearch(BuildContext context) =>
+    showDialog<BoardTask>(
+      context: context,
+      requestFocus: false,
+      builder: (_) => LayoutBuilder(
+        builder: (context, viewport) => ShellDialog(
+          maxWidth: 620,
+          maxHeight: 178.5 + viewport.maxHeight * .53,
+          child: const TaskQuickSearchScreen(),
+        ),
+      ),
+    );
+
 class TaskQuickSearchScreen extends ConsumerStatefulWidget {
   const TaskQuickSearchScreen({super.key});
   @override

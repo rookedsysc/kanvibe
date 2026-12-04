@@ -140,6 +140,9 @@
     "allStatusesLabel": "모든 상태",
     "allTasksLabel": "전체 작업",
     "shell": {
+      "showList": "작업 목록 펼치기",
+      "hideList": "작업 목록 접기",
+      "listRail": "작업 목록 접기 또는 펼치기",
       "kanban": "칸반",
       "workspace": "리스트",
       "sessions": "에이전트 세션",

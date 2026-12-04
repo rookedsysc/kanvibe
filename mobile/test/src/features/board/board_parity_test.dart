@@ -605,7 +605,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('nav-list')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('first'));
+      await tester.tap(find.byKey(const ValueKey('list-task-first')));
       await tester.pumpAndSettle();
       expect(
         tester.widget<TaskDetailScreen>(find.byType(TaskDetailScreen)).task.id,
@@ -619,7 +619,7 @@ void main() {
         isFalse,
         reason: 'Workspace creation must not cover terminal controls',
       );
-      await tester.tap(find.text('second'));
+      await tester.tap(find.byKey(const ValueKey('list-task-second')));
       await tester.pumpAndSettle();
       expect(
         tester.widget<TaskDetailScreen>(find.byType(TaskDetailScreen)).task.id,
@@ -642,8 +642,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(client.deleteCalls.single.taskId, 'second');
       expect(find.byType(BoardScreen), findsOneWidget);
-      expect(find.byType(TaskDetailScreen), findsNothing);
-      expect(find.text('태스크를 선택해 주세요.'), findsOneWidget);
+      expect(
+        tester.widget<TaskDetailScreen>(find.byType(TaskDetailScreen)).task.id,
+        'first',
+      );
     },
   );
   testWidgets('PR card opens the external URL without navigating to details', (

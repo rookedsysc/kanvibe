@@ -6,6 +6,7 @@ import 'package:kanvibe_mobile/src/common/network/desktop_client.dart';
 import 'package:kanvibe_mobile/src/common/network/desktop_connection.dart';
 import 'package:kanvibe_mobile/src/common/providers.dart';
 import 'package:kanvibe_mobile/src/features/board/presentation/board_screen.dart';
+import 'package:kanvibe_mobile/src/features/task_detail/presentation/task_detail_screen.dart';
 import 'package:kanvibe_mobile/src/features/board/presentation/widgets/board_navigation.dart';
 import 'package:kanvibe_mobile/src/features/connection/presentation/connection_screen.dart';
 import 'package:kanvibe_mobile/src/features/connection/presentation/desktop_connections_screen.dart';
@@ -58,6 +59,59 @@ void main() {
     name: '집 PC',
   );
   final twoPcs = SavedConnections(connections: [pcA, pcB], activeId: pcA.id);
+  testWidgets('외부 작업 링크가 지정 pane에 열리고 시스템 뒤로 가면 리스트가 보인다', (tester) async {
+    final client = FakeDesktopClient(
+      tasksById: {
+        'direct': {'id': 'direct', 'title': '직접 연 작업', 'status': 'todo'},
+      },
+    );
+    await pumpApp(
+      tester,
+      client: client,
+      initialStore: FakeConnectionStore(initial: twoPcs),
+      size: const Size(320, 568),
+    );
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.pushNamed('kanvibe://app/task/direct?windowId=w0&paneId=p1');
+    await tester.pumpAndSettle();
+    final detail = tester.widget<TaskDetailScreen>(
+      find.byType(TaskDetailScreen),
+    );
+    expect(detail.task.id, 'direct');
+    expect(detail.initialPaneId, 'p1');
+    expect(detail.initialWindowId, 'w0');
+    expect(detail.returnToList, isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('list-task-query')), findsOneWidget);
+    expect(find.byType(TaskDetailScreen), findsNothing);
+  });
+
+  testWidgets('앱이 종료된 상태에서 들어온 작업 링크의 리스트 복귀 버튼이 동작한다', (tester) async {
+    tester.platformDispatcher.defaultRouteNameTestValue =
+        'kanvibe://app/task/cold?windowId=w1&paneId=p2';
+    addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
+    final client = FakeDesktopClient(
+      tasksById: {
+        'cold': {'id': 'cold', 'title': '시작 작업', 'status': 'todo'},
+      },
+    );
+    await pumpApp(
+      tester,
+      client: client,
+      initialStore: FakeConnectionStore(initial: twoPcs),
+      size: const Size(320, 568),
+    );
+    final detail = tester.widget<TaskDetailScreen>(
+      find.byType(TaskDetailScreen),
+    );
+    expect(detail.task.id, 'cold');
+    expect(detail.initialPaneId, 'p2');
+    await tester.tap(find.byKey(const ValueKey('back-to-task-list')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TaskDetailScreen), findsNothing);
+    expect(find.byKey(const ValueKey('list-task-query')), findsOneWidget);
+  });
   final boards = {
     pcA.host: {
       'tasks': {

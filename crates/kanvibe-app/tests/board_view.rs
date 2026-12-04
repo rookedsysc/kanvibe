@@ -1897,6 +1897,25 @@ fn workspace_starts_on_the_first_task_with_a_session(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn list_rail_and_app_sidebar_fold_independently_and_keep_the_selected_task(
+    cx: &mut TestAppContext,
+) {
+    let (mut board, _database, tasks) = workspace_board(cx, "/ko");
+    let selected = tasks[1].id.clone();
+    let rail = "작업 목록 접기 또는 펼치기";
+    let search = "제목, 브랜치, 프로젝트 검색";
+    assert!(board.has_role_name("searchbox", search));
+    board.click(role_name("button", rail));
+    assert!(!board.has_role_name("searchbox", search));
+    board.click(role_name("button", "사이드바 열기/닫기"));
+    assert!(!board.has_role_name("searchbox", search));
+    assert!(board.has_role_name("button", rail));
+    board.click(role_name("button", rail));
+    assert!(board.has_role_name("searchbox", search));
+    assert_eq!(selected_workspace_task(&mut board), Some(selected));
+}
+
+#[gpui::test]
 fn workspace_shows_the_shared_terminal_view_for_a_task_with_a_session(cx: &mut TestAppContext) {
     let (mut board, _database, _tasks) = workspace_board(cx, "/ko");
     board.add_fault("kanban.connectTerminalSession", FaultMode::Hang, None, None);
@@ -2276,15 +2295,16 @@ fn picking_another_terminal_task_replaces_the_tab_bar(cx: &mut TestAppContext) {
         );
     }
     let mut board = open_board(cx, "/ko");
-    assert!(board.has_role_name("tab", "first-tab"));
-
-    board.click_text("둘째 터미널 작업");
     assert!(board.has_role_name("tab", "second-tab"));
     assert!(!board.has_role_name("tab", "first-tab"));
 
     board.click_text("첫 터미널 작업");
     assert!(board.has_role_name("tab", "first-tab"));
     assert!(!board.has_role_name("tab", "second-tab"));
+
+    board.click_text("둘째 터미널 작업");
+    assert!(board.has_role_name("tab", "second-tab"));
+    assert!(!board.has_role_name("tab", "first-tab"));
 }
 
 #[gpui::test]
