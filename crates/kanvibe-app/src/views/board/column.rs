@@ -136,15 +136,18 @@ impl BoardView {
             .collect::<Vec<_>>()
             .join(",");
         let dark = theme.mode == crate::theme::ThemeMode::Dark;
-        let column = div()
+        let column = if f32::from(window.viewport_size().width) <= 760. {
+            div().min_w(px(185.)).max_w(gpui_kit::relative(0.72))
+        } else {
+            div().min_w(px(215.)).max_w(px(330.))
+        };
+        let column = column
             .bg(if dark {
                 gpui_kit::rgb(0x101114)
             } else {
                 theme.background.surface
             })
             .flex_1()
-            .min_w(px(188.0))
-            .max_w_full()
             .overflow_hidden()
             .rounded(radius::LG)
             .border_1()

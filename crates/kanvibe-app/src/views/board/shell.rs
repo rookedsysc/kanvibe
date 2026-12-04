@@ -242,7 +242,7 @@ impl BoardView {
                 })
                 .collect::<Vec<_>>();
             let manage_label = labels.settings.translate("registryEditor.manage");
-            let project_filter = self.render_project_filter(&theme, &labels, false, cx);
+            let project_filter = self.render_project_filter(&theme, &labels, cx);
             Some(
                 div()
                     .flex_none()
@@ -289,6 +289,16 @@ impl BoardView {
                             .gap(px(4.))
                             .p(px(12.))
                             .children(modes)
+                            .children(
+                                (self.view_mode == BoardViewMode::Kanban
+                                    && self.route_content.is_none())
+                                .then(|| self.render_task_kind_filter(&theme, &labels, cx)),
+                            )
+                            .children(
+                                self.route_content
+                                    .is_none()
+                                    .then(|| self.render_desktop_filter(&theme, &labels, cx)),
+                            )
                             .child(project_filter)
                             .child(
                                 div()

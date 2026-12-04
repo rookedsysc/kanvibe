@@ -69,6 +69,12 @@ impl BoardView {
         if self.open_popover == Some(popover) {
             self.close_popover(window, cx);
         } else {
+            if matches!(
+                popover,
+                HeaderPopover::ProjectFilter | HeaderPopover::DesktopFilter
+            ) {
+                self.sidebar_folded = false;
+            }
             self.open_popover = Some(popover);
             self.sort_menu = None;
             self.sort_draft = if popover == HeaderPopover::Sort {

@@ -2,7 +2,7 @@
 
 use gpui_kit::{
     AnyElement, App, Context, Div, InteractiveElement, IntoElement, ParentElement, Rgba, Stateful,
-    StatefulInteractiveElement, Styled, Window, div, px, svg,
+    StatefulInteractiveElement, Styled, div, px, svg,
 };
 use kanvibe_domain::i18n::{Locale, Translator};
 
@@ -37,37 +37,34 @@ impl BoardView {
     pub(super) fn render_board_header(
         &mut self,
         theme: &ThemeTokens,
-        _window_width: f32,
+        window_width: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let labels = HeaderLabels::new(self.locale());
         let statuses = self.render_status_filter(theme, cx);
-        let kind = self.render_task_kind_filter(theme, &labels, cx);
-        let desktops = self.render_desktop_filter(theme, &labels, cx);
-        let sort = self.render_sort_button(theme, &labels, cx);
+        let compact = window_width <= 480.;
+        let sort = self.render_sort_button(theme, &labels, compact, cx);
         div()
             .flex()
+            .flex_none()
             .items_center()
             .justify_between()
-            .pl(px(20.0))
-            .pr(px(20.) - crate::components::scroll_area::PAGE_SCROLLBAR_WIDTH)
-            .min_h(px(38.0))
+            .gap(px(8.))
+            .px(px(if window_width <= 650. { 6. } else { 20. }))
+            .min_h(px(38.))
             .border_b_1()
             .border_color(theme.border.default)
-            .bg(theme.background.surface)
-            .child(statuses)
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(kind)
-                    .child(desktops)
-                    .child(sort),
+                    .id("board-status-tabs")
+                    .min_w_0()
+                    .overflow_x_scroll()
+                    .child(statuses),
             )
+            .child(sort)
     }
 
-    fn render_task_kind_filter(
+    pub(super) fn render_task_kind_filter(
         &mut self,
         theme: &ThemeTokens,
         labels: &HeaderLabels,
@@ -81,6 +78,13 @@ impl BoardView {
             let is_active = filter == active_filter;
             let button = div()
                 .id(filter.as_str())
+                .role(gpui_kit::Role::Button)
+                .aria_toggled(is_active.into())
+                .tab_index(0)
+                .focus_visible({
+                    let ring = crate::components::focus_ring(theme);
+                    move |s| s.shadow(ring)
+                })
                 .relative()
                 .flex()
                 .flex_1()
@@ -109,7 +113,7 @@ impl BoardView {
         div()
             .flex()
             .h(px(34.0))
-            .w(px(180.0))
+            .w_full()
             .flex_none()
             .rounded(radius::MD)
             .border_1()
@@ -119,12 +123,10 @@ impl BoardView {
             .children(buttons)
     }
 
-    /// 칸반 헤더는 `w-64`, 워크스페이스 목록은 열 폭 전체를 쓴다
     pub(super) fn render_project_filter(
         &mut self,
         theme: &ThemeTokens,
         labels: &HeaderLabels,
-        is_full_width: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let placeholder = labels.board.translate(
@@ -162,16 +164,20 @@ impl BoardView {
         } else {
             theme.border.default
         };
-        let container = if is_full_width {
-            div().w_full()
-        } else {
-            div().w(spacing(64.0)).flex_none()
-        };
-        container
+        div()
+            .w_full()
             .relative()
             .child(
                 div()
                     .id("board-project-filter")
+                    .role(gpui_kit::Role::Button)
+                    .aria_label(trigger_text.clone())
+                    .aria_expanded(is_open)
+                    .tab_index(0)
+                    .focus_visible({
+                        let ring = crate::components::focus_ring(theme);
+                        move |s| s.shadow(ring)
+                    })
                     .relative()
                     .w_full()
                     .px(spacing(2.0))
@@ -197,7 +203,7 @@ impl BoardView {
             .children(popover)
     }
 
-    fn render_desktop_filter(
+    pub(super) fn render_desktop_filter(
         &mut self,
         theme: &ThemeTokens,
         labels: &HeaderLabels,
@@ -209,11 +215,19 @@ impl BoardView {
             .then(|| self.render_desktop_filter_popover(theme, labels, cx));
         div()
             .relative()
-            .w(spacing(48.0))
+            .w_full()
             .flex_none()
             .child(
                 div()
                     .id("board-desktop-filter")
+                    .role(gpui_kit::Role::Button)
+                    .aria_label(aria_label.clone())
+                    .aria_expanded(self.open_popover == Some(HeaderPopover::DesktopFilter))
+                    .tab_index(0)
+                    .focus_visible({
+                        let ring = crate::components::focus_ring(theme);
+                        move |s| s.shadow(ring)
+                    })
                     .relative()
                     .flex()
                     .h(px(34.0))
@@ -253,6 +267,7 @@ impl BoardView {
         &mut self,
         theme: &ThemeTokens,
         labels: &HeaderLabels,
+        compact: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let label = labels.sort.translate("label");
@@ -261,72 +276,54 @@ impl BoardView {
             .as_ref()
             .map(|board| board.sort_preference.keys.len())
             .unwrap_or(0);
-        let is_active = active_count > 0;
-        let base = div()
+        let text = if active_count == 0 {
+            label.clone()
+        } else {
+            format!("{label} {active_count}")
+        };
+        let color = if active_count == 0 {
+            theme.text.secondary
+        } else {
+            theme.brand.accent_text
+        };
+        let ring = crate::components::focus_ring(theme);
+        div()
             .id("board-sort")
+            .role(gpui_kit::Role::Button)
+            .aria_label(text.clone())
+            .tab_index(0)
+            .focus_visible(move |style| style.shadow(ring))
             .relative()
             .flex()
             .flex_none()
-            .h(px(28.0))
-            .min_w(px(if self.view_mode == super::BoardViewMode::Workspace {
-                62.
-            } else {
-                66.
-            }))
+            .h(px(if compact { 34. } else { 28. }))
             .justify_center()
             .items_center()
-            .gap(px(4.0))
+            .gap(px(5.))
             .rounded(radius::MD)
             .border_1()
-            .px(px(6.0))
+            .border_color(theme.border.default)
+            .bg(theme.background.surface)
+            .px(px(10.))
             .text_scale(text_scale::XS)
-            .css_weight(500)
+            .text_color(color)
             .cursor_pointer()
+            .hover({
+                let border = theme.border.strong;
+                move |s| s.border_color(border)
+            })
             .on_click(cx.listener(|this, _, window, cx| {
                 this.toggle_popover(HeaderPopover::Sort, window, cx)
-            }));
-        let styled = if is_active {
-            base.border_color(theme.border.brand)
-                .bg(theme.brand.subtle)
-                .text_color(theme.text.primary)
-        } else {
-            let hover_border = theme.brand.primary;
-            let hover_text = theme.text.primary;
-            base.border_color(theme.border.default)
-                .bg(theme.background.surface)
-                .text_color(theme.text.secondary)
-                .hover(move |style| style.border_color(hover_border).text_color(hover_text))
-        };
-        let icon_color = if is_active {
-            theme.text.primary
-        } else {
-            theme.text.secondary
-        };
-        let count_badge = is_active.then(|| {
-            div()
-                .rounded(radius::FULL)
-                .bg(theme.brand.primary)
-                .px(px(6.0))
-                .text_scale(text_scale::PX_11)
-                .css_weight(600)
-                .text_color(theme.text.inverse)
-                .relative()
-                .child(active_count.to_string())
-                .child(qa_text_layer("status", &active_count.to_string()))
-        });
-        div().relative().flex_none().child(
-            styled
-                .child(
-                    svg()
-                        .path(icon_paths::SORT_LINES)
-                        .size(px(18.0))
-                        .flex_none()
-                        .text_color(icon_color),
-                )
-                .child(label.clone())
-                .children(count_badge)
-                .child(qa_button_layer(&label, &label)),
-        )
+            }))
+            .child(
+                svg()
+                    .path(icon_paths::SORT_LINES)
+                    .size(px(16.))
+                    .flex_none()
+                    .text_color(color),
+            )
+            .children((!compact).then(|| text.clone()))
+            .child(qa_button_layer(&label, &text))
     }
 
     pub(super) fn render_scan_button(
@@ -435,10 +432,4 @@ fn icon_button(
         .cursor_pointer()
         .child(svg().path(icon_path).size(px(20.0)).text_color(icon_color))
         .child(qa_button_layer(&label, ""))
-}
-
-/// 창 폭에서 스크롤바 홈을 뺀 폭(로고 표시 판정에 쓴다)
-pub(super) fn content_width(window: &Window) -> f32 {
-    f32::from(window.viewport_size().width)
-        - f32::from(crate::components::scroll_area::PAGE_SCROLLBAR_WIDTH)
 }

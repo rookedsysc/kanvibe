@@ -1202,13 +1202,15 @@ fn task_kind_segment_changes_the_shown_cards(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn task_kind_segment_sits_to_the_right_of_the_project_sidebar(cx: &mut TestAppContext) {
+fn kanban_toolbar_keeps_status_and_sort_across_from_the_sidebar_filters(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = seeded_board(cx, false);
-    let segment = board.find(role_name("button", "All")).unwrap();
-    let project_filter = board
-        .find(TargetQuery::ExactText("전체 프로젝트".into()))
-        .unwrap();
-    assert!(segment.origin.x > project_filter.origin.x);
+    let status = board.find(role_name("button", "전체 작업")).unwrap();
+    let sort = board.find(role_name("button", "정렬")).unwrap();
+    assert_eq!(status.center().y, sort.center().y);
+    assert!(status.right() < sort.left());
+    for name in ["All", "데스크톱 필터", "전체 프로젝트"] {
+        assert!(board.find(role_name("button", name)).unwrap().right() <= status.left());
+    }
 }
 
 #[gpui::test]
@@ -1767,7 +1769,7 @@ fn sort_trigger_shows_the_number_of_chosen_fields(cx: &mut TestAppContext) {
     board.click(role_name("button", "＋ 기준 추가"));
     board.click(role_name("option", "제목"));
     board.click(role_name("button", "적용"));
-    assert!(board.has_text("2"));
+    assert!(board.has_text("정렬 2"));
 }
 
 #[gpui::test]
@@ -1895,7 +1897,7 @@ fn a_hanging_sort_save_does_not_hold_the_sort_change(cx: &mut TestAppContext) {
     board.click(role_name("button", "＋ 기준 추가"));
     board.click(role_name("option", "제목"));
     board.click(role_name("button", "적용"));
-    assert!(board.has_text("2"));
+    assert!(board.has_text("정렬 2"));
     let stored = kanvibe_db::repositories::app_settings::find_app_setting(
         &database.connection(),
         "board_sort_preference",
