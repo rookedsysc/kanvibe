@@ -83,6 +83,18 @@ class _GraphNode {
   Rect box = Rect.zero;
   DateTime? lastActivity;
   String sortProject = '', sortAgent = '', sortStatus = 'unknown';
+  double heightFor(double width) {
+    if (pane != null) return width <= 244 ? 420 : 366;
+    final preview = child?.preview;
+    if (preview == null) return 68;
+    if (width > 218) return 184;
+    if (preview.length == 1 &&
+        (preview.first.role == 'tool' || preview.first.toolName != null)) {
+      return 108;
+    }
+    return 134;
+  }
+
   SessionSortValues get sortValues => (
     id: id.toString(),
     title: title,
@@ -438,11 +450,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                         int depth,
                       ) {
                         final width = widths[math.min(3, depth)];
-                        final height = node.pane != null
-                            ? (width <= 244 ? 420.0 : 366.0)
-                            : (node.child != null
-                                  ? (width <= 218 ? 134.0 : 184.0)
-                                  : 68.0);
+                        final height = node.heightFor(width);
                         node.box = Rect.fromLTWH(x, y, width, height);
                         nodes.add(node);
                         extent = Offset(
