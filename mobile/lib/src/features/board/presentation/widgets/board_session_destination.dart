@@ -141,17 +141,38 @@ Iterable<LiveAiSession> _sessionsWithPanes(
   List<LiveAiSession> sessions,
   List<RunningAiPane> panes,
 ) sync* {
-  final windows = {
-    for (final s in sessions)
-      (s.provider, s.terminalSessionName, s.terminalWindowId),
-  };
+  final windows = <(String, String?, String)>{};
+  final unnamed = <(String, String), int>{};
+  for (final session in sessions) {
+    final window = session.terminalWindowId;
+    if (window == null) continue;
+    if (session.terminalSessionName == null) {
+      unnamed.update(
+        (session.provider, window),
+        (n) => n + 1,
+        ifAbsent: () => 1,
+      );
+    } else {
+      windows.add((session.provider, session.terminalSessionName, window));
+    }
+  }
   yield* sessions;
-  for (final pane in panes) {
-    final key = (pane.provider, pane.sessionName, pane.windowId);
-    // Older paired desktops can omit the multiplexer session name.
-    if (windows.contains((pane.provider, null, pane.windowId)) ||
-        !windows.add(key))
+  // A legacy observation with no session name can account for only one pane.
+  final ordered = unnamed.isEmpty
+      ? panes
+      : ([...panes]..sort(
+          (a, b) => (a.sessionName ?? '').compareTo(b.sessionName ?? ''),
+        ));
+  for (final pane in ordered) {
+    if (!windows.add((pane.provider, pane.sessionName, pane.windowId))) {
       continue;
+    }
+    final key = (pane.provider, pane.windowId);
+    final remaining = unnamed[key] ?? 0;
+    if (remaining > 0) {
+      unnamed[key] = remaining - 1;
+      continue;
+    }
     yield LiveAiSession(
       provider: pane.provider,
       state: 'running',

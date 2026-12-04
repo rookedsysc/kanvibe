@@ -64,6 +64,12 @@ void main() {
               'windowId': '@3',
             },
             {
+              'provider': 'claude',
+              'worktreePath': '/active',
+              'sessionName': 'C',
+              'windowId': '@3',
+            },
+            {
               'provider': 'gemini',
               'worktreePath': '/active',
               'sessionName': 'B',
@@ -94,7 +100,7 @@ void main() {
         .widgetList<ListTile>(find.byType(ListTile))
         .map((row) => (row.subtitle! as Text).data!.split(' · ').first)
         .toList();
-    expect(order(), ['codex', 'claude', 'gemini']);
+    expect(order(), ['codex', 'claude', 'claude', 'gemini']);
     Future<void> tap(Finder finder) async {
       await tester.tap(finder);
       await tester.pumpAndSettle();
@@ -104,7 +110,7 @@ void main() {
     await tap(find.byTooltip('정렬 기준 추가'));
     await tap(find.text('세션 상태'));
     await tap(find.text('적용'));
-    expect(order(), ['claude', 'gemini', 'codex']);
+    expect(order(), ['claude', 'claude', 'gemini', 'codex']);
     expect(requests.any((r) => r.contains('hidden')), isFalse);
     await tap(find.byType(ListTile).first);
     expect(
