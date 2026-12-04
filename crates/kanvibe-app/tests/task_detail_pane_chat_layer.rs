@@ -22,8 +22,8 @@ const SET_MODE: &str = "paneChat.setPaneChatMode";
 
 fn split(active: &str) -> Value {
     json!({ "activePaneId": active, "panes": [
-        { "id": "%1", "tabId": "@1", "bounds": { "left": 0, "top": 0, "width": 39, "height": 24 } },
-        { "id": "%2", "tabId": "@1", "bounds": { "left": 40, "top": 0, "width": 40, "height": 24 } }] })
+        { "id": "%1", "tabId": "@1", "provider":"claude", "bounds": { "left": 0, "top": 0, "width": 39, "height": 24 } },
+        { "id": "%2", "tabId": "@1", "provider":"claude", "bounds": { "left": 40, "top": 0, "width": 40, "height": 24 } }] })
 }
 
 /// 작업별로 저장된 pane 모드(TS `savedModes`). 층을 다시 열어도 같은 저장소를 본다
@@ -244,13 +244,16 @@ fn pane_without_a_cli_is_not_read_further(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn explicit_toggle_opens_chat_even_without_a_cli(cx: &mut TestAppContext) {
+fn explicit_toggle_leaves_a_plain_shell_in_terminal_mode(cx: &mut TestAppContext) {
     init(cx);
     let backend = backend(&saved_modes(), false);
+    let mut shell_layout = split("%1");
+    shell_layout["panes"][0]["provider"] = Value::Null;
+    backend.respond(LAYOUT, shell_layout);
     backend.respond(PROVIDER, Value::Null);
     let (layer, cx) = open_layer(cx, &backend, "task-1", true);
     toggle(&layer, cx, None);
-    assert!(is_visible(&layer, cx, "%1"));
+    assert!(!is_visible(&layer, cx, "%1"));
 }
 
 #[gpui::test]
@@ -500,7 +503,7 @@ fn cover_hides_when_its_pane_is_no_longer_shown(cx: &mut TestAppContext) {
     toggle(&layer, cx, None);
     backend.respond(
         LAYOUT,
-        json!({ "activePaneId": "%3", "panes": [{ "id": "%3", "tabId": "@2", "bounds": null }] }),
+        json!({ "activePaneId": "%3", "panes": [{ "id": "%3", "tabId": "@2", "provider":"codex", "bounds": null }] }),
     );
     advance(cx, 1_600);
     assert!(is_opened(&layer, cx, "%1") && !is_visible(&layer, cx, "%1"));
@@ -697,8 +700,8 @@ fn layout_changes_and_read_failures_still_redraw_the_layer(cx: &mut TestAppConte
     backend.respond(
         LAYOUT,
         json!({ "activePaneId": "%1", "panes": [
-            { "id": "%1", "tabId": "@1", "bounds": { "left": 0, "top": 0, "width": 29, "height": 24 } },
-            { "id": "%2", "tabId": "@1", "bounds": { "left": 30, "top": 0, "width": 50, "height": 24 } }] }),
+            { "id": "%1", "tabId": "@1", "provider":"claude", "bounds": { "left": 0, "top": 0, "width": 29, "height": 24 } },
+            { "id": "%2", "tabId": "@1", "provider":"claude", "bounds": { "left": 30, "top": 0, "width": 50, "height": 24 } }] }),
     );
     advance_poll(cx);
     assert!(notifications.get() >= 1);
@@ -750,7 +753,7 @@ fn focused_chat_pane_disappearing_redraws_and_releases_focus(cx: &mut TestAppCon
     backend.respond(
         LAYOUT,
         json!({ "activePaneId": "%2", "panes": [
-            { "id": "%2", "tabId": "@1", "bounds": { "left": 0, "top": 0, "width": 80, "height": 24 } }] }),
+            { "id": "%2", "tabId": "@1", "provider":"claude", "bounds": { "left": 0, "top": 0, "width": 80, "height": 24 } }] }),
     );
     advance_poll(cx);
 

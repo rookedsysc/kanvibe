@@ -168,7 +168,7 @@ impl AiAccountLoginTerminal {
 
     /// 글자 칸이 그려진 자리(첫 그리기 전에는 없다)
     pub fn grid_layout(&self) -> Option<GridLayout> {
-        self.grid_layout
+        self.grid_layout.clone()
     }
 
     /// 지금 화면에 보이는 줄
@@ -284,6 +284,8 @@ impl AiAccountLoginTerminal {
             .floor()
             .max(1.0) as u16;
         self.grid_layout = Some(GridLayout {
+            header_height: px(0.),
+            header_rows: Default::default(),
             origin: inner_bounds.origin,
             cell_size: size(px(CELL_WIDTH), px(CELL_HEIGHT)),
             columns,
@@ -308,7 +310,7 @@ impl AiAccountLoginTerminal {
 
     /// 왼쪽 버튼을 누른 칸에서 새 선택을 시작한다. 이전 선택은 버린다
     fn start_selection(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(layout) = self.grid_layout else {
+        let Some(layout) = self.grid_layout.as_ref() else {
             return;
         };
         let point = layout.grid_point(event.position);
@@ -327,7 +329,7 @@ impl AiAccountLoginTerminal {
             return;
         }
         let (true, Some(layout), Some(selection)) =
-            (self.is_selecting, self.grid_layout, self.selection.as_mut())
+            (self.is_selecting, self.grid_layout.as_ref(), self.selection.as_mut())
         else {
             return;
         };

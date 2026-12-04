@@ -752,8 +752,8 @@ fn task_title_precedes_project_metadata(cx: &mut TestAppContext) {
         .find(role_name("text", "kanvibe-demo"))
         .expect("card project");
     let sidebar = board
-        .find(role_name("button", "kanvibe-demo"))
-        .expect("project filter");
+        .find(role_name("checkbox", "kanvibe-demo"))
+        .expect("sidebar project filter");
     assert!(sidebar.origin.x < title.origin.x);
     assert!(title.origin.y < project.origin.y);
 }
@@ -1680,6 +1680,29 @@ fn changing_desktops_drops_project_selections_from_other_desktops(cx: &mut TestA
     board.click(role_name("checkbox", "전체 데스크톱"));
     // 로컬 프로젝트 선택이 지워져 전체로 돌아가도 되살아나지 않는다
     assert!(board.has_text("원격 작업") && board.has_text("로컬 작업"));
+}
+
+#[gpui::test]
+fn sidebar_project_checks_toggle_one_project_with_mouse_space_and_enter(cx: &mut TestAppContext) {
+    let (mut board, _database) = host_board(cx);
+    board.click(role_name("checkbox", "remote-app"));
+    assert!(board.has_text("로컬 작업") && !board.has_text("원격 작업"));
+    for (key, visible) in [("space", true), ("enter", false)] {
+        let keystroke = gpui_kit::Keystroke {
+            modifiers: Modifiers::default(),
+            key: key.into(),
+            key_char: None,
+        };
+        board.cx.simulate_event(gpui_kit::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        board.cx.simulate_event(gpui_kit::KeyUpEvent { keystroke });
+        board.draw();
+        assert!(board.has_text("로컬 작업"));
+        assert_eq!(board.has_text("원격 작업"), visible);
+    }
 }
 
 #[gpui::test]

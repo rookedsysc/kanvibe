@@ -22,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../common/constants/app_colors.dart';
+import '../../board/presentation/widgets/mobile_shell_theme.dart';
 import '../../../common/constants/app_sizes.dart';
 import 'widgets/terminal_surface_bar.dart';
 import '../../../common/network/desktop_command.dart';
@@ -819,15 +820,20 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                   ),
                 ),
               ),
-            SizedBox(
-              height: 38,
+            Container(
+              height: 39,
+              decoration: BoxDecoration(
+                color: context.shellBackground,
+                border: Border(bottom: BorderSide(color: context.shellDivider)),
+              ),
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 2),
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final tab in tabs)
+                    for (final tab in tabs) ...[
+                      if (tab != tabs.first) const SizedBox(width: 1),
                       Semantics(
                         key: tab == active ? _activeDockKey : null,
                         selected: tab == active,
@@ -848,7 +854,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                                 bottom: BorderSide(
                                   width: 2,
                                   color: tab == active
-                                      ? Theme.of(context).colorScheme.primary
+                                      ? context.shellAccent
                                       : Colors.transparent,
                                 ),
                               ),
@@ -861,19 +867,19 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                                 children: [
                                   Icon(
                                     tab.icon,
-                                    size: 13,
+                                    size: 14,
                                     color: tab == active
-                                        ? context.colors.textPrimary
-                                        : context.colors.textMuted,
+                                        ? context.shellHoverText
+                                        : context.shellMuted,
                                   ),
-                                  const SizedBox(width: 4),
+                                  const SizedBox(width: 6),
                                   Text(
                                     context.tr(tab.label),
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: tab == active
-                                          ? context.colors.textPrimary
-                                          : context.colors.textSecondary,
+                                          ? context.shellHoverText
+                                          : context.shellMuted,
                                     ),
                                   ),
                                 ],
@@ -882,6 +888,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                           ),
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),
@@ -1075,6 +1082,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     return Column(
       children: [
         TerminalSurfaceBar(
+          branchLabel: _task.branchName ?? _task.projectName,
           surfaces: surfaces,
           selected: selected,
           onWindowSelected: (window) => setState(
@@ -1230,8 +1238,8 @@ class _PaneChatToggle extends ConsumerWidget {
       toggled: isChatMode,
       child: OutlinedButton.icon(
         onPressed: onPressed,
-        icon: const Icon(Icons.chat_bubble_outline, size: 14),
-        label: Text(context.tr('채팅')),
+        icon: Icon(isChatMode ? Icons.terminal : Icons.chat_bubble_outline, size: 14),
+        label: Text(context.tr(isChatMode ? '터미널' : '채팅')),
         style: OutlinedButton.styleFrom(
           side: BorderSide(
             color: isChatMode ? AppColors.brandPrimary : AppColors.borderStrong,

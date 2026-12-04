@@ -1,8 +1,8 @@
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, px, svg,
+    AnyElement, BoxShadow, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Role, StatefulInteractiveElement, Styled, Window, div, point, px, svg,
 };
-use kanvibe_domain::i18n::Translator;
+use kanvibe_domain::{i18n::Translator, project::Project};
 
 use super::{
     BoardView, BoardViewMode, board_model,
@@ -10,7 +10,10 @@ use super::{
     services::{BOARD_VIEW_MODE_KEY, remember_board_view_mode},
 };
 use crate::{
-    qa::targets::qa_button_layer, services::AppServices, shortcuts::OpenTaskSearch,
+    components::{fade, tooltip::text_tooltip},
+    qa::targets::{qa_button_layer, qa_text_layer},
+    services::AppServices,
+    shortcuts::OpenTaskSearch,
     theme::ThemeTokens,
 };
 
@@ -21,7 +24,7 @@ impl BoardView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.view_mode == mode && self.route_content.is_none() {
+        if self.view_mode == mode && self.route_content.is_none() && !self.is_project_manager {
             return;
         }
         if let Some(runtime) = cx.global::<AppServices>().runtime()
@@ -36,6 +39,7 @@ impl BoardView {
         }
         self.view_mode = mode;
         remember_board_view_mode(mode, cx);
+        self.leave_project_manager_for_board(cx);
         if self.route_content.is_some() {
             self.screen.navigator.navigate("/", cx);
             return;
@@ -43,6 +47,111 @@ impl BoardView {
         self.open_popover = None;
         self.board_focus.focus(window, cx);
         cx.notify();
+    }
+
+    fn render_sidebar_project(
+        &self,
+        project: Project,
+        theme: &ThemeTokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let filtering = self.route_content.is_none() && !self.is_project_manager;
+        let checked = filtering
+            && self
+                .filters
+                .selected_project_ids
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&project.id));
+        let colors = theme.sidebar;
+        let accent = theme.brand.accent_text;
+        let marker = self
+            .board
+            .as_ref()
+            .and_then(|board| board.catalog.displays.get(&project.id))
+            .map(|display| super::task_card::project_marker(display, 17.));
+        let label = project.name;
+        let id = project.id;
+        let outline = |spread, color: gpui_kit::Rgba| BoxShadow {
+            color: color.into(),
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(spread),
+            inset: false,
+        };
+        let mut row = div()
+            .id(gpui_kit::SharedString::from(format!(
+                "sidebar-project-{id}"
+            )))
+            .role(if filtering {
+                Role::CheckBox
+            } else {
+                Role::Link
+            })
+            .aria_label(label.clone())
+            .tab_index(0)
+            .relative()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .mx(px(4.))
+            .my(px(2.))
+            .h(px(34.))
+            .px(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(gpui_kit::transparent_black())
+            .text_size(px(13.))
+            .line_height(px(19.5))
+            .font_weight(FontWeight(480.))
+            .cursor_pointer()
+            .tooltip(text_tooltip(label.clone()))
+            .focus_visible(move |style| {
+                style.shadow(vec![outline(4., accent), outline(2., colors.background)])
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if filtering {
+                    this.toggle_project_selection(&id, cx);
+                } else {
+                    let query = form_urlencoded::Serializer::new(String::new())
+                        .append_pair("projects", &id)
+                        .finish();
+                    this.screen.navigator.navigate(&format!("/?{query}"), cx);
+                }
+            }))
+            .children(marker)
+            .child(div().min_w_0().flex_1().truncate().child(label.clone()));
+        if filtering {
+            row = row.aria_toggled(checked.into()).child(
+                div()
+                    .flex_none()
+                    .size(px(15.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(3.))
+                    .border_1()
+                    .border_color(if checked { accent } else { colors.edge })
+                    .children(checked.then(|| {
+                        svg()
+                            .path("icons/check.svg")
+                            .size(px(12.))
+                            .text_color(accent)
+                    })),
+            );
+        }
+        row = if checked {
+            row.bg(colors.selection)
+                .border_color(fade(accent, 0.45))
+                .text_color(accent)
+        } else {
+            row.text_color(colors.text)
+                .hover(move |style| style.bg(colors.hover).text_color(colors.hover_text))
+        };
+        row.child(qa_text_layer(
+            if filtering { "checkbox" } else { "link" },
+            &label,
+        ))
+        .into_any_element()
     }
 
     pub(super) fn render_shell(
@@ -55,11 +164,7 @@ impl BoardView {
         self.watch_header_usage(window, cx);
         let labels = HeaderLabels::new(self.locale());
         let dark = theme.mode == crate::theme::ThemeMode::Dark;
-        let sidebar_bg = if dark {
-            gpui_kit::rgb(0x101114)
-        } else {
-            theme.background.surface
-        };
+        let sidebar_bg = theme.sidebar.background;
         let header_bg = if dark {
             gpui_kit::rgb(0x151619)
         } else {
@@ -71,7 +176,8 @@ impl BoardView {
             theme.background.surface
         };
         let shell = Translator::new(self.locale(), "board.shell");
-        let wide_list = matches!(self.screen.route.route, crate::routes::AppRoute::Board)
+        let wide_list = !self.is_project_manager
+            && matches!(self.screen.route.route, crate::routes::AppRoute::Board)
             && self.view_mode == BoardViewMode::Workspace
             && window.viewport_size().width >= px(super::workspace::LIST_SPLIT_WIDTH);
         let selected =
@@ -85,6 +191,7 @@ impl BoardView {
                 }
             };
         let task = selected
+            .filter(|_| !self.is_project_manager)
             .as_deref()
             .and_then(|id| board_model::find_task(&self.board.as_ref()?.tasks, id));
         let context_icon = task.and_then(|task| {
@@ -184,7 +291,7 @@ impl BoardView {
                     )
                     .child(text.clone())
                     .child(qa_button_layer(&text, &text));
-                if self.view_mode == mode {
+                if self.view_mode == mode && !self.is_project_manager {
                     row = row.bg(selected_bg)
                 }
                 row
@@ -200,46 +307,7 @@ impl BoardView {
                 .unwrap_or_default();
             let project_rows = projects
                 .into_iter()
-                .map(|project| {
-                    let selected = self
-                        .filters
-                        .selected_project_ids
-                        .as_ref()
-                        .is_none_or(|ids| ids.contains(&project.id));
-                    let icon = self
-                        .board
-                        .as_ref()
-                        .and_then(|board| board.catalog.displays.get(&project.id))
-                        .map(|display| super::task_card::project_marker(display, 16.));
-                    let title = project.name;
-                    let id = project.id;
-                    div()
-                        .id(gpui_kit::SharedString::from(format!(
-                            "sidebar-project-{id}"
-                        )))
-                        .relative()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .px(px(8.))
-                        .py(px(5.))
-                        .rounded(px(4.))
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.route_content.is_some() {
-                                let query = form_urlencoded::Serializer::new(String::new())
-                                    .append_pair("projects", &id)
-                                    .finish();
-                                this.screen.navigator.navigate(&format!("/?{query}"), cx);
-                            } else {
-                                this.toggle_project_selection(&id, cx)
-                            }
-                        }))
-                        .children(icon)
-                        .child(div().min_w_0().flex_1().truncate().child(title.clone()))
-                        .children(selected.then_some("✓"))
-                        .child(qa_button_layer(&title, ""))
-                })
+                .map(|project| self.render_sidebar_project(project, &theme, cx))
                 .collect::<Vec<_>>();
             let manage_label = labels.settings.translate("registryEditor.manage");
             let project_filter = self.render_project_filter(&theme, &labels, cx);
@@ -303,6 +371,13 @@ impl BoardView {
                             .child(
                                 div()
                                     .id("sidebar-projects")
+                                    .role(Role::Group)
+                                    .aria_label(
+                                        Translator::new(self.locale(), "task")
+                                            .translate("projectSelect"),
+                                    )
+                                    .mx(px(-4.))
+                                    .py(px(2.))
                                     .min_h_0()
                                     .overflow_y_scroll()
                                     .children(project_rows),
@@ -325,8 +400,14 @@ impl BoardView {
                                     )
                                     .child(manage_label.clone())
                                     .child(qa_button_layer(&manage_label, &manage_label))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.screen.navigator.navigate("/?manageProjects=1", cx)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        if !this.is_project_manager {
+                                            this.screen.navigator.navigate_with_focus(
+                                                "/?manageProjects=1",
+                                                window.focused(cx),
+                                                cx,
+                                            );
+                                        }
                                     })),
                             ),
                     )
@@ -371,7 +452,7 @@ impl BoardView {
                     | crate::routes::AppRoute::PaneLayout
             ) || (matches!(self.screen.route.route, crate::routes::AppRoute::AiAccounts)
                 && crate::views::ai_accounts::usage_provider(&self.screen.route.search).is_none());
-        let destination_label = if self.is_registry_open && self.registry_returns_to_settings {
+        let destination_label = if self.is_registry_open && self.is_project_manager {
             Translator::new(self.locale(), "settings").translate("registryEditor.manage")
         } else if matches!(self.screen.route.route, crate::routes::AppRoute::AiAccounts)
             && !is_settings
@@ -383,8 +464,7 @@ impl BoardView {
             shell.translate(self.view_mode.setting_value())
         };
         let back_label = Translator::new(self.locale(), "settings").translate("returnLabel");
-        let return_control = is_settings.then(|| {
-            let nav = self.screen.navigator.clone();
+        let return_control = (is_settings || self.is_project_manager).then(|| {
             div()
                 .id("shell-leave-preferences")
                 .tab_index(0)
@@ -397,7 +477,13 @@ impl BoardView {
                 .border_1()
                 .border_color(theme.border.default)
                 .cursor_pointer()
-                .on_click(move |_, _, cx| nav.leave_settings(cx))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if this.is_project_manager {
+                        this.close_project_registry(window, cx);
+                    } else {
+                        this.screen.navigator.leave_settings(cx);
+                    }
+                }))
                 .child(format!("‹ {back_label}"))
                 .child(qa_button_layer(&back_label, &back_label))
         });

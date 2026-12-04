@@ -49,6 +49,14 @@ impl LocalizedRoute {
         }
     }
 
+    pub(crate) fn is_project_manager(&self) -> bool {
+        self.route == AppRoute::Board
+            && self
+                .search
+                .split('&')
+                .any(|pair| pair == "manageProjects=1")
+    }
+
     /// 히스토리와 창 재사용 판정에 쓰는 `/<locale>/...` 경로
     pub fn to_path(&self) -> String {
         let locale = self.locale.as_str();

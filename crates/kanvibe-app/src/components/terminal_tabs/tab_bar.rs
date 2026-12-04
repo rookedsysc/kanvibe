@@ -1,5 +1,5 @@
 //! 터미널 탭 바(TS `TerminalTabBar`). tmux window·zellij tab·terminal 탭을 같은 모양으로 그리고,
-//! 조작은 모두 `TabCommand`로 보낸다. 앞 5개 탭에는 `Mod+Alt+{n}` 표기를 붙인다.
+//! 조작은 모두 `TabCommand`로 보낸다. 창 이름과 앞 다섯 개의 이동 단축키를 툴팁에 보인다.
 
 use gpui_kit::base::input::{Input, InputEvent, InputState};
 use gpui_kit::{
@@ -15,15 +15,14 @@ use kanvibe_domain::terminal_tabs::TerminalTab;
 use super::{
     TabCommand, TerminalTabsController, TerminalTabsEvent, TerminalTabsState, renamed_tab_name,
 };
-use crate::components::{TailwindText, fade};
+use crate::components::TailwindText;
+use crate::components::tooltip::text_tooltip;
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::shortcuts::ShortcutState;
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 
 /// 단축키 표기를 붙이는 탭 수(`TERMINAL_TAB_SHORTCUT_INDEXES`)
 const SHORTCUT_TAB_COUNT: usize = 5;
-/// `min-w-44`
-const TAB_MIN_WIDTH: f32 = 176.0;
 
 /// 끌고 있는 탭
 #[derive(Debug, Clone)]
@@ -40,16 +39,23 @@ impl Render for DraggedTab {
             .px(spacing(3.0))
             .py(spacing(1.0))
             .text_scale(text_scale::XS)
-            .mono(400)
-            .bg(theme.brand.primary)
-            .text_color(theme.text.inverse)
+            .css_weight(600)
+            .bg(theme.task_tabs().selected)
+            .text_color(theme.task_tabs().foreground)
             .child(self.name.clone())
     }
 }
 
-/// 구분선: 첫 탭이 아니고 자기와 앞 탭이 모두 비활성일 때만
-pub fn has_tab_divider(tabs: &[TerminalTab], index: usize) -> bool {
-    index > 0 && !tabs[index].is_active && !tabs[index - 1].is_active
+/// 이름 없는 창과 멀티플렉서가 붙인 순번을 작업 세션/셸로 표시한다.
+fn window_label(name: &str, index: usize, translator: &Translator) -> String {
+    if !name.trim().is_empty() && name != index.to_string() && name != (index + 1).to_string() {
+        return name.to_owned();
+    }
+    if index == 0 {
+        translator.translate("taskSessionTab")
+    } else {
+        translator.translate_with("shellWindowTab", &[("index", &(index + 1).to_string())])
+    }
 }
 
 /// 앞 5개 탭의 이동 단축키 표기
@@ -74,18 +80,24 @@ impl Render for TerminalTabsController {
             .flex_1()
             .min_w_0()
             .items_center()
+            .gap(px(3.0))
             .overflow_x_scroll();
         for (index, tab) in tabs.tabs.iter().enumerate() {
             bar = bar.child(self.render_tab(&theme, tabs, tab, index, cx));
         }
-        bar.child(render_new_tab_button(&theme, tabs, &self.translator, cx))
-            .children(render_tab_action_error(
-                &theme,
-                tabs,
-                &self.translator,
-                &self.common,
-                cx,
-            ))
+        let mut bar = bar.child(render_new_tab_button(&theme, tabs, &self.translator, cx));
+        if tabs.tabs.len() > 1
+            && let Some(active) = tabs.active_tab()
+        {
+            bar = bar.child(render_close_button(active, &self.translator, &theme, cx));
+        }
+        bar.children(render_tab_action_error(
+            &theme,
+            tabs,
+            &self.translator,
+            &self.common,
+            cx,
+        ))
     }
 }
 
@@ -99,52 +111,54 @@ impl TerminalTabsController {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let is_busy = tabs.pending.as_ref().and_then(TabCommand::tab_id) == Some(tab.id.as_str());
-        let border = match has_tab_divider(&tabs.tabs, index) {
-            true => fade(gpui_kit::rgb(0xffffff), 0.1),
-            false => gpui_kit::transparent_black().into(),
+        let colors = theme.task_tabs();
+        let label = window_label(&tab.name, index, &self.translator);
+        let title = match tab_shortcut_label(index, cx.global::<ShortcutState>()) {
+            Some(shortcut) => format!("{} ({shortcut})", tab.name),
+            None => tab.name.clone(),
         };
-        let shortcut = tab_shortcut_label(index, cx.global::<ShortcutState>());
         let tab_id = tab.id.clone();
         let is_active = tab.is_active;
         let mut element = div()
             .id(SharedString::from(format!("terminal-tab-{}", tab.id)))
-            .group("terminal-tab")
             .relative()
             .flex()
-            .flex_1()
-            .min_w(px(TAB_MIN_WIDTH))
+            .flex_none()
+            .h(px(28.0))
+            .max_w(px(220.0))
             .items_center()
-            .gap(spacing(2.0))
-            .rounded(radius::MD)
-            .px(spacing(3.0))
-            .py(spacing(1.0))
-            .border_l_1()
-            .border_color(border)
+            .gap(px(5.0))
+            .rounded(px(5.0))
+            .px(px(7.0))
             .text_scale(text_scale::XS)
-            .mono(400)
+            .css_weight(if is_active { 600 } else { 400 })
+            .text_color(if is_active {
+                colors.foreground
+            } else {
+                colors.secondary
+            })
+            .tooltip(text_tooltip(title))
+            .hover(move |style| style.bg(colors.selected).text_color(colors.foreground))
             .cursor_pointer();
-        element = match is_active {
-            true => element
-                .bg(theme.brand.primary)
-                .text_color(theme.text.inverse),
-            false => element
-                .text_color(theme.terminal.text)
-                .hover(|style| style.bg(fade(gpui_kit::rgb(0xffffff), 0.05))),
-        };
+        if is_active {
+            element = element.bg(colors.selected);
+        }
         if is_busy {
             element = element.opacity(0.6);
         }
         element
-            .child(self.render_tab_name(tab, cx))
-            .children(shortcut.map(|label| {
-                div()
+            .child(
+                gpui_kit::svg()
+                    .path(gpui_kit::assets::IconName::SquareTerminal.path())
+                    .size(px(14.0))
                     .flex_none()
-                    .text_size(px(10.0))
-                    .line_height(px(15.0))
-                    .opacity(0.6)
-                    .child(label)
-            }))
-            .child(render_close_button(tab, &self.translator, cx))
+                    .text_color(if is_active {
+                        colors.foreground
+                    } else {
+                        colors.secondary
+                    }),
+            )
+            .child(self.render_tab_name(tab, label, cx))
             .child(qa_target_layer(QaTargetDescription {
                 role: "tab",
                 name: tab.name.clone().into(),
@@ -179,29 +193,27 @@ impl TerminalTabsController {
             .into_any_element()
     }
 
-    fn render_tab_name(&self, tab: &TerminalTab, cx: &mut Context<Self>) -> AnyElement {
+    fn render_tab_name(
+        &self,
+        tab: &TerminalTab,
+        label: String,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if let Some((_, input)) = self.rename.as_ref().filter(|(id, _)| *id == tab.id) {
             let theme = *cx.global::<ThemeTokens>();
             // Esc는 이 입력란에서 받아 변경 요청 없이 이름 바꾸기를 그만둔다(TS `onKeyDown` Escape)
             return div()
-                .min_w_0()
-                .flex_1()
+                .w(px(128.0))
                 .on_key_down(cx.listener(|tabs, event: &KeyDownEvent, _, cx| {
                     if event.keystroke.key == "escape" && tabs.cancel_rename(cx) {
                         cx.stop_propagation();
                     }
                 }))
                 .child(Input::new(input))
-                .text_color(theme.text.inverse)
+                .text_color(theme.task_tabs().foreground)
                 .into_any_element();
         }
-        div()
-            .min_w_0()
-            .flex_1()
-            .truncate()
-            .text_center()
-            .child(tab.name.clone())
-            .into_any_element()
+        div().min_w_0().truncate().child(label).into_any_element()
     }
 
     fn begin_rename(&mut self, tab_id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -253,20 +265,29 @@ impl TerminalTabsController {
     }
 }
 
-/// `absolute right-2 opacity-0 group-hover:opacity-100`. 누르면 선택으로 번지지 않는다
+/// 선택한 창을 닫는 동작은 두 번째 창부터 별도 버튼으로 표시한다.
 fn render_close_button(
     tab: &TerminalTab,
     translator: &Translator,
+    theme: &ThemeTokens,
     cx: &mut Context<TerminalTabsController>,
 ) -> impl IntoElement {
+    let colors = theme.task_tabs();
     let tab_id = tab.id.clone();
     let label = translator.translate_with("closeTerminalTab", &[("name", &tab.name)]);
     div()
         .id(SharedString::from(format!("terminal-tab-close-{}", tab.id)))
-        .absolute()
-        .right(spacing(2.0))
-        .invisible()
-        .group_hover("terminal-tab", |style| style.visible())
+        .relative()
+        .size(px(28.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(5.0))
+        .cursor_pointer()
+        .text_color(colors.secondary)
+        .hover(move |style| style.bg(colors.selected))
+        .tooltip(text_tooltip(label.clone()))
         .child("×")
         .child(qa_target_layer(QaTargetDescription {
             role: "button",
@@ -287,6 +308,7 @@ fn render_new_tab_button(
     cx: &mut Context<TerminalTabsController>,
 ) -> impl IntoElement {
     let label = translator.translate("newTerminalTab");
+    let colors = theme.task_tabs();
     let is_disabled = tabs.pending.is_some();
     // 추가를 기다리는 동안 `+` 대신 진행 표시를 보인다(TS `aria-busy`)
     let glyph = match tabs.pending {
@@ -297,11 +319,14 @@ fn render_new_tab_button(
         .id("terminal-tab-new")
         .relative()
         .flex_none()
-        .rounded(radius::MD)
-        .px(spacing(2.0))
-        .py(spacing(1.0))
-        .text_scale(text_scale::XS)
-        .text_color(theme.terminal.text)
+        .size(px(28.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(5.0))
+        .text_size(px(16.0))
+        .text_color(colors.secondary)
+        .tooltip(text_tooltip(label.clone()))
         .child(glyph)
         .child(qa_target_layer(QaTargetDescription {
             role: "button",
@@ -313,7 +338,7 @@ fn render_new_tab_button(
     } else {
         button = button
             .cursor_pointer()
-            .hover(|style| style.bg(fade(gpui_kit::rgb(0xffffff), 0.1)))
+            .hover(move |style| style.bg(colors.selected))
             .on_click(cx.listener(|tabs, _, _, cx| tabs.run_command(TabCommand::Create, cx)));
     }
     button
@@ -406,27 +431,13 @@ mod tests {
     use kanvibe_domain::i18n::Locale;
     use kanvibe_domain::shortcuts::bindings::ShortcutBindings;
 
-    fn tab(id: &str, is_active: bool) -> TerminalTab {
-        TerminalTab {
-            id: id.into(),
-            native_index: 0,
-            name: id.into(),
-            is_active,
-        }
-    }
-
     #[test]
-    fn no_divider_next_to_the_active_tab() {
-        let tabs = vec![tab("1", false), tab("2", true), tab("3", false)];
-        assert!(!has_tab_divider(&tabs, 1));
-        assert!(!has_tab_divider(&tabs, 2));
-    }
-
-    #[test]
-    fn divider_between_two_inactive_tabs_after_the_first() {
-        let tabs = vec![tab("1", true), tab("2", false), tab("3", false)];
-        assert!(!has_tab_divider(&tabs, 0));
-        assert!(has_tab_divider(&tabs, 2));
+    fn numeric_and_unnamed_windows_get_descriptive_labels_custom_names_are_preserved() {
+        let tr = Translator::new(Locale::Ko, "taskDetail");
+        assert_eq!(window_label("1", 0, &tr), "작업 세션");
+        assert_eq!(window_label("", 1, &tr), "셸 2");
+        assert_eq!(window_label("logs", 2, &tr), "logs");
+        assert_eq!(window_label("2026", 0, &tr), "2026");
     }
 
     fn shortcut_state(platform: ShortcutPlatform) -> ShortcutState {

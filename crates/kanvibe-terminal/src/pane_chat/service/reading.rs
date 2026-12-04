@@ -427,13 +427,19 @@ impl PaneChatService {
             return Err(input_error("태스크와 터미널 식별자가 올바르지 않습니다."));
         }
         // 이전 좌표를 남기면 바뀐 레이아웃의 다른 pane을 가릴 수 있다.
-        Ok(self
+        let mut layout = self
             .surfaces
             .read_pane_chat_layout(task_id, terminal_tab_id)
             .unwrap_or(PaneChatLayout {
                 active_pane_id: None,
                 panes: Vec::new(),
-            }))
+            });
+        for pane in &mut layout.panes {
+            if pane.provider.is_none() {
+                pane.provider = self.get_pane_chat_agent_provider(task_id, &pane.id);
+            }
+        }
+        Ok(layout)
     }
 
     /// 채팅을 닫고 터미널로 돌아갈 때 그 pane에 focus를 돌려준다. 다른 pane으로 대신 옮기지 않는다

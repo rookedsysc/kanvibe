@@ -45,6 +45,8 @@ pub struct PaneChatBounds {
 pub struct PaneChatLayoutPane {
     pub id: String,
     pub tab_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<AiSessionProvider>,
     /// 셀 단위 좌표이며, `None`은 분할 없는 plain PTY 전체 영역이다
     pub bounds: Option<PaneChatBounds>,
 }

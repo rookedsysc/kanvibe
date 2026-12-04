@@ -11,6 +11,7 @@ import '../../../project_registry/presentation/registered_projects_screen.dart';
 import '../../application/board_desktop_filter_controller.dart';
 import '../../application/board_project_filter_controller.dart';
 import 'mobile_shell_theme.dart';
+import 'project_choice_row.dart';
 import 'task_project_icon.dart';
 
 class MobileProjectDrawer extends ConsumerStatefulWidget {
@@ -65,72 +66,34 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
       navigator.push(MaterialPageRoute<void>(builder: (_) => page));
     }
 
-    Widget row(
-      String key,
-      String label,
-      Widget icon,
-      VoidCallback? tap, {
-      bool? checked,
-    }) => Semantics(
-      key: ValueKey(key),
-      identifier: key,
-      checked: checked,
-      child: InkWell(
-        onTap: tap,
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 2),
-          decoration: checked == true
-              ? BoxDecoration(
-                  color: Color.alphaBlend(
-                    context.shellAccent.withValues(alpha: .16),
-                    context.shellSide,
-                  ),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: context.shellAccent.withValues(alpha: .45),
-                  ),
-                )
-              : null,
-          height: MediaQuery.textScalerOf(context).scale(13) > 18 ? 56 : 44,
-          child: Row(
-            children: [
-              const SizedBox(width: 8),
-              SizedBox(width: 18, child: icon),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: checked == true ? context.shellAccent : null,
-                  ),
-                ),
-              ),
-              if (checked != null)
-                Container(
-                  width: 16,
-                  height: 16,
-                  decoration: BoxDecoration(
-                    color: checked
-                        ? context.shellAccent.withValues(alpha: .18)
-                        : null,
-                    border: Border.all(
-                      color: checked ? context.shellAccent : context.shellEdge,
+    Widget row(String key, String label, Widget icon, VoidCallback? tap) =>
+        Semantics(
+          key: ValueKey(key),
+          identifier: key,
+          child: InkWell(
+            onTap: tap,
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 2),
+              height: MediaQuery.textScalerOf(context).scale(13) > 18 ? 56 : 44,
+              child: Row(
+                children: [
+                  const SizedBox(width: 8),
+                  SizedBox(width: 18, child: icon),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13),
                     ),
-                    borderRadius: BorderRadius.circular(4),
                   ),
-                  child: checked
-                      ? Icon(Icons.check, size: 12, color: context.shellAccent)
-                      : null,
-                ),
-              const SizedBox(width: 8),
-            ],
+                  const SizedBox(width: 8),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
-    );
+        );
 
     return Drawer(
       width: math.min(290, MediaQuery.sizeOf(context).width * .86),
@@ -170,21 +133,21 @@ class _MobileProjectDrawerState extends ConsumerState<MobileProjectDrawer> {
                 ),
               ),
             ),
-            row(
-              'project-filter-all',
-              context.tr('전체 프로젝트'),
-              const Icon(Icons.view_column_outlined, size: 16),
-              controller == null
+            ProjectChoiceRow(
+              identifier: 'project-filter-all',
+              label: context.tr('전체 프로젝트'),
+              icon: const Icon(Icons.view_column_outlined, size: 15),
+              onPressed: controller == null
                   ? null
                   : () => controller.toggleAllProjects(ids),
               checked: controller?.allProjectsSelected(ids) ?? false,
             ),
             for (final project in matches)
-              row(
-                'project-filter-option-${project.id}',
-                project.name,
-                TaskProjectIcon(dataUrl: project.iconDataUrl),
-                () => controller?.toggleProject(
+              ProjectChoiceRow(
+                identifier: 'project-filter-option-${project.id}',
+                label: project.name,
+                icon: TaskProjectIcon(dataUrl: project.iconDataUrl),
+                onPressed: () => controller?.toggleProject(
                   project.id,
                   allIds: board.requireValue.creatableProjects.map((p) => p.id),
                 ),

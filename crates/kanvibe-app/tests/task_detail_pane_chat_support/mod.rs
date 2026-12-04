@@ -338,6 +338,7 @@ pub fn open_view<'a>(
 /// TS `TerminalPaneChatLayer.test.tsx`의 칸 영역(80×24칸, 800×480px)
 pub fn grid() -> TerminalChatGrid {
     TerminalChatGrid {
+        header_height: gpui_kit::px(35.),
         columns: 80,
         rows: 24,
         width: gpui_kit::px(800.0),

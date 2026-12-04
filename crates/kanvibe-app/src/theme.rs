@@ -104,6 +104,52 @@ pub struct BrandColors {
     pub muted: Rgba,
 }
 
+/// 작업 도구와 터미널 창 탭의 서로 다른 선택 표시를 그리는 색.
+#[derive(Debug, Clone, Copy)]
+pub struct TaskTabColors {
+    pub background: Rgba,
+    pub face: Rgba,
+    pub selected: Rgba,
+    pub foreground: Rgba,
+    pub muted: Rgba,
+    pub secondary: Rgba,
+    pub divider: Rgba,
+    pub edge: Rgba,
+}
+
+impl ThemeTokens {
+    pub fn task_tabs(&self) -> TaskTabColors {
+        let color = |dark, light| {
+            hex(if self.mode == ThemeMode::Dark {
+                dark
+            } else {
+                light
+            })
+        };
+        TaskTabColors {
+            background: color(0x151619, 0xffffff),
+            face: color(0x1b1c20, 0xfbfbfc),
+            selected: color(0x24262c, 0xeff0f3),
+            foreground: color(0xededee, 0x22252d),
+            muted: color(0x9599a4, 0x626977),
+            secondary: color(0xb6b8bf, 0x464b56),
+            divider: color(0x2d2f35, 0xdedfe5),
+            edge: color(0x363940, 0xc8cbd2),
+        }
+    }
+}
+
+/// 프로젝트 선택 행과 그 뒤의 사이드바에 쓰는 색
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SidebarColors {
+    pub background: Rgba,
+    pub hover: Rgba,
+    pub text: Rgba,
+    pub hover_text: Rgba,
+    pub edge: Rgba,
+    pub selection: Rgba,
+}
+
 /// 경고가 아닌 버튼 표면(`#202632` 계열)
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NeutralButtonColors {
@@ -222,6 +268,7 @@ pub struct ShadowTokens {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ThemeTokens {
     pub mode: ThemeMode,
+    pub sidebar: SidebarColors,
     pub brand: BrandColors,
     pub button_neutral: NeutralButtonColors,
     pub background: BackgroundColors,
@@ -333,6 +380,14 @@ impl ThemeTokens {
         };
         Self {
             mode: ThemeMode::Dark,
+            sidebar: SidebarColors {
+                background: hex(0x101114),
+                hover: hex(0x24262c),
+                text: hex(0xb6b8bf),
+                hover_text: hex(0xededee),
+                edge: hex(0x363940),
+                selection: hex(0x242d40),
+            },
             brand,
             button_neutral,
             background: BackgroundColors {
@@ -384,6 +439,14 @@ impl ThemeTokens {
         };
         Self {
             mode: ThemeMode::Light,
+            sidebar: SidebarColors {
+                background: hex(0xf5f5f7),
+                hover: hex(0xeff0f3),
+                text: hex(0x464b56),
+                hover_text: hex(0x22252d),
+                edge: hex(0xc8cbd2),
+                selection: hex(0xe7edff),
+            },
             brand,
             button_neutral,
             background: BackgroundColors {

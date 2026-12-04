@@ -50,6 +50,7 @@ impl TaskDetailView {
         let (columns, rows) = terminal.read_screen(|screen| (screen.columns(), screen.rows()))?;
         let cell = measure_cell_size(window);
         Some(TerminalChatGrid {
+            header_height: terminal.pane_header_height()?,
             columns,
             rows,
             width,
@@ -67,15 +68,22 @@ impl TaskDetailView {
             return;
         };
         if self._pane_chat_events.is_none() {
-            self._pane_chat_events =
-                Some(
-                    cx.subscribe_in(&layer, window, |view, _, event, window, cx| match event {
-                        PaneChatLayerEvent::ReturnToTerminal => view.focus_terminal(window, cx),
-                        PaneChatLayerEvent::OpenHistory => {
-                            view.run_dock_command(DockCommand::ToggleHistory, window, cx)
+            self._pane_chat_events = Some(cx.subscribe_in(
+                &layer,
+                window,
+                |view, layer, event, window, cx| match event {
+                    PaneChatLayerEvent::HeaderRowsChanged => {
+                        if let Some(term) = &view.terminal {
+                            let rows = layer.read(cx).header_rows.clone();
+                            term.update(cx, |term, cx| term.set_pane_header_rows(rows, cx));
                         }
-                    }),
-                );
+                    }
+                    PaneChatLayerEvent::ReturnToTerminal => view.focus_terminal(window, cx),
+                    PaneChatLayerEvent::OpenHistory => {
+                        view.run_dock_command(DockCommand::ToggleHistory, window, cx)
+                    }
+                },
+            ));
         }
         // 숨긴 탭의 층은 읽기·주기 조회를 멈춘다. 다시 고르면 그 탭의 채팅 상태로 다시 읽는다
         for (_, hidden) in self.hidden_pane_chats.clone() {

@@ -50,20 +50,20 @@ use gpui_kit::{
 use kanvibe_domain::i18n::Translator;
 use kanvibe_domain::task::SessionType;
 
+use crate::components::TailwindText;
 use crate::components::notification_center::{NotificationCenterButton, NotificationPanelClosed};
 use crate::components::spinner::is_spinner_animated;
 use crate::components::terminal_tabs::{
     TerminalTabsController, TerminalTabsEvent, render_terminal_loader,
 };
 use crate::components::terminal_view::{TerminalPane, TerminalPaneEvent, TerminalTarget};
-use crate::components::{TailwindText, box_shadows};
 use crate::shortcuts::{
     OpenCreateTask, OpenTaskDetailDockItem, RunTerminalTabCommand, ShortcutState,
     TASK_DETAIL_KEY_CONTEXT, ToggleNotificationCenter, ToggleTaskDetailUsage, ToggleTerminalChat,
 };
 use crate::theme::{ThemeTokens, radius, spacing};
 use crate::views::ScreenContext;
-use chrome::{TaskContextProject, render_task_context};
+use chrome::render_session_context;
 use data::{TaskDetailSnapshot, load_task_detail};
 use dock::{DockAction, DockModel, render_dock};
 use layout_state::{DetailPanel, DockBusyState, DockCommand, LayoutState, MainView, dock_entry_at};
@@ -810,7 +810,8 @@ impl Render for TaskDetailView {
             .on_action(
                 cx.listener(|view, _: &ToggleNotificationCenter, window, cx| {
                     view.notification_center
-                        .update(cx, |center, cx| center.toggle_by_keyboard(window, cx))
+                        .update(cx, |center, cx| center.toggle_by_keyboard(window, cx));
+                    cx.notify();
                 }),
             )
             .on_action(cx.listener(|view, _: &OpenCreateTask, window, cx| {
@@ -954,18 +955,26 @@ impl TaskDetailView {
                 None => load_states::render_no_terminal(theme, &self.translator).into_any_element(),
             };
         }
-        let project = TaskContextProject::of(snapshot);
+        let colors = theme.task_tabs();
         let chrome = div()
             .flex()
             .flex_none()
+            .h(px(38.0))
             .items_center()
-            .gap(spacing(3.0))
-            .px(spacing(4.0))
-            .py(spacing(2.5))
-            .bg(theme.terminal.chrome)
-            .child(render_task_context(project.as_ref(), &snapshot.task.title))
+            .justify_between()
+            .gap(px(10.0))
+            .px(px(7.0))
+            .border_b_1()
+            .border_color(colors.edge)
+            .bg(colors.face)
             .child(self.render_tabs_or_session_name(theme, snapshot, cx))
-            .child(self.notification_center.clone());
+            .child(render_session_context(snapshot, theme))
+            .children(
+                self.notification_center
+                    .read(cx)
+                    .is_open()
+                    .then(|| self.notification_center.clone()),
+            );
         let entity = cx.entity().downgrade();
         div()
             .relative()
@@ -980,9 +989,10 @@ impl TaskDetailView {
             .flex()
             .flex_col()
             .min_h_0()
-            .rounded(radius::LG)
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(colors.edge)
             .overflow_hidden()
-            .shadow(box_shadows(&theme.shadow.md))
             .child(chrome)
             .child(
                 div()
@@ -1034,15 +1044,23 @@ impl TaskDetailView {
                 div()
                     .relative()
                     .size_full()
-                    .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| {
-                        if let Some(layer) = pane_chat.as_ref() {
-                            layer.update(cx, |layer, cx| {
-                                layer.handle_terminal_pointer_down(window, cx)
-                            });
-                        }
-                    })
-                    .child(terminal)
-                    .child(pane_chat::terminal_screen_target())
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| {
+                                if let Some(layer) = pane_chat.as_ref() {
+                                    layer.update(cx, |layer, cx| {
+                                        layer.handle_terminal_pointer_down(window, cx)
+                                    });
+                                }
+                            })
+                            .child(terminal)
+                            .child(pane_chat::terminal_screen_target()),
+                    )
                     .children(self.pane_chat.clone())
                     .into_any_element()
             }

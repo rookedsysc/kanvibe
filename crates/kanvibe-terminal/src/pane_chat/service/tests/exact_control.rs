@@ -893,6 +893,7 @@ fn the_service_boundary_preserves_the_selected_terminal_identity_and_cell_geomet
     let layout = PaneChatLayout {
         active_pane_id: Some("%3".to_string()),
         panes: vec![PaneChatLayoutPane {
+            provider: None,
             id: "%3".to_string(),
             tab_id: "@1".to_string(),
             bounds: Some(PaneChatBounds {

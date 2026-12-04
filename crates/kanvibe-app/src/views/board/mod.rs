@@ -217,7 +217,7 @@ pub struct BoardView {
     workspace_modifiers: gpui_kit::Modifiers,
     workspace_detail: Option<(String, Entity<crate::views::task_detail::TaskDetailView>)>,
     is_registry_open: bool,
-    registry_returns_to_settings: bool,
+    is_project_manager: bool,
     registry_search: Entity<BoardTextField>,
     registry_path: Entity<BoardTextField>,
     registry_name: Entity<BoardTextField>,
@@ -330,7 +330,7 @@ impl BoardView {
             workspace_modifiers: gpui_kit::Modifiers::default(),
             workspace_detail: None,
             is_registry_open: false,
-            registry_returns_to_settings: false,
+            is_project_manager: false,
             registry_search,
             registry_path,
             registry_name,
@@ -891,18 +891,8 @@ impl Render for BoardView {
                 .into_any_element();
         }
         self.claim_initial_focus(window, cx);
-        if query_value(&self.screen.route.search, "manageProjects") == Some("1") {
-            let remaining = self
-                .screen
-                .route
-                .search
-                .trim_start_matches('?')
-                .split('&')
-                .filter(|pair| pair.split('=').next() != Some("manageProjects"))
-                .collect::<Vec<_>>()
-                .join("&");
-            self.replace_board_search(remaining, cx);
-            self.registry_returns_to_settings = true;
+        if self.screen.route.is_project_manager() && !self.is_project_manager {
+            self.is_project_manager = true;
             self.open_project_registry(window, cx);
         }
         self.restore_task_kind_session(window, cx);
@@ -916,7 +906,14 @@ impl Render for BoardView {
         if is_workspace {
             self.column_reflows.clear();
         }
-        let content: AnyElement = if self.board.is_some() && is_workspace {
+        let content: AnyElement = if self.board.is_some() && self.is_project_manager {
+            let manager = self.render_project_registry(&theme, window, cx);
+            div()
+                .size_full()
+                .children(manager)
+                .children(self.render_board_dialogs(&theme, window, cx))
+                .into_any_element()
+        } else if self.board.is_some() && is_workspace {
             self.render_workspace(window, cx).into_any_element()
         } else if self.board.is_some() && self.view_mode == BoardViewMode::AgentSessions {
             self.render_agent_sessions(window, cx).into_any_element()
@@ -937,7 +934,7 @@ impl Render for BoardView {
             )
             .into_any_element()
         };
-        if self.view_mode == BoardViewMode::Kanban {
+        if self.view_mode == BoardViewMode::Kanban && !self.is_project_manager {
             self.apply_initial_card_focus(window, cx);
         }
         let content = if self.board.is_some() {

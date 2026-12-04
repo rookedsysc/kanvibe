@@ -613,6 +613,8 @@
     "findPullRequest": "Find pull request",
     "memo": "Memo",
     "memoTooLong": "Enter up to 16,000 characters without NUL.",
+    "taskSessionTab": "Task session",
+    "shellWindowTab": "Shell {index}",
     "dockTabs": {
       "overview": "Overview",
       "terminal": "Terminal",
@@ -624,6 +626,9 @@
       "usage": "Usage"
     },
     "paneChat": {
+      "shell": "Shell",
+      "chatMode": "Chat",
+      "terminalMode": "Terminal",
       "attachmentTargetChanged": "The connection target was renewed. Retry to attach this file again.",
       "searchSkills": "Search skills…",
       "attachFiles": "Files",
@@ -671,7 +676,7 @@
       "transcriptInputBusy": "The CLI is working or has an active input or selection screen. It will reconnect automatically when the CLI is ready. Your terminal draft is preserved.",
       "transcriptIdentityMissing": "KanVibe could not identify the conversation this CLI is showing. Send one message in the terminal and retry, or continue in the same terminal.",
       "claudeIdentityMissing": "The current conversation was found neither in this Claude process's session file (~/.claude/sessions) nor through the KanVibe hook. Send one message in the terminal and retry, or continue in the same terminal.",
-      "codexIdentityMissing": "The conversation this Codex is showing could not be confirmed through the KanVibe hook or a conversation ID in the bottom status line. Reading the ID from the status line is supported only on Codex 0.169.0 (not in zellij). Restart it in the terminal with `codex --no-daemon` and send a first message to connect through the KanVibe hook.",
+      "codexIdentityMissing": "The conversation this Codex is showing could not be confirmed through the KanVibe hook or a conversation ID in the bottom status line. Reading the ID from the status line is supported only on Codex 0.169.0 and 0.174.0 (not in zellij). Restart it in the terminal with `codex --no-daemon` and send a first message to connect through the KanVibe hook.",
       "codexRecordMissing": "The conversation ID in the bottom status line was read, but Codex has no record of that conversation. Retry shortly or continue in the same terminal.",
       "codexDaemonLimit": "When Codex 0.169 runs on the shared background server (daemon), KanVibe cannot tell from outside the terminal which conversation this terminal is showing.",
       "codexRevealHint": "Recommended: press \"Show conversation ID\" to show the conversation ID in this Codex's bottom status line and connect. Until this Codex session ends, the status line shows the conversation ID instead; the Codex config file is not changed.",
@@ -681,7 +686,7 @@
       "revealingThread": "Showing conversation ID…",
       "revealRevealed": "The conversation ID is shown in the bottom status line. Connecting the conversation.",
       "revealInputNotEmpty": "Nothing was typed because the Codex input box is not empty or Codex is working. Clear the input box in the terminal and press again.",
-      "revealUnsupportedVersion": "Nothing was typed because reading the conversation ID from the status line is not verified on this Codex version. Supported version: 0.169.0.",
+      "revealUnsupportedVersion": "Nothing was typed because reading the conversation ID from the status line is not verified on this Codex version. Supported versions: 0.169.0 and 0.174.0.",
       "revealThreadNotFound": "The command ran, but no conversation ID was found in the bottom status line. Check in the terminal whether a narrow pane cut the ID off.",
       "transcriptReadFailed": "The transcript could not be read. Retry or continue in the same terminal.",
       "transcriptPending": "Showing the current CLI screen while connecting the conversation.",

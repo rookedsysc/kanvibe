@@ -287,6 +287,46 @@ fn settings_returns_the_same_task_screen_after_visiting_a_category(cx: &mut Test
 }
 
 #[gpui::test]
+fn project_manager_back_restores_the_origin_and_forward_reopens_management(
+    cx: &mut TestAppContext,
+) {
+    init_app(cx, None);
+    let window = open_app_window(cx, "/ko/?projects=mobile");
+    let before = current_path(window, cx);
+    window
+        .update(cx, |root, _, cx| {
+            let original = root.screen().entity_id();
+            root.navigate("/?manageProjects=1", cx);
+            root.go_back(cx);
+            assert_eq!(root.current_path(), before);
+            assert_eq!(root.screen().entity_id(), original);
+            root.go_forward(cx);
+            assert_eq!(root.current_path(), "/ko/?manageProjects=1");
+            root.go_back(cx);
+            assert_eq!(root.screen().entity_id(), original);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn project_manager_returns_to_settings_and_deep_link_returns_to_board(cx: &mut TestAppContext) {
+    init_app(cx, None);
+    let window = open_app_window(cx, "/ko/settings");
+    window
+        .update(cx, |root, _, cx| {
+            let original = root.screen().entity_id();
+            root.navigate("/?manageProjects=1", cx);
+            root.go_back(cx);
+            assert_eq!(root.current_path(), "/ko/settings");
+            assert_eq!(root.screen().entity_id(), original);
+        })
+        .unwrap();
+    let direct = open_app_window(cx, "/ko?manageProjects=1");
+    direct.update(cx, |root, _, cx| root.go_back(cx)).unwrap();
+    assert_eq!(current_path(direct, cx), "/ko");
+}
+
+#[gpui::test]
 fn settings_opened_from_a_deep_link_returns_to_the_localized_board(cx: &mut TestAppContext) {
     init_app(cx, None);
     let window = open_app_window(cx, "/ko/settings");

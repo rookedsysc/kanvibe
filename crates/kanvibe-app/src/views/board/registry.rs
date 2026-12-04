@@ -45,6 +45,12 @@ pub(super) fn registry_count_label(matched: usize, total: usize, query: &str) ->
 
 impl BoardView {
     pub(super) fn open_project_registry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_project_manager && self.is_registry_open {
+            self.registry.show_registration = true;
+            self.dialog_focus.focus(window, cx);
+            cx.notify();
+            return;
+        }
         self.is_registry_open = true;
         self.registry_editor = None;
         // TS는 닫힌 대화상자를 내리므로 다시 열면 상태가 새로 시작한다
@@ -59,9 +65,33 @@ impl BoardView {
             .update(cx, |field, cx| field.set_text(input, cx));
         self.registry_search
             .update(cx, |field, cx| field.set_text("", cx));
-        self.dialog_focus.focus(window, cx);
+        self.focus_registry(window, cx);
         self.request_folder_listing(cx);
         cx.notify();
+    }
+
+    pub(super) fn focus_registry(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_project_manager && !self.registry.show_registration {
+            self.board_focus.focus(window, cx);
+        } else {
+            self.dialog_focus.focus(window, cx);
+        }
+    }
+
+    pub(super) fn leave_project_manager_for_board(&mut self, cx: &mut Context<Self>) {
+        if self.is_project_manager {
+            self.is_project_manager = false;
+            self.is_registry_open = false;
+            let search = self
+                .screen
+                .route
+                .search
+                .split('&')
+                .filter(|pair| *pair != "manageProjects=1")
+                .collect::<Vec<_>>()
+                .join("&");
+            self.replace_board_search(search, cx);
+        }
     }
 
     pub(super) fn close_project_registry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -70,17 +100,19 @@ impl BoardView {
             return;
         }
         if self.registry.delete.confirm.take().is_some() {
+            self.focus_registry(window, cx);
             cx.notify();
             return;
         }
-        if self.registry_returns_to_settings && self.registry.show_registration {
+        if self.is_project_manager && self.registry.show_registration {
             self.registry.show_registration = false;
+            self.board_focus.focus(window, cx);
             cx.notify();
             return;
         }
         self.is_registry_open = false;
-        if self.registry_returns_to_settings {
-            self.registry_returns_to_settings = false;
+        if self.is_project_manager {
+            self.is_project_manager = false;
             self.screen.navigator.go_back(cx);
             return;
         }
@@ -118,7 +150,7 @@ impl BoardView {
             .unwrap_or_default();
         let query = self.registry_search.read(cx).text().to_string();
         let matched = registry_projects(&projects, &query);
-        let title = labels.translate(if self.registry_returns_to_settings {
+        let title = labels.translate(if self.is_project_manager {
             "registryEditor.register"
         } else {
             "scanTitle"
@@ -238,13 +270,14 @@ impl BoardView {
                             })
                             .child(label.clone())
                             .child(qa_button_layer(&label, &label))
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                            .on_click(cx.listener(move |this, _, window, cx| {
                                 if remove {
                                     this.confirm_project_deletion(cx);
                                 } else {
                                     this.registry.delete.confirm = None;
                                     cx.notify();
                                 }
+                                this.focus_registry(window, cx);
                             })),
                     );
                 }
@@ -257,21 +290,19 @@ impl BoardView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.registry.delete.confirm = None;
-                        cx.notify();
-                    }))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.close_project_registry(window, cx)),
+                    )
                     .child(
                         div()
                             .id("registry-confirm-dialog")
                             .relative()
                             .occlude()
                             .track_focus(&self.dialog_focus)
-                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                                 if event.keystroke.key == "escape" {
                                     cx.stop_propagation();
-                                    this.registry.delete.confirm = None;
-                                    cx.notify();
+                                    this.close_project_registry(window, cx);
                                 }
                             }))
                             .on_click(|_, _, cx| cx.stop_propagation())
@@ -303,20 +334,14 @@ impl BoardView {
                     .with_priority(MODAL_LAYER_PRIORITY + 2)
             })
         };
-        let manager = self.registry_returns_to_settings.then(|| {
+        let manager = self.is_project_manager.then(|| {
             let label = labels.translate("registryEditor.register");
             let title = labels.translate("registryEditor.manage");
-            let x = if self.sidebar_folded {
-                px(0.)
-            } else {
-                px(209.)
-            };
-            let content = div()
+            div()
                 .id("project-registry-manager")
                 .relative()
                 .occlude()
-                .w(viewport.width - x)
-                .h(viewport.height - px(42.))
+                .size_full()
                 .bg(theme.background.page)
                 .overflow_y_scroll()
                 .child(
@@ -366,20 +391,22 @@ impl BoardView {
                                 .rounded(px(5.))
                                 .child(label.clone())
                                 .child(qa_button_layer(&label, &label))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.registry.show_registration = true;
-                                    cx.notify();
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_project_registry(window, cx)
                                 })),
                         ),
                 )
-                .children(confirm(cx));
-            deferred(anchored().position(point(x, px(42.))).child(content))
-                .with_priority(MODAL_LAYER_PRIORITY)
-                .into_any_element()
+                .children(confirm(cx))
         });
         let editor = self.project_edit_dialog(theme, &labels, window, cx);
-        if self.registry_returns_to_settings && !self.registry.show_registration {
-            return Some(div().children(manager).children(editor).into_any_element());
+        if self.is_project_manager && !self.registry.show_registration {
+            return Some(
+                div()
+                    .size_full()
+                    .children(manager)
+                    .children(editor)
+                    .into_any_element(),
+            );
         }
         let body = div()
             .id("registry-body")
@@ -389,7 +416,7 @@ impl BoardView {
             .py(spacing(4.0))
             .child(self.render_scan_form(theme, &labels, &common, &ssh_hosts, cx))
             .children(self.render_scan_outcome(theme, &labels, cx))
-            .children((!self.registry_returns_to_settings).then(|| {
+            .children((!self.is_project_manager).then(|| {
                 div()
                     .mt(spacing(5.0))
                     .flex()
@@ -449,6 +476,7 @@ impl BoardView {
             .children(confirm(cx));
         Some(
             div()
+                .size_full()
                 .children(manager)
                 .children(editor)
                 .child(
@@ -529,7 +557,7 @@ impl BoardView {
             .child(host_select)
             .child(labels.translate("registryEditor.folder"))
             .child(self.render_folder_input(theme, labels, cx))
-            .children(self.registry_returns_to_settings.then(|| {
+            .children(self.is_project_manager.then(|| {
                 div()
                     .flex()
                     .flex_col()
@@ -651,7 +679,7 @@ impl BoardView {
         labels: &Translator,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let dropdown = (self.registry_returns_to_settings || self.registry.folder.is_open)
+        let dropdown = (self.is_project_manager || self.registry.folder.is_open)
             .then(|| self.render_folder_dropdown(theme, labels, cx));
         div()
             .id("registry-folder-input")
@@ -776,7 +804,7 @@ impl BoardView {
                     .border_t_1()
                     .border_color(theme.border.default),
             );
-        if self.registry_returns_to_settings {
+        if self.is_project_manager {
             list.into_any_element()
         } else {
             deferred(anchored().child(div().w(px(FORM_CONTENT_WIDTH)).child(list)))
@@ -927,7 +955,7 @@ impl BoardView {
             .child(qa_button_layer(&board_label, &board_label))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.is_registry_open = false;
-                this.registry_returns_to_settings = false;
+                this.leave_project_manager_for_board(cx);
                 let filters = this.filters.get_mut();
                 filters.selected_desktops.clear();
                 filters.selected_project_ids = Some(vec![board_project_id.clone()]);

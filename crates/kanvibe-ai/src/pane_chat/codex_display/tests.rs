@@ -400,6 +400,7 @@ fn draft_layout_id_comes_with_differing_composer_text() {
 #[test]
 fn allows_only_verified_version() {
     assert!(is_codex_thread_footer_supported("codex-cli 0.169.0"));
+    assert!(is_codex_thread_footer_supported("codex-cli 0.174.0"));
     assert!(is_codex_thread_footer_supported("codex-cli 0.169.0\n"));
 }
 

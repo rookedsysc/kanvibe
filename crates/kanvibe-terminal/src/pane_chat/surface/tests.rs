@@ -253,6 +253,11 @@ fn layout_pane(id: &str, tab_id: &str, bounds: (i64, i64, i64, i64)) -> PaneChat
     PaneChatLayoutPane {
         id: id.to_string(),
         tab_id: tab_id.to_string(),
+        provider: match id {
+            "%2" => Some(kanvibe_ai::providers::AiSessionProvider::Claude),
+            "%3" => Some(kanvibe_ai::providers::AiSessionProvider::Codex),
+            _ => None,
+        },
         bounds: Some(PaneChatBounds {
             left,
             top,
@@ -362,6 +367,7 @@ fn plain_terminal_layout_fills_requested_tab_without_cell_geometry() {
             active_pane_id: Some("term-b".to_string()),
             panes: vec![PaneChatLayoutPane {
                 id: "term-b".to_string(),
+                provider: None,
                 tab_id: "term-b".to_string(),
                 bounds: None,
             }],

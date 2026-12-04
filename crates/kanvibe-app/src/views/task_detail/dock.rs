@@ -13,10 +13,11 @@ use kanvibe_domain::task_detail_dock::{TaskDetailDockItemId, resolve_task_detail
 
 use super::icons::{DetailIcon, detail_icon};
 use super::layout_state::DockEntry;
+use crate::components::TailwindText;
 use crate::components::spinner::spinner_ring;
 use crate::components::tooltip::text_tooltip;
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
-use crate::theme::{ThemeTokens, radius, spacing};
+use crate::theme::{ThemeTokens, spacing};
 
 const ICON_SIZE: f32 = 14.0;
 
@@ -45,7 +46,7 @@ pub fn dock_icon_kind(id: TaskDetailDockItemId) -> DetailIcon {
         TaskDetailDockItemId::Chat => DetailIcon::Chatting,
         TaskDetailDockItemId::PullRequest => DetailIcon::PullRequest,
         TaskDetailDockItemId::LiveSessions => DetailIcon::Activity,
-        TaskDetailDockItemId::Terminal => DetailIcon::SourceCode,
+        TaskDetailDockItemId::Terminal => DetailIcon::Terminal,
         TaskDetailDockItemId::Changes => DetailIcon::FileDiff,
         TaskDetailDockItemId::Usage => DetailIcon::ChartHistogram,
     }
@@ -76,10 +77,12 @@ pub fn render_dock(
         .flex_none()
         .flex()
         .items_center()
+        .px(px(8.0))
+        .gap(px(1.0))
         .overflow_x_scroll()
         .border_b_1()
-        .border_color(theme.border.default)
-        .bg(theme.background.surface);
+        .border_color(theme.task_tabs().divider)
+        .bg(theme.task_tabs().background);
     let back_label = model.translator.translate("backToBoard");
     let back = dock_button(
         theme,
@@ -91,7 +94,7 @@ pub fn render_dock(
     .on_click(click(on_action.clone(), DockAction::BackToBoard))
     .child(detail_icon(
         DetailIcon::BackChevron,
-        theme.text.muted,
+        theme.task_tabs().muted,
         px(ICON_SIZE),
     ));
     let entries = model
@@ -123,7 +126,7 @@ fn dock_button(
     label: &str,
     title: String,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let hover_background = theme.background.page;
+    let hover_background = theme.task_tabs().selected;
     let base = div()
         .id(id)
         .relative()
@@ -133,7 +136,11 @@ fn dock_button(
         .justify_center()
         .h(px(36.0))
         .px(spacing(2.0))
-        .rounded(radius::MD)
+        .border_b_2()
+        .border_color(gpui_kit::transparent_black())
+        .css_weight(400)
+        .text_size(px(12.0))
+        .line_height(px(18.0))
         .cursor_pointer()
         .tooltip(text_tooltip(title))
         .child(qa_target_layer(QaTargetDescription {
@@ -143,7 +150,7 @@ fn dock_button(
         }));
     match look {
         DockButtonLook::Plain => base.hover(move |style| style.bg(hover_background)),
-        DockButtonLook::Active => base.border_b_2().border_color(theme.brand.primary),
+        DockButtonLook::Active => base.border_color(theme.brand.accent_text),
     }
 }
 
@@ -156,9 +163,9 @@ fn render_dock_entry(
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let label = resolve_task_detail_dock_label(|key| model.translator.translate(key), entry.id);
     let (look, color): (_, Rgba) = if entry.is_active {
-        (DockButtonLook::Active, theme.text.brand)
+        (DockButtonLook::Active, theme.task_tabs().foreground)
     } else {
-        (DockButtonLook::Plain, theme.text.muted)
+        (DockButtonLook::Plain, theme.task_tabs().muted)
     };
     let content: AnyElement = match entry.is_busy {
         true => div()
@@ -173,7 +180,8 @@ fn render_dock_entry(
             on_action,
             DockAction::Activate(entry.shortcut_position),
         ))
-        .gap(px(5.0))
+        .text_color(color)
+        .gap(px(6.0))
         .child(content)
         .child(label)
 }

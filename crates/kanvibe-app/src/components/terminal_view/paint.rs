@@ -22,8 +22,10 @@ pub const TERMINAL_FONT_SIZE: f32 = 14.0;
 pub(crate) const SELECTION_BACKGROUND: u32 = 0x3b82f680;
 
 /// 셀 크기와 그릴 자리. 그리기 전에 글꼴 측정으로 정한다
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GridLayout {
+    pub header_rows: std::rc::Rc<[usize]>,
+    pub header_height: Pixels,
     pub origin: Point<Pixels>,
     pub cell_size: Size<Pixels>,
     pub columns: u16,
@@ -34,17 +36,26 @@ impl GridLayout {
     /// 창 좌표를 칸으로 바꾼다. 화면 밖은 가장자리 칸으로 붙인다
     pub fn grid_point(&self, position: Point<Pixels>) -> GridPoint {
         let column = f32::from(position.x - self.origin.x) / f32::from(self.cell_size.width);
-        let row = f32::from(position.y - self.origin.y) / f32::from(self.cell_size.height);
+        let mut y = position.y - self.origin.y;
+        for &row in self.header_rows.iter() {
+            if y < self.cell_size.height * row as f32 {
+                break;
+            }
+            y -= self.header_height;
+        }
+        let row = f32::from(y) / f32::from(self.cell_size.height);
         GridPoint {
             row: (row.max(0.0) as usize).min(usize::from(self.rows.max(1)) - 1),
             column: (column.max(0.0) as usize).min(usize::from(self.columns.max(1)) - 1),
         }
     }
 
-    fn cell_origin(&self, row: usize, column: usize) -> Point<Pixels> {
+    pub(super) fn cell_origin(&self, row: usize, column: usize) -> Point<Pixels> {
         point(
             self.origin.x + self.cell_size.width * column as f32,
-            self.origin.y + self.cell_size.height * row as f32,
+            self.origin.y
+                + self.cell_size.height * row as f32
+                + self.header_height * self.header_rows.partition_point(|r| *r <= row) as f32,
         )
     }
 }
@@ -584,6 +595,8 @@ mod tests {
     #[test]
     fn pointer_positions_clamp_to_the_grid() {
         let layout = GridLayout {
+            header_rows: Default::default(),
+            header_height: px(0.),
             origin: point(px(10.0), px(20.0)),
             cell_size: size(px(8.0), px(17.0)),
             columns: 80,

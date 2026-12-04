@@ -67,9 +67,18 @@ impl WindowNavigator {
     }
 
     pub fn open_settings(&self, focus: Option<gpui_kit::FocusHandle>, cx: &mut App) {
+        self.navigate_with_focus("/settings", focus, cx);
+    }
+
+    pub(crate) fn navigate_with_focus(
+        &self,
+        href: &str,
+        focus: Option<gpui_kit::FocusHandle>,
+        cx: &mut App,
+    ) {
         let _ = self
             .app_window
-            .update(cx, |window, cx| window.open_settings(focus, cx));
+            .update(cx, |window, cx| window.navigate_with_focus(href, focus, cx));
     }
 
     pub(crate) fn open_settings_category(&self, category: &'static str, cx: &mut App) {

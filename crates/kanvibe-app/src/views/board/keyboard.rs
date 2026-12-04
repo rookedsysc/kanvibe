@@ -265,6 +265,13 @@ impl BoardView {
         if self.board.is_none() || self.has_shortcut_blocker(cx) {
             return;
         }
+        if self.is_project_manager {
+            if event.keystroke.key == "escape" {
+                cx.stop_propagation();
+                self.close_project_registry(window, cx);
+            }
+            return;
+        }
         let focused_card = self.focused_card(window);
         let is_board_focused = self.board_focus.is_focused(window) || window.focused(cx).is_none();
         if focused_card.is_none() && !is_board_focused {

@@ -71,7 +71,8 @@ pub struct TerminalPane {
     /// 연결이 끝난 뒤 남길 사유(TS는 xterm에 빨간 줄로 썼다)
     pub(super) closed_reason: Option<String>,
     /// 마지막 그리기의 칸 크기와 자리. 마우스 좌표를 칸으로 바꿀 때 쓴다
-    layout: Rc<Cell<Option<GridLayout>>>,
+    layout: Rc<RefCell<Option<GridLayout>>>,
+    header_rows: Rc<[usize]>,
     /// 마지막 그리기의 스크롤 막대 홈(오른쪽 끝 띠). 막대를 누른 자리를 가릴 때 쓴다
     scroll_bar_track: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
     /// 스크롤 막대 thumb을 끄는 중이면 누른 자리와 thumb 윗변의 거리
@@ -155,7 +156,8 @@ impl TerminalPane {
             window,
             connection,
             closed_reason: None,
-            layout: Rc::new(Cell::new(None)),
+            layout: Rc::new(RefCell::new(None)),
+            header_rows: Rc::default(),
             scroll_bar_track: Rc::default(),
             scroll_bar_grab_offset: None,
             paint_frame: Rc::default(),
@@ -335,7 +337,8 @@ impl TerminalPane {
         }
         let page_lines = self
             .layout
-            .get()
+            .borrow()
+            .as_ref()
             .and_then(|layout| page_scroll_lines(keystroke, layout.rows));
         if let Some(lines) = page_lines {
             self.scroll_history(lines);
@@ -579,7 +582,7 @@ impl TerminalPane {
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus_handle, cx);
-        let Some(layout) = self.layout.get() else {
+        let Some(layout) = self.layout.borrow().clone() else {
             return;
         };
         if event.button == MouseButton::Left && self.press_scroll_bar(event.position, cx) {
@@ -606,7 +609,8 @@ impl TerminalPane {
     fn start_selection(&mut self, point: GridPoint, click_count: usize, cx: &mut Context<Self>) {
         let last_column = self
             .layout
-            .get()
+            .borrow()
+            .as_ref()
             .map_or(0, |layout| usize::from(layout.columns) - 1);
         let word = (click_count == 2)
             .then(|| self.word_columns(point))
@@ -646,7 +650,7 @@ impl TerminalPane {
     }
 
     fn handle_mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some(layout) = self.layout.get() else {
+        let Some(layout) = self.layout.borrow().clone() else {
             return;
         };
         if let Some(grab_offset) = self.scroll_bar_grab_offset
@@ -686,7 +690,7 @@ impl TerminalPane {
     /// 마우스 보고 중이면 선택 누름이 아니어서 누른 칸이 없고, 클릭은 프로그램이 받는다
     fn open_clicked_link(&mut self, event: &MouseUpEvent, window: &Window, cx: &mut Context<Self>) {
         let press_point = self.selection_press_point.take();
-        let Some(layout) = self.layout.get() else {
+        let Some(layout) = self.layout.borrow().clone() else {
             return;
         };
         let point = layout.grid_point(event.position);
@@ -705,7 +709,7 @@ impl TerminalPane {
         let Some(button) = self.reporting_button.take() else {
             return;
         };
-        let (Some(layout), modes) = (self.layout.get(), self.input_modes()) else {
+        let (Some(layout), modes) = (self.layout.borrow().clone(), self.input_modes()) else {
             return;
         };
         let point = layout.grid_point(event.position);
@@ -717,7 +721,7 @@ impl TerminalPane {
     }
 
     fn handle_scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
-        let Some(layout) = self.layout.get() else {
+        let Some(layout) = self.layout.borrow().clone() else {
             return;
         };
         let delta = event.delta.pixel_delta(layout.cell_size.height);
@@ -741,7 +745,7 @@ impl TerminalPane {
 
     /// 지금 화면의 스크롤백 위치. 스크롤백이 없거나 그려진 적이 없으면 `None`이다
     fn scrollback_position(&self) -> Option<ScrollbackPosition> {
-        let cell_height = f32::from(self.layout.get()?.cell_size.height);
+        let cell_height = f32::from(self.layout.borrow().clone()?.cell_size.height);
         self.read_screen(|screen| ScrollbackPosition::read(screen, cell_height))
             .filter(|position| position.history_size > 0)
     }
@@ -858,6 +862,7 @@ impl Render for TerminalPane {
         );
         let entity = cx.entity();
         let layout_slot = Rc::clone(&self.layout);
+        let header_rows = self.header_rows.clone();
         let paint_inputs = PaintInputs {
             paint_frame: Rc::clone(&self.paint_frame),
             runtime: self.runtime.clone(),
@@ -874,7 +879,9 @@ impl Render for TerminalPane {
             entity: cx.entity(),
         };
         let grid = canvas(
-            move |bounds, window, cx| prepaint_grid(bounds, &layout_slot, &entity, window, cx),
+            move |bounds, window, cx| {
+                prepaint_grid(bounds, &layout_slot, header_rows, &entity, window, cx)
+            },
             move |bounds, layout, window, cx| paint_inputs.paint(bounds, layout, window, cx),
         )
         .size_full();
@@ -936,11 +943,25 @@ impl Render for TerminalPane {
 
 impl TerminalPane {
     /// 화면 칸 영역의 폭. 연결되어 한 번 그려진 뒤에만 있다. 화면이 칸 영역 오른쪽 끝에 붙는 버튼을 놓을 때 쓴다
+    pub fn set_pane_header_rows(&mut self, rows: Rc<[usize]>, cx: &mut Context<Self>) {
+        if self.header_rows != rows {
+            self.header_rows = rows;
+            cx.notify();
+        }
+    }
+
+    pub fn pane_header_height(&self) -> Option<gpui_kit::Pixels> {
+        self.layout
+            .borrow()
+            .as_ref()
+            .map(|layout| layout.header_height)
+    }
+
     pub fn grid_width(&self) -> Option<gpui_kit::Pixels> {
         if self.connection != TerminalConnection::Ready {
             return None;
         }
-        let layout = self.layout.get()?;
+        let layout = self.layout.borrow().clone()?;
         Some(layout.cell_size.width * f32::from(layout.columns))
     }
 
@@ -950,7 +971,7 @@ impl TerminalPane {
             return Vec::new();
         }
         let (Some(layout), Some(lines)) = (
-            self.layout.get(),
+            self.layout.borrow().clone(),
             self.read_screen(TerminalScreen::viewport_lines),
         ) else {
             return Vec::new();
@@ -964,7 +985,7 @@ impl TerminalPane {
                     .absolute()
                     .left_0()
                     .right_0()
-                    .top(layout.cell_size.height * row as f32)
+                    .top(layout.cell_origin(row, 0).y - layout.origin.y)
                     .h(layout.cell_size.height)
                     .child(crate::qa::targets::qa_target_layer(
                         crate::qa::targets::QaTargetDescription {
@@ -982,7 +1003,8 @@ impl TerminalPane {
 /// 칸 수를 정하고, 바뀌었으면 PTY 크기를 다음 틱에 알린다
 fn prepaint_grid(
     bounds: gpui_kit::Bounds<gpui_kit::Pixels>,
-    layout_slot: &Rc<Cell<Option<GridLayout>>>,
+    layout_slot: &Rc<RefCell<Option<GridLayout>>>,
+    header_rows: Rc<[usize]>,
     entity: &gpui_kit::Entity<TerminalPane>,
     window: &mut Window,
     cx: &mut App,
@@ -991,14 +1013,21 @@ fn prepaint_grid(
     // xterm FitAddon처럼 CSS 폭·높이를 정수로 자르고, 폭에서는 스크롤 막대 자리를 먼저 뺀다
     let available_width = f32::from(bounds.size.width).trunc() - XTERM_SCROLL_BAR_WIDTH;
     let columns = (available_width / f32::from(cell_size.width)).floor();
-    let rows = (f32::from(bounds.size.height).trunc() / f32::from(cell_size.height)).floor();
+    // Keep at least half of a short viewport for the terminal cells.
+    let header_height = gpui_kit::px(
+        (f32::from(bounds.size.height) / (2 * header_rows.len().max(1)) as f32).min(35.0),
+    );
+    let available_height = bounds.size.height - header_height * header_rows.len() as f32;
+    let rows = (f32::from(available_height).trunc() / f32::from(cell_size.height)).floor();
     let layout = GridLayout {
+        header_rows,
+        header_height,
         origin: bounds.origin,
         cell_size,
         columns: columns.clamp(2.0, u16::MAX as f32) as u16,
         rows: rows.clamp(1.0, u16::MAX as f32) as u16,
     };
-    let previous = layout_slot.replace(Some(layout));
+    let previous = layout_slot.replace(Some(layout.clone()));
     let is_resized = previous
         .is_none_or(|previous| (previous.columns, previous.rows) != (layout.columns, layout.rows));
     if is_resized {
@@ -1216,12 +1245,9 @@ impl gpui_kit::EntityInputHandler for TerminalPane {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
-        let layout = self.layout.get()?;
+        let layout = self.layout.borrow().clone()?;
         let cursor = self.read_screen(TerminalScreen::cursor)?;
-        let origin = gpui_kit::point(
-            layout.origin.x + layout.cell_size.width * cursor.column as f32,
-            layout.origin.y + layout.cell_size.height * cursor.row as f32,
-        );
+        let origin = layout.cell_origin(cursor.row, cursor.column);
         Some(gpui_kit::Bounds::new(origin, layout.cell_size))
     }
 

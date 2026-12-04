@@ -87,7 +87,7 @@ impl BoardView {
     pub(super) fn close_project_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.registry_editor.as_ref().is_some_and(|edit| !edit.busy) {
             self.registry_editor = None;
-            self.dialog_focus.focus(window, cx);
+            self.focus_registry(window, cx);
             cx.notify();
         }
     }
