@@ -194,6 +194,7 @@ fn mac_close_window_shortcut_works_with_english_and_korean_keys(cx: &mut TestApp
     init_app(cx, None);
     cx.update(|cx| cx.global_mut::<ShortcutState>().platform = ShortcutPlatform::Mac);
 
+    let other_window = open_app_window(cx, "/ko/settings");
     for path in ["/ko", "/ko/task/task-1"] {
         for keys in ["cmd-shift-w", "cmd-shift-ㅈ", "cmd-ㅉ"] {
             let window = open_app_window(cx, path);
@@ -202,6 +203,10 @@ fn mac_close_window_shortcut_works_with_english_and_korean_keys(cx: &mut TestApp
             assert!(
                 window.read_with(cx, |_, _| ()).is_err(),
                 "{keys} must close the window at {path}"
+            );
+            assert!(
+                other_window.read_with(cx, |_, _| ()).is_ok(),
+                "the other window must stay open"
             );
         }
     }
@@ -260,6 +265,35 @@ fn mod_w_on_task_detail_leaves_the_window_open(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     assert_eq!(current_path(window, cx), "/ko/task/task-1");
+}
+
+#[gpui::test]
+fn settings_returns_the_same_task_screen_after_visiting_a_category(cx: &mut TestAppContext) {
+    init_app(cx, None);
+    let window = open_app_window(cx, "/ko/task/task-1");
+    window
+        .update(cx, |root, _, cx| {
+            let original = root.screen().entity_id();
+            root.navigate("/settings", cx);
+            let settings = root.screen().entity_id();
+            root.navigate("/settings/shortcuts", cx);
+            root.go_back(cx);
+            assert_eq!(root.screen().entity_id(), settings);
+            root.leave_settings(cx);
+            assert_eq!(root.current_path(), "/ko/task/task-1");
+            assert_eq!(root.screen().entity_id(), original);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn settings_opened_from_a_deep_link_returns_to_the_localized_board(cx: &mut TestAppContext) {
+    init_app(cx, None);
+    let window = open_app_window(cx, "/ko/settings");
+    window
+        .update(cx, |root, _, cx| root.leave_settings(cx))
+        .unwrap();
+    assert_eq!(current_path(window, cx), "/ko");
 }
 
 #[gpui::test]

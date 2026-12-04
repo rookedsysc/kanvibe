@@ -353,6 +353,18 @@ impl MobileBridge for FakeBridge {
             .map(object)
     }
 
+    fn preview_mobile_window_close(
+        &self,
+        task_id: &str,
+        window_id: &str,
+    ) -> BridgeResult<Option<Vec<String>>> {
+        let value = self.call("preview_mobile_window_close", json!([task_id, window_id]))?;
+        Ok(serde_json::from_value(value).expect("window processes"))
+    }
+    fn close_mobile_window(&self, task_id: &str, window_id: &str) -> BridgeResult<Value> {
+        self.call("close_mobile_window", json!([task_id, window_id]))
+    }
+
     fn get_mobile_pane_close_info(&self, task_id: &str, pane_id: &str) -> BridgeResult<Value> {
         self.call("get_mobile_pane_close_info", json!([task_id, pane_id]))
     }

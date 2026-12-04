@@ -5,6 +5,7 @@
 //! `Weak` 포인터로 같은 목록인지 가린다. 파일을 처음부터 다시 읽으면 목록이 바뀌어 함께 버려진다.
 
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use super::events::{
@@ -14,7 +15,8 @@ use super::events::{
 use crate::javascript::stringify;
 use crate::jsonl::AppendedJsonLines;
 use crate::message_files::with_tool_call;
-use crate::message_text::{make_preview_message, truncate_text_to};
+use crate::message_text::{make_preview_message, record_transcript_message, truncate_text_to};
+use crate::providers::AiSessionProvider;
 use crate::session_listing::determine_match_scope;
 use crate::types::{AggregatedAiMessage, AiMessageRole, AiSessionReaderContext};
 
@@ -101,6 +103,7 @@ pub(super) struct ClaudeSessionTranscript {
     pub messages: Vec<AggregatedAiMessage>,
     /// messages의 최신순 위치. 메시지가 늘면 버리고 다음에 다시 만든다
     pub newest_first_order: Option<Vec<usize>>,
+    pending_tools: HashMap<String, usize>,
 }
 
 /// 한 대화의 기억. 전역 목록 잠금은 이것을 찾는 동안만 쥐고, 파싱과 조회는 대화별 잠금으로 한다
@@ -237,13 +240,16 @@ fn consume_event_messages(
             transcript.title = Some(truncate_text_to(&message.text, SESSION_TITLE_LENGTH));
         }
         let timestamp = event.get("timestamp").unwrap_or(&Value::Null);
-        if let Some(preview) =
+        if let Some(mut preview) =
             make_preview_message(message.role, timestamp, &message.text, message.attachments)
         {
-            let tool_name = message.tool_name.as_deref();
-            transcript
-                .messages
-                .push(with_tool_call(preview, tool_name, &message.files));
+            preview.tool_status = message.tool_status;
+            preview.tool_call = message.call_id.map(|id| (AiSessionProvider::Claude, id));
+            record_transcript_message(
+                &mut transcript.messages,
+                &mut transcript.pending_tools,
+                with_tool_call(preview, message.tool_name.as_deref(), &message.files),
+            );
             transcript.newest_first_order = None;
         }
     }

@@ -33,8 +33,9 @@ abstract final class AppColors {
 
   static const statusError = Color(0xFFFF7D73);
 
-  static const terminalChrome = Color(0xFF0F1014);
-  static const terminalBg = Color(0xFF050608);
+  static const taskDockBackground = Color(0xFF151619);
+  static const terminalChrome = Color(0xFF1B1C20);
+  static const terminalBg = Color(0xFF131619);
 
   /// 데스크탑 터미널의 `selectionBackground`(`src/lib/terminalMouseSelection.ts`)와 같은 값
   static const terminalSelection = Color(0x803B82F6);

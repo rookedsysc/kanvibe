@@ -199,6 +199,7 @@ class _PaneLayoutsScreenState extends ConsumerState<PaneLayoutsScreen> {
                           setState(() => _kind = kind ?? PaneLayoutKind.single),
               ),
               const SizedBox(height: 16),
+              _LayoutPreview(kind: _kind),
               for (var index = 0; index < _kind.paneCount; index++)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -239,6 +240,42 @@ class _PaneLayoutsScreenState extends ConsumerState<PaneLayoutsScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _LayoutPreview extends StatelessWidget {
+  const _LayoutPreview({required this.kind});
+  final PaneLayoutKind kind;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    Widget pane(int index) => Expanded(
+      child: Container(
+        alignment: Alignment.center,
+        margin: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest,
+          border: Border.all(color: colors.outline),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text('Pane 0${index + 1}'),
+      ),
+    );
+    Widget stack(int start) =>
+        Expanded(child: Column(children: [pane(start), pane(start + 1)]));
+    final preview = switch (kind) {
+      PaneLayoutKind.single => Row(children: [pane(0)]),
+      PaneLayoutKind.horizontal2 => Column(children: [pane(0), pane(1)]),
+      PaneLayoutKind.vertical2 => Row(children: [pane(0), pane(1)]),
+      PaneLayoutKind.leftRightTb => Row(children: [pane(0), stack(1)]),
+      PaneLayoutKind.leftTbRight => Row(children: [stack(0), pane(2)]),
+      PaneLayoutKind.quad => Row(children: [stack(0), stack(2)]),
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: SizedBox(height: 112, child: preview),
     );
   }
 }

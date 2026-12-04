@@ -14,7 +14,7 @@ void main() {
     final requests = <http.Request>[];
     await mountMessages(tester, requests);
     await tester.enterText(find.byType(TextFormField), 'zqx');
-    await tester.tap(find.widgetWithText(FilterChip, 'user'));
+    await tester.tap(find.widgetWithText(FilterChip, '사용자'));
     await tester.pumpAndSettle();
     expect(input(tester), 'zqx');
     expect(
@@ -31,7 +31,7 @@ void main() {
     );
     expect(
       tester
-          .widget<FilterChip>(find.widgetWithText(FilterChip, 'user'))
+          .widget<FilterChip>(find.widgetWithText(FilterChip, '사용자'))
           .selected,
       isTrue,
     );
@@ -40,7 +40,7 @@ void main() {
   testWidgets('제출 검색의 지우기는 역할을 보존하며 cursor 없이 전체 본문을 요청한다', (tester) async {
     final requests = <http.Request>[];
     await mountMessages(tester, requests);
-    await tester.tap(find.widgetWithText(FilterChip, 'assistant'));
+    await tester.tap(find.widgetWithText(FilterChip, '어시스턴트'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), '  repair  ');
     await tester.testTextInput.receiveAction(TextInputAction.search);
@@ -65,7 +65,7 @@ void main() {
     );
     expect(
       tester
-          .widget<FilterChip>(find.widgetWithText(FilterChip, 'assistant'))
+          .widget<FilterChip>(find.widgetWithText(FilterChip, '어시스턴트'))
           .selected,
       isTrue,
     );

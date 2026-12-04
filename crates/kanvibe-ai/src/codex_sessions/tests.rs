@@ -126,6 +126,50 @@ fn refuses_child_mismatched_and_out_of_scope_records() {
 }
 
 #[test]
+fn codex_tool_status_uses_structured_exit_codes() {
+    use crate::types::ToolStatus;
+    for (output, status) in [
+        (json!({"exit_code":1}), ToolStatus::Failed),
+        (
+            json!(r#"{"output":"error", "metadata":{"exit_code":2}}"#),
+            ToolStatus::Failed,
+        ),
+        (json!({"metadata":{"exit_code":0}}), ToolStatus::Completed),
+        (
+            json!("arbitrary output mentions exit_code: 1"),
+            ToolStatus::Completed,
+        ),
+    ] {
+        let item = response_item(
+            1,
+            json!({"type":"function_call_output","call_id":"call-1","output":output}),
+        );
+        let messages =
+            super::messages::extract_codex_event_messages(&item, "test", &mut Default::default());
+        assert_eq!(messages[0].tool_status, Some(status));
+    }
+}
+
+#[test]
+fn codex_tool_status_uses_the_selected_result_source() {
+    use crate::types::ToolStatus;
+
+    for payload in [
+        json!({"result":{"exit_code":2,"output":"failed"}}),
+        json!({"content":r#"{"metadata":{"exit_code":2}}"#}),
+        json!({"result":"failed","is_error":true}),
+        json!({"content":"failed","status":"failed"}),
+    ] {
+        let mut payload = payload;
+        payload["type"] = json!("tool_result");
+        let item = response_item(1, payload);
+        let messages =
+            super::messages::extract_codex_event_messages(&item, "test", &mut Default::default());
+        assert_eq!(messages[0].tool_status, Some(ToolStatus::Failed));
+    }
+}
+
+#[test]
 fn classifies_developer_user_reasoning_tool_and_assistant_events() {
     let (_directory, home) = temp_home();
     let worktree_path = format!("{home}/repo__worktrees/task");
@@ -241,15 +285,9 @@ fn tool_calls_carry_names_and_apply_patch_files() {
             ),
             (
                 AiMessageRole::Tool,
-                "docs/plan.md\nsrc/app.ts",
+                "docs/plan.md\nsrc/app.ts\n\nSuccess. Updated the following files",
                 Some("apply_patch"),
                 Some(patch_files)
-            ),
-            (
-                AiMessageRole::Tool,
-                "Success. Updated the following files",
-                Some("apply_patch"),
-                None
             ),
         ]
     );
@@ -756,4 +794,63 @@ fn live_sessions_pair_main_threads_with_recent_subagents() {
         read_codex_agent_call_graph(&context, THREAD_ID, live_windows(), now_ms + 200_000.0)
             .unwrap();
     assert!(later[0].ended_at.is_some());
+}
+
+#[test]
+fn keyed_tool_result_updates_original_row_in_live_and_saved_transcripts() {
+    use crate::pane_chat::timeline::advance_pane_chat_timeline;
+    use crate::types::ToolStatus;
+
+    let (_directory, home) = temp_home();
+    let cwd = format!("{home}/task");
+    let file = format!("{home}/.codex/sessions/2026/01/01/rollout-{THREAD_ID}.jsonl");
+    let context = context(local_host(&home), &cwd);
+    let calls = [
+        session_meta(THREAD_ID, &cwd),
+        response_item(
+            1,
+            json!({"type":"function_call","call_id":"A","name":"read","arguments":"foo.rs"}),
+        ),
+        response_item(
+            1,
+            json!({"type":"function_call","call_id":"B","name":"read","arguments":"foo.rs"}),
+        ),
+    ];
+    write_file(&file, &json_lines(&calls));
+    let mut initial = detail(&context, THREAD_ID, &file).messages;
+    initial.reverse();
+    assert_eq!(initial.len(), 2);
+    let before = advance_pane_chat_timeline(None, Some(THREAD_ID), &initial).timeline;
+
+    let results = [
+        response_item(
+            2,
+            json!({"type":"function_call_output","call_id":"A","output":"read failed","is_error":true}),
+        ),
+        response_item(
+            3,
+            json!({"type":"function_call_output","call_id":"missing","output":"orphan output"}),
+        ),
+    ];
+    let mut append = File::options().append(true).open(&file).unwrap();
+    append.write_all(json_lines(&results).as_bytes()).unwrap();
+    let mut saved = detail(&context, THREAD_ID, &file).messages;
+    saved.reverse();
+    assert_eq!(saved.len(), 3);
+    assert_eq!(saved[0].full_text, "read: foo.rs\n\nread failed");
+    assert_eq!(saved[0].tool_status, Some(ToolStatus::Failed));
+    assert_eq!(saved[1].tool_status, Some(ToolStatus::Running));
+    assert_eq!(saved[2].full_text, "orphan output");
+
+    let update = advance_pane_chat_timeline(Some(&before), Some(THREAD_ID), &saved);
+    assert_eq!(update.timeline.epoch, before.epoch);
+    assert_eq!(
+        update
+            .changed_rows
+            .iter()
+            .map(|row| row.seq)
+            .collect::<Vec<_>>(),
+        [1, 3]
+    );
+    assert_eq!(update.timeline.rows[1], before.rows[1]);
 }

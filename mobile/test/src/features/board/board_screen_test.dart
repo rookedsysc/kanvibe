@@ -1,6 +1,11 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:kanvibe_mobile/src/features/board/presentation/task_quick_search_screen.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:kanvibe_mobile/src/features/task_detail/presentation/task_detail_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kanvibe_mobile/src/features/notifications/application/notification_inbox_controller.dart';
@@ -31,6 +36,48 @@ Map<String, dynamic> boardWith({
 };
 
 void main() {
+  testWidgets('방향키로 옆 카드에 이동하면 헤더 문맥과 Enter로 여는 작업이 함께 바뀐다', (tester) async {
+    await tester.binding.setSurfaceSize(phoneSize);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = FakeDesktopClient(
+      board: boardWith(
+        progress: [
+          {
+            'id': 't2',
+            'title': '다음 카드',
+            'status': 'progress',
+            'projectId': 'p1',
+          },
+        ],
+      ),
+    );
+    await tester.pumpWidget(
+      wrapWithApp(const BoardScreen(), client: client, size: phoneSize),
+    );
+    await tester.pumpAndSettle();
+    final card = find
+        .ancestor(of: find.text('할 일 하나'), matching: find.byType(InkWell))
+        .first;
+    tester.widget<InkWell>(card).focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 't2');
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.textContaining('다음 카드'),
+      ),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TaskDetailScreen>(find.byType(TaskDetailScreen)).task.id,
+      't2',
+    );
+  });
+
   testWidgets('상태 선택 순위와 렌더된 그룹 순서는 다시 추가한 순서를 따른다', (tester) async {
     await tester.binding.setSurfaceSize(phoneSize);
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -66,19 +113,27 @@ void main() {
     expect(find.bySemanticsLabel('할 일 1'), findsOneWidget);
     expect(find.bySemanticsLabel('진행 중 2'), findsOneWidget);
     expect(
-      tester.getTopLeft(find.text('Todo')).dx,
-      lessThan(tester.getTopLeft(find.text('Progress')).dx),
+      tester.getTopLeft(find.byKey(const ValueKey('board-heading-todo'))).dx,
+      lessThan(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('board-heading-progress')))
+            .dx,
+      ),
     );
     await toggle('todo');
     await toggle('todo');
     expect(find.bySemanticsLabel('진행 중 1'), findsOneWidget);
     expect(find.bySemanticsLabel('할 일 2'), findsOneWidget);
     expect(
-      tester.getTopLeft(find.text('Progress')).dx,
-      lessThan(tester.getTopLeft(find.text('Todo')).dx),
+      tester
+          .getTopLeft(find.byKey(const ValueKey('board-heading-progress')))
+          .dx,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('board-heading-todo'))).dx,
+      ),
     );
     await toggle('all');
-    expect(find.text('Review'), findsOneWidget);
+    expect(find.byKey(const ValueKey('board-heading-review')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('nav-list')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('status-picker-trigger')));
@@ -101,6 +156,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final boardTitle = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text('칸반'),
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(boardTitle).didExceedMaxLines,
+      isFalse,
+    );
     await tester.tap(find.byKey(const ValueKey('nav-list')));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('전체 태스크 검색'));
@@ -108,6 +171,11 @@ void main() {
     expect(find.byType(Dialog), findsOneWidget);
     expect(find.text('빠른 검색'), findsOneWidget);
     expect(tester.testTextInput.isVisible, isFalse);
+    final searchDialog = find.byType(TaskQuickSearchScreen);
+    expect(
+      tester.getSize(searchDialog).height,
+      closeTo(178.5 + size.height * .53, 1),
+    );
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
@@ -115,6 +183,83 @@ void main() {
     expect(find.byKey(const ValueKey('nav-list')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final tab in ['kanban', 'list']) {
+    testWidgets('세션으로 전환하면 $tab 보드 검색과 키보드가 닫힌다', (tester) async {
+      await tester.binding.setSurfaceSize(phoneSize);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        wrapWithApp(
+          const BoardScreen(),
+          client: FakeDesktopClient(
+            board: boardWith(
+              progress: const [
+                {
+                  'id': 't2',
+                  'title': '진행 중 작업',
+                  'status': 'progress',
+                  'projectId': 'p1',
+                },
+              ],
+            ),
+          ),
+          size: phoneSize,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final boardTab = find.byKey(ValueKey('nav-$tab'));
+      await tester.tap(boardTab);
+      await tester.pumpAndSettle();
+      if (tab == 'kanban') {
+        tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('현재 보드에서 찾기'));
+        await tester.pumpAndSettle();
+      }
+      void expectSearchResult() {
+        if (tab == 'kanban') {
+          expect(find.text('1/1'), findsOneWidget);
+        } else {
+          expect(find.text('할 일 하나'), findsNothing);
+          expect(
+            find.byWidgetPredicate((w) => w is Text && w.data == '진행 중 작업'),
+            findsOneWidget,
+          );
+        }
+      }
+
+      final searchField = find.byType(TextField);
+      await tester.enterText(searchField, '진행 중 작업');
+      await tester.pumpAndSettle();
+      expectSearchResult();
+      expect(tester.testTextInput.isVisible, isTrue);
+      final resultBefore = tester.getTopLeft(
+        find.byWidgetPredicate((w) => w is Text && w.data == '진행 중 작업'),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('nav-sessions')));
+      await tester.pumpAndSettle();
+      expect(searchField, findsNothing);
+      expect(find.text('1/1'), findsNothing);
+      expect(find.byTooltip('다음 결과'), findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+
+      await tester.tap(boardTab);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .getTopLeft(
+              find.byWidgetPredicate((w) => w is Text && w.data == '진행 중 작업'),
+            )
+            .dx,
+        closeTo(resultBefore.dx, 1),
+      );
+      expect(tester.widget<TextField>(searchField).controller!.text, '진행 중 작업');
+      expectSearchResult();
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+  }
 
   for (final size in [const Size(320, 844), phoneSize, tabletSize]) {
     testWidgets('변경량이 있는 카드의 배지는 제목 옆에, PR은 오른쪽 아래에 둔다: $size', (tester) async {
@@ -163,7 +308,8 @@ void main() {
             .ancestor(of: find.text('레이아웃 확인'), matching: find.byType(InkWell))
             .first,
       );
-      expect(badge.top - title.bottom, lessThanOrEqualTo(16));
+      expect(branch.top, greaterThanOrEqualTo(title.bottom));
+      expect(badge.top, greaterThanOrEqualTo(branch.bottom));
       expect(pr.top, greaterThanOrEqualTo(branch.bottom));
       expect(card.right - pr.right, lessThanOrEqualTo(32));
       final prButton = find.ancestor(
@@ -394,14 +540,14 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('nav-list')));
     await tester.pumpAndSettle();
     expect(find.byType(CustomScrollView), findsOneWidget);
-    for (final label in ['Todo', 'Progress', 'Pending', 'Review', 'Done']) {
+    for (final status in ['todo', 'progress', 'pending', 'review', 'done']) {
       expect(
         find.descendant(
           of: find.byType(CustomScrollView),
-          matching: find.text(label),
+          matching: find.byKey(ValueKey('board-heading-$status')),
         ),
         findsOneWidget,
-        reason: '$label 구획 머리글이 보여야 한다',
+        reason: '$status 구획 머리글이 보여야 한다',
       );
     }
   });
@@ -420,8 +566,12 @@ void main() {
       findsNothing,
       reason: '칸반은 구획 목록을 쓰지 않는다',
     );
-    final todo = tester.getTopLeft(find.text('Todo').last);
-    final progress = tester.getTopLeft(find.text('Progress').last);
+    final todo = tester.getTopLeft(
+      find.byKey(const ValueKey('board-heading-todo')).last,
+    );
+    final progress = tester.getTopLeft(
+      find.byKey(const ValueKey('board-heading-progress')).last,
+    );
     expect(progress.dx, greaterThan(todo.dx));
     expect(progress.dy, todo.dy, reason: '상태 칸 머리글은 같은 행에 있다');
   });
@@ -464,9 +614,9 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('설정 메뉴'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('데스크톱 연결'));
+    final connection = find.byKey(const ValueKey('settings-category-connections'));
+    await tester.ensureVisible(connection);
+    await tester.tap(connection);
     await tester.pumpAndSettle();
 
     expect(find.byType(DesktopConnectionsScreen), findsOneWidget);

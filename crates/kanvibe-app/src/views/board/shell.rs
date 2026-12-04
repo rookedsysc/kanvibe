@@ -95,7 +95,7 @@ impl BoardView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.view_mode == mode && self.task_content.is_none() {
+        if self.view_mode == mode && self.route_content.is_none() {
             return;
         }
         if let Some(runtime) = cx.global::<AppServices>().runtime()
@@ -110,7 +110,7 @@ impl BoardView {
         }
         self.view_mode = mode;
         remember_board_view_mode(mode, cx);
-        if self.task_content.is_some() {
+        if self.route_content.is_some() {
             self.screen.navigator.navigate("/", cx);
             return;
         }
@@ -268,7 +268,7 @@ impl BoardView {
                         .rounded(px(4.))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.task_content.is_some() {
+                            if this.route_content.is_some() {
                                 let query = form_urlencoded::Serializer::new(String::new())
                                     .append_pair("projects", &id)
                                     .finish();
@@ -364,6 +364,37 @@ impl BoardView {
         if !cfg!(target_os = "macos") {
             header = header.pr(crate::views::window_controls::WINDOW_CONTROLS_WIDTH + px(8.));
         }
+        let is_settings = matches!(
+            self.screen.route.route,
+            crate::routes::AppRoute::Settings
+                | crate::routes::AppRoute::ShortcutSettings
+                | crate::routes::AppRoute::PaneLayout
+                | crate::routes::AppRoute::AiAccounts
+        );
+        let destination_label = if is_settings {
+            Translator::new(self.locale(), "settings").translate("title")
+        } else {
+            shell.translate(self.view_mode.setting_value())
+        };
+        let back_label = Translator::new(self.locale(), "settings").translate("returnLabel");
+        let return_control = is_settings.then(|| {
+            let nav = self.screen.navigator.clone();
+            div()
+                .id("shell-leave-preferences")
+                .tab_index(0)
+                .relative()
+                .flex()
+                .items_center()
+                .h(px(28.))
+                .px(px(8.))
+                .rounded(px(4.))
+                .border_1()
+                .border_color(theme.border.default)
+                .cursor_pointer()
+                .on_click(move |_, _, cx| nav.leave_settings(cx))
+                .child(format!("‹ {back_label}"))
+                .child(qa_button_layer(&back_label, &back_label))
+        });
         let header = header
             .child(
                 div()
@@ -372,7 +403,8 @@ impl BoardView {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(shell.translate(self.view_mode.setting_value()))
+                    .children(return_control)
+                    .child(destination_label)
                     .children(context_icon)
                     .children(context_label.map(|text| {
                         div()

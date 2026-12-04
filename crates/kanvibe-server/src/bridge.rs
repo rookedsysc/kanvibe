@@ -430,6 +430,12 @@ pub trait MobileBridge: MobileDeviceAccess {
     ) -> BridgeResult<Map<String, Value>>;
     /// `{surfaces, paneId}`
     fn create_mobile_terminal_tab(&self, task_id: &str) -> BridgeResult<Map<String, Value>>;
+    fn preview_mobile_window_close(
+        &self,
+        task_id: &str,
+        window_id: &str,
+    ) -> BridgeResult<Option<Vec<String>>>;
+    fn close_mobile_window(&self, task_id: &str, window_id: &str) -> BridgeResult<Value>;
     fn get_mobile_pane_close_info(&self, task_id: &str, pane_id: &str) -> BridgeResult<Value>;
     fn close_mobile_pane(&self, task_id: &str, pane_id: &str) -> BridgeResult<Value>;
     /// 지운 태스크가 없으면 `None`, 있으면 전파받지 못한 데스크탑 수

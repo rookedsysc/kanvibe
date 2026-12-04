@@ -6,9 +6,11 @@ import '../../../common/l10n/app_localizations.dart';
 import '../application/diff_controller.dart';
 import '../domain/git_diff.dart';
 import 'diff_file_screen.dart';
+import 'widgets/task_diff_preview.dart';
 
 class DiffScreen extends ConsumerStatefulWidget {
-  const DiffScreen({required this.taskId, super.key});
+  const DiffScreen({required this.taskId, this.inTaskDock = false, super.key});
+  final bool inTaskDock;
   final String taskId;
   @override
   ConsumerState<DiffScreen> createState() => _DiffScreenState();
@@ -20,16 +22,20 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
   Widget build(BuildContext context) {
     final files = ref.watch(diffFilesProvider(widget.taskId));
     return Scaffold(
-      appBar: AppBar(
-        title: Text(context.tr('변경 검토')),
-        actions: [
-          IconButton(
-            tooltip: context.tr('새로고침'),
-            onPressed: () => ref.invalidate(diffFilesProvider(widget.taskId)),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
+      backgroundColor: widget.inTaskDock ? Colors.transparent : null,
+      appBar: widget.inTaskDock
+          ? null
+          : AppBar(
+              title: Text(context.tr('변경 검토')),
+              actions: [
+                IconButton(
+                  tooltip: context.tr('새로고침'),
+                  onPressed: () =>
+                      ref.invalidate(diffFilesProvider(widget.taskId)),
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
       body: files.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(
@@ -49,6 +55,13 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
         data: (files) {
           if (files.isEmpty) {
             return Center(child: Text(context.tr('변경된 파일이 없습니다.')));
+          }
+          if (widget.inTaskDock) {
+            return TaskDiffPreview(
+              key: ValueKey(widget.taskId),
+              taskId: widget.taskId,
+              files: files,
+            );
           }
           final groups = <String, List<ChangedFile>>{};
           for (final file in files) {

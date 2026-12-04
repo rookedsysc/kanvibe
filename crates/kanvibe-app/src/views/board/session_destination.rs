@@ -1,7 +1,9 @@
 use super::{BoardView, board_model};
 use crate::components::session_graph::{OpenSessionPane, SessionGraph};
 use crate::windows::TaskNavigationRequest;
-use gpui_kit::{AppContext, Context, IntoElement, ParentElement, Styled, Window, div, px};
+use gpui_kit::{
+    AppContext, Context, InteractiveElement, IntoElement, ParentElement, Styled, Window, div, px,
+};
 
 impl BoardView {
     pub(super) fn render_agent_sessions(
@@ -48,6 +50,7 @@ impl BoardView {
         });
         graph.update(cx, |graph, cx| graph.set_scope(Some(allowed), cx));
         div()
+            .id("board-agent-sessions")
             .size_full()
             .px(px(15.))
             .pb(px(25.))

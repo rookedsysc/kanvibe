@@ -15,10 +15,12 @@ class PcSettingsRepository {
   Future<PcSettings> saveSettings(
     DesktopConnection connection, {
     SessionType? defaultSessionType,
+    bool? isVimModeEnabled,
     bool? isSyncEnabled,
     int? intervalMinutes,
   }) async {
     final body = <String, dynamic>{
+      'isVimModeEnabled': ?isVimModeEnabled,
       if (defaultSessionType != null)
         'defaultSessionType': defaultSessionType.wireValue,
       if (isSyncEnabled != null && intervalMinutes != null)
@@ -86,6 +88,7 @@ PcSettings _parseSettings(Object? value) {
   if (type == null) throw const FormatException('지원하지 않는 기본 세션입니다.');
   return PcSettings(
     defaultSessionType: type,
+    isVimModeEnabled: raw['isVimModeEnabled'] as bool?,
     isSyncEnabled: background['isEnabled'] == true,
     intervalMinutes:
         (background['intervalMs'] as int) ~/

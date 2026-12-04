@@ -274,6 +274,8 @@ impl MobileBridge for DesktopServices {
     fn create_mobile_task(&self, draft: &Value) -> BridgeResult<Value> {
         let text = |name: &str| draft.get(name).and_then(Value::as_str).map(str::to_string);
         let draft = MobileTaskDraft {
+            title: text("title"),
+            status: text("status"),
             project_id: text("projectId").unwrap_or_default(),
             branch_name: text("branchName").unwrap_or_default(),
             base_branch: text("baseBranch"),
@@ -540,6 +542,23 @@ impl MobileBridge for DesktopServices {
         to_object(
             self.mirror
                 .create_mobile_terminal_tab(task_id)
+                .map_err(from_mirror)?,
+        )
+    }
+
+    fn preview_mobile_window_close(
+        &self,
+        task_id: &str,
+        window_id: &str,
+    ) -> BridgeResult<Option<Vec<String>>> {
+        self.mirror
+            .preview_mobile_window_close(task_id, window_id)
+            .map_err(from_mirror)
+    }
+    fn close_mobile_window(&self, task_id: &str, window_id: &str) -> BridgeResult<Value> {
+        to_json(
+            self.mirror
+                .close_mobile_window(task_id, window_id)
                 .map_err(from_mirror)?,
         )
     }

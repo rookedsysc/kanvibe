@@ -119,10 +119,27 @@ pub fn message_text(message: &AggregatedAiMessage) -> &str {
 pub fn message_shape(translator: &Translator, message: &AggregatedAiMessage) -> MessageShape {
     match message.role {
         AiMessageRole::Tool | AiMessageRole::Reasoning => MessageShape::Disclosure {
-            summary: message
-                .tool_name
-                .clone()
-                .unwrap_or_else(|| role_label(translator, message.role)),
+            summary: {
+                let name = message
+                    .tool_name
+                    .clone()
+                    .unwrap_or_else(|| role_label(translator, message.role));
+                match message.tool_status {
+                    Some(status) => {
+                        use kanvibe_ai::types::ToolStatus;
+                        let key = match status {
+                            ToolStatus::Running => "running",
+                            ToolStatus::Failed => "failed",
+                            ToolStatus::Completed => "completed",
+                        };
+                        format!(
+                            "{name} · {}",
+                            translator.translate(&format!("aiSessions.toolStatus.{key}"))
+                        )
+                    }
+                    None => name,
+                }
+            },
             first_line: message_text(message)
                 .split('\n')
                 .next()
@@ -207,9 +224,12 @@ impl InlineAiChatView {
                 let disclosure = self.render_disclosure(theme, row, summary, first_line, meta, cx);
                 div().child(disclosure).children(cards).into_any_element()
             }
-            MessageShape::UserBubble => {
-                render_user_bubble(theme, self.render_message_body(theme, row), cards, meta)
-            }
+            MessageShape::UserBubble => render_user_bubble(
+                theme,
+                self.render_message_body(theme, row),
+                cards,
+                Some(meta),
+            ),
             MessageShape::Body => {
                 let body = self.render_message_body(theme, row);
                 div()
@@ -261,78 +281,23 @@ impl InlineAiChatView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let is_open = self.open_disclosures.contains(&row.key);
-        let header = self.render_disclosure_header(theme, &row.key, summary, first_line, cx);
-        let mut frame = div()
-            .rounded(radius::LG)
-            .border_1()
-            .border_color(theme.border.subtle)
-            .bg(theme.background.surface)
-            .px(spacing(4.0))
-            .py(spacing(2.0))
-            .child(header);
-        if is_open {
-            let body = self.render_message_body(theme, row);
-            frame = frame.child(
-                div()
-                    .mt(spacing(2.0))
-                    .min_w_0()
-                    .pb(spacing(2.0))
-                    .text_scale(text_scale::SM)
-                    .line_height(px(24.0))
-                    .text_color(theme.text.primary)
-                    .child(body)
-                    .child(meta),
-            );
-        }
-        frame.into_any_element()
-    }
-
-    /// `<summary>`: 펼침 표시, 도구 이름, 본문 첫 줄, 펼치기/접기.
-    /// `inline-block align-bottom` 첫 줄 조각 때문에 TS 줄 상자가 1px 커서 아래 여백을 1px 더 둔다
-    fn render_disclosure_header(
-        &self,
-        theme: &ThemeTokens,
-        row_key: &str,
-        summary: String,
-        first_line: String,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let is_open = self.open_disclosures.contains(row_key);
-        let toggle_label = self.translator.translate(if is_open {
-            "aiSessions.collapseTool"
-        } else {
-            "aiSessions.expandTool"
+        let toggle_key = row.key.clone();
+        let header = disclosure_header(
+            theme,
+            &self.translator,
+            &row.key,
+            summary,
+            first_line,
+            is_open,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| view.toggle_disclosure(&toggle_key, cx)));
+        let content = is_open.then(|| {
+            div()
+                .child(self.render_message_body(theme, row))
+                .child(meta)
+                .into_any_element()
         });
-        let key = row_key.to_string();
-        div()
-            .id(SharedString::from(format!("disclosure-{row_key}")))
-            .relative()
-            .flex()
-            .items_center()
-            .pt(spacing(3.0))
-            .pb(px(13.0))
-            .text_scale(text_scale::XS)
-            .css_weight(500)
-            .text_color(theme.text.secondary)
-            .cursor_pointer()
-            .child(disclosure_marker(is_open))
-            .child(div().flex_none().child(summary.clone()))
-            .child(
-                div()
-                    .ml(spacing(2.0))
-                    .max_w(gpui_kit::relative(0.55))
-                    .truncate()
-                    .css_weight(400)
-                    .child(first_line),
-            )
-            .child(div().flex_1())
-            .child(div().flex_none().ml(spacing(2.0)).child(toggle_label))
-            .child(qa_target_layer(QaTargetDescription {
-                role: "button",
-                name: summary.clone().into(),
-                text: summary.into(),
-            }))
-            .on_click(cx.listener(move |view, _, _, cx| view.toggle_disclosure(&key, cx)))
+        disclosure_frame(theme, header, content)
     }
 
     fn render_meta(
@@ -405,6 +370,75 @@ impl InlineAiChatView {
 }
 
 /// 접힘 삼각형(`<details>` 표시)
+pub(super) fn disclosure_header(
+    theme: &ThemeTokens,
+    translator: &Translator,
+    row_key: &str,
+    summary: String,
+    first_line: String,
+    is_open: bool,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let toggle_label = translator.translate(if is_open {
+        "aiSessions.collapseTool"
+    } else {
+        "aiSessions.expandTool"
+    });
+    div()
+        .id(SharedString::from(format!("disclosure-{row_key}")))
+        .relative()
+        .flex()
+        .items_center()
+        .pt(spacing(3.0))
+        .pb(px(13.0))
+        .text_scale(text_scale::XS)
+        .css_weight(500)
+        .text_color(theme.text.secondary)
+        .cursor_pointer()
+        .child(disclosure_marker(is_open))
+        .child(div().flex_none().child(summary.clone()))
+        .child(
+            div()
+                .ml(spacing(2.0))
+                .max_w(gpui_kit::relative(0.55))
+                .truncate()
+                .css_weight(400)
+                .child(first_line),
+        )
+        .child(div().flex_1())
+        .child(div().flex_none().ml(spacing(2.0)).child(toggle_label))
+        .child(qa_target_layer(QaTargetDescription {
+            role: "button",
+            name: summary.clone().into(),
+            text: summary.into(),
+        }))
+}
+
+pub(super) fn disclosure_frame(
+    theme: &ThemeTokens,
+    header: impl IntoElement,
+    content: Option<AnyElement>,
+) -> AnyElement {
+    div()
+        .rounded(radius::LG)
+        .border_1()
+        .border_color(theme.border.subtle)
+        .bg(theme.background.surface)
+        .px(spacing(4.0))
+        .py(spacing(2.0))
+        .child(header)
+        .children(content.map(|body| {
+            div()
+                .mt(spacing(2.0))
+                .min_w_0()
+                .pb(spacing(2.0))
+                .text_scale(text_scale::SM)
+                .line_height(px(24.0))
+                .text_color(theme.text.primary)
+                .child(body)
+        }))
+        .into_any_element()
+}
+
 fn disclosure_marker(is_open: bool) -> impl IntoElement {
     div()
         .flex_none()
@@ -460,11 +494,11 @@ fn render_file_card(
 }
 
 /// 오른쪽 말풍선. 사용자 요청은 해석하지 않고 줄바꿈까지 쓴 그대로 보인다
-fn render_user_bubble(
+pub(super) fn render_user_bubble(
     theme: &ThemeTokens,
     body: AnyElement,
     cards: Option<AnyElement>,
-    meta: AnyElement,
+    meta: Option<AnyElement>,
 ) -> AnyElement {
     let bubble = div()
         .min_w_0()
@@ -481,7 +515,7 @@ fn render_user_bubble(
         .text_color(theme.text.primary)
         .child(body)
         .children(cards)
-        .child(meta);
+        .children(meta);
     div()
         .flex()
         .min_w_0()

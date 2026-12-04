@@ -379,7 +379,7 @@ fn returning_to_the_board_draws_the_last_cards_while_the_data_reloads(cx: &mut T
     assert!(board.has_text("보드 카드"));
     board.add_fault("kanban.getTasksByStatus", FaultMode::Hang, None, None);
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     assert!(board.has_text("보드 카드"));
     assert!(board.has_text("+ 새 작업"));
@@ -528,7 +528,7 @@ fn the_board_reuses_the_view_mode_it_read_instead_of_reading_it_again(cx: &mut T
     let mut board = open_board(cx, "/ko");
     save_app_setting(&database.connection(), "board_view_mode", "kanban").unwrap();
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     let view = board.view.clone();
     assert_eq!(
@@ -675,7 +675,7 @@ fn many_badges_are_all_drawn(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn project_name_is_shown_above_the_title(cx: &mut TestAppContext) {
+fn task_title_precedes_project_metadata(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = seeded_board(cx, false);
     let title = board
         .find(TargetQuery::ExactText("물려받는 작업".into()))
@@ -687,7 +687,7 @@ fn project_name_is_shown_above_the_title(cx: &mut TestAppContext) {
         .find(role_name("button", "kanvibe-demo"))
         .expect("project filter");
     assert!(sidebar.origin.x < title.origin.x);
-    assert!(project.origin.y < title.origin.y);
+    assert!(title.origin.y < project.origin.y);
 }
 
 #[gpui::test]
@@ -1482,7 +1482,7 @@ fn picking_a_filter_before_the_saved_filter_arrives_keeps_the_pick(cx: &mut Test
             argument_match: None,
         });
     });
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
     board.cx.update(|window, cx| {
         window.dispatch_action(
             Box::new(kanvibe_app::shortcuts::ToggleNotificationCenter),
@@ -1620,7 +1620,7 @@ fn the_project_filter_survives_leaving_and_returning_to_the_board(cx: &mut TestA
     board.keys("escape");
     assert!(board.current_path().contains("projects="));
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     assert!(board.has_text("로컬 작업") && !board.has_text("원격 작업"));
     assert!(board.current_path().contains("projects="));
@@ -1634,7 +1634,7 @@ fn clearing_the_project_filter_is_not_restored_on_return(cx: &mut TestAppContext
     board.click(role_name("option", "local-app"));
     board.keys("escape");
 
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
 
     assert!(board.has_text("로컬 작업") && board.has_text("원격 작업"));
     assert!(!board.current_path().contains("projects="));
@@ -1680,6 +1680,54 @@ fn sort_trigger_shows_the_number_of_chosen_fields(cx: &mut TestAppContext) {
     board.click(role_name("option", "제목"));
     board.click(role_name("button", "적용"));
     assert!(board.has_text("2"));
+}
+
+#[gpui::test]
+fn sort_menus_keep_the_dialog_in_place_and_escape_closes_the_menu_first(cx: &mut TestAppContext) {
+    let (mut board, database, _dir) = seeded_board(cx, false);
+    board.click(role_name("button", "정렬"));
+    let dialog = role_name("dialog", "작업 정렬");
+    let apply = role_name("button", "적용");
+    let add = role_name("button", "＋ 기준 추가");
+    let priority = role_name("option", "우선순위");
+    let dialog_bounds = board.find(dialog.clone()).unwrap();
+    let apply_bounds = board.find(apply.clone()).unwrap();
+
+    board.click(add.clone());
+    assert!(board.find(priority.clone()).is_some());
+    assert_eq!(board.find(dialog.clone()), Some(dialog_bounds));
+    assert_eq!(board.find(apply.clone()), Some(apply_bounds));
+    board.keys("escape");
+    assert!(board.find(priority.clone()).is_none());
+    assert_eq!(board.find(dialog.clone()), Some(dialog_bounds));
+
+    board.click(add);
+    board.click(priority);
+    let direction = role_name("button", "우선순위 높은 순, 눌러서 방향 바꾸기");
+    let descending = role_name("option", "낮은 순");
+    let dialog_bounds = board.find(dialog.clone()).unwrap();
+    let apply_bounds = board.find(apply.clone()).unwrap();
+    board.click(direction.clone());
+    assert!(board.find(descending.clone()).is_some());
+    assert_eq!(board.find(dialog.clone()), Some(dialog_bounds));
+    assert_eq!(board.find(apply.clone()), Some(apply_bounds));
+    board.keys("escape");
+    assert!(board.find(descending.clone()).is_none());
+    assert_eq!(board.find(dialog), Some(dialog_bounds));
+
+    board.click(direction);
+    board.click(descending);
+    board.click(apply);
+    let stored = kanvibe_db::repositories::app_settings::find_app_setting(
+        &database.connection(),
+        "board_sort_preference",
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        stored.value,
+        r#"{"keys":[{"field":"priority","direction":"desc"}]}"#
+    );
 }
 
 #[gpui::test]
@@ -2590,6 +2638,7 @@ fn sync_status(phase: BackgroundTaskSyncPhase, is_running: bool) -> BoardEvent {
             completed_stages: 1,
             review_needed: false,
             board_updated: false,
+            last_completed_at: None,
             error: None,
         },
     })
@@ -4095,18 +4144,6 @@ fn live_session_board(
     (board, card)
 }
 
-fn live_sessions_value() -> serde_json::Value {
-    serde_json::json!({"sessions": [{
-        "provider": "claude",
-        "sessionId": "s1",
-        "currentTask": "리뷰 반영",
-        "state": "running",
-        "lastActiveAt": null,
-        "runningSubtasks": [],
-        "terminalWindow": {"sessionName": "kanvibe-task", "windowId": "@7", "windowName": "claude"},
-    }]})
-}
-
 #[gpui::test]
 fn agents_in_the_same_worktree_show_as_a_card_badge(cx: &mut TestAppContext) {
     let (mut board, _card) = live_session_board(
@@ -4183,7 +4220,7 @@ fn focus_first_card(board: &mut Board) {
 }
 
 #[gpui::test]
-fn session_panel_opens_only_after_focus_stays_a_moment(cx: &mut TestAppContext) {
+fn focusing_a_card_keeps_the_board_without_a_session_preview(cx: &mut TestAppContext) {
     let (mut board, _card) = live_session_board(
         cx,
         "/repo/task",
@@ -4200,97 +4237,26 @@ fn session_panel_opens_only_after_focus_stays_a_moment(cx: &mut TestAppContext) 
     assert!(
         board
             .find(test_id("task-card-live-session-popover"))
-            .is_some()
-    );
-}
-
-#[gpui::test]
-fn open_session_panel_is_not_clipped_by_the_card(cx: &mut TestAppContext) {
-    let (mut board, _card) = live_session_board(
-        cx,
-        "/repo/task",
-        serde_json::json!([running_pane("claude", "@7")]),
-    );
-    focus_first_card(&mut board);
-    board.advance(Duration::from_millis(1_500));
-    let popover = board
-        .cx
-        .update(|window, cx| {
-            cx.global::<QaTargetRegistry>().find_hit(
-                window.window_handle().window_id(),
-                &test_id("task-card-live-session-popover"),
-            )
-        })
-        .expect("popover");
-    let card = board.find(role_name("article", "세션 카드")).expect("card");
-    assert!(popover.bounds.origin.y >= card.origin.y + card.size.height);
-    assert!(popover.clip_bounds.size.height >= popover.bounds.size.height);
-}
-
-#[gpui::test]
-fn moving_focus_off_the_card_closes_the_session_panel(cx: &mut TestAppContext) {
-    let (mut board, _card) = live_session_board(
-        cx,
-        "/repo/task",
-        serde_json::json!([running_pane("claude", "@7")]),
-    );
-    focus_first_card(&mut board);
-    board.advance(Duration::from_millis(1_500));
-    assert!(
-        board
-            .find(test_id("task-card-live-session-popover"))
-            .is_some()
-    );
-    board.keys("right");
-    assert!(
-        board
-            .find(test_id("task-card-live-session-popover"))
             .is_none()
     );
 }
 
 #[gpui::test]
-fn closed_panel_does_not_read_sessions(cx: &mut TestAppContext) {
-    let (mut board, _card) = live_session_board(
+fn moving_between_columns_never_opens_a_session_preview(cx: &mut TestAppContext) {
+    let (mut board, _) = live_session_board(
         cx,
         "/repo/task",
         serde_json::json!([running_pane("claude", "@7")]),
     );
-    // 두 번째 조회부터는 다른 세션을 돌려준다. 닫혀 있는 동안 읽었다면 열자마자 두 번째 응답이 보인다
-    board.cx.update(|_, cx| {
-        let faults = cx.global::<AppServices>().faults().unwrap().clone();
-        let mut later = result_fault(
-            "project.getTaskLiveAiSessions",
-            serde_json::json!({"sessions": [{"provider": "codex", "sessionId": null, "currentTask": "두 번째 조회", "state": "idle", "lastActiveAt": null, "runningSubtasks": [], "terminalWindow": null}]}),
-        );
-        later.after_calls = Some(1);
-        faults.add(later);
-        faults.add(result_fault("project.getTaskLiveAiSessions", live_sessions_value()));
-    });
-    board.advance(Duration::from_secs(12));
     focus_first_card(&mut board);
-    board.advance(Duration::from_millis(1_300));
-    assert!(board.has_role_name("button", "리뷰 반영"));
-    assert!(!board.has_text("두 번째 조회"));
-}
-
-#[gpui::test]
-fn clicking_a_session_selects_its_window_then_opens_the_task(cx: &mut TestAppContext) {
-    let (mut board, card) = live_session_board(
-        cx,
-        "/repo/task",
-        serde_json::json!([running_pane("claude", "@7")]),
+    board.advance(Duration::from_secs(2));
+    board.keys("right");
+    board.advance(Duration::from_secs(2));
+    assert!(
+        board
+            .find(test_id("task-card-live-session-popover"))
+            .is_none()
     );
-    board.add_result_fault("project.getTaskLiveAiSessions", live_sessions_value(), None);
-    board.add_result_fault(
-        "terminalTabs.selectTerminalTab",
-        serde_json::json!({"ok": true}),
-        Some(&format!(r#"["{}","@7"]"#, card.id)),
-    );
-    focus_first_card(&mut board);
-    board.advance(Duration::from_millis(1_500));
-    board.click(role_name("button", "리뷰 반영"));
-    assert_eq!(board.current_path(), format!("/ko/task/{}", card.id));
 }
 
 #[gpui::test]
@@ -4488,11 +4454,15 @@ fn overflowing_badges_flow_to_the_next_line(cx: &mut TestAppContext) {
     let card = board.find(role_name("article", "배지 많은 작업")).unwrap();
     let pr = board.find(TargetQuery::ExactText("PR".into())).unwrap();
     let priority = board.find(TargetQuery::ExactText("P1".into())).unwrap();
+    let remote = board
+        .find(TargetQuery::ExactText("devbox-remote-build-host".into()))
+        .unwrap();
+    assert!(priority.origin.y < pr.origin.y, "우선순위는 상태 행에 있다");
     assert!(
-        priority.origin.y > pr.origin.y,
-        "우선순위 배지는 다음 줄로 흐른다"
+        remote.origin.y > pr.origin.y,
+        "긴 원격 배지는 둘째 줄로 흐른다"
     );
-    for badge in [pr, priority] {
+    for badge in [pr, priority, remote] {
         assert!(contains(card, badge), "배지가 카드 안에 다 보인다");
     }
 }
@@ -5498,13 +5468,13 @@ fn returning_from_the_detail_starts_focus_on_that_task_once(cx: &mut TestAppCont
             cx,
         )
     });
-    board.return_to_board_via("/ko/settings");
+    board.return_to_board_via("/ko/pane-layout");
     // 포커스된 카드에서 Enter는 그 작업 상세로 간다
     board.keys("enter");
     assert_eq!(board.current_path(), format!("/ko/task/{}", target.id));
     // 한 번 꺼낸 기록은 남지 않는다
     let mut next = open_board(cx, "/ko");
-    next.return_to_board_via("/ko/settings");
+    next.return_to_board_via("/ko/pane-layout");
     next.keys("enter");
     assert_eq!(next.current_path(), "/ko");
 }
