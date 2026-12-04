@@ -1325,16 +1325,16 @@ mod tests {
         };
         let listed = workspace_listed_tasks(&tasks, &catalog, &query);
         assert_eq!(
-            next_workspace_selection(&listed, Some("todo"), false).as_deref(),
-            Some("root")
+            next_workspace_selection(&listed, Some("root"), false).as_deref(),
+            Some("todo")
         );
         assert_eq!(
             next_workspace_selection(&listed, Some("done"), false).as_deref(),
             Some("done")
         );
         assert_eq!(
-            next_workspace_selection(&listed, Some("todo"), true).as_deref(),
-            Some("todo")
+            next_workspace_selection(&listed, Some("root"), true).as_deref(),
+            Some("root")
         );
     }
 
