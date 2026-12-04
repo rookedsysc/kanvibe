@@ -81,7 +81,18 @@ void main() {
       await tester.pumpWidget(
         wrapWithApp(
           const BoardScreen(),
-          client: FakeDesktopClient(board: boardWith()),
+          client: FakeDesktopClient(
+            board: boardWith(
+              progress: const [
+                {
+                  'id': 't2',
+                  'title': '진행 중 작업',
+                  'status': 'progress',
+                  'projectId': 'p1',
+                },
+              ],
+            ),
+          ),
           size: phoneSize,
         ),
       );
@@ -93,10 +104,13 @@ void main() {
       await tester.tap(find.byTooltip('현재 보드에서 찾기'));
       await tester.pumpAndSettle();
       final searchField = find.byType(TextField);
-      await tester.enterText(searchField, '할 일 하나');
+      await tester.enterText(searchField, '진행 중 작업');
       await tester.pumpAndSettle();
       expect(find.text('1/1'), findsOneWidget);
       expect(tester.testTextInput.isVisible, isTrue);
+      final resultBefore = tester.getTopLeft(
+        find.byWidgetPredicate((w) => w is Text && w.data == '진행 중 작업'),
+      );
 
       await tester.tap(find.byKey(const ValueKey('nav-sessions')));
       await tester.pumpAndSettle();
@@ -107,7 +121,15 @@ void main() {
 
       await tester.tap(boardTab);
       await tester.pumpAndSettle();
-      expect(tester.widget<TextField>(searchField).controller!.text, '할 일 하나');
+      expect(
+        tester
+            .getTopLeft(
+              find.byWidgetPredicate((w) => w is Text && w.data == '진행 중 작업'),
+            )
+            .dx,
+        closeTo(resultBefore.dx, 1),
+      );
+      expect(tester.widget<TextField>(searchField).controller!.text, '진행 중 작업');
       expect(find.text('1/1'), findsOneWidget);
       expect(tester.testTextInput.isVisible, isFalse);
     });

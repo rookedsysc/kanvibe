@@ -553,6 +553,10 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                               ? _workspace(snapshot, connection?.id ?? '')
                               : !_isWorkspace
                               ? _KanbanBoard(
+                                  key: PageStorageKey((
+                                    'kanban',
+                                    connection?.id,
+                                  )),
                                   snapshot: snapshot,
                                   cardBuilder: (task) => _card(task, snapshot),
                                 )
@@ -647,7 +651,11 @@ Future<void> _createTask(BuildContext context, BoardSnapshot board) async {
 
 /// 태블릿 배치. 상태별 칸을 옆으로 늘어놓는다
 class _KanbanBoard extends StatelessWidget {
-  const _KanbanBoard({required this.snapshot, required this.cardBuilder});
+  const _KanbanBoard({
+    super.key,
+    required this.snapshot,
+    required this.cardBuilder,
+  });
   final BoardSnapshot snapshot;
   final Widget Function(BoardTask) cardBuilder;
   static const _columnWidth = 320.0;
@@ -675,6 +683,7 @@ class _KanbanBoard extends StatelessWidget {
                     const SizedBox(height: AppSizes.p8),
                     Expanded(
                       child: SingleChildScrollView(
+                        key: PageStorageKey(status),
                         child: Column(
                           children: [
                             if (snapshot.tasksIn(status).isEmpty)
