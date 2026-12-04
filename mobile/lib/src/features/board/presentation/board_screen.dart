@@ -675,6 +675,12 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                 data: (snapshot) => destination == BoardDestination.sessions
                     ? BoardSessionDestination(snapshot: snapshot)
                     : RefreshIndicator(
+                        // 칸반 열의 세로 스크롤은 가로 보드 뷰포트 안에 있다.
+                        notificationPredicate: _isWorkspace
+                            ? defaultScrollNotificationPredicate
+                            : (event) =>
+                                  event.depth == 1 &&
+                                  event.metrics.axis == Axis.vertical,
                         onRefresh: () => _refreshBoard(
                           ProviderScope.containerOf(context, listen: false),
                           ScaffoldMessenger.of(context),
@@ -963,6 +969,7 @@ class _KanbanBoardState extends State<_KanbanBoard> {
                       Expanded(
                         child: SingleChildScrollView(
                           key: PageStorageKey(status),
+                          physics: const AlwaysScrollableScrollPhysics(),
                           child: Column(
                             children: [
                               if (snapshot.tasksIn(status).isEmpty)
