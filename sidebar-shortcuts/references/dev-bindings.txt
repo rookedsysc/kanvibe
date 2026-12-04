@@ -1,0 +1,25 @@
+    30	export const SHORTCUTS = {
+    31	  taskSearchDefault: "Mod+Shift+O",
+    32	  workspaceTaskListFocus: "Mod+Alt",
+    33	  boardNotification: "Mod+Shift+I",
+    34	  boardProjectFilter: "Mod+Shift+F",
+    35	  boardDesktopFilter: "Mod+Shift+D",
+    36	  commandPalette: "Mod+Shift+P",
+    37	  createTask: "Mod+N",
+    38	  newWindow: "Mod+Shift+N",
+    39	  pageBack: "Mod+[",
+    40	  pageForward: "Mod+]",
+    41	  boardPageFind: "Mod+F",
+    42	  terminalTabNew: "Mod+T",
+    43	  terminalTabClose: "Mod+W",
+    44	  terminalWindowClose: "Mod+Shift+W",
+    45	  terminalTabPrevious: "Mod+Shift+[",
+    46	  terminalTabNext: "Mod+Shift+]",
+    47	  terminalToggleChat: "Mod+Shift+J",
+    48	  taskDetailUsage: "Mod+0",
+    49	} as const;
+    50	
+    51	export const BLOCKED_DESKTOP_SHORTCUTS = {
+    52	  reload: "Mod+R",
+    53	} as const;
+    54	

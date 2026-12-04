@@ -1,0 +1,10 @@
+Linux X11, --platform mac <worktree>/target/debug/kanvibe /tmp/kvs-tqwo6kos :460
+tmux 0: alpha* (1 panes) [80x24] [layout {"V":2,"L":{"t":"p","w":80,"h":24,"x":0,"y":0,"a":true,"i":0,"I":"%0"}}] @0 (active)
+1: beta (1 panes) [80x24] [layout {"V":2,"L":{"t":"p","w":80,"h":24,"x":0,"y":0,"a":true,"i":0,"I":"%1"}}] @1
+2: gamma (1 panes) [80x24] [layout {"V":2,"L":{"t":"p","w":80,"h":24,"x":0,"y":0,"a":true,"i":0,"I":"%2"}}] @2
+scan {'ok': True, 'bounds': {'x': 13.0, 'y': 414.0, 'width': 182.0, 'height': 33.0}} window 2097153 
+saved terminalTabPrevious ('{"terminalTabPrevious":"Mod+Alt+Shift+["}',)
+saved terminalTabNext ('{"terminalTabPrevious":"Mod+Alt+Shift+[","terminalTabNext":"Mod+Alt+Shift+]"}',)
+post-recording Super_L+Shift_L+bracketright alpha
+post-recording Super_L+Alt_L+Shift_L+bracketright beta
+post-recording Super_L+Alt_L+Shift_L+bracketleft alpha

@@ -1,0 +1,139 @@
+   718	   */
+   719	  browserWindow.webContents.on("will-frame-navigate", (event) => {
+   720	    if (!event.isMainFrame) event.preventDefault();
+   721	  });
+   722	
+   723	  browserWindow.webContents.on("before-input-event", (event, input) => {
+   724	    const {
+   725	      getShortcutPlatformFromProcessPlatform,
+   726	      isBlockedElectronShortcutInput,
+   727	    } = getKeyboardShortcutHelpers();
+   728	    const {
+   729	      findShortcutCommandForElectronInput,
+   730	      getTaskDetailDockIndexForCommand,
+   731	      resolveTerminalTabCommand,
+   732	    } = getShortcutBindingHelpers();
+   733	    const shortcutPlatform = getShortcutPlatformFromProcessPlatform(process.platform);
+   734	
+   735	    if (isBlockedElectronShortcutInput(input, shortcutPlatform)) {
+   736	      event.preventDefault();
+   737	      return;
+   738	    }
+   739	
+   740	    /**
+   741	     * 녹화 중에는 명령을 찾지 않고 그대로 렌더러로 흘려보낸다.
+   742	     * 여기서 가로채면 keydown이 렌더러에 닿지 않아 녹화가 실패하고, 그 조합의 원래 동작만 실행된다.
+   743	     */
+   744	    if (shortcutCapturingWebContentsIds.has(browserWindow.webContents.id)) {
+   745	      workspaceListFocusTracker.reset();
+   746	      return;
+   747	    }
+   748	
+   749	    if (workspaceListFocusTracker.handleElectronInput(input)) {
+   750	      browserWindow.webContents.send("kanvibe:workspace-list-focus-shortcut");
+   751	    }
+   752	
+   753	    const shortcutCommand = findShortcutCommandForElectronInput(
+   754	      getCurrentShortcutBindings(),
+   755	      input,
+   756	      shortcutPlatform,
+   757	    );
+   758	
+   759	    if (!shortcutCommand) {
+   760	      return;
+   761	    }
+   762	
+   763	    const isTaskDetailRoute = isTaskDetailRouteUrl(browserWindow.webContents.getURL());
+   764	
+   765	    if (shortcutCommand === "boardNotification") {
+   766	      event.preventDefault();
+   767	
+   768	      browserWindow.webContents.send("kanvibe:notification-shortcut");
+   769	      return;
+   770	    }
+   771	
+   772	    if (shortcutCommand === "createTask") {
+   773	      event.preventDefault();
+   774	
+   775	      browserWindow.webContents.send("kanvibe:create-task-shortcut");
+   776	      return;
+   777	    }
+   778	
+   779	    /**
+   780	     * task 상세 창은 터미널(xterm)이 포커스를 가진 경우가 많아, before-input-event에서
+   781	     * 먼저 가로채지 않으면 keydown이 렌더러 window 리스너에 닿기 전에 소비된다.
+   782	     */
+   783	    if (shortcutCommand === "commandPalette") {
+   784	      event.preventDefault();
+   785	
+   786	      browserWindow.webContents.send("kanvibe:command-palette-shortcut");
+   787	      return;
+   788	    }
+   789	
+   790	    if (shortcutCommand === "newWindow") {
+   791	      event.preventDefault();
+   792	
+   793	      const currentUrl = browserWindow.webContents.getURL() || getRendererNavigationUrl();
+   794	      void createAppWindow(currentUrl);
+   795	      return;
+   796	    }
+   797	
+   798	    /** 화면 판정 없이 dock 번호를 넘기면 보드에서도 숫자 키를 삼켜 버린다 */
+   799	    const taskDetailDockShortcutIndex = isTaskDetailRoute
+   800	      ? getTaskDetailDockIndexForCommand(shortcutCommand)
+   801	      : null;
+   802	
+   803	    if (taskDetailDockShortcutIndex !== null) {
+   804	      event.preventDefault();
+   805	
+   806	      browserWindow.webContents.send("kanvibe:task-detail-dock-shortcut", taskDetailDockShortcutIndex);
+   807	      return;
+   808	    }
+   809	
+   810	    if (shortcutCommand === "terminalToggleChat" && isTaskDetailRoute) {
+   811	      event.preventDefault();
+   812	      browserWindow.webContents.send("kanvibe:terminal-toggle-chat-shortcut");
+   813	      return;
+   814	    }
+   815	
+   816	    /** 사용량 단축키도 dock 단축키와 같은 이유로 터미널이 입력을 먹기 전에 가로챈다 */
+   817	    if (shortcutCommand === "taskDetailUsage" && isTaskDetailRoute) {
+   818	      event.preventDefault();
+   819	
+   820	      browserWindow.webContents.send("kanvibe:task-detail-usage-shortcut");
+   821	      return;
+   822	    }
+   823	
+   824	    /**
+   825	     * 탭 단축키는 터미널이 입력을 먼저 먹기 전에 가로채야 한다.
+   826	     * xterm에 먼저 닿으면 셸이 그 키를 소비해 버려 탭 조작이 아예 일어나지 않는다.
+   827	     */
+   828	    const terminalTabCommand = resolveTerminalTabCommand(shortcutCommand, isTaskDetailRoute);
+   829	
+   830	    if (terminalTabCommand) {
+   831	      event.preventDefault();
+   832	      browserWindow.webContents.send("kanvibe:terminal-tab-shortcut", terminalTabCommand);
+   993	  /**
+   994	   * Electron은 우클릭 메뉴를 기본으로 띄우지 않는다. 메인 프로세스는 우클릭한 자리가 어느 화면인지 알 수 없으므로
+   995	   * 렌더러가 보낸 상태대로 OS 편집 메뉴를 보낸 창에 연다. role 항목이라 복사와 붙여넣기는 OS가 직접 수행한다.
+   996	   */
+   997	  ipcMain.on("kanvibe:text-context-menu", (event, request) => {
+   998	    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+   999	    if (!senderWindow || senderWindow.isDestroyed()) return;
+  1000	    const isEditable = request?.isEditable === true;
+  1001	    const hasSelection = request?.hasSelection === true;
+  1002	    Menu.buildFromTemplate([
+  1003	      { role: "cut", visible: isEditable, enabled: hasSelection },
+  1004	      { role: "copy", enabled: hasSelection },
+  1005	      { role: "paste", visible: isEditable },
+  1006	      { type: "separator" },
+  1007	      { role: "selectAll" },
+  1008	    ]).popup({ window: senderWindow });
+  1009	  });
+  1010	
+  1011	  ipcMain.handle("kanvibe:ai-login-open", async (event, provider, accountRoot, cols, rows) => {
+  1012	    return openAiAccountLogin(event.sender, provider, accountRoot, cols, rows);
+  1013	  });
+  1014	
+  1015	  ipcMain.on("kanvibe:ai-login-write", (event, accountRoot, data) => {
+  1016	    writeAiAccountLogin(event.sender.id, accountRoot, data);

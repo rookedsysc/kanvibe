@@ -1,0 +1,15 @@
+Linux X11, --platform mac <baseline-build>/kanvibe-before /tmp/kvs-8r3a22bi :460
+tmux 0: alpha* (1 panes) [80x24] [layout {"V":2,"L":{"t":"p","w":80,"h":24,"x":0,"y":0,"a":true,"i":0,"I":"%0"}}] @0 (active)
+1: beta (1 panes) [80x24] [layout {"V":2,"L":{"t":"p","w":80,"h":24,"x":0,"y":0,"a":true,"i":0,"I":"%1"}}] @1
+2: gamma (1 panes) [80x24] [layout {"V":2,"L":{"t":"p","w":80,"h":24,"x":0,"y":0,"a":true,"i":0,"I":"%2"}}] @2
+scan {'ok': True, 'bounds': {'x': 13.0, 'y': 414.0, 'width': 182.0, 'height': 32.0}} window 2097153 
+SQL title = QA board reread
+board before shortcut False
+board after shortcut False
+detail title, tab  alpha
+terminal input reached tmux: True
+SQL title = QA detail reread
+detail before refresh 
+detail after refresh  pane %0:1938922 %0:1938922
+next Super_L+Shift_L+bracketright route  active alpha
+previous Super_L+Shift_L+bracketleft route  active alpha

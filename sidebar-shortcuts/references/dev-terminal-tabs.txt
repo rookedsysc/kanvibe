@@ -1,0 +1,52 @@
+  1213	  /** `close-window`는 라우트와 무관해 App이 받는다. 여기서는 터미널이 있는 화면의 탭 명령만 다룬다 */
+  1214	  const runTerminalTabCommand = useCallback((command: TerminalTabShortcutCommand) => {
+  1215	    const isTerminalVisible = hasTerminal && mainView === "terminal";
+  1216	
+  1217	    /**
+  1218	     * 탭 닫기는 터미널이 없는 화면에서 일반 앱처럼 창 닫기가 된다.
+  1219	     * main은 태스크 상세 URL만 보고 이 명령을 보내므로, 세션이 없거나 채팅 뷰를 보는 중인지는
+  1220	     * 여기서만 알 수 있다. 여기서 걸러 내지 않으면 키를 삼키고 아무것도 하지 않는다.
+  1221	     */
+  1222	    if (command.type === "close-tab" && !isTerminalVisible) {
+  1223	      window.kanvibeDesktop?.closeCurrentWindow?.();
+  1224	      return;
+  1225	    }
+  1226	
+  1227	    if (!isTerminalVisible) {
+  1228	      return;
+  1229	    }
+  1230	
+  1231	    switch (command.type) {
+  1232	      case "new-tab":
+  1233	        void terminalTabs.createTab();
+  1234	        return;
+  1235	      case "close-tab": {
+  1236	        const activeTabId = terminalTabs.activeTab?.id;
+  1237	        if (activeTabId) {
+  1238	          void closeTerminalTabOrWindow(activeTabId);
+  1239	        }
+  1240	        return;
+  1241	      }
+  1242	      case "previous-tab":
+  1243	        void terminalTabs.selectRelativeTab(-1);
+  1244	        return;
+  1245	      case "next-tab":
+  1246	        void terminalTabs.selectRelativeTab(1);
+  1247	        return;
+  1248	      case "go-to-tab":
+  1249	        void terminalTabs.selectTabByPosition(command.position - 1);
+  1250	    }
+  1251	  }, [closeTerminalTabOrWindow, hasTerminal, mainView, terminalTabs]);
+  1252	
+  1253	  /**
+  1254	   * main은 모달·입력 포커스를 모르므로, 렌더러 keydown 경로와 같은 차단 조건을 여기서도 건다.
+  1255	   * 리스너는 한 번만 등록하고 Effect Event로 최신 탭·화면 상태를 읽는다. 상태가 바뀔 때마다
+  1256	   * 다시 등록하면 탭이 막 그려진 뒤 재등록 전에 들어온 명령이 이전 상태(활성 탭 없음)로 처리되어 무시된다.
+  1257	   */
+  1258	  const handleTerminalTabShortcutCommand = useEffectEvent((command: TerminalTabShortcutCommand) => {
+  1259	    if (hasShortcutBlocker) {
+  1260	      return;
+  1261	    }
+  1262	
+  1263	    runTerminalTabCommand(command);
+  1264	  });

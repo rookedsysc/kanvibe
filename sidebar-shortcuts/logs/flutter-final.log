@@ -1,0 +1,48 @@
+00:00 +0: loading <worktree>/mobile/test/src/features/board/board_screen_test.dart
+00:00 +0: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 방향키로 옆 카드에 이동하면 헤더 문맥과 Enter로 여는 작업이 함께 바뀐다
+00:02 +1: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 상태 선택 순위와 렌더된 그룹 순서는 다시 추가한 순서를 따른다
+00:03 +2: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 휴대폰 목록 위에서 검색을 닫으면 같은 목록에 돌아온다
+00:04 +3: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 세션으로 전환하면 kanban 보드 검색과 키보드가 닫힌다
+00:05 +4: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 세션으로 전환하면 list 보드 검색과 키보드가 닫힌다
+00:06 +5: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 변경량이 있는 카드의 배지는 제목 옆에, PR은 오른쪽 아래에 둔다: Size(320.0, 844.0)
+00:06 +6: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 변경량이 있는 카드의 배지는 제목 옆에, PR은 오른쪽 아래에 둔다: Size(390.0, 844.0)
+00:06 +7: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 변경량이 있는 카드의 배지는 제목 옆에, PR은 오른쪽 아래에 둔다: Size(1024.0, 768.0)
+00:06 +8: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 태스크별 미읽음 알림 수를 표시한다: Size(390.0, 844.0)
+00:07 +9: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 태스크별 미읽음 알림 수를 표시한다: Size(1024.0, 768.0)
+00:07 +10: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 알림 갱신과 개별·전체 읽음 처리가 태스크 배지에 반영된다
+00:07 +11: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 알림 조회 실패가 태스크 목록을 가리지 않는다
+00:07 +12: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 카드가 하나인 칸반 열도 아래로 당기면 응답을 받을 때까지 새로고침한다
+00:07 +13: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 새로고침이 실패하면 이전 카드를 그대로 두고 다시 시도를 안내한다
+00:08 +14: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 당겨서 새로고침이 아닌 갱신이 실패해도 이전 카드 위에 갱신 실패를 알리고 다시 시도할 수 있다
+00:08 +15: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 프로젝트 서랍은 검색, 다중 선택, 등록과 관리를 제공한다
+00:09 +16: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 폰 리스트 기본 순서에서는 진행 중 구획이 할 일 위에 표시된다
+00:09 +17: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 태블릿에서는 상태가 옆으로 늘어선 칸이 된다
+00:09 +18: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 태스크 제목과 프로젝트 이름이 함께 보인다
+00:09 +19: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 비어 있는 상태는 빈 자리 대신 안내를 보여 준다
+00:09 +20: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 설정에서 데스크톱 연결을 열면 전환 목록이 열린다
+00:10 +21: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 데스크탑에 닿지 못하면 되돌아갈 길을 준다
+00:10 +22: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 보드에서 새 태스크를 만들러 갈 수 있다
+00:10 +23: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 보드를 못 불러온 동안에는 만들기 버튼을 내보이지 않는다
+00:10 +24: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 길게 눌러 삭제 길게 누르면 삭제를 묻고, 취소하면 아무것도 지우지 않는다
+00:11 +25: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 길게 눌러 삭제 확인하면 변경을 지키는 삭제를 보내고 보드를 다시 불러온다
+00:11 +26: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 길게 눌러 삭제 꺼져 있던 다른 데스크탑에는 남았다고 알린다
+00:11 +27: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 길게 눌러 삭제 삭제 응답 전에 새로고침으로 카드가 사라져도 결과를 알린다
+00:11 +28: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 길게 눌러 삭제 응답을 기다리는 카드는 삭제 중으로 보이고 다시 길게 눌러도 또 지우지 않는다
+00:12 +29: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 길게 눌러 삭제 커밋하지 않은 변경이 있으면 강제 삭제를 다시 묻고 확인하면 강제로 보낸다
+00:12 +30: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 길게 눌러 삭제 강제 삭제를 취소하면 더 지우지 않는다
+00:12 +31: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 길게 눌러 삭제 실패하면 사유를 SnackBar로 알리고 카드를 그대로 둔다
+00:12 +32: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 길게 눌러 삭제 깨진 저장소는 확인한 뒤 등록만 제거하고 보드를 갱신한다
+00:12 +33: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 길게 눌러 삭제 등록 제거를 취소하면 서버에 추가 명령을 보내지 않는다
+00:13 +34: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 길게 눌러 삭제 데스크탑이 명령을 모르면 업데이트 안내를 띄운다
+00:13 +35: <worktree>/mobile/test/src/features/board/board_screen_test.dart: 길게 눌러 삭제 연결이 끊겨 있으면 끊김 안내를 띄운다
+00:13 +36: loading <worktree>/mobile/test/src/features/project_registry/project_registry_screen_test.dart
+00:14 +36: <worktree>/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 프로젝트 서랍에서 관리와 등록 창을 차례로 열고 목록으로 복귀한다
+00:17 +37: <worktree>/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 홈 메뉴에서 등록 화면을 열고 하위 폴더를 탐색한 뒤 등록한다
+00:18 +38: <worktree>/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 상위 폴더와 직접 경로 입력이 선택 경로에 반영된다
+00:19 +39: <worktree>/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 잘못된 경로와 조회 실패는 안내하고 다시 시도할 수 있다
+00:19 +40: <worktree>/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 구버전 데스크톱은 업데이트 안내를 보여 준다
+00:19 +41: <worktree>/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 같은 폴더의 끝 슬래시를 정규화해도 등록 버튼이 다시 활성화된다
+00:19 +42: <worktree>/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 작은 휴대폰에서 키보드를 열어도 경로 입력과 탐색이 넘치지 않는다
+00:20 +43: <worktree>/mobile/test/src/features/project_registry/project_registry_screen_test.dart: 등록 중 연타와 경로 변경을 막고 결과에 중복 및 오류를 표시한다
+00:20 +44: <worktree>/mobile/test/src/features/project_registry/project_registry_screen_test.dart: Git 저장소가 없는 결과와 연결 오류를 구분한다
+00:20 +45: All tests passed!

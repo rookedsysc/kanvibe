@@ -1,0 +1,13 @@
+API 35 Physical size: 1080x2400 Physical density: 420
+before register [604,254][730,380] manage [32,716][730,842]
+before registry [('', '프로젝트 등록'), ('', '닫기'), ('', '10.0.2.2의 폴더'), ('~', ''), ('', '하위 폴더가 없습니다. 이 폴더에서 등록할 수 있습니다.'), ('', '선택한 저장소'), ('', '~'), ('', '이 폴더에서 프로젝트 등록'), ('', '프로젝트 등록'), ('', '닫기')]
+mobile/build/app/outputs/flutter-apk/app-debug.apk: 1 file pushed, 0 skipped. 113.7 MB/s (86581479 bytes in 0.726s)
+Performing Push Install
+Success
+
+candidate SHA256 860ac2a0eb85cbc58b460ffb51d6a5d840858bd813df8de54e7d49a9c8ac098f
+API 35 Physical size: 1080x2400 Physical density: 420
+after register [32,637][730,763] manage [32,763][730,889]
+after registry [('', '프로젝트 등록'), ('', '닫기'), ('', '10.0.2.2의 폴더'), ('~', ''), ('', '하위 폴더가 없습니다. 이 폴더에서 등록할 수 있습니다.'), ('', '선택한 저장소'), ('', '~'), ('', '이 폴더에서 프로젝트 등록'), ('', '프로젝트 등록'), ('', '닫기')]
+after-tablet register [15,553][365,623] manage [15,623][365,693]
+after-tablet registry [('', '뒤로'), ('', '프로젝트 등록'), ('', '등록된 프로젝트'), ('', '10.0.2.2의 폴더'), ('~', ''), ('', '상위 폴더'), ('', '경로 열기'), ('', '하위 폴더가 없습니다. 이 폴더에서 등록할 수 있습니다.'), ('', '선택한 저장소'), ('', '~'), ('', '이 폴더에서 프로젝트 등록'), ('', '프로젝트 등록')]
