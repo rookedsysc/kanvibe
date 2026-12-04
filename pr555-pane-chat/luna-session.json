@@ -1,0 +1,54 @@
+{
+  "tested_source": "b14a84d253f0fd4051767a65c1ce7b702df68497",
+  "candidate_sha256": "ad747e439c12e9b13d2e57f7e90c7a87f4a443da160a17319a63d0096e2c5ccc",
+  "environment": "Linux Xvfb 1600x1000, GPUI --platform mac, isolated tmux and Codex home",
+  "launch": "codex --yolo -m gpt-6-luna",
+  "cli_version": "0.174.0",
+  "originator": "codex-tui",
+  "target_pane": "%0",
+  "verified_target_thread": "01a240f9-88bd-7f02-a0be-316e8ed09ef1",
+  "second_codex_pane": "%2",
+  "verified_other_thread": "01a240fc-c6b7-7162-ab32-1c43c62bbddc",
+  "shell_pane": "%1",
+  "app_server_check": "thread/read returned each distinct, complete ID in the same isolated home and fixture worktree",
+  "rollout_turns": [
+    {
+      "turn_id": "01a240f9-c62c-7ff3-ac0e-d228a2de0f1c",
+      "model": "gpt-6-luna"
+    },
+    {
+      "turn_id": "01a240fd-26d2-7c23-91b4-f5aad5114443",
+      "model": "gpt-6-luna"
+    }
+  ],
+  "rollout_messages": [
+    {
+      "role": "user",
+      "text": "Reply only with these two words joined by a hyphen: KVP555 and ORBIT42.",
+      "timestamp": "2026-12-04T12:14:01.399Z"
+    },
+    {
+      "role": "assistant",
+      "text": "KVP555-ORBIT42",
+      "timestamp": "2026-12-04T12:14:02.278Z"
+    },
+    {
+      "role": "user",
+      "text": "Join LUNA and DELTA89 with a slash. Output only the result.",
+      "timestamp": "2026-12-04T12:17:42.146Z"
+    },
+    {
+      "role": "assistant",
+      "text": "LUNA/DELTA89",
+      "timestamp": "2026-12-04T12:17:43.089Z"
+    }
+  ],
+  "captured_observations": [
+    "The first message was submitted in the standalone task chat, and the second in the embedded workspace chat.",
+    "Switching to the TUI and back retained the first reply and UUID.",
+    "After the second reply, tmux capture-pane text matched its pre-send value for both the shell and the other Codex session.",
+    "The first split used widths of 97 and 64 columns. After vertical resizing, the second header moved from (1049, 122) to (223, 752) in GPUI. The panes started at rows 0 and 35 with heights of 34 and 12 cells.",
+    "On the embedded route, X11 Super+Shift+J and XTest keycode 44 mapped to U+3153 with Super+Shift both opened the target chat."
+  ],
+  "native_apple_os_tested": false
+}
