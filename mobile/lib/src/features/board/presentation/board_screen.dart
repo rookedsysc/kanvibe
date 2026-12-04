@@ -221,6 +221,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
   Widget build(BuildContext context) {
     final board = ref.watch(boardProvider);
     final destination = ref.watch(boardDestinationProvider);
+    final showBoardControls = destination != BoardDestination.sessions;
     final paneCount = ref.watch(runningAiPanesProvider).value?.length;
     final filteredBoard = ref.watch(filteredBoardProvider);
     final connection = ref
@@ -425,7 +426,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            if (destination != BoardDestination.sessions)
+            if (showBoardControls)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
                 child: Row(
@@ -491,7 +492,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
             // 이전 카드를 보여 주는 동안 갱신이 실패했으면 그 사실을 숨기지 않는다
             if (board.hasError && board.hasValue)
               _BoardStaleNotice(onRetry: () => ref.invalidate(boardProvider)),
-            if (_isFinding)
+            if (showBoardControls && _isFinding)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
                 child: Row(
