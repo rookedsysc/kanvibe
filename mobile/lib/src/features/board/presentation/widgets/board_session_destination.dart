@@ -106,8 +106,7 @@ class BoardSessionDestination extends ConsumerWidget {
                     subtitle: Text(
                       [
                         row.session.provider,
-                        if (row.session.terminalWindowId case final window?)
-                          window,
+                        ?row.session.terminalWindowId,
                         context.tr(
                           row.session.state == 'running' ? '실행 중' : '대기 중',
                         ),
