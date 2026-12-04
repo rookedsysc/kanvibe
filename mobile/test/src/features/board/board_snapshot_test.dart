@@ -298,9 +298,10 @@ void main() {
       ]);
     });
 
-    test('빈 선택·사라진 선택·worktree만 고른 값은 전체를 보여 준다', () {
+    test('전체 선택과 명시적인 빈 선택을 구분하고 사라진 값은 전체로 복원한다', () {
+      expect(snapshot.filterByProjectIds({}).allTasks, isEmpty);
       for (final selected in [
-        <String>{},
+        null,
         {'gone'},
         {'worktree'},
       ]) {

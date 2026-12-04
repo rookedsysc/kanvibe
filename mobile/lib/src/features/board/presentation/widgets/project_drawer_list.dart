@@ -101,15 +101,20 @@ class _ProjectDrawerListState extends ConsumerState<ProjectDrawerList> {
           option(
             context.tr('전체 프로젝트'),
             const Icon(Icons.view_column_outlined, size: 16),
-            selected.isEmpty,
+            selected == null,
             () => ref.read(filter.notifier).showAllProjects(),
           ),
           for (final project in projects.where((p) => p.matchesSearch(_query)))
             option(
               project.name,
               TaskProjectIcon(dataUrl: project.iconDataUrl),
-              selected.isEmpty || selected.contains(project.id),
-              () => ref.read(filter.notifier).toggleProject(project.id),
+              selected == null || selected.contains(project.id),
+              () => ref
+                  .read(filter.notifier)
+                  .toggleProject(
+                    project.id,
+                    allIds: projects.map((project) => project.id),
+                  ),
             ),
           ListTile(
             key: const ValueKey('drawer-project-manager'),

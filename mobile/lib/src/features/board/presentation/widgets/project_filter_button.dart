@@ -24,19 +24,19 @@ class ProjectFilterButton extends ConsumerWidget {
       ),
     );
     final selected = connectionId == null
-        ? const <String>{}
+        ? null
         : ref.watch(boardProjectFilterProvider(connectionId));
     final count =
         board.value?.creatableProjects
-            .where((project) => selected.contains(project.id))
+            .where((project) => selected?.contains(project.id) ?? false)
             .length ??
         0;
 
     return Semantics(
       key: const ValueKey('project-filter'),
       identifier: 'project-filter',
-      selected: count > 0,
-      value: count == 0
+      selected: selected != null,
+      value: selected == null
           ? context.tr('전체 프로젝트')
           : context.tr('{count}개 선택', {'count': count}),
       child: IconButton(
@@ -107,15 +107,13 @@ class _ProjectFilterSheetState extends ConsumerState<_ProjectFilterSheet> {
       ),
     );
     final selected = connectionId == null
-        ? const <String>{}
+        ? null
         : ref.watch(boardProjectFilterProvider(connectionId));
     final desktops = connectionId == null
         ? const <String>{}
         : ref.watch(boardDesktopFilterProvider(connectionId));
     final projects = board.value?.projectsOnDesktops(desktops) ?? const [];
-    final hasSelection = projects.any(
-      (project) => selected.contains(project.id),
-    );
+
     final matches = projects
         .where((project) => project.matchesSearch(_query))
         .toList();
@@ -185,7 +183,7 @@ class _ProjectFilterSheetState extends ConsumerState<_ProjectFilterSheet> {
                         key: const ValueKey('project-filter-all'),
                         identifier: 'project-filter-all',
                         child: CheckboxListTile(
-                          value: !hasSelection,
+                          value: selected == null,
                           onChanged: connectionId == null
                               ? null
                               : (_) => ref
@@ -240,7 +238,9 @@ class _ProjectFilterSheetState extends ConsumerState<_ProjectFilterSheet> {
                             ),
                             identifier: 'project-filter-option-${project.id}',
                             child: CheckboxListTile(
-                              value: selected.contains(project.id),
+                              value:
+                                  selected == null ||
+                                  selected.contains(project.id),
                               onChanged: connectionId == null
                                   ? null
                                   : (_) => ref
@@ -249,7 +249,11 @@ class _ProjectFilterSheetState extends ConsumerState<_ProjectFilterSheet> {
                                             connectionId,
                                           ).notifier,
                                         )
-                                        .toggleProject(project.id),
+                                        .toggleProject(
+                                          project.id,
+                                          allIds: board.value!.creatableProjects
+                                              .map((p) => p.id),
+                                        ),
                               secondary: Container(
                                 width: AppSizes.p12,
                                 height: AppSizes.p12,

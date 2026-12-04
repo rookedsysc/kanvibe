@@ -1,5 +1,6 @@
 {
   "common": {
+    "apply": "적용",
     "cancel": "취소",
     "delete": "삭제",
     "create": "생성",
@@ -108,7 +109,36 @@
     "notificationOpenFailed": "알림을 열지 못했습니다: {reason}",
     "notificationMarkReadFailed": "읽음 처리하지 못했습니다: {reason}"
   },
+  "sessionSort": {
+    "label": "세션 정렬",
+    "lastActivityAt": "최근 활동",
+    "title": "작업 이름",
+    "project": "프로젝트",
+    "agent": "에이전트",
+    "status": "세션 상태",
+    "newestFirst": "최신순",
+    "oldestFirst": "오래된 순",
+    "runningFirst": "실행 우선",
+    "idleFirst": "대기 우선",
+    "alphabetical": "가나다순",
+    "reverseAlphabetical": "역순",
+    "moveUp": "위로 이동",
+    "remove": "삭제",
+    "reset": "초기화",
+    "saveFailure": "세션 정렬을 저장하지 못했습니다."
+  },
   "board": {
+    "noProjectsSelected": "선택한 프로젝트 없음",
+    "filterStatus": {
+      "todo": "할 일",
+      "progress": "진행 중",
+      "pending": "대기 중",
+      "review": "검토 중",
+      "done": "완료"
+    },
+    "statusFilterLabel": "작업 상태",
+    "allStatusesLabel": "모든 상태",
+    "allTasksLabel": "전체 작업",
     "shell": {
       "kanban": "칸반",
       "workspace": "리스트",
@@ -137,6 +167,13 @@
       }
     },
     "sort": {
+      "title": "작업 정렬",
+      "defaultHint": "기본 순서는 최근 수정순입니다.",
+      "ruleHint": "위에서부터 적용하며, 값이 같으면 다음 기준으로 정렬합니다.",
+      "add": "＋ 기준 추가",
+      "reset": "기본 순서로",
+      "moveDown": "기준을 아래로 이동",
+      "moveUp": "기준을 위로 이동",
       "label": "정렬",
       "hint": "기준을 고른 순서대로 정렬해요. 여러 개를 겹칠 수 있어요.",
       "fieldListLabel": "정렬 기준",
@@ -462,6 +499,7 @@
   },
   "workspace": {
     "taskListLabel": "작업 목록",
+    "searchLabel": "작업 검색",
     "searchPlaceholder": "제목, 브랜치, 프로젝트 검색",
     "statusFilterLabel": "상태 필터",
     "noMatchingTasks": "조건에 맞는 작업이 없습니다",
