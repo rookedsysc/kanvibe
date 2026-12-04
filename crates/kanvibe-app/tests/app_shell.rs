@@ -194,6 +194,7 @@ fn mac_close_window_shortcut_works_with_english_and_korean_keys(cx: &mut TestApp
     init_app(cx, None);
     cx.update(|cx| cx.global_mut::<ShortcutState>().platform = ShortcutPlatform::Mac);
 
+    let other_window = open_app_window(cx, "/ko/settings");
     for path in ["/ko", "/ko/task/task-1"] {
         for keys in ["cmd-shift-w", "cmd-shift-ㅈ", "cmd-ㅉ"] {
             let window = open_app_window(cx, path);
@@ -202,6 +203,10 @@ fn mac_close_window_shortcut_works_with_english_and_korean_keys(cx: &mut TestApp
             assert!(
                 window.read_with(cx, |_, _| ()).is_err(),
                 "{keys} must close the window at {path}"
+            );
+            assert!(
+                other_window.read_with(cx, |_, _| ()).is_ok(),
+                "the other window must stay open"
             );
         }
     }
