@@ -20,6 +20,7 @@ import '../../../common/constants/app_sizes.dart';
 import '../../../common/constants/app_theme.dart';
 import '../../../common/providers.dart';
 import '../../../common/l10n/app_localizations.dart';
+import 'widgets/project_drawer_list.dart';
 import '../application/board_sort_controller.dart';
 import '../application/board_pagination_controller.dart';
 import '../domain/board_view_options.dart';
@@ -47,7 +48,6 @@ import '../application/task_deletion.dart';
 import '../data/board_snapshot.dart';
 import '../domain/board_task.dart';
 import '../domain/task_status.dart';
-import 'widgets/project_filter_button.dart';
 import 'widgets/desktop_filter_button.dart';
 import 'widgets/task_delete_dialogs.dart';
 
@@ -422,10 +422,8 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                         },
                       ),
                     const Divider(),
-                    ListTile(
-                      title: Text(context.tr('프로젝트 필터')),
-                      trailing: const ProjectFilterButton(),
-                    ),
+                    if (connection != null)
+                      ProjectDrawerList(connection: connection),
                     ...boardControls,
                     ListTile(
                       title: Text(context.tr('데스크톱 연결')),

@@ -2481,6 +2481,28 @@ fn registry_dialog_shows_the_scan_form_and_registered_projects(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn registry_editor_is_centered_and_escape_returns_to_the_registry(cx: &mut TestAppContext) {
+    let (mut board, _database) = host_board(cx);
+    board.click(role_name("button", "프로젝트 스캔"));
+    board.click(role_name("button", "편집"));
+    let dialog = board.find(role_name("dialog", "프로젝트 편집")).unwrap();
+    let viewport = board.cx.update(|window, _| window.viewport_size());
+    // The semantic layer covers the panel inside its one-pixel border.
+    assert!((dialog.size.width - gpui_kit::px(470.)).abs() <= gpui_kit::px(2.));
+    assert!(
+        (dialog.origin.x + dialog.size.width / 2. - viewport.width / 2.).abs() <= gpui_kit::px(1.)
+    );
+    assert!(
+        (dialog.origin.y + dialog.size.height / 2. - viewport.height / 2.).abs()
+            <= gpui_kit::px(1.)
+    );
+    assert!(board.has_role_name("button", "아이콘 선택"));
+    board.keys("escape");
+    assert!(!board.has_role_name("dialog", "프로젝트 편집"));
+    assert!(board.has_role_name("dialog", "프로젝트 스캔"));
+}
+
+#[gpui::test]
 fn escape_closes_the_registry_dialog(cx: &mut TestAppContext) {
     let (mut board, _database) = host_board(cx);
     board.click(role_name("button", "프로젝트 스캔"));
@@ -3040,6 +3062,7 @@ fn confirmed_deletion_removes_the_project(cx: &mut TestAppContext) {
     let (mut board, database) = host_board(cx);
     board.click(role_name("button", "프로젝트 스캔"));
     board.click(role_name("button", "삭제"));
+    board.click(role_name("button", "등록 삭제"));
     let names: Vec<String> =
         kanvibe_db::repositories::projects::list_projects(&database.connection())
             .unwrap()
@@ -3055,6 +3078,7 @@ fn deleting_project_keeps_the_scan_button_and_marks_the_row(cx: &mut TestAppCont
     board.add_fault("project.deleteProject", FaultMode::Hang, None, None);
     board.click(role_name("button", "프로젝트 스캔"));
     board.click(role_name("button", "삭제"));
+    board.click(role_name("button", "등록 삭제"));
     assert!(board.has_role_name("button", "삭제 중…"));
     assert!(board.has_role_name("button", "스캔 및 등록"));
 }
@@ -3065,6 +3089,7 @@ fn failed_deletion_keeps_the_reason_and_retry_deletes_the_same_project(cx: &mut 
     board.fault("project.deleteProject", "project is busy");
     board.click(role_name("button", "프로젝트 스캔"));
     board.click(role_name("button", "삭제"));
+    board.click(role_name("button", "등록 삭제"));
     assert!(board.find(text_contains("project is busy")).is_some());
     board.cx.update(|_, cx| {
         cx.global::<AppServices>()
@@ -3098,6 +3123,7 @@ fn deletion_failing_after_close_is_announced_by_toast(cx: &mut TestAppContext) {
     });
     board.click(role_name("button", "프로젝트 스캔"));
     board.click(role_name("button", "삭제"));
+    board.click(role_name("button", "등록 삭제"));
     assert!(board.has_role_name("button", "삭제 중…"), "deleting");
     board.keys("escape");
     assert!(!board.has_role_name("dialog", "프로젝트 스캔"), "closed");

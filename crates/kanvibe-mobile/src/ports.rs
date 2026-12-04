@@ -2,6 +2,7 @@
 //! trait으로 받는다. 앱은 `adapters`의 실제 구현(보드·프로젝트·diff·터미널 탭·AI 서비스)을 넘기고, 테스트는 가짜를 넘긴다.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use kanvibe_ai::accounts::account_service::{AiAccountMutationResult, AiAccountSummary};
 use kanvibe_ai::accounts::mobile_login_bridge::{MobileAiLoginError, MobileLoginOpenRequest};
@@ -26,10 +27,10 @@ use kanvibe_services::kanban::{
     SessionTypeChangeTargets, TaskDeletion, TaskDeletionError, TaskDeletionOptions, TaskUpdate,
     TaskWithProject, TasksByStatusWithMeta,
 };
-use kanvibe_services::project::ScanResult;
 use kanvibe_services::project::ports::{
     AiSessionAttachmentRequest, AiSessionDetailRequest, AiSessionListRequest,
 };
+use kanvibe_services::project::{ProjectRegistrationResult, ScanResult};
 
 use crate::error::MobileResult;
 
@@ -105,12 +106,22 @@ pub trait ProjectCatalog: Send + Sync {
     fn get_project_by_id(&self, project_id: &str) -> ServiceResult<Option<Project>>;
     fn get_project_branches(&self, project_id: &str) -> ServiceResult<Vec<String>>;
     fn get_available_hosts(&self) -> Vec<String>;
+    fn project_home_directory(&self, ssh_host: Option<&str>) -> ServiceResult<String>;
     fn list_subdirectories(&self, parent_path: &str, ssh_host: Option<&str>) -> Vec<String>;
+    fn register_project(
+        self: Arc<Self>,
+        name: &str,
+        path: &str,
+        ssh_host: Option<&str>,
+    ) -> ServiceResult<ProjectRegistrationResult>;
+
     fn scan_and_register_projects(
         &self,
         root_path: &str,
         ssh_host: Option<&str>,
     ) -> ServiceResult<ScanResult>;
+    fn edit_project(&self, project_id: &str, name: &str, icon: Option<&str>)
+    -> ServiceResult<bool>;
     fn delete_project(&self, project_id: &str) -> ServiceResult<bool>;
     fn get_task_ai_sessions(
         &self,

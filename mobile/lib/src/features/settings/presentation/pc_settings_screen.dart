@@ -35,7 +35,7 @@ enum _Category {
       sync: true,
       onBackToSettings: onBackToSettings,
     ),
-    _Category.connections => const DesktopConnectionsScreen(),
+    _Category.connections => const DesktopConnectionsScreen(embedded: true),
     _Category.accounts => const AiAccountsScreen(),
     _Category.shortcuts => const _ShortcutProfiles(),
     _Category.layout => const PaneLayoutsScreen(),
@@ -118,7 +118,7 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
       ('터미널', [_Category.shortcuts, _Category.layout]),
     ];
     return Scaffold(
-      drawer: const MobileProjectDrawer(),
+      drawer: const MobileProjectDrawer(boardControls: []),
       backgroundColor: theme.brightness == Brightness.dark
           ? const Color(0xff151619)
           : colors.surface,
@@ -252,7 +252,7 @@ class _PcSettingsScreenState extends State<PcSettingsScreen> {
                 onPressed: back,
               ),
             ),
-            body: _categoryNavigator(category),
+            body: category.page(),
           );
         },
       ),
