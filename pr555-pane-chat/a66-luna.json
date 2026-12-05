@@ -1,0 +1,179 @@
+{
+  "source": "a66e91b078ae438dd73e68da9324a1d4ce96513c",
+  "reviewDiffFingerprint": "b0cca355fa78cb1a92e94c3a70b5d2bb905dac17",
+  "binarySha256": "998b784837a675dc7d9a520f8369b435d57fcf8c63d905b7893a3d78c7545435",
+  "cliCommand": "codex --yolo -m gpt-6-luna",
+  "cliVersion": "0.174.0",
+  "runtime": "Linux X11 Xvfb, --platform mac, Super_L+Shift_L+j from focused terminal",
+  "foreignRequestAndReplyAbsentFromOtherCodexRollout": true,
+  "cases": [
+    {
+      "route": "/ko/task/22222222-2222-4222-8222-000000000010",
+      "pane": "%0",
+      "siblingCodex": "01a2443c-e30f-7133-9483-655ee3cde4c9",
+      "siblingShell": "%1",
+      "layout": [
+        {
+          "pane": "%0",
+          "grid": [
+            0,
+            0,
+            81,
+            41
+          ],
+          "header": {
+            "x": 223.0,
+            "y": 122.0,
+            "width": 89.0,
+            "height": 34.0
+          }
+        },
+        {
+          "pane": "%1",
+          "grid": [
+            82,
+            0,
+            61,
+            23
+          ],
+          "header": {
+            "x": 914.0,
+            "y": 122.0,
+            "width": 65.0,
+            "height": 34.0
+          }
+        },
+        {
+          "pane": "%2",
+          "grid": [
+            82,
+            24,
+            61,
+            17
+          ],
+          "header": {
+            "x": 914.0,
+            "y": 565.0,
+            "width": 89.0,
+            "height": 34.0
+          }
+        }
+      ],
+      "before": {
+        "%1": "b93c65ab1f4488bbfd2e803033f6f0d42bb461da318139d3be6e22fb4204e9ee",
+        "%2": "36244e138ebeb417c7b268f8a9b26e73d64d9f87e3ad56d0288c5b03d9216d49"
+      },
+      "after": {
+        "%1": "b93c65ab1f4488bbfd2e803033f6f0d42bb461da318139d3be6e22fb4204e9ee",
+        "%2": "36244e138ebeb417c7b268f8a9b26e73d64d9f87e3ad56d0288c5b03d9216d49"
+      },
+      "threadRead": {
+        "id": "01a2443c-de05-7cf1-b956-412282c30274",
+        "matchingFixtureHome": true,
+        "matchingWorktree": true,
+        "canAcceptDirectInput": true
+      },
+      "rollout": {
+        "thread": "01a2443c-de05-7cf1-b956-412282c30274",
+        "model": "gpt-6-luna",
+        "turnId": "01a24445-e62e-7f50-aafb-f09d7b14459d",
+        "cliVersion": "0.174.0",
+        "messages": [
+          {
+            "role": "user",
+            "text": "Reply only with the two parts joined by a hyphen: DESK and DEBC98.",
+            "at": "2026-12-05T03:36:01.343Z"
+          },
+          {
+            "role": "assistant",
+            "text": "DESK-DEBC98",
+            "at": "2026-12-05T03:36:03.862Z"
+          }
+        ]
+      }
+    },
+    {
+      "route": "/ko",
+      "pane": "%2",
+      "siblingCodex": "01a2443c-de05-7cf1-b956-412282c30274",
+      "siblingShell": "%1",
+      "layout": [
+        {
+          "pane": "%2",
+          "grid": [
+            0,
+            0,
+            65,
+            41
+          ],
+          "header": {
+            "x": 493.0,
+            "y": 122.0,
+            "width": 89.0,
+            "height": 34.0
+          }
+        },
+        {
+          "pane": "%1",
+          "grid": [
+            66,
+            0,
+            45,
+            23
+          ],
+          "header": {
+            "x": 1049.0,
+            "y": 122.0,
+            "width": 65.0,
+            "height": 34.0
+          }
+        },
+        {
+          "pane": "%0",
+          "grid": [
+            66,
+            24,
+            45,
+            17
+          ],
+          "header": {
+            "x": 1049.0,
+            "y": 565.0,
+            "width": 89.0,
+            "height": 34.0
+          }
+        }
+      ],
+      "siblingCapturesEqualBeforeAfter": true,
+      "siblingEqualityEvidence": "Both sibling tmux text comparisons passed before capture of list-response.png. Digest values below were sampled after visual review.",
+      "afterVisualReview": {
+        "%0": "ce3be4033947fd367bfb299fbee8fdaa904c176504e698907e2fb3ca03d0a166",
+        "%1": "b93c65ab1f4488bbfd2e803033f6f0d42bb461da318139d3be6e22fb4204e9ee"
+      },
+      "threadRead": {
+        "id": "01a2443c-e30f-7133-9483-655ee3cde4c9",
+        "matchingFixtureHome": true,
+        "matchingWorktree": true,
+        "canAcceptDirectInput": true
+      },
+      "rollout": {
+        "thread": "01a2443c-e30f-7133-9483-655ee3cde4c9",
+        "model": "gpt-6-luna",
+        "turnId": "01a24446-a8ba-7c62-9a5d-56afa8262464",
+        "cliVersion": "0.174.0",
+        "messages": [
+          {
+            "role": "user",
+            "text": "Reply only with the two parts joined by a hyphen: LIST and 0FE36C.",
+            "at": "2026-12-05T03:36:51.153Z"
+          },
+          {
+            "role": "assistant",
+            "text": "LIST-0FE36C",
+            "at": "2026-12-05T03:36:53.616Z"
+          }
+        ]
+      }
+    }
+  ]
+}

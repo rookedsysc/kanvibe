@@ -1,0 +1,17 @@
+{
+  "macKeymapOnLinuxX11": {
+    "cmdShiftJ": "standalone + embedded, two real calls",
+    "koreanShiftJ": "XTest keycode 44 at U+3153"
+  },
+  "linuxKeymap": {
+    "ctrlShiftJ": "opened target chat from PTY focus"
+  },
+  "nativeMacOSTested": false,
+  "freshWindowAfterFocusCheck": {
+    "macKorean": "opened %0; waiting for CLI conversation at 2, 10 and 24s",
+    "linux": "opened %0; waiting for CLI conversation at 2, 10 and 24s",
+    "turnsSent": 0,
+    "tui": "Full UUID and prompt glyph present",
+    "cause": "undetermined"
+  }
+}
