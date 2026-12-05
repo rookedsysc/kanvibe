@@ -20,7 +20,7 @@ use super::search::FindOptions;
 use super::text_buffer::TextBuffer;
 use crate::fonts::sans_font;
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
-use crate::shortcuts::shortcut_event_from_keystroke;
+use crate::shortcuts::{TextFieldMovement, shortcut_event_from_keystroke, text_field_movement};
 
 /// 위젯 전체 폭(`FIND_WIDGET_INITIAL_WIDTH`)
 const WIDGET_WIDTH: f32 = 419.0;
@@ -398,6 +398,25 @@ impl FindWidget {
             self.buffer_mut(field)
                 .insert_text(&pasted.replace(['\r', '\n'], " "));
             self.after_text_change(field, cx);
+        } else if let Some(movement) = text_field_movement(&shortcut, platform) {
+            let buffer = self.buffer_mut(field);
+            let is_extending = shortcut.modifiers.has_shift;
+            match movement {
+                TextFieldMovement::Left => buffer.move_horizontally(false, is_extending),
+                TextFieldMovement::Right => buffer.move_horizontally(true, is_extending),
+                TextFieldMovement::PreviousWord => buffer.move_word(false, is_extending),
+                TextFieldMovement::NextWord => buffer.move_word(true, is_extending),
+                TextFieldMovement::Start => {
+                    buffer.set_cursor(
+                        TextPoint {
+                            line: buffer.cursor().line,
+                            column: 0,
+                        },
+                        is_extending,
+                    );
+                }
+                TextFieldMovement::End => buffer.move_to_line_end(is_extending),
+            }
         } else if !self.handle_editing_key(field, event, cx) {
             return false;
         }
@@ -429,10 +448,8 @@ impl FindWidget {
         let is_extending = modifiers.shift;
         let buffer = self.buffer_mut(field);
         match event.keystroke.key.as_str() {
-            "left" => buffer.move_horizontally(false, is_extending),
-            "right" => buffer.move_horizontally(true, is_extending),
-            "home" | "up" => buffer.set_cursor(TextPoint { line: 0, column: 0 }, is_extending),
-            "end" | "down" => buffer.move_to_line_end(is_extending),
+            "up" => buffer.set_cursor(TextPoint { line: 0, column: 0 }, is_extending),
+            "down" => buffer.move_to_line_end(is_extending),
             "backspace" => buffer.delete_backward(),
             "delete" => buffer.delete_forward(),
             _ => return false,
@@ -1035,6 +1052,26 @@ pub fn seed_query(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui_kit::gpui::test]
+    fn macos_word_and_line_selection_in_find_fields(cx: &mut gpui_kit::TestAppContext) {
+        let (widget, cx) = cx.add_window_view(|_, cx| {
+            FindWidget::new("first 마지막", true, ShortcutPlatform::Mac, cx)
+        });
+        cx.update(|window, cx| {
+            widget.update(cx, |widget, cx| widget.find_focus.focus(window, cx));
+        });
+
+        cx.simulate_keystrokes("right alt-shift-left backspace");
+        assert_eq!(widget.read_with(cx, |widget, _| widget.query()), "first ");
+
+        cx.update(|window, cx| {
+            widget.update(cx, |widget, cx| widget.toggle_replace(window, cx));
+        });
+        cx.simulate_input("replacement");
+        cx.simulate_keystrokes("cmd-shift-up delete");
+        assert_eq!(widget.read_with(cx, |widget, _| widget.replacement()), "");
+    }
 
     #[gpui_kit::gpui::test]
     fn ime_replaces_preedit_in_both_find_fields(cx: &mut gpui_kit::TestAppContext) {

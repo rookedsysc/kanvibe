@@ -20,7 +20,7 @@ mod syntax;
 mod text_buffer;
 mod typescript_config;
 mod viewer;
-mod word_boundary;
+pub(crate) mod word_boundary;
 
 #[cfg(test)]
 mod tests;
