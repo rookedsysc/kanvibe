@@ -675,6 +675,44 @@ fn is_chat_input_focused(
 }
 
 #[gpui::test]
+fn chat_focus_waits_for_viewport_to_fit_the_pane(cx: &mut TestAppContext) {
+    init(cx);
+    for moves_focus in [false, true] {
+        let backend = backend(&saved_modes(), false);
+        let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+        let initial_focus = cx.update(|window, cx| {
+            let focus = cx.focus_handle();
+            focus.focus(window, cx);
+            focus
+        });
+        layer.update_in(cx, |layer, window, cx| {
+            let mut small_grid = grid();
+            small_grid.columns = 30;
+            layer.set_visibility(true, Some(small_grid), window, cx);
+        });
+        toggle(&layer, cx, None);
+        assert!(is_opened(&layer, cx, "%1"));
+        assert!(!is_visible(&layer, cx, "%1"));
+        assert!(cx.update(|window, _| initial_focus.is_focused(window)));
+
+        let other_focus = cx.update(|window, cx| {
+            let focus = cx.focus_handle();
+            if moves_focus {
+                focus.focus(window, cx);
+            }
+            focus
+        });
+        set_layer_visible(&layer, cx, true);
+        assert!(is_visible(&layer, cx, "%1"));
+        assert_eq!(is_chat_input_focused(&layer, cx, "%1"), !moves_focus);
+        assert_eq!(
+            cx.update(|window, _| other_focus.is_focused(window)),
+            moves_focus
+        );
+    }
+}
+
+#[gpui::test]
 fn reshown_chat_pane_keeps_the_keyboard_until_returning_to_the_terminal(cx: &mut TestAppContext) {
     init(cx);
     let backend = backend(&saved_modes(), false);

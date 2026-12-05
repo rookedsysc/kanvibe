@@ -150,6 +150,8 @@ pub struct PaneChatLayer {
     reprobe_panes: HashSet<String>,
     focused_pane: Option<String>,
     focus_scope: Option<FocusHandle>,
+    /// pane 좌표가 화면에 맞을 때까지, 포커스가 그대로일 때만 채팅으로 옮긴다.
+    focus_before_pane_is_visible: Option<FocusHandle>,
     is_chat_focused: bool,
     /// 보이기가 바뀔 때마다 올린다. 그 전에 시작한 응답은 버린다
     generation: u64,
@@ -203,6 +205,7 @@ impl PaneChatLayer {
             reprobe_panes: HashSet::new(),
             focused_pane: None,
             focus_scope: props.focus_scope,
+            focus_before_pane_is_visible: None,
             is_chat_focused: false,
             generation: 0,
             is_toggle_pending: false,
@@ -286,6 +289,12 @@ impl PaneChatLayer {
         self.is_visible && self.chat_panes.contains(pane_id) && self.area_of(pane_id).is_some()
     }
 
+    pub(super) fn active_chat_pane(&self) -> Option<&str> {
+        let active_pane = self.layout.as_ref()?.active_pane_id.as_deref()?;
+        self.is_pane_chat_visible(active_pane)
+            .then_some(active_pane)
+    }
+
     /// 배치를 다시 읽는 동안 채팅 pane 자리에 보이는 연결 화면
     pub fn is_loading_shown(&self) -> bool {
         self.is_visible
@@ -351,6 +360,7 @@ impl PaneChatLayer {
         self.needs_fresh_read = false;
         self.pending_toggle = None;
         self.is_toggle_pending = false;
+        self.focus_before_pane_is_visible = None;
         self.should_restore_focus = self.is_visible && window.is_window_active();
         let has_focused_chat = self
             .focused_pane
@@ -520,6 +530,7 @@ impl PaneChatLayer {
             .is_none_or(|focused| layout.panes.iter().any(|pane| &pane.id == focused));
         if !has_focused_pane {
             self.focused_pane = None;
+            self.focus_before_pane_is_visible = None;
             self.is_chat_focused = false;
         }
         let restore = std::mem::take(&mut self.should_restore_focus)
@@ -702,6 +713,7 @@ impl PaneChatLayer {
             self.save_mode(&pane_id, false, cx);
         }
         self.focused_pane = None;
+        self.focus_before_pane_is_visible = None;
         self.is_chat_focused = false;
         self.sync_children(window, cx);
         self.load_layout(true, window, cx);
@@ -714,7 +726,10 @@ impl PaneChatLayer {
         self.focused_pane = Some(pane_id.to_string());
         self.is_chat_focused = true;
         if let Some(view) = self.visible_chat(pane_id) {
+            self.focus_before_pane_is_visible = None;
             view.update(cx, |view, cx| view.focus_input(window, cx));
+        } else {
+            self.focus_before_pane_is_visible = window.focused(cx);
         }
         cx.notify();
     }
@@ -735,7 +750,12 @@ impl PaneChatLayer {
 
     /// 작업 상세가 터미널 대신 채팅에 입력을 줄 때
     pub fn focus_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(pane) = self.focused_pane.clone() {
+        let pane = self
+            .focused_pane
+            .as_deref()
+            .or_else(|| self.active_chat_pane())
+            .map(str::to_owned);
+        if let Some(pane) = pane {
             self.focus_pane(&pane, window, cx);
         }
     }
@@ -744,6 +764,7 @@ impl PaneChatLayer {
     pub fn handle_terminal_pointer_down(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.terminal_pointer_generation += 1;
         self.focused_pane = None;
+        self.focus_before_pane_is_visible = None;
         self.is_chat_focused = false;
         if self.is_visible {
             self.load_layout(self.is_toggle_pending, window, cx);
@@ -800,6 +821,17 @@ impl PaneChatLayer {
             .collect();
         for (view, is_visible) in visibility {
             view.update(cx, |view, cx| view.set_visible(is_visible, window, cx));
+        }
+        if self
+            .focused_pane
+            .as_ref()
+            .is_some_and(|pane| self.is_pane_chat_visible(pane))
+            && self
+                .focus_before_pane_is_visible
+                .take()
+                .is_some_and(|focus| focus.is_focused(window))
+        {
+            self.focus_chat(window, cx);
         }
     }
 }

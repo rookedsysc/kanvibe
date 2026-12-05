@@ -10,8 +10,9 @@ use gpui_kit::{
 use kanvibe_app::app_window::AppWindow;
 use kanvibe_app::qa::options::{DEFAULT_WINDOW_SIZE, LaunchOptions};
 use kanvibe_app::shortcuts::{
-    OpenCreateTask, RefreshPage, ShortcutState, TASK_DETAIL_KEY_CONTEXT, TERMINAL_KEY_CONTEXT,
-    ToggleTaskDetailUsage, ToggleTerminalChat, ToggleTerminalKeyboardFocus, begin_shortcut_capture,
+    OpenCreateTask, RefreshPage, RunTerminalTabCommand, ShortcutState, TASK_DETAIL_KEY_CONTEXT,
+    TERMINAL_CHAT_INPUT_KEY_CONTEXT, TERMINAL_KEY_CONTEXT, ToggleTaskDetailUsage,
+    ToggleTerminalChat, ToggleTerminalKeyboardFocus, begin_shortcut_capture,
     reload_shortcut_bindings, shortcut_event_from_keystroke,
 };
 use kanvibe_app::window_open::WindowOpenAction;
@@ -34,12 +35,13 @@ fn init_app(cx: &mut TestAppContext, data_dir: Option<std::path::PathBuf>) {
 /// 포커스를 가진 셸 대역. 앱이 가로채지 않은 키만 여기 닿는다
 struct TerminalProbe {
     focus_handle: FocusHandle,
+    is_chat_input: bool,
     received_keys: Vec<SharedString>,
 }
 
 impl Render for TerminalProbe {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+        let terminal = div()
             .key_context(TERMINAL_KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, _| {
@@ -50,7 +52,13 @@ impl Render for TerminalProbe {
                         .into(),
                 );
             }))
-            .size_full()
+            .size_full();
+        let container = div().size_full().child(terminal);
+        if self.is_chat_input {
+            container.key_context(TERMINAL_CHAT_INPUT_KEY_CONTEXT)
+        } else {
+            container
+        }
     }
 }
 
@@ -79,6 +87,9 @@ impl Render for ScreenProbe {
             .on_action(cx.listener(|this, _: &ToggleTerminalKeyboardFocus, _, _| {
                 this.received_commands.push("terminalKeyboardFocus")
             }))
+            .on_action(cx.listener(|this, _: &RunTerminalTabCommand, _, _| {
+                this.received_commands.push("terminalTabCommand")
+            }))
             .size_full()
             .child(self.terminal.clone());
         if self.is_task_detail {
@@ -96,6 +107,7 @@ fn open_screen_probe(
     cx.add_window_view(|window, cx| {
         let terminal = cx.new(|cx| TerminalProbe {
             focus_handle: cx.focus_handle(),
+            is_chat_input: false,
             received_keys: Vec::new(),
         });
         terminal.read(cx).focus_handle.clone().focus(window, cx);
@@ -166,6 +178,32 @@ fn terminal_keyboard_focus_shortcut_reaches_task_detail(cx: &mut TestAppContext)
             (vec!["terminalKeyboardFocus"], vec![])
         );
     }
+}
+
+#[gpui::test]
+fn terminal_chat_input_leaves_multiplexer_prefixes_to_the_terminal(cx: &mut TestAppContext) {
+    init_app(cx, None);
+    let (screen, visual) = open_screen_probe(cx, true);
+    visual.simulate_keystrokes("ctrl-t");
+    assert_eq!(
+        received(&screen, visual),
+        (vec!["terminalTabCommand"], vec![])
+    );
+
+    let terminal = screen.read_with(visual, |screen, _| screen.terminal.clone());
+    terminal.update(visual, |terminal, cx| {
+        terminal.is_chat_input = true;
+        cx.notify();
+    });
+    visual.run_until_parked();
+    visual.simulate_keystrokes("ctrl-t n ctrl-r ctrl-alt-shift-j");
+    assert_eq!(
+        received(&screen, visual),
+        (
+            vec!["terminalTabCommand", "terminalKeyboardFocus"],
+            ["ctrl-t", "n", "ctrl-r"].map(SharedString::from).to_vec()
+        )
+    );
 }
 
 #[gpui::test]

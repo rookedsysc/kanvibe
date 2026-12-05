@@ -130,7 +130,6 @@ impl TaskDetailView {
                 .visible_panel(self.snapshot().is_some())
                 .is_some()
             || self.pane_route.blocks_input()
-            || !self.is_pane_chat_focused(cx)
         {
             return;
         }
@@ -138,8 +137,8 @@ impl TaskDetailView {
             let focus = terminal.focus_handle(cx);
             if focus.is_focused(window) {
                 self.focus_pane_chat(window, cx);
-            } else {
-                crate::components::ime::focus_text_input(&focus, window, cx);
+            } else if self.is_pane_chat_focused(cx) {
+                terminal.update(cx, |terminal, cx| terminal.focus_from_chat(window, cx));
             }
         }
     }
@@ -151,10 +150,11 @@ impl TaskDetailView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let terminal = self.terminal.as_ref()?;
-        if !self.is_pane_chat_focused(cx) {
+        let layer = self.pane_chat.as_ref()?.read(cx);
+        let is_terminal_focused = terminal.focus_handle(cx).is_focused(window);
+        if !(layer.is_chat_focused() || is_terminal_focused && layer.active_chat_pane().is_some()) {
             return None;
         }
-        let is_terminal_focused = terminal.focus_handle(cx).is_focused(window);
         let key = if is_terminal_focused {
             "chatKeyboard"
         } else {

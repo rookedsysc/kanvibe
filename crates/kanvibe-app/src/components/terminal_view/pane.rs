@@ -10,7 +10,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui_kit::{
     App, ClipboardItem, Context, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    KeyContext, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ParentElement, Render, ScrollEvent, Styled, Task, Window, canvas, div,
 };
 use kanvibe_domain::i18n::Translator;
@@ -35,7 +35,7 @@ use super::transport::{BridgeTransport, TerminalTransport};
 use super::window::{TerminalWindowEvent, ViewTerminalWindow, open_terminal_window};
 use crate::components::ime::{composition_selection, focus_text_input, utf16_range};
 use crate::components::scroll_area::{PAGE_SCROLLBAR_WIDTH, paint_page_scrollbar};
-use crate::shortcuts::{SendTerminalTab, TERMINAL_KEY_CONTEXT};
+use crate::shortcuts::{SendTerminalTab, TERMINAL_CHAT_INPUT_KEY_CONTEXT, TERMINAL_KEY_CONTEXT};
 use crate::theme::ThemeTokens;
 
 /// xterm FitAddon이 칸 수를 셀 때 폭에서 빼는 스크롤 막대 자리(`ViewportConstants.DEFAULT_SCROLL_BAR_WIDTH`)
@@ -85,6 +85,7 @@ pub struct TerminalPane {
     /// PTY에 마지막으로 알린 크기
     pub(super) reported_size: Option<(u16, u16)>,
     focus_handle: FocusHandle,
+    pub(super) is_chat_terminal_input: bool,
     composition: Option<TerminalComposition>,
     /// 드래그 선택을 시작한 칸. 이 칸을 벗어나기 전까지는 빈 선택이다. 선택 자체는 화면이 버퍼 줄에 묶어 쥔다
     selection_press_point: Option<GridPoint>,
@@ -109,7 +110,7 @@ pub struct TerminalPane {
     /// 쿨다운 뒤 다시 열기 예약. 가려지거나 다시 연결하면 버린다
     pub(super) _cooldown_wait: Option<Task<()>>,
     _window_activation: Option<gpui_kit::Subscription>,
-    _composition_blur: Option<gpui_kit::Subscription>,
+    _focus_blur: Option<gpui_kit::Subscription>,
     /// 끝나지 않은 동기화 출력의 시간 제한 시각과 그때 다시 그리는 예약. 출력이 더 오지 않아도 화면이 풀리게 한다
     sync_expiry_redraw: Option<(Instant, Task<()>)>,
     /// 커서 깜박임 타이머(xterm.js `cursorBlink: true`). 포커스가 있고 창이 앞에 있으며 보이는 동안만 쥔다
@@ -166,6 +167,7 @@ impl TerminalPane {
             paint_frame: Rc::default(),
             reported_size: None,
             focus_handle: cx.focus_handle(),
+            is_chat_terminal_input: false,
             composition: None,
             selection_press_point: None,
             is_selecting: false,
@@ -183,7 +185,7 @@ impl TerminalPane {
             _open_task: None,
             _cooldown_wait: None,
             _window_activation: None,
-            _composition_blur: None,
+            _focus_blur: None,
             sync_expiry_redraw: None,
             cursor_blink: None,
             is_cursor_blink_on: true,
@@ -192,6 +194,13 @@ impl TerminalPane {
 
     pub fn target(&self) -> &TerminalTarget {
         &self.target
+    }
+
+    /// 채팅에서 받은 키보드 입력을 멀티플렉서 안에서 탭을 바꿔도 유지한다.
+    pub(crate) fn focus_from_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.is_chat_terminal_input = true;
+        focus_text_input(&self.focus_handle, window, cx);
+        cx.notify();
     }
 
     /// PTY 입력. 브리지가 창·탭 클라이언트를 찾아 보낸다
@@ -838,20 +847,25 @@ fn mouse_report_modifiers(modifiers: &gpui_kit::Modifiers) -> MouseReportModifie
 impl Render for TerminalPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.observe_window_activation(window, cx);
-        if self._composition_blur.is_none() {
-            self._composition_blur =
-                Some(cx.on_blur(&self.focus_handle, window, |pane, window, cx| {
-                    // 숨겨진 탭은 렌더 트리에서 빠져도 창에 포커스 ID가 남을 수 있다.
-                    if (!pane.focus_handle.is_focused(window)
-                        || !pane.focus_handle.is_rendered(window))
-                        && pane.clear_composition()
-                    {
+        if self._focus_blur.is_none() {
+            self._focus_blur = Some(cx.on_blur(&self.focus_handle, window, |pane, window, cx| {
+                // 숨겨진 탭은 렌더 트리에서 빠져도 창에 포커스 ID가 남을 수 있다.
+                if !pane.focus_handle.is_focused(window) || !pane.focus_handle.is_rendered(window) {
+                    let was_chat_terminal_input = std::mem::take(&mut pane.is_chat_terminal_input);
+                    let cleared_composition = pane.clear_composition();
+                    if was_chat_terminal_input || cleared_composition {
                         cx.notify();
                     }
-                }));
+                }
+            }));
         }
         self.finish_expired_screen_sync(cx);
         let is_focused = self.focus_handle.is_focused(window);
+        let mut key_context = KeyContext::default();
+        key_context.add(TERMINAL_KEY_CONTEXT);
+        if self.is_chat_terminal_input {
+            key_context.add(TERMINAL_CHAT_INPUT_KEY_CONTEXT);
+        }
         self.sync_cursor_blink(
             is_focused && window.is_window_active() && !self.is_hidden,
             cx,
@@ -887,7 +901,7 @@ impl Render for TerminalPane {
             .size_full()
             .overflow_hidden()
             .bg(gpui_kit::rgb(kanvibe_terminal::screen::TERMINAL_BACKGROUND))
-            .key_context(TERMINAL_KEY_CONTEXT)
+            .key_context(key_context)
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 this.handle_keystroke(&event.keystroke, cx);
