@@ -328,9 +328,11 @@ impl AiAccountLoginTerminal {
             self.is_selecting = false;
             return;
         }
-        let (true, Some(layout), Some(selection)) =
-            (self.is_selecting, self.grid_layout.as_ref(), self.selection.as_mut())
-        else {
+        let (true, Some(layout), Some(selection)) = (
+            self.is_selecting,
+            self.grid_layout.as_ref(),
+            self.selection.as_mut(),
+        ) else {
             return;
         };
         let point = layout.grid_point(event.position);

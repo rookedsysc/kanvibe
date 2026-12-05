@@ -108,6 +108,12 @@ pub struct PaneChatLayerProps {
     pub translator: Translator,
 }
 
+enum ToggleTarget {
+    Active { pane_at_shortcut: Option<String> },
+    Pane(String),
+    StillActive(String),
+}
+
 struct ActivePaneProvider {
     pane_id: String,
     provider: Option<AiSessionProvider>,
@@ -146,7 +152,8 @@ pub struct PaneChatLayer {
     generation: u64,
     is_toggle_pending: bool,
     /// 배치를 새로 읽은 뒤 열 pane(직접 고른 pane 또는 활성 pane)
-    pending_toggle: Option<Option<String>>,
+    pending_toggle: Option<ToggleTarget>,
+    terminal_pointer_generation: u64,
     should_restore_focus: bool,
     is_reading: bool,
     needs_fresh_read: bool,
@@ -196,6 +203,7 @@ impl PaneChatLayer {
             generation: 0,
             is_toggle_pending: false,
             pending_toggle: None,
+            terminal_pointer_generation: 0,
             should_restore_focus: false,
             is_reading: false,
             needs_fresh_read: false,
@@ -432,6 +440,11 @@ impl PaneChatLayer {
             None => {
                 if self.pending_toggle.is_some() {
                     self.is_toggle_pending = false;
+                    if let Some(ToggleTarget::Active { pane_at_shortcut }) =
+                        &mut self.pending_toggle
+                    {
+                        self.pending_toggle = pane_at_shortcut.take().map(ToggleTarget::Pane);
+                    }
                 }
                 self.layout = None;
                 self.is_layout_failed = true;
@@ -560,7 +573,15 @@ impl PaneChatLayer {
             return;
         }
         self.is_toggle_pending = true;
-        self.pending_toggle = Some(requested_pane);
+        self.pending_toggle = Some(match requested_pane {
+            Some(id) => ToggleTarget::Pane(id),
+            None => ToggleTarget::Active {
+                pane_at_shortcut: self
+                    .layout
+                    .as_ref()
+                    .and_then(|layout| layout.active_pane_id.clone()),
+            },
+        });
         self.load_layout(true, window, cx);
     }
 
@@ -572,12 +593,20 @@ impl PaneChatLayer {
             return;
         };
         self.is_toggle_pending = false;
-        let pane = requested.or_else(|| layout.active_pane_id.clone());
+        let pane = match requested {
+            ToggleTarget::Active { .. } => layout.active_pane_id.clone(),
+            ToggleTarget::Pane(id) => Some(id),
+            ToggleTarget::StillActive(id) => {
+                Some(id).filter(|id| Some(id) == layout.active_pane_id.as_ref())
+            }
+        };
         let Some(pane) = pane.filter(|id| layout.panes.iter().any(|entry| &entry.id == id)) else {
             return;
         };
         let generation = self.generation;
         self.is_toggle_pending = true;
+        let active_before = layout.active_pane_id.clone();
+        let pointer_before = self.terminal_pointer_generation;
         let check = self.client.get_agent_provider(&self.task_id, &pane, cx);
         self._switch = Some(cx.spawn_in(window, async move |this, cx| {
             let provider = check.await.ok().flatten();
@@ -586,12 +615,26 @@ impl PaneChatLayer {
                     return;
                 }
                 layer.is_toggle_pending = false;
-                let still_present = layer
-                    .layout
-                    .as_ref()
-                    .is_some_and(|layout| layout.panes.iter().any(|entry| entry.id == pane));
-                if provider.is_some() && still_present {
-                    layer.open_selected_chat(pane, window, cx);
+                if provider.is_none() {
+                    return;
+                }
+                let clicked = pointer_before != layer.terminal_pointer_generation;
+                if clicked && layer.is_reading {
+                    // 포인터 입력 뒤 시작한 배치 조회가 끝나야 선택된 pane을 알 수 있다.
+                    layer.pending_toggle = Some(ToggleTarget::StillActive(pane));
+                    layer.is_toggle_pending = true;
+                    return;
+                }
+                if let Some(layout) = &layer.layout {
+                    let active = &layout.active_pane_id;
+                    let selection_matches = if clicked {
+                        active.as_ref() == Some(&pane)
+                    } else {
+                        active == &active_before
+                    };
+                    if selection_matches && layout.panes.iter().any(|entry| entry.id == pane) {
+                        layer.open_selected_chat(pane, window, cx);
+                    }
                 }
             });
         }));
@@ -675,10 +718,11 @@ impl PaneChatLayer {
 
     /// 터미널을 누르면 입력이 터미널로 가고 배치를 다시 읽는다
     pub fn handle_terminal_pointer_down(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.terminal_pointer_generation += 1;
         self.focused_pane = None;
         self.is_chat_focused = false;
         if self.is_visible {
-            self.load_layout(false, window, cx);
+            self.load_layout(self.is_toggle_pending, window, cx);
         }
     }
 

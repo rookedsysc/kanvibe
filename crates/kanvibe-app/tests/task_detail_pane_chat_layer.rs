@@ -960,3 +960,86 @@ fn tab_navigation_selects_a_sibling_and_activates_its_chat_button(cx: &mut TestA
     assert!(is_visible(&layer, cx, "%2"));
     assert!(!is_opened(&layer, cx, "%1"));
 }
+
+#[gpui::test]
+fn shortcut_retry_preserves_original_pane(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| cx.set_global(QaTargetRegistry::default()));
+    let backend = backend(&saved_modes(), false);
+    backend.respond(PROVIDER, json!("codex"));
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    backend.fail(LAYOUT, "busy");
+    toggle(&layer, cx, None);
+    assert_eq!(
+        layer.read_with(cx, |l, _| l.alert_message_key()),
+        Some("readError")
+    );
+    backend.respond(LAYOUT, split("%2"));
+    click_retry(cx);
+    assert_eq!(
+        backend.last_call(SET_MODE),
+        Some(vec![json!("task-1"), json!("%1"), json!(true)])
+    );
+}
+
+#[gpui::test]
+fn sibling_selection_during_shortcut_probe_keeps_terminal_focus(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(&saved_modes(), false);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    let provider = backend.hold(PROVIDER);
+    toggle(&layer, cx, None);
+    backend.respond(LAYOUT, split("%2"));
+    press_terminal(&layer, cx);
+    assert_eq!(
+        layer
+            .read_with(cx, |l, _| l.layout().unwrap().active_pane_id.clone())
+            .as_deref(),
+        Some("%2")
+    );
+    provider.send(Ok(json!("codex"))).unwrap();
+    settle(cx);
+    assert!(
+        !layer.read_with(cx, |l, _| l.is_chat_focused()),
+        "keyboard focus was taken from the sibling"
+    );
+}
+
+#[gpui::test]
+fn delayed_pointer_layout_decides_whether_chat_can_take_focus(cx: &mut TestAppContext) {
+    init(cx);
+    for active in ["%1", "%2"] {
+        let backend = backend(&saved_modes(), false);
+        backend.respond(PROVIDER, json!("codex"));
+        let (layer, window_cx) = open_layer(cx, &backend, "task-1", true);
+        let provider = backend.hold(PROVIDER);
+        toggle(&layer, window_cx, None);
+        let layout = backend.hold(LAYOUT);
+        press_terminal(&layer, window_cx);
+        provider.send(Ok(json!("codex"))).unwrap();
+        settle(window_cx);
+        assert!(backend.calls(SET_MODE).is_empty());
+        layout.send(Ok(split(active))).unwrap();
+        settle(window_cx);
+        assert_eq!(
+            is_chat_input_focused(&layer, window_cx, "%1"),
+            active == "%1"
+        );
+        assert_eq!(backend.call_count(SET_MODE), usize::from(active == "%1"));
+    }
+}
+
+#[gpui::test]
+fn shortcut_retry_without_an_original_pane_waits_for_another_shortcut(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| cx.set_global(QaTargetRegistry::default()));
+    let backend = backend(&saved_modes(), false);
+    backend.fail(LAYOUT, "busy");
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    toggle(&layer, cx, None);
+    backend.respond(LAYOUT, split("%2"));
+    click_retry(cx);
+    assert!(backend.calls(SET_MODE).is_empty());
+    toggle(&layer, cx, None);
+    assert!(is_visible(&layer, cx, "%2"));
+}
