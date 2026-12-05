@@ -9,7 +9,7 @@ use gpui_kit::{
 use kanvibe_domain::task::SessionType;
 
 use crate::components::icon::{IconName, icon};
-use crate::components::popover::{popover_option, popover_panel};
+use crate::components::popover::{PopoverTriggerBounds, popover_option, popover_panel};
 use crate::components::{DISABLED_OPACITY, TailwindText, focus_ring};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
@@ -28,6 +28,7 @@ pub struct SessionTypeSelect {
     selected: SessionType,
     is_open: bool,
     is_disabled: bool,
+    trigger_bounds: PopoverTriggerBounds,
     focus_handle: FocusHandle,
 }
 
@@ -40,6 +41,7 @@ impl SessionTypeSelect {
             selected,
             is_open: false,
             is_disabled: false,
+            trigger_bounds: Default::default(),
             focus_handle: cx.focus_handle(),
         }
     }
@@ -94,10 +96,7 @@ impl SessionTypeSelect {
         match event.keystroke.key.as_str() {
             "up" => self.step(-1, cx),
             "down" => self.step(1, cx),
-            "enter" | "space" => {
-                self.is_open = !self.is_open;
-                cx.notify();
-            }
+            "enter" | "space" => self.toggle_open(cx),
             "escape" if self.is_open => {
                 self.is_open = false;
                 cx.notify();
@@ -123,10 +122,14 @@ impl SessionTypeSelect {
             div()
                 .id(keyed_id(self.id, "options"))
                 .w(px(SELECT_WIDTH))
-                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                    this.is_open = false;
-                    cx.notify();
-                }))
+                .on_mouse_down_out(
+                    cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                        if !this.trigger_bounds.contains(event.position) {
+                            this.is_open = false;
+                            cx.notify();
+                        }
+                    }),
+                )
                 .children(options),
         )
     }
@@ -155,6 +158,7 @@ impl Render for SessionTypeSelect {
             .bg(theme.background.page)
             .text_scale(text_scale::SM)
             .text_color(theme.text.primary)
+            .child(self.trigger_bounds.layer())
             .child(label)
             .child(icon(IconName::ChevronDownSmall, px(16.0)).text_color(theme.text.primary))
             .child(qa_target_layer(QaTargetDescription {
@@ -165,7 +169,7 @@ impl Render for SessionTypeSelect {
         if self.is_disabled {
             return trigger.opacity(DISABLED_OPACITY).into_any_element();
         }
-        trigger
+        let trigger = trigger
             .track_focus(&self.focus_handle)
             .tab_index(0)
             .cursor_pointer()
@@ -174,10 +178,21 @@ impl Render for SessionTypeSelect {
             .on_key_down(cx.listener(Self::handle_key_down))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.focus_handle.focus(window, cx);
-                this.is_open = !this.is_open;
-                cx.notify();
+                this.toggle_open(cx);
+            }));
+        div()
+            .relative()
+            .flex_none()
+            .w(px(SELECT_WIDTH))
+            .h(px(SELECT_HEIGHT))
+            .child(trigger)
+            .children(self.is_open.then(|| {
+                div()
+                    .absolute()
+                    .top_full()
+                    .left_0()
+                    .child(self.render_options(&theme, cx))
             }))
-            .children(self.is_open.then(|| self.render_options(&theme, cx)))
             .into_any_element()
     }
 }

@@ -223,6 +223,7 @@ pub struct BoardView {
     registry_name: Entity<BoardTextField>,
     registry_editor: Option<registry_editor::ProjectEditor>,
     registry: registry_actions::RegistryState,
+    registry_scroll: ScrollHandle,
     create_task: Option<Entity<crate::components::create_task::CreateTaskModal>>,
     /// 만드는 중에 닫은 모달. 결과를 받을 때까지 붙잡아 둔다
     background_create_tasks: Vec<Entity<crate::components::create_task::CreateTaskModal>>,
@@ -355,6 +356,7 @@ impl BoardView {
             registry_name,
             registry_editor: None,
             registry: Default::default(),
+            registry_scroll: ScrollHandle::new(),
             create_task: None,
             background_create_tasks: Vec::new(),
             create_task_subscriptions: Vec::new(),

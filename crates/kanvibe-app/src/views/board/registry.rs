@@ -4,7 +4,7 @@
 //! 스캔·삭제는 런타임 `ProjectService`가 맡는다(동작은 `registry_actions`).
 
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
+    AnyElement, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels,
     StatefulInteractiveElement, Styled, Window, anchored, deferred, div, point, px,
 };
 use kanvibe_domain::i18n::Translator;
@@ -23,7 +23,8 @@ use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 
 /// 등록 폼 대화상자의 최대 폭.
-const REGISTRY_WIDTH: f32 = 470.0;
+const REGISTRY_WIDTH: f32 = 760.0;
+const SCROLLBAR_WIDTH: Pixels = px(6.);
 
 /// 검색어에 맞는 등록 프로젝트
 pub(super) fn registry_projects(projects: &[Project], query: &str) -> Vec<Project> {
@@ -45,7 +46,11 @@ pub(super) fn registry_count_label(matched: usize, total: usize, query: &str) ->
 
 impl BoardView {
     pub(super) fn open_project_registry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.registry_scroll.set_offset(Default::default());
         if self.is_project_manager && self.is_registry_open {
+            if !self.registry.show_registration {
+                self.registry.registration_return_focus = window.focused(cx);
+            }
             self.registry.show_registration = true;
             self.dialog_focus.focus(window, cx);
             cx.notify();
@@ -55,6 +60,7 @@ impl BoardView {
         self.registry_editor = None;
         // TS는 닫힌 대화상자를 내리므로 다시 열면 상태가 새로 시작한다
         self.registry = RegistryState {
+            return_focus: window.focused(cx),
             generation: self.registry.generation + 1,
             ..RegistryState::default()
         };
@@ -106,7 +112,12 @@ impl BoardView {
         }
         if self.is_project_manager && self.registry.show_registration {
             self.registry.show_registration = false;
-            self.board_focus.focus(window, cx);
+            self.registry
+                .registration_return_focus
+                .take()
+                .as_ref()
+                .unwrap_or(&self.board_focus)
+                .focus(window, cx);
             cx.notify();
             return;
         }
@@ -116,7 +127,12 @@ impl BoardView {
             self.screen.navigator.go_back(cx);
             return;
         }
-        self.board_focus.focus(window, cx);
+        self.registry
+            .return_focus
+            .take()
+            .as_ref()
+            .unwrap_or(&self.board_focus)
+            .focus(window, cx);
         cx.notify();
     }
 
@@ -157,6 +173,7 @@ impl BoardView {
         });
         let close_label = common.translate("close");
         let header = div()
+            .flex_none()
             .flex()
             .items_center()
             .justify_between()
@@ -191,6 +208,9 @@ impl BoardView {
             labels.translate("projectList"),
             registry_count_label(matched.len(), projects.len(), &query)
         );
+        let viewport = self.overlay_viewport(window);
+        let dialog_width = (viewport.width - px(32.)).clamp(px(1.), px(REGISTRY_WIDTH));
+        let stack_actions = viewport.width < px(600.);
         let render_rows = |view: &Self, cx: &mut Context<Self>| -> Vec<AnyElement> {
             if projects.is_empty() {
                 let message = labels.translate("noProjects");
@@ -218,7 +238,14 @@ impl BoardView {
                 matched
                     .iter()
                     .map(|project| {
-                        view.registry_row(theme, &labels, project, displays.get(&project.id), cx)
+                        view.registry_row(
+                            theme,
+                            &labels,
+                            project,
+                            displays.get(&project.id),
+                            stack_actions,
+                            cx,
+                        )
                     })
                     .collect()
             }
@@ -241,7 +268,6 @@ impl BoardView {
                     .child(qa_text_layer("searchbox", &placeholder))
             })
         };
-        let viewport = self.overlay_viewport(window);
         let confirm = |cx: &mut Context<Self>| {
             self.registry.delete.confirm.as_ref().map(|(_, name)| {
                 let title = labels.translate_with("deleteConfirm", &[("name", name)]);
@@ -408,13 +434,12 @@ impl BoardView {
                     .into_any_element(),
             );
         }
+        // 대화상자와 폼의 테두리(4px), 본문/폼의 좌우 여백(40px + 24px)을 뺀다.
+        let form_width = (dialog_width - px(68.) - SCROLLBAR_WIDTH).max(px(1.));
         let body = div()
-            .id("registry-body")
-            .min_h_0()
-            .overflow_y_scroll()
             .px(spacing(5.0))
             .py(spacing(4.0))
-            .child(self.render_scan_form(theme, &labels, &common, &ssh_hosts, cx))
+            .child(self.render_scan_form(theme, &labels, &common, &ssh_hosts, form_width, cx))
             .children(self.render_scan_outcome(theme, &labels, cx))
             .children((!self.is_project_manager).then(|| {
                 div()
@@ -450,9 +475,8 @@ impl BoardView {
             .relative()
             .flex()
             .flex_col()
-            .w(px(REGISTRY_WIDTH))
-            .max_w(viewport.width - px(32.))
-            .max_h(viewport.height * 0.85)
+            .w(dialog_width)
+            .h((viewport.height * 0.85).min(px(if self.is_project_manager { 620. } else { 900. })))
             .overflow_hidden()
             .rounded(radius::XL)
             .border_1()
@@ -460,7 +484,15 @@ impl BoardView {
             .bg(theme.background.surface)
             .shadow(box_shadows(&theme.shadow.lg))
             .child(header)
-            .child(body)
+            .child(div().flex_1().min_h_0().child(
+                crate::components::scroll_area::scroll_area_with_gutter(
+                    "registry-body",
+                    &self.registry_scroll,
+                    theme.border.strong.into(),
+                    SCROLLBAR_WIDTH,
+                    body,
+                ),
+            ))
             .child(qa_text_layer("dialog", &title));
         let backdrop = div()
             .id("registry-backdrop")
@@ -493,9 +525,10 @@ impl BoardView {
         labels: &Translator,
         common: &Translator,
         ssh_hosts: &[String],
+        form_width: Pixels,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let host_select = self.render_host_select(theme, common, ssh_hosts, cx);
+        let host_select = self.render_host_select(theme, common, ssh_hosts, form_width, cx);
         let is_pending = self.registry.scan.is_pending;
         let scan_label = labels.translate(if is_pending { "scanning" } else { "scanButton" });
         let name = self.registry_name.read(cx).text().trim();
@@ -556,7 +589,7 @@ impl BoardView {
             .child(labels.translate("registryEditor.desktop"))
             .child(host_select)
             .child(labels.translate("registryEditor.folder"))
-            .child(self.render_folder_input(theme, labels, cx))
+            .child(self.render_folder_input(theme, labels, form_width, cx))
             .children(self.is_project_manager.then(|| {
                 div()
                     .flex()
@@ -573,9 +606,14 @@ impl BoardView {
             .child(labels.translate("registryEditor.projectName"))
             .child(
                 div()
-                    .h(px(32.))
+                    .h(px(34.))
+                    .flex()
+                    .items_center()
+                    .rounded(radius::MD)
                     .border_1()
                     .border_color(theme.border.default)
+                    .px(spacing(3.0))
+                    .text_scale(text_scale::SM)
                     .child(self.registry_name.clone()),
             )
             .child(register)
@@ -588,6 +626,7 @@ impl BoardView {
         theme: &ThemeTokens,
         common: &Translator,
         ssh_hosts: &[String],
+        form_width: Pixels,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let local_label = common.translate("local");
@@ -627,7 +666,7 @@ impl BoardView {
                     div()
                         .occlude()
                         .mt(px(38.0))
-                        .w(px(FORM_CONTENT_WIDTH))
+                        .w(form_width)
                         .rounded(radius::MD)
                         .border_1()
                         .border_color(theme.border.default)
@@ -677,10 +716,11 @@ impl BoardView {
         &self,
         theme: &ThemeTokens,
         labels: &Translator,
+        form_width: Pixels,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let dropdown = (self.is_project_manager || self.registry.folder.is_open)
-            .then(|| self.render_folder_dropdown(theme, labels, cx));
+            .then(|| self.render_folder_dropdown(theme, labels, form_width, cx));
         div()
             .id("registry-folder-input")
             .relative()
@@ -714,6 +754,7 @@ impl BoardView {
         &self,
         theme: &ThemeTokens,
         labels: &Translator,
+        form_width: Pixels,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let folder = &self.registry.folder;
@@ -807,7 +848,7 @@ impl BoardView {
         if self.is_project_manager {
             list.into_any_element()
         } else {
-            deferred(anchored().child(div().w(px(FORM_CONTENT_WIDTH)).child(list)))
+            deferred(anchored().child(div().w(form_width).child(list)))
                 .with_priority(MODAL_LAYER_PRIORITY + 2)
                 .into_any_element()
         }
@@ -909,6 +950,7 @@ impl BoardView {
         labels: &Translator,
         project: &Project,
         display: Option<&super::task_filters::ProjectDisplay>,
+        stack_actions: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let icon = project
@@ -971,7 +1013,8 @@ impl BoardView {
             )))
             .relative()
             .flex_none()
-            .w(px(46.))
+            .min_w(px(46.))
+            .px(px(8.))
             .h(px(32.))
             .flex()
             .justify_center()
@@ -1009,6 +1052,12 @@ impl BoardView {
                 retry,
             ))
         });
+        let row = div().flex().gap(spacing(3.0));
+        let row = if stack_actions {
+            row.flex_col()
+        } else {
+            row.items_center()
+        };
         div()
             .relative()
             .border_b_1()
@@ -1017,15 +1066,12 @@ impl BoardView {
             .px(px(16.))
             .py(px(14.))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(spacing(3.0))
-                    .child(project_summary(theme, project, icon))
+                row.child(project_summary(theme, project, icon, stack_actions))
                     .child(
                         div()
                             .flex()
+                            .flex_none()
+                            .flex_wrap()
                             .gap(px(6.0))
                             .items_center()
                             .child(open_board)
@@ -1038,16 +1084,23 @@ impl BoardView {
     }
 }
 
-/// 스캔 폼 안쪽 폭(대화상자 등록 폭 - 테두리 2 - 본문 px-5 40 - 폼 테두리 2 - 폼 p-3 24)
-const FORM_CONTENT_WIDTH: f32 = REGISTRY_WIDTH - 68.;
-
 fn project_summary(
     theme: &ThemeTokens,
     project: &Project,
     icon: Option<AnyElement>,
+    stack_actions: bool,
 ) -> impl IntoElement {
-    div()
-        .min_w_0()
+    let summary = div().min_w_0();
+    let summary = if stack_actions {
+        summary.w_full()
+    } else {
+        summary.flex_1()
+    };
+    let location = match &project.ssh_host {
+        Some(host) => format!("{host}:{}", project.repo_path),
+        None => project.repo_path.clone(),
+    };
+    summary
         .child(
             div()
                 .relative()
@@ -1058,21 +1111,31 @@ fn project_summary(
                 .css_weight(500)
                 .text_color(theme.text.primary)
                 .children(icon)
-                .child(project.name.clone())
+                .child(div().min_w_0().truncate().child(project.name.clone()))
                 .child(qa_text_layer("listitem", &project.name)),
         )
         .child(
             div()
+                .id(gpui_kit::SharedString::from(format!(
+                    "registry-path-{}",
+                    project.id
+                )))
+                .relative()
+                .tooltip(crate::components::tooltip::text_tooltip(location.clone()))
                 .flex()
                 .mono(400)
                 .text_scale(text_scale::XS)
                 .text_color(theme.text.muted)
                 .children(project.ssh_host.as_ref().map(|host| {
                     div()
+                        .min_w_0()
+                        .max_w(gpui_kit::relative(0.45))
+                        .truncate()
                         .text_color(theme.tag.ssh.text)
                         .child(format!("{host}:"))
                 }))
-                .child(project.repo_path.clone()),
+                .child(div().min_w_0().truncate().child(project.repo_path.clone()))
+                .child(qa_text_layer("text", &location)),
         )
 }
 

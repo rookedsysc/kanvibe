@@ -127,12 +127,12 @@ pub fn render_settings_page(
                 .child(content),
         )
     };
-    // 스크롤바 홈은 페이지 바탕이 아니라 창 바탕(html 캔버스)을 비추므로 바탕은 내용에만 칠한다
     div()
         .relative()
         .size_full()
         .flex()
         .flex_col()
+        .bg(theme.background.page)
         .text_color(theme.text.primary)
         .children(
             view.screen
