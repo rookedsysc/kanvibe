@@ -1,0 +1,52 @@
+{
+  "finalSource": "15b8a61eb0fbbe620cb3dff3c4d5f2760cb60ef7",
+  "parent": "adb537590e306dae7e5a449cab411664301812ba",
+  "diffFingerprint": "1dec5fd43e05b7707cef94146168f566f9ef988c",
+  "finalBinarySha256": "b529816f4e9ece3bbef1038e23bc62c3e5b6b569c26517cfbc0aab2495b2db70",
+  "comparisonSource": "a66e91b078ae438dd73e68da9324a1d4ce96513c",
+  "comparisonBinarySha256": "998b784837a675dc7d9a520f8369b435d57fcf8c63d905b7893a3d78c7545435",
+  "cliCommand": "codex --yolo -m gpt-6-luna",
+  "runtime": "Linux X11 Xvfb 1440x900. mac-keymap tests used physical J mapped to U+3153. Native macOS IME/iOS unmeasured.",
+  "captures": {
+    "final-guide.png": {
+      "sha256": "50e3dc5e3ddefd0078b54ebc17e6b8079d920e2c38e674f505419fa60b225d87",
+      "binarySha256": "b529816f4e9ece3bbef1038e23bc62c3e5b6b569c26517cfbc0aab2495b2db70"
+    },
+    "final-ready.png": {
+      "sha256": "d0b30c9d5c5e061fb437ff5f41ae0507f20f47d572385c1741379955907c5303",
+      "binarySha256": "b529816f4e9ece3bbef1038e23bc62c3e5b6b569c26517cfbc0aab2495b2db70"
+    },
+    "final-response.png": {
+      "sha256": "f21a3e49b29fe935e69e0d946275efe1930671a7209726ed195838f7b2dedd25",
+      "binarySha256": "b529816f4e9ece3bbef1038e23bc62c3e5b6b569c26517cfbc0aab2495b2db70"
+    },
+    "final-tui.png": {
+      "sha256": "ce38461f9c15526ef7dee0b5faa6d9dbdf4df32e9b051f88c8d048bd01855843",
+      "binarySha256": "b529816f4e9ece3bbef1038e23bc62c3e5b6b569c26517cfbc0aab2495b2db70"
+    },
+    "final-reopened.png": {
+      "sha256": "c3bccd3699e60a8fe9cd0ae1faf563f2f4d6ec05fe82cdfa70adb759ef069479",
+      "binarySha256": "b529816f4e9ece3bbef1038e23bc62c3e5b6b569c26517cfbc0aab2495b2db70"
+    },
+    "final-linux.png": {
+      "sha256": "161038375ae691e2a542f1aeddd8b601d95253d083081f138a725d074fb19f51",
+      "binarySha256": "b529816f4e9ece3bbef1038e23bc62c3e5b6b569c26517cfbc0aab2495b2db70"
+    },
+    "final-pty.png": {
+      "sha256": "2de39b187ab3a60b0e4667b78c1710f6abfce47de0ab49ccd977a71247eee692",
+      "binarySha256": "b529816f4e9ece3bbef1038e23bc62c3e5b6b569c26517cfbc0aab2495b2db70"
+    },
+    "a66-independent-ready.png": {
+      "sha256": "53bdc0576b908e725fb44af424b681025c83d294598d94ae3546d776cb8ccae0",
+      "binarySha256": "998b784837a675dc7d9a520f8369b435d57fcf8c63d905b7893a3d78c7545435"
+    },
+    "a66-independent-draft.png": {
+      "sha256": "e02bd076ca6efefd832bdfa9c70f55c22beab987741eff9ace1ca003df3dba86",
+      "binarySha256": "998b784837a675dc7d9a520f8369b435d57fcf8c63d905b7893a3d78c7545435"
+    },
+    "a66-independent-cleared.png": {
+      "sha256": "f240ec0589076a0a4e30b212e7e525bdb66d1a82cad490d40ea36dbf54e195cb",
+      "binarySha256": "998b784837a675dc7d9a520f8369b435d57fcf8c63d905b7893a3d78c7545435"
+    }
+  }
+}

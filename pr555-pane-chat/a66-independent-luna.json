@@ -1,0 +1,37 @@
+{
+  "cliVersion": "0.174.0",
+  "source": "a66e91b078ae438dd73e68da9324a1d4ce96513c",
+  "binarySha256": "998b784837a675dc7d9a520f8369b435d57fcf8c63d905b7893a3d78c7545435",
+  "independentFixtureThread": "01a2444e-e222-7052-b2ea-3d20e36808fb",
+  "messages": [
+    {
+      "role": "user",
+      "text": "Reply only with the two parts joined by a hyphen: READY and TULIP49.",
+      "at": "2026-12-05T03:47:55.690Z",
+      "turnId": "01a24450-cc96-7fd3-a10e-5bac07d42db1",
+      "model": "gpt-6-luna"
+    },
+    {
+      "role": "assistant",
+      "text": "READY-TULIP49",
+      "at": "2026-12-05T03:47:57.117Z",
+      "turnId": "01a24450-cc96-7fd3-a10e-5bac07d42db1",
+      "model": "gpt-6-luna"
+    },
+    {
+      "role": "user",
+      "text": "Reply only with the two parts joined by a hyphen: CLEAR and PANSY24.",
+      "at": "2026-12-05T03:48:09.580Z",
+      "turnId": "01a24451-02da-72d1-83d4-752040fdbb66",
+      "model": "gpt-6-luna"
+    },
+    {
+      "role": "assistant",
+      "text": "CLEAR-PANSY24",
+      "at": "2026-12-05T03:48:10.800Z",
+      "turnId": "01a24451-02da-72d1-83d4-752040fdbb66",
+      "model": "gpt-6-luna"
+    }
+  ],
+  "observed": "A real newline in the Codex TUI draft reproduced the waiting state. Backspace removed it; the same UUID then accepted input. How the original newline was introduced is unknown."
+}
