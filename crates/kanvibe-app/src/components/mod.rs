@@ -11,6 +11,7 @@ pub mod create_task;
 pub mod dialog;
 pub mod done_confirm;
 pub mod icon;
+pub(crate) mod ime;
 pub mod notification_center;
 pub mod popover;
 pub mod scroll_area;

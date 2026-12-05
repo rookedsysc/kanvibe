@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+use crate::components::ime::composition_selection;
+
 use super::auto_closing::bracket_around;
 use super::line_diff::TextPoint;
 use super::syntax::Language;
@@ -150,6 +152,26 @@ impl TextBuffer {
         self.delete_selection();
         self.insert_raw(text);
         self.finish_edit();
+    }
+
+    pub(super) fn replace_marked_text(
+        &mut self,
+        replace: Option<Range<usize>>,
+        text: &str,
+        selection: Option<Range<usize>>,
+    ) -> Option<Range<usize>> {
+        if let Some(range) = replace {
+            self.select_utf16_range(range);
+        }
+        let start = self.selection().map_or(self.cursor, |(start, _)| start);
+        let start = self.utf16_offset(start);
+        self.insert_text(text);
+        if text.is_empty() {
+            return None;
+        }
+        let end = self.utf16_offset(self.cursor);
+        self.select_utf16_range(composition_selection(start, text, selection));
+        Some(start..end)
     }
 
     /// 커서 자리에 글자를 넣고 커서를 그 뒤로 옮긴다. 실행 취소 기록은 부르는 쪽이 맡는다

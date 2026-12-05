@@ -9,6 +9,7 @@ use gpui_kit::{
     SharedString, Styled, UTF16Selection, Window, canvas, div, px,
 };
 
+use crate::components::ime::{composition_selection, utf16_range};
 use crate::qa::targets::qa_text_input_layer;
 
 /// 입력이 바뀌었거나 Enter·Esc를 눌렀을 때 부모에게 알린다
@@ -25,12 +26,17 @@ pub enum TextFieldEvent {
 
 pub struct BoardTextField {
     text: String,
-    marked_range: Option<Range<usize>>,
+    composition: Option<FieldComposition>,
     placeholder: SharedString,
     focus_handle: FocusHandle,
     pub text_color: Rgba,
     pub placeholder_color: Rgba,
     pub caret_color: Rgba,
+}
+
+struct FieldComposition {
+    range: Range<usize>,
+    selection: Range<usize>,
 }
 
 impl EventEmitter<TextFieldEvent> for BoardTextField {}
@@ -41,21 +47,6 @@ impl Focusable for BoardTextField {
     }
 }
 
-fn utf16_to_byte(text: &str, utf16_offset: usize) -> usize {
-    let mut utf16_count = 0;
-    for (byte_index, character) in text.char_indices() {
-        if utf16_count >= utf16_offset {
-            return byte_index;
-        }
-        utf16_count += character.len_utf16();
-    }
-    text.len()
-}
-
-fn utf16_len(text: &str) -> usize {
-    text.chars().map(char::len_utf16).sum()
-}
-
 impl BoardTextField {
     pub fn new(
         placeholder: impl Into<SharedString>,
@@ -64,7 +55,7 @@ impl BoardTextField {
     ) -> Self {
         Self {
             text: String::new(),
-            marked_range: None,
+            composition: None,
             placeholder: placeholder.into(),
             focus_handle: cx.focus_handle(),
             text_color: colors[0],
@@ -79,7 +70,7 @@ impl BoardTextField {
 
     pub fn set_text(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
         self.text = text.into();
-        self.marked_range = None;
+        self.composition = None;
         cx.notify();
     }
 
@@ -89,10 +80,6 @@ impl BoardTextField {
         cx.emit(TextFieldEvent::Changed(self.text.clone()));
     }
 
-    fn utf16_range_to_bytes(&self, range: &Range<usize>) -> Range<usize> {
-        utf16_to_byte(&self.text, range.start)..utf16_to_byte(&self.text, range.end)
-    }
-
     fn replace(
         &mut self,
         range: Option<Range<usize>>,
@@ -100,22 +87,21 @@ impl BoardTextField {
         cx: &mut Context<Self>,
     ) -> usize {
         let range = range
-            .or_else(|| self.marked_range.clone())
-            .map(|range| self.utf16_range_to_bytes(&range))
+            .or_else(|| self.composition.as_ref().map(|marked| marked.range.clone()))
+            .map(|range| utf16_range(&self.text, range).0)
             .unwrap_or(self.text.len()..self.text.len());
-        let start = range.start.min(self.text.len());
-        let end = range.end.clamp(start, self.text.len());
-        self.text.replace_range(start..end, new_text);
+        let start = range.start;
+        self.text.replace_range(range, new_text);
         cx.emit(TextFieldEvent::Changed(self.text.clone()));
         cx.notify();
-        utf16_len(&self.text[..start])
+        self.text[..start].encode_utf16().count()
     }
 
     fn handle_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let has_command_modifier = keystroke.modifiers.control || keystroke.modifiers.platform;
         match keystroke.key.as_str() {
-            "backspace" if self.marked_range.is_none() => {
+            "backspace" if self.composition.is_none() => {
                 if self.text.pop().is_some() {
                     cx.emit(TextFieldEvent::Changed(self.text.clone()));
                     cx.notify();
@@ -154,8 +140,8 @@ impl EntityInputHandler for BoardTextField {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<String> {
-        let bytes = self.utf16_range_to_bytes(&range);
-        *adjusted_range = Some(range);
+        let (bytes, adjusted) = utf16_range(&self.text, range);
+        *adjusted_range = Some(adjusted);
         self.text.get(bytes).map(str::to_string)
     }
 
@@ -165,19 +151,25 @@ impl EntityInputHandler for BoardTextField {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<UTF16Selection> {
-        let end = utf16_len(&self.text);
+        let range = self.composition.as_ref().map_or_else(
+            || {
+                let end = self.text.encode_utf16().count();
+                end..end
+            },
+            |marked| marked.selection.clone(),
+        );
         Some(UTF16Selection {
-            range: end..end,
+            range,
             reversed: false,
         })
     }
 
     fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
-        self.marked_range.clone()
+        self.composition.as_ref().map(|marked| marked.range.clone())
     }
 
     fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {
-        self.marked_range = None;
+        self.composition = None;
     }
 
     fn replace_text_in_range(
@@ -188,19 +180,22 @@ impl EntityInputHandler for BoardTextField {
         cx: &mut Context<Self>,
     ) {
         self.replace(range, text, cx);
-        self.marked_range = None;
+        self.composition = None;
     }
 
     fn replace_and_mark_text_in_range(
         &mut self,
         range: Option<Range<usize>>,
         new_text: &str,
-        _: Option<Range<usize>>,
+        selection: Option<Range<usize>>,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let start = self.replace(range, new_text, cx);
-        self.marked_range = (!new_text.is_empty()).then(|| start..start + utf16_len(new_text));
+        self.composition = (!new_text.is_empty()).then(|| FieldComposition {
+            range: start..start + new_text.encode_utf16().count(),
+            selection: composition_selection(start, new_text, selection),
+        });
     }
 
     fn bounds_for_range(
@@ -219,13 +214,16 @@ impl EntityInputHandler for BoardTextField {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
-        Some(utf16_len(&self.text))
+        Some(self.text.encode_utf16().count())
     }
 }
 
 impl Render for BoardTextField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let is_focused = self.focus_handle.is_focused(window);
+        if !is_focused {
+            self.composition = None;
+        }
         let entity = cx.entity();
         let focus_handle = self.focus_handle.clone();
         let (content, color) = if self.text.is_empty() {
@@ -318,6 +316,26 @@ mod tests {
             .filter(|candidate| matches_project_search(candidate, &query))
             .map(|candidate| candidate.name)
             .collect()
+    }
+
+    #[gpui_kit::gpui::test]
+    fn ime_replaces_the_selected_initial_jamo_in_the_board_field(cx: &mut TestAppContext) {
+        let (field, cx) = cx.add_window_view(|_, cx| BoardTextField::new("", [rgb(0); 3], cx));
+        cx.update(|window, cx| {
+            field.update(cx, |field, cx| {
+                field.focus_handle.focus(window, cx);
+                field.replace_text_in_range(None, "🦀", window, cx);
+                field.replace_and_mark_text_in_range(None, "ㅎ", Some(0..1), window, cx);
+                let selected = field.selected_text_range(false, window, cx).unwrap().range;
+                assert_eq!(selected, 2..3);
+                field.replace_and_mark_text_in_range(Some(selected), "하", Some(0..1), window, cx);
+                field.replace_text_in_range(None, "한", window, cx);
+                field.replace_and_mark_text_in_range(None, "ㄱ", Some(0..1), window, cx);
+                field.replace_text_in_range(None, "글", window, cx);
+                assert_eq!(field.text(), "🦀한글");
+                assert_eq!(field.marked_text_range(window, cx), None);
+            });
+        });
     }
 
     #[gpui_kit::gpui::test]

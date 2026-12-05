@@ -198,6 +198,16 @@ fn click(cx: &mut VisualTestContext, text: &str) {
     cx.run_until_parked();
 }
 
+fn click_find_field(cx: &mut VisualTestContext, name: &str) {
+    let query = serde_json::from_value(
+        serde_json::json!({ "role": "textbox", "name": name, "exact": true }),
+    )
+    .unwrap();
+    let bounds = find(cx, query).unwrap();
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+}
+
 fn diff_file(path: &str) -> DiffFile {
     DiffFile {
         path: path.into(),
@@ -1021,9 +1031,9 @@ fn replace_all_rewrites_every_match_in_one_undo_step(cx: &mut TestAppContext) {
     click_code_line(cx, "a = card;", 1);
 
     cx.simulate_keystrokes("ctrl-home ctrl-h");
-    cx.simulate_keystrokes("tab");
+    click_find_field(cx, "Find");
     cx.simulate_input("card");
-    cx.simulate_keystrokes("tab");
+    click_find_field(cx, "Replace");
     cx.simulate_input("deck");
     cx.simulate_keystrokes("ctrl-alt-enter");
     assert!(is_shown(cx, "a = deck;") && is_shown(cx, "b = deck;"));
@@ -1166,10 +1176,12 @@ fn regex_replace_all_substitutes_capture_groups(cx: &mut TestAppContext) {
     let (_, cx) = harness.open_with(cx, "countOpen();\ncountDone();");
     click_code_line(cx, "countOpen();", 1);
 
-    cx.simulate_keystrokes("ctrl-home ctrl-h tab alt-r");
+    cx.simulate_keystrokes("ctrl-home ctrl-h");
+    click_find_field(cx, "Find");
+    cx.simulate_keystrokes("alt-r");
     cx.simulate_input(r"count(\w+)");
     assert_eq!(find_status(cx).as_deref(), Some("1 of 2"));
-    cx.simulate_keystrokes("tab");
+    click_find_field(cx, "Replace");
     cx.simulate_input("$1Count$$");
     cx.simulate_keystrokes("ctrl-alt-enter");
 

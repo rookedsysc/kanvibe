@@ -618,6 +618,29 @@ fn ime_commits_only_the_finished_hangul_syllable(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn ime_unmark_preserves_the_final_syllable_once_and_cancellation_writes_nothing(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    init_app(cx, dir.path().to_path_buf());
+    let transport = Arc::new(RecordingTransport::default());
+    let mut pane = open_pane(cx, target("ime-unmark", None, false), &transport);
+    pane.focus();
+    pane.entity().update_in(&mut pane.cx, |view, window, cx| {
+        for text in ["ㅎ", "하", "한"] {
+            view.replace_and_mark_text_in_range(None, text, Some(0..1), window, cx);
+        }
+        assert!(transport.writes().is_empty());
+        view.unmark_text(window, cx);
+        view.unmark_text(window, cx);
+        view.replace_and_mark_text_in_range(None, "ㄱ", None, window, cx);
+        view.replace_and_mark_text_in_range(None, "", None, window, cx);
+        view.unmark_text(window, cx);
+    });
+    assert_eq!(transport.writes(), ["한"]);
+}
+
+#[gpui::test]
 fn ime_composition_allows_terminal_interrupt(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     init_app(cx, dir.path().to_path_buf());

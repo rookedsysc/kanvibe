@@ -486,20 +486,15 @@ impl EntityInputHandler for DiffFileEditor {
         &mut self,
         range: Option<Range<usize>>,
         new_text: &str,
-        _: Option<Range<usize>>,
+        selection: Option<Range<usize>>,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(range) = range.or_else(|| self.marked_range.clone()) {
-            self.buffer.select_utf16_range(range);
-        }
-        let (start, _) = self
-            .buffer
-            .selection()
-            .unwrap_or((self.buffer.cursor(), self.buffer.cursor()));
-        let start_offset = self.buffer.utf16_offset(start);
-        self.buffer.insert_text(new_text);
-        self.marked_range = Some(start_offset..start_offset + new_text.encode_utf16().count());
+        self.marked_range = self.buffer.replace_marked_text(
+            range.or_else(|| self.marked_range.take()),
+            new_text,
+            selection,
+        );
         self.after_edit(cx);
     }
 
