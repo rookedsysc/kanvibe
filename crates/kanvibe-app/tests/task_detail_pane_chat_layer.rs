@@ -839,6 +839,64 @@ fn press_key(cx: &mut VisualTestContext, key: &'static str) {
     settle(cx);
 }
 
+fn click_retry(cx: &mut VisualTestContext) {
+    let retry = cx.update(|window, cx| {
+        cx.global::<QaTargetRegistry>()
+            .find(
+                window.window_handle().window_id(),
+                &TargetQuery::Described(DescribedTarget {
+                    role: Some("button".into()),
+                    name: Some(t("retry")),
+                    exact: Some(true),
+                    ..Default::default()
+                }),
+            )
+            .expect("the retry button is visible")
+    });
+    cx.simulate_click(retry.center(), gpui_kit::Modifiers::default());
+    settle(cx);
+}
+
+#[gpui::test]
+fn retry_completes_the_requested_chat_switch(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| cx.set_global(QaTargetRegistry::default()));
+    let backend = backend(&saved_modes(), false);
+    backend.respond(PROVIDER, json!("codex"));
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    for (request, expected) in [(None, "%1"), (Some("%2"), "%2")] {
+        backend.fail(LAYOUT, "temporarily unavailable");
+        toggle(&layer, cx, request);
+        assert_eq!(
+            layer.read_with(cx, |l, _| l.alert_message_key()),
+            Some("readError")
+        );
+        backend.respond(LAYOUT, split("%1"));
+        click_retry(cx);
+        assert!(is_visible(&layer, cx, expected));
+        assert_eq!(
+            backend.last_call(SET_MODE),
+            Some(vec![json!("task-1"), json!(expected), json!(true)])
+        );
+        close(&layer, cx, expected);
+    }
+}
+
+#[gpui::test]
+fn retry_after_a_failed_poll_only_refreshes_layout(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| cx.set_global(QaTargetRegistry::default()));
+    let backend = backend(&saved_modes(), false);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    backend.fail(LAYOUT, "temporarily unavailable");
+    advance_poll(cx);
+    backend.respond(LAYOUT, split("%2"));
+    click_retry(cx);
+    assert_eq!(layer.read_with(cx, |l, _| l.alert_message_key()), None);
+    assert!(!is_opened(&layer, cx, "%2"));
+    assert!(backend.calls(SET_MODE).is_empty());
+}
+
 #[gpui::test]
 fn retrying_an_inactive_terminal_header_keeps_its_original_target(cx: &mut TestAppContext) {
     init(cx);
@@ -852,21 +910,7 @@ fn retrying_an_inactive_terminal_header_keeps_its_original_target(cx: &mut TestA
         Some("returnError")
     );
     backend.respond(FOCUS, success());
-    let retry = cx.update(|window, cx| {
-        cx.global::<QaTargetRegistry>()
-            .find(
-                window.window_handle().window_id(),
-                &TargetQuery::Described(DescribedTarget {
-                    role: Some("button".into()),
-                    name: Some(t("retry")),
-                    exact: Some(true),
-                    ..Default::default()
-                }),
-            )
-            .expect("the return-to-terminal retry button is visible")
-    });
-    cx.simulate_click(retry.center(), gpui_kit::Modifiers::default());
-    settle(cx);
+    click_retry(cx);
     assert_eq!(
         backend.calls(FOCUS),
         [

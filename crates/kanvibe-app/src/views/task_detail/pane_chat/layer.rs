@@ -430,6 +430,9 @@ impl PaneChatLayer {
             Some(layout) => self.apply_layout(layout, window, cx),
             // 이전 좌표로 다른 pane을 덮지 않도록 조회 실패 시 원래 터미널을 보여 준다
             None => {
+                if self.pending_toggle.is_some() {
+                    self.is_toggle_pending = false;
+                }
                 self.layout = None;
                 self.is_layout_failed = true;
                 self.is_chat_focused = false;
@@ -562,13 +565,13 @@ impl PaneChatLayer {
     }
 
     fn complete_pending_toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(layout) = self.layout.as_ref() else {
+            return;
+        };
         let Some(requested) = self.pending_toggle.take() else {
             return;
         };
         self.is_toggle_pending = false;
-        let Some(layout) = self.layout.as_ref() else {
-            return;
-        };
         let pane = requested.or_else(|| layout.active_pane_id.clone());
         let Some(pane) = pane.filter(|id| layout.panes.iter().any(|entry| &entry.id == id)) else {
             return;
@@ -610,6 +613,7 @@ impl PaneChatLayer {
         }
         let generation = self.generation;
         self.is_toggle_pending = true;
+        self.pending_toggle = None;
         self.failed_terminal_pane = None;
         let request = self.client.focus_terminal(&self.task_id, &pane_id, cx);
         self._switch = Some(cx.spawn_in(window, async move |this, cx| {
