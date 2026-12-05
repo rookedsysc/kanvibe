@@ -1,12 +1,18 @@
-//! Pane selection and terminal/chat controls above the live terminal grid.
+//! 터미널과 채팅 pane에서 공통으로 사용하는 상단 헤더와 전환 버튼.
+
+use gpui_kit::{
+    AnyElement, App, ClickEvent, Div, Entity, InteractiveElement, IntoElement, ParentElement, Role,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+};
+use kanvibe_ai::providers::AiSessionProvider;
+
+use super::super::ai_provider_icon::ai_provider_icon;
 use super::super::icons::{DetailIcon, detail_icon};
+use super::view::PaneChatView;
 use crate::components::focus_ring;
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::theme::{ThemeTokens, radius, text_scale};
-use gpui_kit::{
-    AnyElement, App, ClickEvent, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px,
-};
+use crate::views::settings::controls::{make_pressable, native_checkbox_indicator, pressable};
 
 pub(super) struct PaneHeader<'a> {
     pub id: &'a str,
@@ -14,13 +20,14 @@ pub(super) struct PaneHeader<'a> {
     pub title: String,
     pub mode: String,
     pub selected: bool,
-    pub can_switch: bool,
-    pub is_chat: bool,
+    pub provider: Option<AiSessionProvider>,
+    pub chat: Option<&'a Entity<PaneChatView>>,
 }
 
 pub(super) fn render_pane_header(
     pane: PaneHeader<'_>,
     theme: &ThemeTokens,
+    cx: &App,
     on_select: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -32,13 +39,12 @@ pub(super) fn render_pane_header(
         colors.muted
     };
     let select_ring = focus_ring(theme);
-    let mode_ring = focus_ring(theme);
     let select_label = SharedString::from(format!("{number} · {}", pane.id));
-    let mode_label = SharedString::from(format!("{} · {}", pane.mode, pane.id));
+    let is_chat = pane.chat.is_some();
     let select = div()
         .id(SharedString::from(format!("pane-select-{}", pane.id)))
         .tab_index(0)
-        .role(gpui_kit::Role::Button)
+        .role(Role::Button)
         .aria_label(select_label.clone())
         .aria_selected(pane.selected)
         .focus_visible(move |style| style.shadow(select_ring))
@@ -46,79 +52,175 @@ pub(super) fn render_pane_header(
         .relative()
         .items_center()
         .gap(px(6.))
-        .h_full()
+        .h(px(26.))
+        .min_w_0()
         .cursor_pointer()
         .child(
             div()
                 .size(px(6.))
+                .flex_none()
                 .rounded_full()
                 .border_1()
                 .border_color(marker)
                 .bg(if pane.selected { marker } else { colors.face }),
         )
-        .child(pane.title)
+        .children(
+            is_chat
+                .then_some(pane.provider)
+                .flatten()
+                .map(|provider| ai_provider_icon(provider, 16.0)),
+        )
+        .child(
+            div().truncate().child(
+                pane.chat
+                    .map_or(pane.title, |view| view.read(cx).header_title()),
+            ),
+        )
         .child(
             div()
+                .flex_none()
                 .text_size(px(11.))
                 .text_color(colors.muted)
                 .child(number.clone()),
         )
+        .children(pane.chat.map(|view| {
+            div()
+                .truncate()
+                .text_size(px(11.))
+                .text_color(colors.muted)
+                .child(view.read(cx).header_subtitle())
+        }))
         .child(qa_target_layer(QaTargetDescription {
             role: "button",
             name: select_label,
             text: number.into(),
         }))
         .on_click(on_select);
-    let mode = div()
-        .id(SharedString::from(format!("pane-mode-{}", pane.id)))
-        .tab_index(0)
-        .role(gpui_kit::Role::Button)
-        .aria_label(mode_label.clone())
-        .focus_visible(move |style| style.shadow(mode_ring))
-        .relative()
+    let mode_label = SharedString::from(format!("{} · {}", pane.mode, pane.id));
+    let mode = pane_header_control(
+        theme,
+        SharedString::from(format!("pane-mode-{}", pane.id)),
+        "button",
+        mode_label,
+        pane.mode.clone(),
+    )
+    .role(Role::Button)
+    .child(detail_icon(
+        if is_chat {
+            DetailIcon::Terminal
+        } else {
+            DetailIcon::Chatting
+        },
+        colors.secondary,
+        px(14.),
+    ))
+    .child(pane.mode);
+    let mode = make_pressable(mode, theme, false, on_toggle);
+    let mut controls = div().ml_auto().flex().flex_none().gap(px(4.));
+    if let Some(chat) = pane.chat {
+        controls = controls
+            .max_w_full()
+            .flex_wrap()
+            .justify_end()
+            .children(chat_header_controls(chat, pane.id, theme, cx));
+    }
+    let header = div()
         .flex()
-        .items_center()
-        .gap(px(4.))
-        .h(px(26.))
-        .px(px(7.))
-        .rounded(radius::SM)
-        .border_1()
-        .border_color(colors.edge)
-        .cursor_pointer()
-        .hover(|s| s.bg(colors.selected))
-        .child(detail_icon(
-            if pane.is_chat {
-                DetailIcon::Terminal
-            } else {
-                DetailIcon::Chatting
-            },
-            colors.secondary,
-            px(14.),
-        ))
-        .child(pane.mode.clone())
-        .child(qa_target_layer(QaTargetDescription {
-            role: "button",
-            name: mode_label,
-            text: pane.mode.into(),
-        }))
-        .on_click(on_toggle);
-    div()
-        .flex()
-        .flex_1()
+        .w_full()
         .min_w_0()
-        .size_full()
         .bg(colors.face)
         .occlude()
         .items_center()
-        .justify_between()
         .px(px(9.))
         .gap(px(4.))
         .border_b_1()
         .border_r_1()
         .border_color(colors.divider)
         .text_size(text_scale::XS.font_size)
-        .text_color(colors.foreground)
+        .text_color(colors.foreground);
+    let header = if is_chat {
+        header.flex_none().min_h(px(35.)).py(px(4.)).flex_wrap()
+    } else {
+        header.h_full()
+    };
+    let select = if is_chat {
+        select.flex_1().flex_basis(px(140.))
+    } else {
+        select.h_full()
+    };
+    header
         .child(select)
-        .children(pane.can_switch.then_some(mode))
+        .children((pane.provider.is_some() || is_chat).then(|| controls.child(mode)))
         .into_any_element()
+}
+
+fn pane_header_control(
+    theme: &ThemeTokens,
+    id: SharedString,
+    role: &'static str,
+    label: SharedString,
+    text: String,
+) -> Stateful<Div> {
+    let colors = theme.task_tabs();
+    pressable(id, role, label.clone(), text)
+        .aria_label(label)
+        .flex()
+        .flex_none()
+        .items_center()
+        .whitespace_nowrap()
+        .gap(px(4.))
+        .h(px(26.))
+        .px(px(7.))
+        .rounded(radius::SM)
+        .border_1()
+        .border_color(colors.edge)
+        .hover(|style| style.bg(colors.selected))
+}
+
+fn chat_header_controls(
+    chat: &Entity<PaneChatView>,
+    pane_id: &str,
+    theme: &ThemeTokens,
+    cx: &App,
+) -> [Stateful<Div>; 2] {
+    let view = chat.read(cx);
+    let (is_enabled, is_checked) = view.show_instructions_state(cx);
+    let instructions_label = view.t("showInstructions");
+    let history_label = view.t("history");
+    let instructions = pane_header_control(
+        theme,
+        format!("pane-chat-show-instructions-{pane_id}").into(),
+        "checkbox",
+        instructions_label.clone().into(),
+        instructions_label.clone(),
+    )
+    .role(Role::CheckBox)
+    .aria_toggled(is_checked.into())
+    .child(native_checkbox_indicator(theme, 13.0, is_checked))
+    .child(instructions_label);
+    let instructions_target = chat.downgrade();
+    let instructions = make_pressable(instructions, theme, !is_enabled, move |_, _, cx| {
+        let _ = instructions_target.update(cx, |view, cx| view.toggle_show_instructions(cx));
+    });
+
+    let history = pane_header_control(
+        theme,
+        format!("pane-chat-history-{pane_id}").into(),
+        "button",
+        history_label.clone().into(),
+        history_label.clone(),
+    )
+    .role(Role::Button)
+    .child(detail_icon(
+        DetailIcon::Clock,
+        theme.task_tabs().secondary,
+        px(14.),
+    ))
+    .child(history_label);
+    let history_target = chat.downgrade();
+    let history = make_pressable(history, theme, false, move |_, _, cx| {
+        let _ = history_target.update(cx, |view, cx| view.open_history(cx));
+    });
+
+    [instructions, history]
 }

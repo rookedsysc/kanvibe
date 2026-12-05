@@ -866,6 +866,37 @@ fn focused_chat_pane_disappearing_redraws_and_releases_focus(cx: &mut TestAppCon
     assert!(!is_visible(&layer, cx, "%1"));
 }
 
+#[gpui::test]
+fn disappearing_chat_only_focuses_the_next_chat_if_it_owned_the_keyboard(cx: &mut TestAppContext) {
+    init(cx);
+    for moves_focus in [false, true] {
+        let backend = backend(&saved_modes(), false);
+        let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+        toggle(&layer, cx, Some("%2"));
+        toggle(&layer, cx, Some("%1"));
+        assert!(is_chat_input_focused(&layer, cx, "%1"));
+        let external_focus = cx.update(|window, cx| {
+            let focus = cx.focus_handle();
+            if moves_focus {
+                focus.focus(window, cx);
+            }
+            focus
+        });
+
+        let mut layout = split("%2");
+        layout["panes"].as_array_mut().unwrap().remove(0);
+        backend.respond(LAYOUT, layout);
+        advance_poll(cx);
+
+        assert!(is_visible(&layer, cx, "%2"));
+        assert_eq!(is_chat_input_focused(&layer, cx, "%2"), !moves_focus);
+        assert_eq!(
+            cx.update(|window, _| external_focus.is_focused(window)),
+            moves_focus
+        );
+    }
+}
+
 fn press_key(cx: &mut VisualTestContext, key: &'static str) {
     let keystroke = gpui_kit::Keystroke::parse(key).unwrap();
     cx.simulate_event(gpui_kit::KeyDownEvent {
@@ -877,22 +908,100 @@ fn press_key(cx: &mut VisualTestContext, key: &'static str) {
     settle(cx);
 }
 
+fn painted_target(
+    cx: &mut VisualTestContext,
+    role: &str,
+    name: String,
+) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
+    cx.update(|window, cx| {
+        let window_id = window.window_handle().window_id();
+        cx.global_mut::<QaTargetRegistry>().begin_frame(window_id);
+        window.draw(cx).clear(cx);
+        cx.global::<QaTargetRegistry>().find(
+            window_id,
+            &TargetQuery::Described(DescribedTarget {
+                role: Some(role.into()),
+                name: Some(name),
+                exact: Some(true),
+                ..Default::default()
+            }),
+        )
+    })
+}
+
 fn click_retry(cx: &mut VisualTestContext) {
-    let retry = cx.update(|window, cx| {
-        cx.global::<QaTargetRegistry>()
-            .find(
-                window.window_handle().window_id(),
-                &TargetQuery::Described(DescribedTarget {
-                    role: Some("button".into()),
-                    name: Some(t("retry")),
-                    exact: Some(true),
-                    ..Default::default()
-                }),
-            )
-            .expect("the retry button is visible")
-    });
+    let retry = painted_target(cx, "button", t("retry")).expect("the retry button is visible");
     cx.simulate_click(retry.center(), gpui_kit::Modifiers::default());
     settle(cx);
+}
+
+#[gpui::test]
+fn chat_controls_share_the_pane_header_and_work_in_a_split(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| cx.set_global(QaTargetRegistry::default()));
+    let backend = backend(&saved_modes(), false);
+    backend.respond("appSettings.setAppSetting", Value::Null);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    let history_requested = Rc::new(Cell::new(false));
+    let history_flag = history_requested.clone();
+    let _subscription = cx.update(|_, cx| {
+        cx.subscribe(&layer, move |_, event: &PaneChatLayerEvent, _| {
+            if *event == PaneChatLayerEvent::OpenHistory {
+                history_flag.set(true);
+            }
+        })
+    });
+
+    toggle(&layer, cx, Some("%1"));
+    let instructions = painted_target(cx, "checkbox", t("showInstructions")).unwrap();
+    let history = painted_target(cx, "button", t("history")).unwrap();
+    let terminal = painted_target(cx, "button", format!("{} · %1", t("terminalMode"))).unwrap();
+    for button in [instructions, history, terminal] {
+        assert!(button.bottom() <= grid().header_height);
+        assert_eq!(button.size.height, terminal.size.height);
+        assert!(button.right() < px(390.));
+    }
+    assert!(painted_target(cx, "button", t("terminal")).is_none());
+
+    cx.simulate_click(instructions.center(), gpui_kit::Modifiers::default());
+    settle(cx);
+    assert_eq!(
+        backend.last_call("appSettings.setAppSetting"),
+        Some(vec![json!("pane_chat_show_instructions"), json!("true")]),
+    );
+    cx.simulate_click(history.center(), gpui_kit::Modifiers::default());
+    assert!(history_requested.get());
+    cx.simulate_click(terminal.center(), gpui_kit::Modifiers::default());
+    settle(cx);
+    assert!(!is_visible(&layer, cx, "%1"));
+}
+
+#[gpui::test]
+fn a_pane_closed_while_inactive_disappears_when_the_window_returns(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| cx.set_global(QaTargetRegistry::default()));
+    let backend = backend(&saved_modes(), false);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    toggle(&layer, cx, Some("%1"));
+    assert!(painted_target(cx, "button", "Pane 2 · %2".into()).is_some());
+
+    cx.deactivate_window();
+    let reads = backend.call_count(LAYOUT);
+    advance(cx, 2_000);
+    assert_eq!(backend.call_count(LAYOUT), reads);
+    backend.respond(
+        LAYOUT,
+        json!({ "activePaneId": "%2", "panes": [
+            { "id": "%2", "tabId": "@1", "provider":"claude", "bounds": { "left": 0, "top": 0, "width": 80, "height": 24 } }] }),
+    );
+
+    cx.update(|window, _| window.activate_window());
+    settle(cx);
+    assert!(backend.call_count(LAYOUT) > reads);
+    assert!(!is_visible(&layer, cx, "%1"));
+    assert!(painted_target(cx, "button", "Pane 1 · %1".into()).is_none());
+    assert!(painted_target(cx, "button", "Pane 1 · %2".into()).is_some());
+    assert_eq!(width_of(&layer, cx, "%2"), Some((0.0, 800.0)));
 }
 
 #[gpui::test]

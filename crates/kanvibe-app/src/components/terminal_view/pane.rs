@@ -996,12 +996,13 @@ impl TerminalPane {
             .enumerate()
             .filter(|(_, line)| !line.trim().is_empty())
             .map(|(row, line)| {
+                let bounds = layout.cell_bounds(row, 0);
                 div()
                     .absolute()
                     .left_0()
                     .right_0()
-                    .top(layout.cell_origin(row, 0).y - layout.origin.y)
-                    .h(layout.cell_size.height)
+                    .top(bounds.origin.y - layout.origin.y)
+                    .h(bounds.size.height)
                     .child(crate::qa::targets::qa_target_layer(
                         crate::qa::targets::QaTargetDescription {
                             role: "row",
@@ -1244,8 +1245,7 @@ impl gpui_kit::EntityInputHandler for TerminalPane {
     ) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
         let layout = self.layout.borrow().clone()?;
         let cursor = self.read_screen(TerminalScreen::cursor)?;
-        let origin = layout.cell_origin(cursor.row, cursor.column);
-        Some(gpui_kit::Bounds::new(origin, layout.cell_size))
+        Some(layout.cell_bounds(cursor.row, cursor.column))
     }
 
     fn character_index_for_point(
