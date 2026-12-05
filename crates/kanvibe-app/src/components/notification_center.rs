@@ -43,8 +43,7 @@ use crate::windows::{TaskNavigationRequest, WindowRegistry, navigate_to_task_det
 
 /// 데스크톱 알림 대화상자의 폭.
 const PANEL_WIDTH: f32 = 470.0;
-/// 목록 최대 높이(`max-h-[28rem]`)
-const PANEL_MAX_HEIGHT: f32 = 323.0;
+const PANEL_VIEWPORT_HEIGHT_FRACTION: f32 = 0.8;
 
 /// 최신 알림이 위로(`createdAt` 내림차순)
 pub fn newest_first(notifications: &[AppNotification]) -> Vec<AppNotification> {
@@ -578,6 +577,7 @@ impl NotificationCenterButton {
             .p(px(6.0))
             .cursor_pointer()
             .hover(move |style| style.bg(hover_background))
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx)))
             .child(
                 svg()
@@ -659,6 +659,7 @@ impl NotificationCenterButton {
             .mx(spacing(4.0))
             .mt(spacing(3.0))
         });
+        let viewport = window.viewport_size();
         let panel = div()
             .id("notification-panel")
             .track_focus(&self.panel_focus)
@@ -675,8 +676,8 @@ impl NotificationCenterButton {
             )
             .occlude()
             .relative()
-            .w(px(PANEL_WIDTH).min(window.viewport_size().width - px(32.)))
-            .max_h(px(PANEL_MAX_HEIGHT).min(window.viewport_size().height - px(24.)))
+            .w(px(PANEL_WIDTH).min(viewport.width - px(32.)))
+            .h(viewport.height * PANEL_VIEWPORT_HEIGHT_FRACTION)
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -690,13 +691,13 @@ impl NotificationCenterButton {
             .child(
                 div()
                     .id("notification-rows")
+                    .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.notification_rows_scroll)
                     .children(rows),
             )
             .child(qa_text_layer("dialog", &labels.translate("notifications")));
-        let viewport = window.viewport_size();
         let backdrop = div()
             .id("notification-backdrop")
             .absolute()

@@ -2,6 +2,7 @@
 //! TS `App.tsx`의 `HashRouter` + `LocaleShell`에 해당한다.
 
 use gpui_kit::base::TextSelectionLayer;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyView, AnyWindowHandle, App, AppContext, Bounds, Context, Entity, FocusHandle,
     InteractiveElement, IntoElement, KeyContext, ParentElement, Pixels, Render, Styled,
@@ -117,7 +118,7 @@ impl AppWindow {
         } else {
             Self::build_screen(&history, cx)
         };
-        let route_shell = Self::route_shell(&history, &screen, cx);
+        let route_shell = Self::route_shell(&history, &screen, None, cx);
         let system_appearance = cx.observe_window_appearance(window, |_, window, cx| {
             crate::views::settings::follow_system_appearance(window.appearance(), cx);
         });
@@ -310,7 +311,8 @@ impl AppWindow {
     }
 
     fn mount_current_screen(&mut self, focus: Option<FocusHandle>, cx: &mut Context<Self>) {
-        self.route_shell = Self::route_shell(&self.history, &self.screen, cx);
+        self.route_shell =
+            Self::route_shell(&self.history, &self.screen, self.route_shell.take(), cx);
         self.rebuild_locale_shell_if_needed(cx);
         self.attach_screen_to_shell(cx);
         self.record_current_path(cx);
@@ -367,6 +369,7 @@ impl AppWindow {
     fn route_shell(
         history: &NavigationHistory,
         screen: &AnyView,
+        previous: Option<Entity<BoardView>>,
         cx: &mut Context<Self>,
     ) -> Option<Entity<BoardView>> {
         if !matches!(history.current_route().route, AppRoute::TaskDetail { .. })
@@ -378,6 +381,13 @@ impl AppWindow {
             route: history.current_route(),
             navigator: WindowNavigator::new(cx.entity().downgrade()),
         };
+        if let Some(previous) = previous
+            && previous.update(cx, |view, cx| {
+                view.replace_task_detail(&context.route, screen.clone(), cx)
+            })
+        {
+            return Some(previous);
+        }
         Some(cx.new(|cx| BoardView::for_route(context, screen.clone(), cx)))
     }
 
@@ -548,6 +558,38 @@ impl Render for AppWindow {
             .id("kanvibe-window")
             .key_context(self.key_context())
             .track_focus(&self.focus_handle)
+            .when(
+                matches!(
+                    self.history.current_route().route,
+                    AppRoute::TaskDetail { .. }
+                ),
+                |el| {
+                    el.on_action(cx.listener(
+                        |this, _: &crate::shortcuts::ToggleTaskList, window, cx| {
+                            if let Some(shell) = this.route_shell.clone() {
+                                window.defer(cx, move |window, cx| {
+                                    shell.update(cx, |shell, cx| {
+                                        if !shell.has_shortcut_blocker(cx) {
+                                            shell.toggle_detail_list(window, cx);
+                                        }
+                                    })
+                                });
+                            }
+                        },
+                    ))
+                    .on_action(cx.listener(
+                        |this, _: &crate::shortcuts::OpenProjectFilter, window, cx| {
+                            if let Some(shell) = this.route_shell.clone() {
+                                window.defer(cx, move |window, cx| {
+                                    shell.update(cx, |shell, cx| {
+                                        shell.open_project_picker(window, cx)
+                                    })
+                                });
+                            }
+                        },
+                    ))
+                },
+            )
             .on_action(cx.listener(Self::refresh_page))
             .on_action(cx.listener(Self::handle_navigate_back))
             .on_action(cx.listener(Self::handle_navigate_forward))

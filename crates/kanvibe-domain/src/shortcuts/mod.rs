@@ -10,6 +10,7 @@ use crate::task_detail_dock::TASK_DETAIL_DOCK_ITEM_IDS;
 
 /// 기본 단축키. 사용자가 바꿀 수 있는 명령의 기본값은 `bindings`의 명령 정의가 이 값을 가져다 쓴다.
 pub mod defaults {
+    pub const TOGGLE_TASK_LIST: &str = "Mod+L";
     pub const TASK_SEARCH: &str = "Mod+Shift+O";
     /// 다른 키 없이 눌렀다 떼면 워크스페이스 목록으로 이동한다
     pub const WORKSPACE_TASK_LIST_FOCUS: &str = "Mod+Alt";

@@ -618,6 +618,47 @@ fn ime_commits_only_the_finished_hangul_syllable(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn focused_terminal_receives_tab_and_backtab_despite_saved_app_bindings(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    init_app(cx, dir.path().to_path_buf());
+    let transport = Arc::new(RecordingTransport::default());
+    let mut pane = open_pane(cx, target("completion", None, false), &transport);
+    pane.cx.update(|_, cx| {
+        let bindings = &mut cx
+            .global_mut::<kanvibe_app::shortcuts::ShortcutState>()
+            .bindings;
+        use kanvibe_domain::shortcuts::bindings::ShortcutCommandId;
+        bindings.set_shortcut(ShortcutCommandId::CreateTask, "Tab");
+        bindings.set_shortcut(ShortcutCommandId::CommandPalette, "Shift+Tab");
+    });
+    pane.keys("tab shift-tab tab");
+    assert_eq!(transport.writes(), ["\t", "\x1b[Z", "\t"]);
+}
+
+#[gpui::test]
+fn ime_unmark_preserves_the_final_syllable_once_and_cancellation_writes_nothing(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    init_app(cx, dir.path().to_path_buf());
+    let transport = Arc::new(RecordingTransport::default());
+    let mut pane = open_pane(cx, target("ime-unmark", None, false), &transport);
+    pane.focus();
+    pane.entity().update_in(&mut pane.cx, |view, window, cx| {
+        for text in ["ㅎ", "하", "한"] {
+            view.replace_and_mark_text_in_range(None, text, Some(0..1), window, cx);
+        }
+        assert!(transport.writes().is_empty());
+        view.unmark_text(window, cx);
+        view.unmark_text(window, cx);
+        view.replace_and_mark_text_in_range(None, "ㄱ", None, window, cx);
+        view.replace_and_mark_text_in_range(None, "", None, window, cx);
+        view.unmark_text(window, cx);
+    });
+    assert_eq!(transport.writes(), ["한"]);
+}
+
+#[gpui::test]
 fn ime_composition_allows_terminal_interrupt(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     init_app(cx, dir.path().to_path_buf());

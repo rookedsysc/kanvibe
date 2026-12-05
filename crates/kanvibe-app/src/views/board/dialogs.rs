@@ -147,14 +147,26 @@ impl BoardView {
                     self.background_create_tasks.push(modal.clone());
                 }
                 self.create_task = None;
-                self.board_focus.focus(window, cx);
+                modal
+                    .read(cx)
+                    .return_focus
+                    .as_ref()
+                    .unwrap_or(&self.board_focus)
+                    .clone()
+                    .focus(window, cx);
             }
             CreateTaskEvent::Created {
                 task_id,
                 should_navigate,
             } => {
                 self.create_task = None;
-                self.board_focus.focus(window, cx);
+                modal
+                    .read(cx)
+                    .return_focus
+                    .as_ref()
+                    .unwrap_or(&self.board_focus)
+                    .clone()
+                    .focus(window, cx);
                 if !*should_navigate {
                     self.refresh(cx);
                     return;

@@ -1,6 +1,6 @@
 //! Graph layout is independent of the camera. Preview text fits within a fixed
 //! card so a new line never moves an unrelated branch.
-use super::{SessionFilter, preview::BranchUpdate};
+use super::{SessionFilter, SessionScope, preview::BranchUpdate};
 use crate::qa::options::parse_iso_utc_ms;
 use kanvibe_ai::pane_chat::snapshot::PaneChatAgentActivity;
 use kanvibe_ai::types::AgentCallNode;
@@ -90,6 +90,7 @@ impl Node {
 }
 
 pub(super) struct Layout {
+    pub column_origins: [f32; 4],
     pub child_count: usize,
     pub session_count: usize,
     pub nodes: Vec<Node>,
@@ -104,7 +105,7 @@ pub(super) struct Layout {
 impl Layout {
     pub fn build(
         source: &SessionGraphSnapshot,
-        allowed: Option<&HashSet<String>>,
+        scope: &SessionScope,
         trees: &HashMap<NodeId, BranchUpdate>,
         collapsed: &HashSet<NodeId>,
         filter: SessionFilter,
@@ -112,6 +113,7 @@ impl Layout {
         view_width: f32,
     ) -> Self {
         let mut this = Self {
+            column_origins: [0.; 4],
             child_count: 0,
             session_count: 0,
             nodes: vec![],
@@ -129,7 +131,7 @@ impl Layout {
         let tasks: HashMap<_, _> = source.tasks.iter().map(|t| (&t.id, t)).collect();
         let mut roots = vec![];
         for binding in &source.bindings {
-            if allowed.is_some_and(|ids| !ids.contains(&binding.task_id)) {
+            if !scope.includes(binding) {
                 continue;
             }
             let Some(task) = tasks.get(&binding.task_id) else {
@@ -230,7 +232,12 @@ impl Layout {
             (view_width * 0.24).clamp(218., 300.),
         ];
         let gap = (view_width * 0.026).clamp(20., 34.);
-        let mut y = 12.;
+        let mut x = 12.;
+        for (origin, width) in this.column_origins.iter_mut().zip(widths) {
+            *origin = x;
+            x += width + gap;
+        }
+        let mut y = 34.;
         for &index in &roots {
             y = this.place(index, (12., y), 0, &widths, gap, collapsed) + 18.;
         }

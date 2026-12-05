@@ -37,6 +37,8 @@ pub(super) struct DeleteAction {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct RegistryState {
+    pub return_focus: Option<gpui_kit::FocusHandle>,
+    pub registration_return_focus: Option<gpui_kit::FocusHandle>,
     pub show_registration: bool,
     pub folder: FolderSearch,
     pub is_host_menu_open: bool,

@@ -207,7 +207,12 @@ impl TaskDetailView {
                     crate::components::session_graph::SessionGraph::new(locale, window, cx)
                 });
                 let allowed = std::collections::HashSet::from([self.task_id.clone()]);
-                graph.update(cx, |graph, cx| graph.set_scope(Some(allowed), cx));
+                graph.update(cx, |graph, cx| {
+                    graph.set_scope(
+                        crate::components::session_graph::SessionScope::Tasks(allowed),
+                        cx,
+                    )
+                });
                 let open = cx.subscribe_in(
                     &graph,
                     window,

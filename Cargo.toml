@@ -36,3 +36,6 @@ debug = "line-tables-only"
 # 디버그 실행에서도 GPUI 같은 무거운 의존성은 최적화해 체감 속도를 높이고, 워크스페이스 크레이트는 빠르게 다시 컴파일한다
 [profile.dev.package."*"]
 opt-level = 2
+
+[patch.crates-io]
+xim-ctext = { path = "vendor/xim-ctext-compat" }

@@ -1,6 +1,6 @@
 //! 작업 상세에서 여는 새 작업 모달(TS `TaskDetailRoute`의 `CreateTaskModal`과 `openCreateTaskModal`).
 //! 새 작업 단축키는 지금 작업의 브랜치(없으면 base 브랜치)를 베이스로, 그 프로젝트를 고른 채 연다.
-//! 모달이 닫히면 터미널 입력 포커스로 돌아간다(TS `requestActiveTerminalFocusAfterUiSettles`).
+//! 모달을 열기 전에 키보드를 쓰던 요소로 포커스를 돌려준다.
 
 use gpui_kit::{AnyElement, AppContext, Context, Entity, IntoElement, Window};
 
@@ -83,13 +83,13 @@ impl TaskDetailView {
                     modal.update(cx, |modal, _| modal.mark_closed());
                     self.background_create_tasks.push(modal.clone());
                 }
-                self.close_create_task();
+                self.close_create_task(modal, window, cx);
             }
             CreateTaskEvent::Created {
                 task_id,
                 should_navigate,
             } => {
-                self.close_create_task();
+                self.close_create_task(modal, window, cx);
                 if *should_navigate {
                     let request = TaskNavigationRequest {
                         origin_window: Some(window.window_handle().window_id()),
@@ -112,9 +112,18 @@ impl TaskDetailView {
         cx.notify();
     }
 
-    fn close_create_task(&mut self) {
+    fn close_create_task(
+        &mut self,
+        modal: &Entity<CreateTaskModal>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.create_task = None;
-        self.should_refocus_terminal = true;
+        if let Some(previous) = modal.read(cx).return_focus.clone() {
+            previous.focus(window, cx);
+        } else {
+            self.should_refocus_terminal = true;
+        }
     }
 
     fn show_action_status(

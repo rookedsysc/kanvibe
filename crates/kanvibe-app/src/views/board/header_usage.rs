@@ -132,7 +132,7 @@ impl BoardView {
     pub(super) fn render_usage_indicators(
         &self,
         theme: &ThemeTokens,
-        show_period: bool,
+        width: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let labels = Translator::new(self.locale(), "board.headerUsage");
@@ -161,7 +161,7 @@ impl BoardView {
                         .navigate(&format!("/ai-accounts?provider={}", provider.id()), cx)
                 }))
                 .child(render_provider_icon(provider))
-                .child(value)
+                .children((width >= 640.).then_some(value))
                 .child(qa_button_layer(&label, &label))
         });
         div()
@@ -174,7 +174,7 @@ impl BoardView {
             .border_color(theme.border.default)
             .text_size(px(11.))
             .text_color(theme.text.secondary)
-            .children(show_period.then_some(period))
+            .children((width > 1080.).then_some(period))
             .children(items)
     }
 }

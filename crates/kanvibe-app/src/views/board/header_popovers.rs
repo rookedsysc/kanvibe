@@ -332,29 +332,25 @@ impl BoardView {
         let (visible_names, hidden_count) = self.selected_project_chips();
         let chip = |label: String| {
             div()
-                .flex()
-                .flex_none()
-                .max_w(px(120.0))
-                .items_center()
-                .gap(px(2.0))
+                .relative()
+                .min_w_0()
+                .max_w(px(120.))
                 .rounded(radius::BASE)
                 .bg(fade(theme.brand.primary, 0.1))
-                .px(px(6.0))
-                .py(px(2.0))
+                .px(px(4.))
                 .text_scale(text_scale::XS)
                 .css_weight(500)
-                .text_color(theme.brand.primary)
-                .relative()
+                .text_color(theme.brand.accent_text)
                 .child(div().truncate().child(label.clone()))
                 .child(qa_text_layer("status", &label))
         };
-        let visible = visible_names.into_iter().map(|name| chip(name).child("×"));
-        let overflow = (hidden_count > 0).then(|| chip(format!("+{hidden_count}")));
         div()
             .flex()
-            .gap(spacing(1.0))
-            .children(visible)
-            .children(overflow)
+            .min_w_0()
+            .items_center()
+            .gap(px(2.))
+            .children(visible_names.into_iter().map(chip))
+            .children((hidden_count > 0).then(|| chip(format!("+{hidden_count}")).flex_none()))
     }
 
     pub(super) fn render_project_filter_popover(
@@ -433,7 +429,7 @@ impl BoardView {
             .id("board-project-filter-panel")
             .w(spacing(64.0))
             .mt(px(4.0))
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.close_popover(window, cx)))
+            .on_mouse_down_out(cx.listener(Self::close_popover_on_outside_press))
             .child(
                 div()
                     .p(spacing(2.0))
@@ -676,7 +672,7 @@ impl BoardView {
             .id("board-desktop-filter-panel")
             .track_focus(&self.popover_focus)
             .on_key_down(cx.listener(Self::handle_desktop_filter_key))
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.close_popover(window, cx)))
+            .on_mouse_down_out(cx.listener(Self::close_popover_on_outside_press))
             .relative()
             .mt(px(4.0))
             .w(spacing(56.0))
@@ -706,6 +702,7 @@ impl BoardView {
 
     /// 데스크톱 필터를 바꾸면 다른 데스크톱 프로젝트의 선택을 지워, 숨은 선택이 보드를 비우지 않게 한다
     pub(super) fn change_desktop_filter(&mut self, desktops: Vec<String>, cx: &mut Context<Self>) {
+        self.workspace.hidden_selection_id = self.workspace.selected_task_id.clone();
         self.filters.get_mut().selected_desktops = desktops;
         if let Some(board) = self.board.as_ref() {
             let hosts = board.catalog.desktop_hosts(&board.ssh_hosts, &board.tasks);

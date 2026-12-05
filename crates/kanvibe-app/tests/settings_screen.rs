@@ -474,10 +474,12 @@ fn failed_notification_save_restores_previous_statuses(cx: &mut TestAppContext) 
 #[gpui::test]
 fn session_type_select_offers_the_four_session_types(cx: &mut TestAppContext) {
     let _data_dir = init_app_with_database(cx);
-    let (select, cx) = cx.add_window_view(|_, cx| {
+    let (_select, cx) = cx.add_window_view(|_, cx| {
         SessionTypeSelect::new("session-type-test", SessionType::Herdr, cx)
     });
-    select.update(cx, |select, cx| select.toggle_open(cx));
+    draw(cx);
+    let trigger = json!({"role": "combobox", "name": "herdr", "exact": true});
+    click(cx, trigger.clone());
     draw(cx);
     for session_type in ["tmux", "zellij", "herdr", "terminal"] {
         assert!(
@@ -488,6 +490,12 @@ fn session_type_select_offers_the_four_session_types(cx: &mut TestAppContext) {
             "{session_type}"
         );
     }
+    click(cx, trigger);
+    draw(cx);
+    assert!(!is_shown(
+        cx,
+        json!({"role": "option", "name": "terminal", "exact": true})
+    ));
 }
 
 #[gpui::test]

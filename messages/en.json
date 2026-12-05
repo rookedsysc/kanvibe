@@ -500,6 +500,7 @@
         "taskDetailUsage": "AI usage panel",
         "taskSearch": "Task quick search",
         "boardNotification": "Notification center",
+        "toggleTaskList": "Toggle task list",
         "boardProjectFilter": "Project filter",
         "boardDesktopFilter": "Desktop filter",
         "commandPalette": "Command palette",
@@ -554,6 +555,8 @@
     "syncFailed": "Sync failed: {reason}"
   },
   "workspace": {
+    "revealCurrentTask": "Reveal current task",
+    "followCurrentTask": "Follow current task",
     "taskListLabel": "Tasks",
     "searchLabel": "Search tasks",
     "searchPlaceholder": "Search title, branch, project",
@@ -900,6 +903,14 @@
     "closeTerminalTab": "Close {name} tab",
     "renameTerminalTab": "Rename tab",
     "liveSessions": {
+      "taskColumn": "Task",
+      "childColumn": "Subsessions",
+      "disconnected": "No agent sessions connected.",
+      "noMatches": "No agent sessions match these filters.",
+      "panHint": "Drag to pan",
+      "zoomOut": "Zoom out",
+      "zoomIn": "Zoom in",
+      "resetZoom": "Reset position and zoom",
       "graphCounts": "{sessions} agent sessions · {children} subagents",
       "terminalOutput": "Terminal output",
       "all": "All",

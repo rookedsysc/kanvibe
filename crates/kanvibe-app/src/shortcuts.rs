@@ -16,7 +16,7 @@ use kanvibe_domain::shortcuts::bindings::{
     ShortcutBindings, ShortcutCommandId, resolve_terminal_tab_command,
 };
 use kanvibe_domain::shortcuts::key_event::{
-    ModifierState, ShortcutKeyEvent, is_blocked_shortcut_event,
+    ModifierState, ShortcutKeyEvent, is_blocked_shortcut_event, is_terminal_tab_input,
 };
 use kanvibe_domain::terminal_tabs::TerminalTabShortcutCommand;
 
@@ -31,7 +31,8 @@ actions!(
         OpenTaskSearch,
         /// 알림 센터 열기·닫기
         ToggleNotificationCenter,
-        /// 보드 프로젝트 필터 열기
+        ToggleTaskList,
+        /// 프로젝트 필터 열기
         OpenProjectFilter,
         /// 보드 데스크톱 필터 열기
         OpenDesktopFilter,
@@ -68,6 +69,13 @@ pub struct OpenTaskDetailDockItem {
 #[action(namespace = kanvibe, no_json)]
 pub struct RunTerminalTabCommand {
     pub command: TerminalTabShortcutCommand,
+}
+
+/// GPUI의 기본 포커스 이동보다 앞서 현재 터미널에 전달할 키.
+#[derive(Debug, Clone, PartialEq, gpui_kit::Action)]
+#[action(namespace = kanvibe, no_json)]
+pub(crate) struct SendTerminalTab {
+    pub(crate) keystroke: Keystroke,
 }
 
 /// 터미널 뷰가 거는 키 컨텍스트. 앱 단축키 가로채기가 이 컨텍스트보다 먼저 돈다
@@ -259,6 +267,7 @@ fn renderer_action(command: ShortcutCommandId) -> Option<Box<dyn Action>> {
     let action: Box<dyn Action> = match command {
         Id::TaskSearch => Box::new(OpenTaskSearch),
         Id::BoardProjectFilter => Box::new(OpenProjectFilter),
+        Id::ToggleTaskList => Box::new(ToggleTaskList),
         Id::BoardDesktopFilter => Box::new(OpenDesktopFilter),
         Id::BoardPageFind => Box::new(OpenBoardPageFind),
         Id::PageBack => Box::new(NavigateBack),
@@ -306,6 +315,17 @@ fn match_macos_korean_shift_command(
 }
 
 fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
+    let key_event = shortcut_event_from_keystroke(&event.keystroke);
+    if is_terminal_tab_input(&key_event) {
+        let tab = SendTerminalTab {
+            keystroke: event.keystroke.clone(),
+        };
+        if window.is_action_available(&tab, cx) {
+            window.dispatch_action(Box::new(tab), cx);
+        }
+        cx.stop_propagation();
+        return;
+    }
     if cx.try_global::<ShortcutState>().is_some_and(|state| {
         state
             .capturing_windows
@@ -322,7 +342,6 @@ fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx:
     let Some(state) = cx.try_global::<ShortcutState>() else {
         return;
     };
-    let key_event = shortcut_event_from_keystroke(&event.keystroke);
     if is_blocked_shortcut_event(&key_event, state.platform) {
         cx.stop_propagation();
         return;

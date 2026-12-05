@@ -10,8 +10,8 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui_kit::{
     App, ClipboardItem, Context, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render,
-    ScrollEvent, Styled, Task, Window, canvas, div,
+    KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, Render, ScrollEvent, Styled, Task, Window, canvas, div,
 };
 use kanvibe_domain::i18n::Translator;
 use kanvibe_domain::terminal_tabs::HERDR_SERVER_REPLACED_CLOSE_REASON;
@@ -33,8 +33,9 @@ use super::scroll_bar::ScrollbackPosition;
 use super::status::{TerminalConnection, render_connection_overlay};
 use super::transport::{BridgeTransport, TerminalTransport};
 use super::window::{TerminalWindowEvent, ViewTerminalWindow, open_terminal_window};
+use crate::components::ime::{composition_selection, utf16_range};
 use crate::components::scroll_area::{PAGE_SCROLLBAR_WIDTH, paint_page_scrollbar};
-use crate::shortcuts::TERMINAL_KEY_CONTEXT;
+use crate::shortcuts::{SendTerminalTab, TERMINAL_KEY_CONTEXT};
 use crate::theme::ThemeTokens;
 
 /// xterm FitAddon이 칸 수를 셀 때 폭에서 빼는 스크롤 막대 자리(`ViewportConstants.DEFAULT_SCROLL_BAR_WIDTH`)
@@ -326,13 +327,7 @@ impl TerminalPane {
         cx.notify();
     }
 
-    fn handle_key_down(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let keystroke = &event.keystroke;
+    fn handle_keystroke(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) {
         if self.handle_clipboard_shortcut(keystroke, cx) {
             cx.stop_propagation();
             return;
@@ -379,7 +374,6 @@ impl TerminalPane {
         self.prepare_for_input(cx);
         self.write_input(&sequence);
         cx.stop_propagation();
-        let _ = window;
     }
 
     /// 입력하면 스크롤백 보기를 맨 아래로 돌리고 선택을 지운다. 깜박이던 커서는 보인 상태로 다시 센다(xterm.js)
@@ -895,7 +889,12 @@ impl Render for TerminalPane {
             .bg(gpui_kit::rgb(kanvibe_terminal::screen::TERMINAL_BACKGROUND))
             .key_context(TERMINAL_KEY_CONTEXT)
             .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(Self::handle_key_down))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                this.handle_keystroke(&event.keystroke, cx);
+            }))
+            .on_action(cx.listener(|this, tab: &SendTerminalTab, _, cx| {
+                this.handle_keystroke(&tab.keystroke, cx);
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|pane, event, window, cx| pane.handle_mouse_down(event, window, cx)),
@@ -1129,23 +1128,6 @@ impl TerminalComposition {
     }
 }
 
-/// UTF-16 범위를 문자 경계에 맞춘 뒤 문자열 바이트 범위와 함께 돌려준다.
-fn utf16_range(text: &str, range: Range<usize>) -> (Range<usize>, Range<usize>) {
-    let index = |offset| {
-        let mut utf16_offset = 0;
-        for (byte, character) in text.char_indices() {
-            if utf16_offset >= offset {
-                return (byte, utf16_offset);
-            }
-            utf16_offset += character.len_utf16();
-        }
-        (text.len(), utf16_offset)
-    };
-    let (start_byte, start_offset) = index(range.start);
-    let (end_byte, end_offset) = index(range.end.max(range.start));
-    (start_byte..end_byte, start_offset..end_offset)
-}
-
 impl gpui_kit::EntityInputHandler for TerminalPane {
     fn text_for_range(
         &mut self,
@@ -1187,8 +1169,11 @@ impl gpui_kit::EntityInputHandler for TerminalPane {
     }
 
     fn unmark_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.composition = None;
-        cx.notify();
+        // unmarkText는 이미 표시한 글자의 조합을 끝낸다. PTY에는 아직 그 글자가 없다.
+        if let Some(composition) = self.composition.take() {
+            self.prepare_for_input(cx);
+            self.write_input(&composition.text);
+        }
     }
 
     /// 확정된 글자(일반 타이핑과 IME 확정)를 PTY로 보낸다
@@ -1225,15 +1210,7 @@ impl gpui_kit::EntityInputHandler for TerminalPane {
         let mut composition = self.composition.take().unwrap_or_default();
         let start = composition.replace(range, new_text);
         if !composition.text.is_empty() {
-            // 선택 범위는 새로 들어온 문자열의 시작을 기준으로 한다.
-            let selection = new_selected_range.map_or_else(
-                || {
-                    let end = new_text.encode_utf16().count();
-                    end..end
-                },
-                |range| utf16_range(new_text, range).1,
-            );
-            composition.selection = start + selection.start..start + selection.end;
+            composition.selection = composition_selection(start, new_text, new_selected_range);
             self.composition = Some(composition);
         }
         cx.notify();

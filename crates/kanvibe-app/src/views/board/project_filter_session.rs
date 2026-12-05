@@ -4,15 +4,20 @@
 
 use std::collections::HashMap;
 
-use gpui_kit::{Context, Global, WindowId};
+use gpui_kit::{Context, Global, Window, WindowId};
 
 use super::BoardView;
 
 const PROJECTS_QUERY_KEY: &str = "projects";
 
-/// 창마다 마지막으로 고른 프로젝트 ID들. 빈 목록은 명시적인 전체 해제다
+/// 창마다 마지막으로 선택한 프로젝트와 데스크톱을 보존한다.
 #[derive(Default)]
-struct ProjectFilterSessions(HashMap<WindowId, Vec<String>>);
+struct ProjectFilterSessions(HashMap<WindowId, WindowFilters>);
+
+struct WindowFilters {
+    projects: Option<Vec<String>>,
+    desktops: Vec<String>,
+}
 
 impl Global for ProjectFilterSessions {}
 
@@ -47,27 +52,51 @@ fn search_with_selected_projects(search: &str, project_ids: Option<&[String]>) -
 }
 
 impl BoardView {
+    pub(super) fn replace_board_search(&mut self, search: String, cx: &mut Context<Self>) {
+        if !matches!(self.screen.route.route, crate::routes::AppRoute::Board) {
+            return;
+        }
+        let href = if search.is_empty() {
+            "/".to_string()
+        } else {
+            format!("/?{search}")
+        };
+        self.screen.route.search = search;
+        let navigator = self.screen.navigator.clone();
+        // 렌더 중에 창 루트를 고치지 않도록 이번 갱신이 끝난 뒤에 바꾼다
+        cx.defer(move |cx| navigator.replace_search(&href, cx));
+    }
+
     /// 첫 렌더에서 창을 알게 되면 쿼리와 창 기억을 맞춘다. 쿼리가 있으면 그 선택을 기억하고, 없으면 기억을 되살려 쿼리에 쓴다
     pub(super) fn restore_project_filter_session(
         &mut self,
-        window_id: WindowId,
+        window: &Window,
         cx: &mut Context<Self>,
     ) {
+        if self.filter_window.is_some() {
+            return;
+        }
+        let window_id = window.window_handle().window_id();
+        self.filter_window = Some(window_id);
         self.filters.get_mut().statuses = cx
             .try_global::<StatusFilterSessions>()
             .and_then(|session| session.0.get(&window_id))
             .cloned()
             .unwrap_or_default();
-        if super::query_value(&self.screen.route.search, PROJECTS_QUERY_KEY).is_none() {
-            self.filters.get_mut().selected_project_ids = cx
-                .try_global::<ProjectFilterSessions>()
-                .and_then(|sessions| sessions.0.get(&window_id).cloned());
+        if let Some(saved) = cx
+            .try_global::<ProjectFilterSessions>()
+            .and_then(|sessions| sessions.0.get(&window_id))
+        {
+            self.filters.get_mut().selected_desktops = saved.desktops.clone();
+            if super::query_value(&self.screen.route.search, PROJECTS_QUERY_KEY).is_none() {
+                self.filters.get_mut().selected_project_ids = saved.projects.clone();
+            }
         }
         self.sync_project_filter_query(cx);
     }
 
     pub(super) fn remember_status_filter(&self, cx: &mut Context<Self>) {
-        if let Some(window_id) = self.task_kind_window {
+        if let Some(window_id) = self.filter_window {
             let sessions = &mut cx.default_global::<StatusFilterSessions>().0;
             if self.filters.statuses.is_empty() {
                 sessions.remove(&window_id);
@@ -79,13 +108,19 @@ impl BoardView {
 
     /// 프로젝트 선택이 바뀌면 쿼리와 창 기억도 바꾼다(TS `setSelectedProjectIds`)
     pub(super) fn sync_project_filter_query(&mut self, cx: &mut Context<Self>) {
-        let Some(window_id) = self.task_kind_window else {
+        let Some(window_id) = self.filter_window else {
             return;
         };
         let selected = self.filters.selected_project_ids.clone();
         let sessions = &mut cx.default_global::<ProjectFilterSessions>().0;
-        if let Some(ids) = &selected {
-            sessions.insert(window_id, ids.clone());
+        if selected.is_some() || !self.filters.selected_desktops.is_empty() {
+            sessions.insert(
+                window_id,
+                WindowFilters {
+                    projects: selected.clone(),
+                    desktops: self.filters.selected_desktops.clone(),
+                },
+            );
         } else {
             sessions.remove(&window_id);
         }

@@ -499,6 +499,7 @@
         "taskDetailUsage": "AI 用量面板",
         "taskSearch": "任务快速搜索",
         "boardNotification": "通知中心",
+        "toggleTaskList": "切换任务列表",
         "boardProjectFilter": "项目筛选",
         "boardDesktopFilter": "桌面筛选",
         "commandPalette": "命令面板",
@@ -553,6 +554,8 @@
     "syncFailed": "同步失败：{reason}"
   },
   "workspace": {
+    "revealCurrentTask": "定位当前任务",
+    "followCurrentTask": "跟随当前任务",
     "taskListLabel": "任务列表",
     "searchLabel": "搜索任务",
     "searchPlaceholder": "搜索标题、分支、项目",
@@ -868,6 +871,14 @@
     "closeTerminalTab": "关闭 {name} 标签页",
     "renameTerminalTab": "重命名标签页",
     "liveSessions": {
+      "taskColumn": "任务",
+      "childColumn": "子会话",
+      "disconnected": "暂无已连接的智能体会话。",
+      "noMatches": "没有符合筛选条件的智能体会话。",
+      "panHint": "拖动以平移",
+      "zoomOut": "缩小",
+      "zoomIn": "放大",
+      "resetZoom": "重置位置和缩放",
       "graphCounts": "智能体会话 {sessions} 个 · 子智能体 {children} 个",
       "terminalOutput": "终端输出",
       "all": "全部",

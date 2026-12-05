@@ -110,6 +110,14 @@ pub fn is_blocked_shortcut_event(event: &ShortcutKeyEvent, platform: ShortcutPla
         .any(|shortcut| match_shortcut_event(event, shortcut, platform))
 }
 
+/// Tab과 Shift+Tab은 포커스된 터미널에 전달할 입력이다.
+pub fn is_terminal_tab_input(event: &ShortcutKeyEvent) -> bool {
+    event.key.eq_ignore_ascii_case("tab")
+        && !event.modifiers.has_meta
+        && !event.modifiers.has_ctrl
+        && !event.modifiers.has_alt
+}
+
 /// Operating-system accelerators and application commands which cannot be rebound by the recorder.
 pub fn is_reserved_recording_event(event: &ShortcutKeyEvent, platform: ShortcutPlatform) -> bool {
     let reserved: &[&str] = match platform {
@@ -126,7 +134,8 @@ pub fn is_reserved_recording_event(event: &ShortcutKeyEvent, platform: ShortcutP
         ],
         ShortcutPlatform::Linux => &["Alt+Tab", "Alt+F4", "Meta+L", "Ctrl+Alt+Delete"],
     };
-    is_blocked_shortcut_event(event, platform)
+    is_terminal_tab_input(event)
+        || is_blocked_shortcut_event(event, platform)
         || reserved
             .iter()
             .any(|key| match_shortcut_event(event, key, platform))
@@ -174,7 +183,7 @@ pub fn capture_shortcut_from_event(
     event: &ShortcutKeyEvent,
     platform: ShortcutPlatform,
 ) -> Option<String> {
-    if is_shortcut_modifier_key(&event.key) {
+    if is_terminal_tab_input(event) || is_shortcut_modifier_key(&event.key) {
         return None;
     }
     let modifiers = captured_modifiers(event.modifiers, platform);
@@ -246,6 +255,20 @@ mod tests {
 
     const MAC: ShortcutPlatform = ShortcutPlatform::Mac;
     const LINUX: ShortcutPlatform = ShortcutPlatform::Linux;
+
+    #[test]
+    fn tab_and_backtab_are_reserved_for_terminal_input_on_both_platforms() {
+        for platform in [MAC, LINUX] {
+            for modifiers in ["", "shift"] {
+                let event = key_event("Tab", modifiers);
+                assert!(is_reserved_recording_event(&event, platform));
+                assert!(capture_shortcut_from_event(&event, platform).is_none());
+            }
+            assert!(!is_terminal_tab_input(&key_event("Tab", "ctrl")));
+            assert!(!is_terminal_tab_input(&key_event("Tab", "alt")));
+            assert!(!is_terminal_tab_input(&key_event("Tab", "meta")));
+        }
+    }
 
     #[test]
     fn mod_matches_ctrl_outside_macos() {

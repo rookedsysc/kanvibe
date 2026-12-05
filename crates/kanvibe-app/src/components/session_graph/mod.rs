@@ -1,4 +1,5 @@
 mod camera;
+mod controls;
 mod grid;
 mod layout;
 mod preview;
@@ -19,7 +20,7 @@ use crate::theme::ThemeTokens;
 use crate::views::task_detail::{ai_provider_icon::ai_provider_icon, project_icon::data_url_image};
 use gpui_kit::StatefulInteractiveElement;
 use gpui_kit::{
-    AnyElement, AppContext, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
+    AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
     IntoElement, MouseButton, MouseMoveEvent, ParentElement, PathBuilder, Point, Render,
     ScrollEvent, Styled, Subscription, Task, Window, canvas, div, img, px,
 };
@@ -38,25 +39,88 @@ pub struct OpenSessionPane {
     pub pane_id: String,
 }
 
+#[derive(Default, Clone, PartialEq, Eq)]
+pub(crate) enum SessionScope {
+    #[default]
+    All,
+    Tasks(HashSet<String>),
+    Board {
+        project_ids: Option<HashSet<String>>,
+        /// An empty host name identifies the local desktop.
+        hosts: HashSet<String>,
+    },
+}
+
+impl SessionScope {
+    fn includes(&self, binding: &SessionGraphBinding) -> bool {
+        match self {
+            Self::All => true,
+            Self::Tasks(ids) => ids.contains(&binding.task_id),
+            Self::Board { project_ids, hosts } => {
+                project_ids
+                    .as_ref()
+                    .is_none_or(|ids| ids.contains(&binding.project_id))
+                    && (hosts.is_empty()
+                        || hosts.contains(binding.pane.ssh_host.as_deref().unwrap_or("")))
+            }
+        }
+    }
+}
+
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum SessionFilter {
     All,
     Running,
     Waiting,
+    Both,
 }
 
 impl SessionFilter {
     fn includes(self, status: Option<PaneChatAgentActivity>) -> bool {
         match self {
             Self::All => true,
+            Self::Both => matches!(
+                status,
+                Some(PaneChatAgentActivity::Working | PaneChatAgentActivity::Idle)
+            ),
             Self::Running => status == Some(PaneChatAgentActivity::Working),
             Self::Waiting => status == Some(PaneChatAgentActivity::Idle),
         }
     }
+
+    fn toggled(self, option: Self) -> Self {
+        use SessionFilter::*;
+        match (self, option) {
+            (_, All) | (Running, Running) | (Waiting, Waiting) => All,
+            (Running, Waiting) | (Waiting, Running) => Both,
+            (Both, Running) => Waiting,
+            (Both, Waiting) => Running,
+            (_, option) => option,
+        }
+    }
+
+    fn selected(self, option: Self) -> bool {
+        self == option || (self == Self::Both && option != Self::All)
+    }
+}
+
+pub(crate) struct BoardSessionGraph {
+    pub(crate) graph: Entity<SessionGraph>,
+    pub(crate) toolbar: gpui_kit::Div,
+}
+
+impl gpui_kit::View for BoardSessionGraph {
+    fn entity_id(&self) -> Option<gpui_kit::EntityId> {
+        Some(self.graph.entity_id())
+    }
+
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.graph
+            .update(cx, |graph, cx| graph.render_graph(Some(self.toolbar), cx))
+    }
 }
 
 pub struct SessionGraph {
-    show_summary: bool,
     locale: Locale,
     runtime: Option<Arc<DesktopRuntime>>,
     preview_source: Option<PreviewSource>,
@@ -69,7 +133,7 @@ pub struct SessionGraph {
     source: SessionGraphSnapshot,
     ready: bool,
     error: bool,
-    scope: Option<HashSet<String>>,
+    scope: SessionScope,
     collapsed: HashSet<NodeId>,
     filter: SessionFilter,
     sort_picker: Entity<SessionSortPicker>,
@@ -192,7 +256,6 @@ impl SessionGraph {
             }
         });
         Self {
-            show_summary: false,
             sort_picker,
             sort_keys,
             _sort_subscription: sort_subscription,
@@ -209,7 +272,7 @@ impl SessionGraph {
             source: Default::default(),
             ready: false,
             error: false,
-            scope: None,
+            scope: SessionScope::All,
             collapsed: HashSet::new(),
             filter: SessionFilter::All,
             branches: HashMap::new(),
@@ -227,10 +290,7 @@ impl SessionGraph {
             open: Task::ready(()),
         }
     }
-    pub fn show_summary(&mut self) {
-        self.show_summary = true;
-    }
-    pub fn set_scope(&mut self, scope: Option<HashSet<String>>, cx: &mut Context<Self>) {
+    pub(crate) fn set_scope(&mut self, scope: SessionScope, cx: &mut Context<Self>) {
         if self.scope != scope {
             self.scope = scope;
             self.status_read = None;
@@ -254,12 +314,8 @@ impl SessionGraph {
             .iter()
             .filter_map(|binding| {
                 let key = NodeId::Pane(binding.task_id.clone(), binding.pane.pane_id.clone()?);
-                (!self.previews.contains_key(&key)
-                    && self
-                        .scope
-                        .as_ref()
-                        .is_none_or(|scope| scope.contains(&binding.task_id)))
-                .then(|| (key, binding.clone()))
+                (!self.previews.contains_key(&key) && self.scope.includes(binding))
+                    .then(|| (key, binding.clone()))
             })
             .collect();
         if hidden.is_empty() {
@@ -350,7 +406,7 @@ impl SessionGraph {
             .get_or_insert_with(|| {
                 Rc::new(Layout::build(
                     &self.source,
-                    self.scope.as_ref(),
+                    &self.scope,
                     &self.branches,
                     &self.collapsed,
                     self.filter,
@@ -712,7 +768,17 @@ impl SessionGraph {
 }
 
 impl Render for SessionGraph {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.render_graph(None, cx)
+    }
+}
+
+impl SessionGraph {
+    fn render_graph(
+        &mut self,
+        board_tools: Option<gpui_kit::Div>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let theme = *cx.global::<ThemeTokens>();
         let labels = Translator::new(self.locale, "taskDetail");
         let origin = self.origin.clone();
@@ -734,6 +800,28 @@ impl Render for SessionGraph {
         let mut mounted = HashSet::new();
         let mut cards = vec![];
         let mut wires = vec![];
+        if !layout.visible.is_empty() && z >= camera::OVERVIEW_SCALE {
+            let headings = [
+                labels.translate("project"),
+                labels.translate("liveSessions.taskColumn"),
+                Translator::new(self.locale, "board.shell").translate("sessions"),
+                labels.translate("liveSessions.childColumn"),
+            ];
+            let count = if layout.child_count > 0 { 4 } else { 3 };
+            for (x, heading) in layout.column_origins.iter().zip(headings).take(count) {
+                cards.push(
+                    div()
+                        .absolute()
+                        .left(px(dx + x * z))
+                        .top(px(dy + 8. * z))
+                        .text_color(theme.text.muted)
+                        .text_size(px(11. * z))
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .child(heading)
+                        .into_any_element(),
+                );
+            }
+        }
         for index in layout.edges_in(seen) {
             let node = &layout.nodes[index];
             let b = node.bounds;
@@ -831,7 +919,11 @@ impl Render for SessionGraph {
         } else if !self.ready {
             Some("liveSessions.loading")
         } else if layout.visible.is_empty() {
-            Some("liveSessions.empty")
+            Some(if self.source.bindings.is_empty() {
+                "liveSessions.disconnected"
+            } else {
+                "liveSessions.noMatches"
+            })
         } else {
             None
         };
@@ -857,46 +949,27 @@ impl Render for SessionGraph {
             )
             .child(overlay)
             .children(cards)
-            .children(empty.map(|k| div().m(px(16.)).child(labels.translate(k))));
-        let mut bar = div()
-            .flex()
-            .justify_end()
-            .gap(px(8.))
-            .border_t_1()
-            .border_color(theme.border.default)
-            .p(px(5.));
-        for (id, label, multiplier) in [
-            ("graph-zoom-out", "−".to_owned(), 0.8),
-            ("graph-fit", labels.translate("liveSessions.fit"), 0.),
-            ("graph-zoom-in", "+".to_owned(), 1.25),
-        ] {
-            bar = bar.child(
+            .children(empty.map(|key| {
+                let message = labels.translate(key);
                 div()
-                    .id(id)
-                    .cursor_pointer()
-                    .px(px(5.))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selection.centered = false;
-                        let (w, h) = this.view_size;
-                        if multiplier == 0. {
-                            let scene = this.scene();
-                            this.fit(&scene);
-                        } else {
-                            this.scale_at(this.zoom * multiplier, (w / 2., h / 2.));
-                        }
-                        cx.notify();
+                    .absolute()
+                    .top(gpui_kit::relative(0.32))
+                    .w_full()
+                    .pt(px(35.))
+                    .text_center()
+                    .text_size(px(13.))
+                    .text_color(theme.text.muted)
+                    .child(message.clone())
+                    .child(qa_target_layer(QaTargetDescription {
+                        role: "status",
+                        name: message.clone().into(),
+                        text: message.into(),
                     }))
-                    .child(label),
-            );
-        }
+            }));
         let counts = *self.counts.get_or_insert_with(|| {
             let mut counts = [0; 3];
             for binding in &self.source.bindings {
-                if self
-                    .scope
-                    .as_ref()
-                    .is_some_and(|s| !s.contains(&binding.task_id))
-                {
+                if !self.scope.includes(binding) {
                     continue;
                 }
                 counts[0] += 1;
@@ -917,68 +990,47 @@ impl Render for SessionGraph {
             }
             counts
         });
-        let mut filters = div()
-            .flex()
-            .gap(px(5.))
-            .p(px(5.))
-            .border_b_1()
-            .border_color(theme.border.default);
-        for (index, (filter, label)) in [
-            (SessionFilter::All, "liveSessions.all"),
-            (SessionFilter::Running, "liveSessions.running"),
-            (SessionFilter::Waiting, "liveSessions.idle"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let count = counts[index];
-            filters = filters.child(
-                div()
-                    .id(("session-filter", index))
-                    .rounded(px(4.))
-                    .px(px(6.))
-                    .cursor_pointer()
-                    .bg(if filter == self.filter {
-                        theme.background.page
-                    } else {
-                        theme.background.surface
-                    })
-                    .text_color(if filter == self.filter {
-                        theme.brand.primary
-                    } else {
-                        theme.text.secondary
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.filter = filter;
-                        this.layout = None;
-                        cx.notify();
-                    }))
-                    .child(format!("{} {}", labels.translate(label), count)),
-            );
-        }
+        let show_summary = board_tools.is_some();
+        let toolbar = self.session_toolbar(counts, board_tools, &theme, &labels, cx);
+        let controls = self.camera_bar(!layout.visible.is_empty(), &theme, &labels, cx);
+        let sessions = layout.session_count.to_string();
+        let children = layout.child_count.to_string();
+        let summary = labels.translate_with(
+            "liveSessions.graphCounts",
+            &[("sessions", &sessions), ("children", &children)],
+        );
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme.background.surface)
             .text_color(theme.text.primary)
-            .child(filters.child(self.sort_picker.clone()))
-            .children(self.show_summary.then(|| {
-                let sessions = layout.session_count.to_string();
-                let children = layout.child_count.to_string();
+            .child(toolbar)
+            .children(show_summary.then(|| {
                 div()
-                    .h(px(31.5))
+                    .relative()
                     .flex_none()
-                    .flex()
-                    .items_center()
+                    .pb(px(7.))
                     .text_size(px(11.))
                     .text_color(theme.text.muted)
-                    .child(labels.translate_with(
-                        "liveSessions.graphCounts",
-                        &[("sessions", &sessions), ("children", &children)],
-                    ))
+                    .child(summary.clone())
+                    .child(qa_target_layer(QaTargetDescription {
+                        role: "status",
+                        name: summary.clone().into(),
+                        text: summary.into(),
+                    }))
             }))
-            .child(graph)
-            .child(bar)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(theme.border.default)
+                    .rounded(px(7.))
+                    .child(graph)
+                    .child(controls),
+            )
     }
 }

@@ -10,7 +10,6 @@ use super::board_model::{
     restore_moved_task, should_confirm_done_move,
 };
 use super::services::detach_setting_save;
-use super::task_filters::TaskKindFilter;
 use super::{BoardView, HeaderPopover, OpenContextMenu};
 use crate::qa::prompts::confirm_action;
 use crate::windows::{TaskNavigationRequest, navigate_to_task_detail};
@@ -25,13 +24,6 @@ impl BoardView {
             .entry(task_id.to_string())
             .or_insert_with(|| cx.focus_handle())
             .clone()
-    }
-
-    pub(super) fn set_task_kind_filter(&mut self, filter: TaskKindFilter, cx: &mut Context<Self>) {
-        self.workspace.hidden_selection_id = self.workspace.selected_task_id.clone();
-        self.filters.get_mut().task_kind = filter;
-        self.sync_task_kind_query(filter, cx);
-        cx.notify();
     }
 
     /// 프로젝트 필터 트리거의 칩: 앞의 두 이름과 나머지 개수(`+N` 배지)
@@ -69,11 +61,8 @@ impl BoardView {
         if self.open_popover == Some(popover) {
             self.close_popover(window, cx);
         } else {
-            if matches!(
-                popover,
-                HeaderPopover::ProjectFilter | HeaderPopover::DesktopFilter
-            ) {
-                self.sidebar_folded = false;
+            if self.open_popover.is_none() {
+                self.popover_return_focus = window.focused(cx);
             }
             self.open_popover = Some(popover);
             self.sort_menu = None;
@@ -100,11 +89,25 @@ impl BoardView {
         cx.notify();
     }
 
+    pub(super) fn close_popover_on_outside_press(
+        &mut self,
+        event: &gpui_kit::MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.popover_trigger_bounds.contains(event.position) {
+            self.close_popover(window, cx);
+        }
+    }
+
     pub(super) fn close_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_popover = None;
         self.sort_draft = None;
         self.sort_menu = None;
-        self.board_focus.focus(window, cx);
+        self.popover_return_focus
+            .take()
+            .unwrap_or_else(|| self.board_focus.clone())
+            .focus(window, cx);
         cx.notify();
     }
 
@@ -126,7 +129,27 @@ impl BoardView {
             origin_window: Some(window.window_handle().window_id()),
             should_open_new_window,
         };
-        navigate_to_task_detail(task_id, self.locale(), request, cx);
+        let task_id = task_id.to_owned();
+        let locale = self.locale();
+        let list = (self.route_content.is_some()
+            && window.last_input_was_keyboard()
+            && self.workspace_list_focus.is_focused(window))
+        .then(|| cx.entity().downgrade());
+        let origin = window.window_handle();
+        // 상세 작업 목록도 이 핸들러를 쓴다. 같은 창의 목록을 유지하므로 현재 BoardView 갱신이 끝나고 이동한다.
+        cx.defer(move |cx| {
+            let outcome = navigate_to_task_detail(&task_id, locale, request, cx);
+            if outcome == crate::windows::TaskNavigationOutcome::NavigatedInWindow
+                && let Some(list) = list
+            {
+                // 창이 경로 전환 뒤 루트에 포커스를 복구한 다음에 목록으로 돌려준다.
+                cx.defer(move |cx| {
+                    let _ = origin.update(cx, |_, window, cx| {
+                        let _ = list.update(cx, |list, cx| list.retain_list_focus(window, cx));
+                    });
+                });
+            }
+        });
     }
 
     pub(super) fn open_context_menu(

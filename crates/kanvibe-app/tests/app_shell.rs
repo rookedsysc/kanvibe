@@ -469,16 +469,8 @@ fn locale_shell_state<T>(
 #[gpui::test]
 fn list_search_restores_the_same_board_and_focus(cx: &mut TestAppContext) {
     let data_dir = tempfile::tempdir().unwrap();
-    let database = kanvibe_app::services::AppServices::open_database(data_dir.path()).unwrap();
-    kanvibe_db::repositories::app_settings::save_app_setting(
-        &database.connection(),
-        "board_view_mode",
-        "workspace",
-    )
-    .unwrap();
-    drop(database);
     init_app(cx, Some(data_dir.path().to_owned()));
-    let window = open_app_window(cx, "/ko");
+    let window = open_app_window(cx, "/ko/?view=workspace");
     let board = window
         .read_with(cx, |app, _| {
             app.screen().clone().downcast::<BoardView>().unwrap()

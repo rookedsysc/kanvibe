@@ -2,9 +2,11 @@
 
 use std::rc::Rc;
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, AppContext, Context, Focusable, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, Rgba, StatefulInteractiveElement, Styled, Window, div, px, rgb,
+    ParentElement, Rgba, ScrollAnchor, StatefulInteractiveElement, Styled, Window, div, px, rgb,
+    svg,
 };
 use kanvibe_domain::board_sort::BoardSortPreference;
 use kanvibe_domain::i18n::{Locale, Translator};
@@ -20,8 +22,8 @@ use super::board_model::{ProjectCatalog, column, root_priorities};
 use super::column::{status_dot_color, status_label};
 use super::header::{HeaderLabels, qa_button_layer, qa_text_layer};
 use super::task_filters::{
-    BoardSortContext, TaskKindFilter, build_project_filter_set, matches_project_filter,
-    matches_task_kind_filter, sort_tasks_for_board,
+    BoardSortContext, build_project_filter_set, is_on_desktops, matches_project_filter,
+    pick_available_desktops, sort_tasks_for_board,
 };
 use crate::components::TailwindText;
 use crate::routes::{AppRoute, LocalizedRoute};
@@ -68,7 +70,7 @@ pub(super) fn initial_task_id(tasks: &TasksByStatus) -> Option<String> {
 pub(super) struct WorkspaceListQuery<'a> {
     pub search: &'a str,
     pub statuses: &'a [TaskStatus],
-    pub task_kind: TaskKindFilter,
+    pub desktops: &'a [String],
     pub selected_project_ids: Option<&'a [String]>,
     pub sort_preference: &'a BoardSortPreference,
     pub collator: &'a LocaleCollator,
@@ -123,7 +125,7 @@ pub(super) fn workspace_listed_tasks(
                 .iter()
                 .filter(|task| {
                     matches_project_filter(task, filter_set.as_ref())
-                        && matches_task_kind_filter(task, query.task_kind, &catalog.by_id)
+                        && is_on_desktops(catalog.task_host(task), query.desktops)
                         && matches_search(task, &normalized_search, catalog)
                 })
                 .cloned()
@@ -210,6 +212,9 @@ pub(super) struct WorkspaceState {
     requested_terminal_task: Option<String>,
     pub hidden_selection_id: Option<String>,
     pub rail_folded: bool,
+    follow_current_task: bool,
+    reveal_current_task: bool,
+    last_followed_row: Option<usize>,
     /// 보드에 없는 고른 작업을 따로 읽기 시작한 ID. 보드를 다시 받기 전까지 같은 작업을 또 읽지 않는다
     pub outside_task_lookup_id: Option<String>,
 }
@@ -228,28 +233,35 @@ pub(super) struct WorkspaceListInputs {
 impl BoardView {
     /// 왼쪽 목록의 작업. 보드·필터·검색어·고른 작업이 그대로면 앞서 만든 목록을 다시 쓴다
     fn workspace_listed(&self, cx: &gpui_kit::App) -> Rc<Vec<KanbanTask>> {
+        let hidden_selection = self
+            .workspace
+            .hidden_selection_id
+            .as_ref()
+            .filter(|_| !self.workspace.follow_current_task);
         let inputs = WorkspaceListInputs {
             board_revision: self.board.revision(),
             filters_revision: self.filters.revision(),
             locale: self.locale(),
             search: self.workspace_search.read(cx).text().to_string(),
             selected_task_id: self.workspace.selected_task_id.clone(),
-            hidden_selection_id: self.workspace.hidden_selection_id.clone(),
+            hidden_selection_id: hidden_selection.cloned(),
         };
         self.workspace_listed_cache.get_or_build(inputs, || {
             let Some(board) = self.board.as_ref() else {
                 return Vec::new();
             };
             let collator = LocaleCollator::for_locale(self.locale());
+            let hosts = board.catalog.desktop_hosts(&board.ssh_hosts, &board.tasks);
+            let desktops = pick_available_desktops(&self.filters.selected_desktops, &hosts);
             let query = WorkspaceListQuery {
                 search: self.workspace_search.read(cx).text(),
                 statuses: &self.filters.statuses,
-                task_kind: self.filters.task_kind,
+                desktops: &desktops,
                 selected_project_ids: self.filters.selected_project_ids.as_deref(),
                 sort_preference: &board.sort_preference,
                 collator: &collator,
                 selected_task_id: self.workspace.selected_task_id.as_deref(),
-                hidden_selection_id: self.workspace.hidden_selection_id.as_deref(),
+                hidden_selection_id: hidden_selection.map(String::as_str),
             };
             workspace_listed_tasks(&board.tasks, &board.catalog, &query)
         })
@@ -346,7 +358,10 @@ impl BoardView {
         let is_selection_listed = listed
             .iter()
             .any(|task| Some(&task.id) == selected.as_ref());
-        if !is_selection_listed && let Some(first) = listed.first() {
+        if !is_selection_listed
+            && self.route_content.is_none()
+            && let Some(first) = listed.first()
+        {
             let first_id = first.id.clone();
             self.select_workspace_task(&first_id, cx);
         }
@@ -406,7 +421,9 @@ impl BoardView {
         deleted_task_id: &str,
         cx: &mut Context<Self>,
     ) {
-        if self.workspace.selected_task_id.as_deref() != Some(deleted_task_id) {
+        if self.route_content.is_some()
+            || self.workspace.selected_task_id.as_deref() != Some(deleted_task_id)
+        {
             return;
         }
         let replacement = self
@@ -460,10 +477,23 @@ impl BoardView {
                     current.as_deref(),
                     event.keystroke.key == "up",
                 ) {
-                    self.select_workspace_task(&next, cx);
+                    if self.route_content.is_some() {
+                        if current.as_deref() != Some(next.as_str()) {
+                            self.activate_task_card(&next, false, window, cx);
+                        }
+                    } else {
+                        self.select_workspace_task(&next, cx);
+                    }
                 }
             }
             // Enter는 상세 경로 대신 오른쪽 터미널로 포커스를 넘긴다
+            "enter" | "space" if self.route_content.is_some() => {
+                if window.viewport_size().width < px(LIST_SPLIT_WIDTH) {
+                    self.workspace.rail_folded = true;
+                    cx.notify();
+                }
+                self.focus_route_detail(window, cx);
+            }
             "enter" => {
                 if let Some(current) = current {
                     self.choose_workspace_task(&current, cx);
@@ -496,6 +526,91 @@ impl BoardView {
         }
         self.remember_status_filter(cx);
         cx.notify();
+    }
+
+    pub(crate) fn toggle_detail_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.workspace.rail_folded = !self.workspace.rail_folded;
+        if self.workspace.rail_folded {
+            self.focus_route_detail(window, cx);
+        } else {
+            self.workspace.reveal_current_task = true;
+            self.workspace_list_focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn retain_list_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(detail) = self
+            .route_content
+            .clone()
+            .and_then(|view| view.downcast::<TaskDetailView>().ok())
+        {
+            detail.update(cx, |detail, _| detail.keep_external_focus());
+            self.workspace.reveal_current_task = true;
+            self.workspace_list_focus.focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    fn focus_route_detail(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(detail) = self
+            .route_content
+            .clone()
+            .and_then(|view| view.downcast::<TaskDetailView>().ok())
+            .or_else(|| {
+                self.workspace_detail
+                    .as_ref()
+                    .map(|(_, detail)| detail.clone())
+            })
+        {
+            detail.update(cx, |detail, cx| detail.focus_terminal(window, cx));
+        } else {
+            self.board_focus.focus(window, cx);
+        }
+    }
+
+    pub(super) fn render_detail_workspace(
+        &mut self,
+        detail: gpui_kit::AnyView,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = *cx.global::<ThemeTokens>();
+        let wide = window.viewport_size().width >= px(LIST_SPLIT_WIDTH);
+        if let AppRoute::TaskDetail { task_id } = &self.screen.route.route
+            && self.workspace.selected_task_id.as_ref() != Some(task_id)
+        {
+            let first_entry = self.workspace.selected_task_id.is_none();
+            if first_entry {
+                self.workspace.rail_folded = !wide;
+            }
+            self.workspace.reveal_current_task |= first_entry || self.workspace.follow_current_task;
+            self.workspace.selected_task_id = Some(task_id.clone());
+            self.workspace.hidden_selection_id = None;
+        }
+        let shell = div().relative().size_full().flex().overflow_hidden();
+        let pane = div().min_w_0().min_h_0().flex_1().h_full().child(detail);
+        if self.workspace.rail_folded {
+            return shell.child(pane).into_any_element();
+        }
+        self.load_selected_task_outside_board(cx);
+        let list = self.render_workspace_list(&theme, window, cx);
+        if wide {
+            shell.child(list).child(pane).into_any_element()
+        } else {
+            shell
+                .child(pane)
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .bottom_0()
+                        .occlude()
+                        .child(list),
+                )
+                .into_any_element()
+        }
     }
 
     pub(super) fn render_workspace(
@@ -592,6 +707,23 @@ impl BoardView {
                 .any(|status| !column(&board.tasks, status).is_empty())
         });
         let column_labels = Translator::new(self.locale(), "task.cardStatus");
+        let row_index = self
+            .workspace
+            .selected_task_id
+            .as_deref()
+            .and_then(|id| listed.iter().position(|task| task.id == id));
+        let should_reveal = row_index.is_some()
+            && (self.workspace.reveal_current_task
+                || self.workspace.follow_current_task
+                    && self.workspace.last_followed_row != row_index);
+        self.workspace.last_followed_row = row_index;
+        let anchor = should_reveal.then(|| {
+            self.workspace.reveal_current_task = false;
+            let anchor = ScrollAnchor::for_handle(self.workspace_scroll.clone());
+            anchor.scroll_to(window, cx);
+            window.request_animation_frame();
+            anchor
+        });
         let mut groups = Vec::new();
         for tasks in listed.chunk_by(|a, b| a.status == b.status) {
             let status = tasks[0].status;
@@ -619,9 +751,9 @@ impl BoardView {
                             .child(tasks.len().to_string()),
                     )
                     .children(
-                        tasks
-                            .iter()
-                            .map(|task| self.render_workspace_card(theme, task, cx)),
+                        tasks.iter().map(|task| {
+                            self.render_workspace_card(theme, task, anchor.as_ref(), cx)
+                        }),
                     )
                     .into_any_element(),
             );
@@ -649,11 +781,11 @@ impl BoardView {
         });
         let load_more = self.render_workspace_load_more(theme, &labels, cx);
         let filters = self.render_workspace_filters(theme, &labels, &header_labels, window, cx);
-        let rail = if window.viewport_size().width >= px(LIST_SPLIT_WIDTH) {
-            div().w(px(((f32::from(window.viewport_size().width)
-                - if self.sidebar_folded { 0. } else { 209. })
-                * 0.23)
-                .clamp(205., 270.)))
+        let width = f32::from(window.viewport_size().width);
+        let rail = if width >= LIST_SPLIT_WIDTH {
+            div().w(px((width * 0.24).clamp(304., 328.)))
+        } else if self.route_content.is_some() {
+            div().w(px((width - 24.).clamp(0., 328.)))
         } else {
             div().w_full()
         };
@@ -695,6 +827,69 @@ impl BoardView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let detail_controls = self.route_content.is_some().then(|| {
+            let pinned = self.workspace.follow_current_task;
+            let button = |id: &'static str, icon: &'static str, label: String, active: bool| {
+                let color = if active {
+                    theme.brand.accent_text
+                } else {
+                    theme.text.secondary
+                };
+                let hover = theme.background.page;
+                let ring = crate::components::focus_ring(theme);
+                div()
+                    .id(id)
+                    .relative()
+                    .role(gpui_kit::Role::Button)
+                    .aria_label(label.clone())
+                    .tooltip(crate::components::tooltip::text_tooltip(label.clone()))
+                    .tab_index(0)
+                    .focus_visible(move |style| style.shadow(ring))
+                    .cursor_pointer()
+                    .rounded(radius::MD)
+                    .size(px(24.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .hover(move |style| style.bg(hover))
+                    .child(svg().path(icon).size(px(14.)).text_color(color))
+                    .child(qa_button_layer(&label, ""))
+            };
+            let reveal = button(
+                "workspace-reveal-current",
+                "icons/locate-fixed.svg",
+                labels.translate("revealCurrentTask"),
+                false,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.workspace.hidden_selection_id = None;
+                this.workspace.reveal_current_task = true;
+                this.focus_route_detail(window, cx);
+                cx.notify();
+            }));
+            let pin = button(
+                "workspace-follow-current",
+                "icons/pin.svg",
+                labels.translate("followCurrentTask"),
+                pinned,
+            )
+            .aria_toggled(pinned.into())
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.workspace.follow_current_task = !this.workspace.follow_current_task;
+                this.workspace.reveal_current_task = this.workspace.follow_current_task;
+                cx.notify();
+            }));
+            div()
+                .flex()
+                .items_center()
+                .gap(px(2.))
+                .child(reveal)
+                .child(if pinned {
+                    pin.bg(theme.brand.subtle)
+                } else {
+                    pin
+                })
+        });
         let search_placeholder = labels.translate("searchPlaceholder");
         let is_search_focused =
             gpui_kit::Focusable::focus_handle(self.workspace_search.read(cx), cx)
@@ -717,9 +912,7 @@ impl BoardView {
             .text_scale(text_scale::SM)
             .child(self.workspace_search.clone())
             .child(qa_text_layer("searchbox", &search_placeholder));
-        let sort = self
-            .render_sort_button(theme, header_labels, false, cx)
-            .into_any_element();
+        let tools = self.render_filter_toolbar(theme, header_labels, true, cx);
         div()
             .flex()
             .flex_col()
@@ -728,12 +921,17 @@ impl BoardView {
             .py(px(10.5))
             .border_b_1()
             .border_color(theme.border.default)
+            .child(tools)
             .child(
                 div()
-                    .h(px(18.))
+                    .min_h(px(18.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
                     .text_scale(text_scale::XS)
                     .text_color(theme.text.secondary)
-                    .child(labels.translate("searchLabel")),
+                    .child(labels.translate("searchLabel"))
+                    .children(detail_controls),
             )
             .child(search)
             .child(
@@ -741,8 +939,7 @@ impl BoardView {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(self.render_status_picker(theme, cx))
-                    .child(sort),
+                    .child(self.render_status_picker(theme, cx)),
             )
     }
 
@@ -781,6 +978,9 @@ impl BoardView {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.toggle_popover(super::HeaderPopover::StatusFilter, window, cx)
             }))
+            .when(open, |button| {
+                button.child(self.popover_trigger_bounds.layer())
+            })
             .child(summary.clone())
             .child(qa_button_layer(&label, &summary));
         let panel = open.then(|| {
@@ -796,9 +996,7 @@ impl BoardView {
                                 cx.stop_propagation();
                             }
                         }))
-                        .on_mouse_down_out(
-                            cx.listener(|this, _, window, cx| this.close_popover(window, cx)),
-                        )
+                        .on_mouse_down_out(cx.listener(Self::close_popover_on_outside_press))
                         .occlude()
                         .w(px(184.))
                         .rounded(radius::MD)
@@ -917,6 +1115,7 @@ impl BoardView {
         &mut self,
         theme: &ThemeTokens,
         task: &KanbanTask,
+        anchor: Option<&ScrollAnchor>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let project = task
@@ -935,6 +1134,7 @@ impl BoardView {
         let hover = theme.background.page;
         let row = div()
             .id(gpui_kit::SharedString::from(format!("workspace-card-{id}")))
+            .anchor_scroll(anchor.filter(|_| selected).cloned())
             .relative()
             .flex()
             .flex_col()
@@ -943,14 +1143,30 @@ impl BoardView {
             .px(px(9.))
             .py(px(5.))
             .cursor_pointer()
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.choose_workspace_task(&id, cx);
-                if window.viewport_size().width < px(LIST_SPLIT_WIDTH) {
-                    this.activate_task_card(&id, false, window, cx);
-                } else {
-                    this.workspace_list_focus.focus(window, cx);
-                }
-            }))
+            .on_click(
+                cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
+                    if this.route_content.is_some() {
+                        if window.viewport_size().width < px(LIST_SPLIT_WIDTH)
+                            && !event.modifiers().shift
+                        {
+                            this.workspace.rail_folded = true;
+                            cx.notify();
+                        }
+                        if selected && !event.modifiers().shift {
+                            this.focus_route_detail(window, cx);
+                        } else {
+                            this.activate_task_card(&id, event.modifiers().shift, window, cx);
+                        }
+                        return;
+                    }
+                    this.choose_workspace_task(&id, cx);
+                    if window.viewport_size().width < px(LIST_SPLIT_WIDTH) {
+                        this.activate_task_card(&id, false, window, cx);
+                    } else {
+                        this.workspace_list_focus.focus(window, cx);
+                    }
+                }),
+            )
             .child(qa_text_layer("link", &title))
             .child(
                 div()
@@ -1146,7 +1362,7 @@ mod tests {
         let mut query = WorkspaceListQuery {
             search: "",
             statuses: &statuses,
-            task_kind: TaskKindFilter::All,
+            desktops: &[],
             selected_project_ids: None,
             sort_preference: &preference,
             collator: &collator,
@@ -1217,7 +1433,7 @@ mod tests {
             let query = WorkspaceListQuery {
                 search: "",
                 statuses: &statuses,
-                task_kind: TaskKindFilter::All,
+                desktops: &[],
                 selected_project_ids: None,
                 sort_preference: &preference,
                 collator: &collator,
@@ -1242,7 +1458,7 @@ mod tests {
         let query = WorkspaceListQuery {
             search: "",
             statuses: &statuses,
-            task_kind: TaskKindFilter::All,
+            desktops: &[],
             selected_project_ids: Some(&selected),
             sort_preference: &preference,
             collator: &collator,
@@ -1254,16 +1470,6 @@ mod tests {
                 .into_iter()
                 .map(|task| task.id)
                 .collect::<Vec<_>>(),
-            ["root"]
-        );
-    }
-
-    #[test]
-    fn project_kind_keeps_only_default_branch_tasks() {
-        let (tasks, catalog) = sample();
-        assert_eq!(
-            listed(&tasks, &catalog, |query| query.task_kind =
-                TaskKindFilter::Project),
             ["root"]
         );
     }
@@ -1305,7 +1511,7 @@ mod tests {
         let query = WorkspaceListQuery {
             search: "",
             statuses: &statuses,
-            task_kind: TaskKindFilter::All,
+            desktops: &[],
             selected_project_ids: None,
             sort_preference: &preference,
             collator: &collator,
@@ -1334,7 +1540,7 @@ mod tests {
         let query = WorkspaceListQuery {
             search: "",
             statuses: &statuses,
-            task_kind: TaskKindFilter::All,
+            desktops: &[],
             selected_project_ids: None,
             sort_preference: &preference,
             collator: &collator,

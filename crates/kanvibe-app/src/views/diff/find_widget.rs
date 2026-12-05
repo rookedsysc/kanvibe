@@ -134,6 +134,7 @@ enum Field {
 pub struct FindWidget {
     query: TextBuffer,
     replacement: TextBuffer,
+    marked_text: Option<(Field, Range<usize>)>,
     options: FindOptions,
     is_in_selection: bool,
     is_preserving_case: bool,
@@ -160,6 +161,7 @@ impl FindWidget {
         Self {
             query,
             replacement: TextBuffer::new(""),
+            marked_text: None,
             options: FindOptions::default(),
             is_in_selection: false,
             is_preserving_case: false,
@@ -205,6 +207,7 @@ impl FindWidget {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.marked_text = None;
         if let Some(seed) = seed.filter(|seed| !seed.is_empty()) {
             self.query = TextBuffer::new(seed);
             cx.emit(FindEvent::Changed);
@@ -458,11 +461,10 @@ impl EntityInputHandler for FindWidget {
         window: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<String> {
-        let text = self.buffer_mut(self.active_field(window)).text();
-        let utf16: Vec<u16> = text.encode_utf16().collect();
-        let range = range.start.min(utf16.len())..range.end.min(utf16.len());
-        *adjusted_range = Some(range.clone());
-        Some(String::from_utf16_lossy(&utf16[range]))
+        let buffer = self.buffer_mut(self.active_field(window));
+        let (text, adjusted) = buffer.text_for_utf16_range(range);
+        *adjusted_range = Some(adjusted);
+        Some(text)
     }
 
     fn selected_text_range(
@@ -481,11 +483,21 @@ impl EntityInputHandler for FindWidget {
         })
     }
 
-    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
-        None
+    fn marked_text_range(
+        &self,
+        window: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Range<usize>> {
+        let field = self.active_field(window);
+        self.marked_text
+            .as_ref()
+            .filter(|(owner, _)| *owner == field)
+            .map(|(_, range)| range.clone())
     }
 
-    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {}
+    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {
+        self.marked_text = None;
+    }
 
     fn replace_text_in_range(
         &mut self,
@@ -495,8 +507,10 @@ impl EntityInputHandler for FindWidget {
         cx: &mut Context<Self>,
     ) {
         let field = self.active_field(window);
+        let marked = self.marked_text_range(window, cx);
+        self.marked_text = None;
         let buffer = self.buffer_mut(field);
-        if let Some(range) = range {
+        if let Some(range) = range.or(marked) {
             buffer.select_utf16_range(range);
         }
         buffer.insert_text(&text.replace(['\r', '\n'], " "));
@@ -507,11 +521,17 @@ impl EntityInputHandler for FindWidget {
         &mut self,
         range: Option<Range<usize>>,
         new_text: &str,
-        _: Option<Range<usize>>,
+        selection: Option<Range<usize>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.replace_text_in_range(range, new_text, window, cx);
+        let field = self.active_field(window);
+        let replace = range.or_else(|| self.marked_text_range(window, cx));
+        self.marked_text = self
+            .buffer_mut(field)
+            .replace_marked_text(replace, &new_text.replace(['\r', '\n'], " "), selection)
+            .map(|range| (field, range));
+        self.after_text_change(field, cx);
     }
 
     fn bounds_for_range(
@@ -590,7 +610,8 @@ impl FindWidget {
             .bg(widget_colors::input_background())
             .track_focus(focus)
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                window.focus(&focus_on_click, cx)
+                window.focus(&focus_on_click, cx);
+                cx.stop_propagation();
             })
             .child(
                 div()
@@ -936,6 +957,15 @@ impl FindWidget {
 
 impl Render for FindWidget {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some((field, _)) = &self.marked_text {
+            let focus = match field {
+                Field::Find => &self.find_focus,
+                Field::Replace => &self.replace_focus,
+            };
+            if !focus.is_focused(window) {
+                self.marked_text = None;
+            }
+        }
         let height = if self.is_replace_visible {
             WITH_REPLACE_HEIGHT
         } else {
@@ -1000,4 +1030,45 @@ pub fn seed_query(
         .all(|character| character.is_alphanumeric() || character == '_')
         .then(|| word.to_string())
         .filter(|word| !word.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui_kit::gpui::test]
+    fn ime_replaces_preedit_in_both_find_fields(cx: &mut gpui_kit::TestAppContext) {
+        let (widget, cx) = cx
+            .add_window_view(|_, cx| FindWidget::new("old query", true, ShortcutPlatform::Mac, cx));
+        cx.update(|window, cx| {
+            widget.update(cx, |widget, cx| {
+                for field in [Field::Find, Field::Replace] {
+                    match field {
+                        Field::Find => widget.find_focus.focus(window, cx),
+                        Field::Replace => widget.toggle_replace(window, cx),
+                    }
+                    for syllable in ["ㅎ", "하", "한"] {
+                        widget.replace_and_mark_text_in_range(
+                            None,
+                            syllable,
+                            Some(0..1),
+                            window,
+                            cx,
+                        );
+                        assert_eq!(widget.marked_text_range(window, cx), Some(0..1));
+                        assert_eq!(
+                            widget.selected_text_range(false, window, cx).unwrap().range,
+                            0..1
+                        );
+                        assert_eq!(widget.buffer_mut(field).text(), syllable);
+                    }
+                    widget.replace_text_in_range(None, "한", window, cx);
+                    widget.replace_and_mark_text_in_range(None, "ㄱ", None, window, cx);
+                    widget.replace_text_in_range(None, "글", window, cx);
+                    assert_eq!(widget.buffer_mut(field).text(), "한글");
+                    assert_eq!(widget.marked_text_range(window, cx), None);
+                }
+            });
+        });
+    }
 }

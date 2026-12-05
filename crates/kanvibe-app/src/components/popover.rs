@@ -6,9 +6,11 @@
 //! 패널은 `deferred(anchored())`로 그려 부모의 잘림·쌓임 순서와 상관없이 다른 요소 위에 뜬다.
 //! 열림·강조 순번·바깥 클릭 닫기는 화면이 갖는다(`on_mouse_down_out`).
 
+use std::{cell::Cell, rc::Rc};
+
 use gpui_kit::{
-    AnyElement, Deferred, Div, ElementId, InteractiveElement, IntoElement, ParentElement,
-    SharedString, Stateful, Styled, anchored, deferred, div, px,
+    AnyElement, Bounds, Deferred, Div, ElementId, InteractiveElement, IntoElement, ParentElement,
+    Pixels, Point, SharedString, Stateful, Styled, anchored, canvas, deferred, div, px,
 };
 
 use crate::components::{TailwindText, box_shadows, fade};
@@ -21,6 +23,23 @@ pub const POPOVER_LAYER_PRIORITY: usize = 1;
 const PANEL_OFFSET: f32 = 4.0;
 /// 체크 표시 한 변(`w-4 h-4`)
 const CHECK_SIZE: f32 = 16.0;
+
+/// 패널 바깥의 mouse-down에서도 트리거의 click이 단독으로 열림 상태를 바꾸게 한다.
+#[derive(Default)]
+pub(crate) struct PopoverTriggerBounds(Rc<Cell<Option<Bounds<Pixels>>>>);
+
+impl PopoverTriggerBounds {
+    pub(crate) fn layer(&self) -> impl IntoElement + use<> {
+        let bounds = self.0.clone();
+        canvas(move |area, _, _| bounds.set(Some(area)), |_, _, _, _| {})
+            .absolute()
+            .inset_0()
+    }
+
+    pub(crate) fn contains(&self, point: Point<Pixels>) -> bool {
+        self.0.get().is_some_and(|area| area.contains(&point))
+    }
+}
 
 /// 트리거 바로 아래에 뜨는 패널 껍데기. 트리거를 `relative()` 부모로 두고 그 자식으로 넣는다
 pub fn popover_panel(theme: &ThemeTokens, content: impl IntoElement) -> Deferred {

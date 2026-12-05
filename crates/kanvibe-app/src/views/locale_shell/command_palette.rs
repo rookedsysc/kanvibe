@@ -13,9 +13,8 @@ use super::LocaleShell;
 use crate::components::{TailwindText, box_shadows, fade};
 use crate::fonts::MONO_FAMILY;
 use crate::qa::targets::{qa_button_layer, qa_text_layer};
-use crate::services::AppServices;
 use crate::theme::{ShadowLayer, ThemeTokens, spacing, text_scale};
-use crate::views::board::services::{BOARD_VIEW_MODE_KEY, BoardViewMode, remember_board_view_mode};
+use crate::views::board::BoardViewMode;
 use crate::views::board::text_field::TextFieldEvent;
 
 /// `z-[500]`: 보드 대화상자보다 위
@@ -353,24 +352,14 @@ impl LocaleShell {
     }
 }
 
-/// 뷰를 저장한 뒤 보드 경로로 간다. 보드 경로는 저장된 뷰를 읽어 칸반이나 워크스페이스를 그린다
 fn switch_board_view(
     mode: BoardViewMode,
     navigator: &crate::views::WindowNavigator,
     cx: &mut Context<LocaleShell>,
 ) {
-    let value = mode.setting_value();
-    if let Some(runtime) = cx.global::<AppServices>().runtime()
-        && let Err(error) = runtime
-            .app_settings()
-            .set_app_setting(BOARD_VIEW_MODE_KEY, value)
-    {
-        eprintln!("[kanvibe] Failed to save board view mode: {error}");
-    }
-    remember_board_view_mode(mode, cx);
     let navigator = navigator.clone();
     // 이동은 창 루트를 갱신하므로 덮개 갱신이 끝난 뒤로 미룬다
-    cx.defer(move |cx| navigator.navigate("/", cx));
+    cx.defer(move |cx| navigator.navigate(mode.href(), cx));
 }
 
 fn palette_row(

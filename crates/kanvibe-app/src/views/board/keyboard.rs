@@ -5,6 +5,7 @@
 
 use std::time::{Duration, Instant};
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, Context, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
     StatefulInteractiveElement, Styled, Window, div, point, px,
@@ -87,6 +88,7 @@ pub(super) fn next_focus_position(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct FindBarState {
     pub is_open: bool,
+    return_focus: Option<gpui_kit::FocusHandle>,
     pub has_match: Option<bool>,
     pub current_match: Option<usize>,
 }
@@ -203,6 +205,12 @@ impl BoardView {
         }
     }
 
+    pub(crate) fn open_project_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_shortcut_blocker(cx) {
+            self.toggle_popover(HeaderPopover::ProjectFilter, window, cx)
+        }
+    }
+
     pub(super) fn register_board_actions(
         &self,
         element: gpui_kit::Stateful<gpui_kit::Div>,
@@ -211,16 +219,10 @@ impl BoardView {
         element
             .on_action(cx.listener(Self::toggle_notification_center))
             .on_action(cx.listener(|this, _: &OpenProjectFilter, window, cx| {
-                if !this.has_shortcut_blocker(cx)
-                    && this.open_popover != Some(HeaderPopover::ProjectFilter)
-                {
-                    this.toggle_popover(HeaderPopover::ProjectFilter, window, cx)
-                }
+                this.open_project_picker(window, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenDesktopFilter, window, cx| {
-                if !this.has_shortcut_blocker(cx)
-                    && this.open_popover != Some(HeaderPopover::DesktopFilter)
-                {
+                if !this.has_shortcut_blocker(cx) {
                     this.toggle_popover(HeaderPopover::DesktopFilter, window, cx)
                 }
             }))
@@ -234,6 +236,15 @@ impl BoardView {
                     this.open_create_task(None, window, cx)
                 }
             }))
+            .when(self.view_mode == super::BoardViewMode::Workspace, |el| {
+                el.on_action(cx.listener(
+                    |this, _: &crate::shortcuts::ToggleTaskList, window, cx| {
+                        if !this.has_shortcut_blocker(cx) {
+                            this.toggle_detail_list(window, cx);
+                        }
+                    },
+                ))
+            })
             .on_key_down(cx.listener(Self::handle_board_key_down))
     }
 
@@ -245,7 +256,7 @@ impl BoardView {
     }
 
     /// 보드 대화상자나 창의 전역 덮개(팔레트·빠른 검색·릴리스·sync 검토)가 열려 있으면 보드 키를 쓰지 않는다
-    pub(super) fn has_shortcut_blocker(&self, cx: &gpui_kit::App) -> bool {
+    pub(crate) fn has_shortcut_blocker(&self, cx: &gpui_kit::App) -> bool {
         self.has_board_blocker()
             || self
                 .screen
@@ -432,6 +443,9 @@ impl BoardView {
         {
             return;
         }
+        if !self.find_bar.is_open {
+            self.find_bar.return_focus = window.focused(cx);
+        }
         self.find_bar.is_open = true;
         self.find_bar.has_match = None;
         let focus = self.find_field.read(cx).focus_handle(cx);
@@ -440,10 +454,13 @@ impl BoardView {
     }
 
     fn close_find_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.find_bar = FindBarState::default();
+        let previous = std::mem::take(&mut self.find_bar).return_focus;
         self.find_field
             .update(cx, |field, cx| field.set_text("", cx));
-        self.board_focus.focus(window, cx);
+        previous
+            .as_ref()
+            .unwrap_or(&self.board_focus)
+            .focus(window, cx);
         cx.notify();
     }
 

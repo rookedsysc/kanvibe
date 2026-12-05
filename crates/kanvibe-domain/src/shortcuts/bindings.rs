@@ -31,6 +31,7 @@ pub enum ShortcutCommandId {
     TaskDetailDock7,
     TaskDetailDock8,
     TaskDetailUsage,
+    ToggleTaskList,
     TaskSearch,
     BoardNotification,
     BoardProjectFilter,
@@ -72,11 +73,10 @@ impl ShortcutCommandId {
     pub fn scope(self) -> ShortcutScope {
         use ShortcutCommandId::*;
         match self {
-            BoardProjectFilter | BoardDesktopFilter | BoardPageFind => ShortcutScope::Board,
-            TaskSearch | BoardNotification | CommandPalette | CreateTask | NewWindow | PageBack
-            | RefreshPage | PageForward | TerminalWindowClose | TerminalTabClose => {
-                ShortcutScope::Global
-            }
+            BoardDesktopFilter | BoardPageFind => ShortcutScope::Board,
+            TaskSearch | BoardProjectFilter | BoardNotification | ToggleTaskList
+            | CommandPalette | CreateTask | NewWindow | PageBack | RefreshPage | PageForward
+            | TerminalWindowClose | TerminalTabClose => ShortcutScope::Global,
             _ => ShortcutScope::TaskDetail,
         }
     }
@@ -148,7 +148,7 @@ pub struct ShortcutCommandDefinition {
 }
 
 /// 번호 없이 하나씩 정의된 명령: (명령, 묶음, 기본 단축키, 라벨 키)
-const FIXED_COMMANDS: [(ShortcutCommandId, ShortcutCommandGroup, &str, &str); 17] = {
+const FIXED_COMMANDS: [(ShortcutCommandId, ShortcutCommandGroup, &str, &str); 18] = {
     use ShortcutCommandGroup::{Board, TaskDetail, Terminal};
     use ShortcutCommandId as Id;
     [
@@ -157,6 +157,12 @@ const FIXED_COMMANDS: [(ShortcutCommandId, ShortcutCommandGroup, &str, &str); 17
             TaskDetail,
             defaults::TASK_DETAIL_USAGE,
             "taskDetailUsage",
+        ),
+        (
+            Id::ToggleTaskList,
+            TaskDetail,
+            defaults::TOGGLE_TASK_LIST,
+            "toggleTaskList",
         ),
         (Id::TaskSearch, Board, defaults::TASK_SEARCH, "taskSearch"),
         (
@@ -767,7 +773,7 @@ mod tests {
                 "{definition:?}"
             );
         }
-        assert_eq!(used_shortcuts.len(), 31);
+        assert_eq!(used_shortcuts.len(), 32);
     }
 
     #[test]
