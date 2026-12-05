@@ -33,7 +33,7 @@ use super::scroll_bar::ScrollbackPosition;
 use super::status::{TerminalConnection, render_connection_overlay};
 use super::transport::{BridgeTransport, TerminalTransport};
 use super::window::{TerminalWindowEvent, ViewTerminalWindow, open_terminal_window};
-use crate::components::ime::{composition_selection, utf16_range};
+use crate::components::ime::{composition_selection, focus_text_input, utf16_range};
 use crate::components::scroll_area::{PAGE_SCROLLBAR_WIDTH, paint_page_scrollbar};
 use crate::shortcuts::{SendTerminalTab, TERMINAL_KEY_CONTEXT};
 use crate::theme::ThemeTokens;
@@ -577,7 +577,7 @@ impl TerminalPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.focus(&self.focus_handle, cx);
+        focus_text_input(&self.focus_handle, window, cx);
         let Some(layout) = self.layout.borrow().clone() else {
             return;
         };
@@ -1129,6 +1129,10 @@ impl TerminalComposition {
 }
 
 impl gpui_kit::EntityInputHandler for TerminalPane {
+    fn accepts_text_input(&self, window: &mut Window, _: &mut Context<Self>) -> bool {
+        self.focus_handle.is_focused(window)
+    }
+
     fn text_for_range(
         &mut self,
         range: Range<usize>,

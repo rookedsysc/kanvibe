@@ -324,10 +324,20 @@ impl AppWindow {
     /// 새 화면이 자기 요소에 포커스를 주려면 첫 프레임에서 다시 가져간다. 이동은 창을 갱신하는 도중에 불리므로
     /// 그 갱신이 끝난 뒤(`defer`)에 잡는다
     fn reclaim_focus_after_navigation(&self, focus: Option<FocusHandle>, cx: &mut Context<Self>) {
-        let focus_handle = focus.unwrap_or_else(|| self.focus_handle.clone());
+        let root_focus = self.focus_handle.clone();
         let window_handle = self.window_handle;
         cx.defer(move |cx| {
-            let _ = window_handle.update(cx, |_, window, cx| focus_handle.focus(window, cx));
+            let _ = window_handle.update(cx, |_, window, cx| {
+                // 설정으로 들어갈 때 눌렀던 헤더 버튼은 다른 셸에 속할 수 있다.
+                // 돌아온 화면을 그린 뒤 존재하는 포커스만 복원한다.
+                if focus.is_some() {
+                    window.draw(cx).clear(cx);
+                }
+                focus
+                    .filter(|handle| handle.is_rendered(window))
+                    .unwrap_or(root_focus)
+                    .focus(window, cx);
+            });
         });
     }
 
@@ -381,7 +391,8 @@ impl AppWindow {
             route: history.current_route(),
             navigator: WindowNavigator::new(cx.entity().downgrade()),
         };
-        if let Some(previous) = previous
+        if matches!(context.route.route, AppRoute::TaskDetail { .. })
+            && let Some(previous) = previous
             && previous.update(cx, |view, cx| {
                 view.replace_task_detail(&context.route, screen.clone(), cx)
             })
@@ -436,7 +447,8 @@ impl AppWindow {
             .update(cx, |shell, cx| shell.toggle_quick_search(window, cx));
     }
 
-    fn refresh_page(&mut self, _: &RefreshPage, _: &mut Window, cx: &mut Context<Self>) {
+    fn refresh_page(&mut self, _: &RefreshPage, window: &mut Window, cx: &mut Context<Self>) {
+        window.refresh();
         if let Ok(board) = self.screen.clone().downcast::<BoardView>() {
             board.update(cx, |board, cx| board.refresh_visible_data(cx));
         } else if let Ok(detail) = self.screen.clone().downcast::<TaskDetailView>() {

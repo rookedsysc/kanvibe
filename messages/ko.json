@@ -497,6 +497,7 @@
       "commands": {
         "taskDetailDock": "도크 {index} · {item}",
         "terminalToggleChat": "현재 pane 터미널/채팅 전환",
+        "terminalKeyboardFocus": "터미널과 채팅 입력 포커스 전환",
         "taskDetailUsage": "AI 사용량 패널",
         "taskSearch": "작업 빠른 검색",
         "boardNotification": "알림 센터",
@@ -629,6 +630,8 @@
       "usage": "사용량"
     },
     "paneChat": {
+      "terminalKeyboard": "터미널 키 입력",
+      "chatKeyboard": "채팅 키 입력",
       "shell": "셸",
       "chatMode": "채팅",
       "terminalMode": "터미널",

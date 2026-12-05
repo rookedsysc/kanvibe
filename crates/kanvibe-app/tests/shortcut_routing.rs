@@ -11,8 +11,8 @@ use kanvibe_app::app_window::AppWindow;
 use kanvibe_app::qa::options::{DEFAULT_WINDOW_SIZE, LaunchOptions};
 use kanvibe_app::shortcuts::{
     OpenCreateTask, RefreshPage, ShortcutState, TASK_DETAIL_KEY_CONTEXT, TERMINAL_KEY_CONTEXT,
-    ToggleTaskDetailUsage, ToggleTerminalChat, begin_shortcut_capture, reload_shortcut_bindings,
-    shortcut_event_from_keystroke,
+    ToggleTaskDetailUsage, ToggleTerminalChat, ToggleTerminalKeyboardFocus, begin_shortcut_capture,
+    reload_shortcut_bindings, shortcut_event_from_keystroke,
 };
 use kanvibe_app::window_open::WindowOpenAction;
 use kanvibe_app::windows::{WindowRegistry, open_href};
@@ -75,6 +75,9 @@ impl Render for ScreenProbe {
             }))
             .on_action(cx.listener(|this, _: &ToggleTerminalChat, _, _| {
                 this.received_commands.push("terminalToggleChat")
+            }))
+            .on_action(cx.listener(|this, _: &ToggleTerminalKeyboardFocus, _, _| {
+                this.received_commands.push("terminalKeyboardFocus")
             }))
             .size_full()
             .child(self.terminal.clone());
@@ -145,6 +148,23 @@ fn refresh_reaches_board_and_detail_before_terminal_input(cx: &mut TestAppContex
         let (screen, visual) = open_screen_probe(cx, is_detail);
         visual.simulate_keystrokes("cmd-r cmd-shift-r cmd-ㄲ cmd-shift-ㄱ");
         assert_eq!(received(&screen, visual), (vec!["refresh"; 3], vec![]));
+    }
+}
+
+#[gpui::test]
+fn terminal_keyboard_focus_shortcut_reaches_task_detail(cx: &mut TestAppContext) {
+    init_app(cx, None);
+    for (platform, key) in [
+        (ShortcutPlatform::Mac, "cmd-alt-shift-j"),
+        (ShortcutPlatform::Linux, "ctrl-alt-shift-j"),
+    ] {
+        cx.update(|cx| cx.global_mut::<ShortcutState>().platform = platform);
+        let (screen, visual) = open_screen_probe(cx, true);
+        visual.simulate_keystrokes(key);
+        assert_eq!(
+            received(&screen, visual),
+            (vec!["terminalKeyboardFocus"], vec![])
+        );
     }
 }
 

@@ -8,8 +8,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    AnyElement, AppContext, Context, Entity, EventEmitter, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Pixels, Render, Styled, Subscription, Task, Window, div, px,
+    AnyElement, AppContext, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, Pixels, Render, Styled, Subscription, Task, Window,
+    div, px,
 };
 use kanvibe_ai::pane_chat::snapshot::{PaneChatLayout, PaneChatLayoutPane, PaneChatSnapshot};
 use kanvibe_ai::providers::AiSessionProvider;
@@ -106,6 +107,7 @@ pub struct PaneChatLayerProps {
     pub terminal_tab_id: Option<String>,
     pub task_title: Option<String>,
     pub translator: Translator,
+    pub focus_scope: Option<FocusHandle>,
 }
 
 enum ToggleTarget {
@@ -147,6 +149,7 @@ pub struct PaneChatLayer {
     /// 확인하는 중에 연결 신호를 받은 pane. 그 확인이 연결하지 못하고 끝나면 한 번 더 확인한다
     reprobe_panes: HashSet<String>,
     focused_pane: Option<String>,
+    focus_scope: Option<FocusHandle>,
     is_chat_focused: bool,
     /// 보이기가 바뀔 때마다 올린다. 그 전에 시작한 응답은 버린다
     generation: u64,
@@ -199,6 +202,7 @@ impl PaneChatLayer {
             active_provider: None,
             reprobe_panes: HashSet::new(),
             focused_pane: None,
+            focus_scope: props.focus_scope,
             is_chat_focused: false,
             generation: 0,
             is_toggle_pending: false,
@@ -531,7 +535,7 @@ impl PaneChatLayer {
         self.layout = Some(layout);
         if let Some(pane) = restore {
             self.sync_children(window, cx);
-            self.focus_pane(&pane, window, cx);
+            self.restore_pane_focus(&pane, window, cx);
         }
     }
 
@@ -615,9 +619,9 @@ impl PaneChatLayer {
                     return;
                 }
                 layer.is_toggle_pending = false;
-                if provider.is_none() {
+                let Some(provider) = provider else {
                     return;
-                }
+                };
                 let clicked = pointer_before != layer.terminal_pointer_generation;
                 if clicked && layer.is_reading {
                     // 포인터 입력 뒤 시작한 배치 조회가 끝나야 선택된 pane을 알 수 있다.
@@ -633,16 +637,22 @@ impl PaneChatLayer {
                         active == &active_before
                     };
                     if selection_matches && layout.panes.iter().any(|entry| entry.id == pane) {
-                        layer.open_selected_chat(pane, window, cx);
+                        layer.open_selected_chat(pane, provider, window, cx);
                     }
                 }
             });
         }));
     }
 
-    fn open_selected_chat(&mut self, pane: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_selected_chat(
+        &mut self,
+        pane: String,
+        provider: AiSessionProvider,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.saved_chat_panes_awaiting_agent.remove(&pane);
-        self.open_pane(&pane, None, window, cx);
+        self.open_pane(&pane, None, Some(provider), window, cx);
         self.save_mode(&pane, true, cx);
         self.chat_panes.insert(pane.clone());
         self.sync_children(window, cx);
@@ -709,6 +719,20 @@ impl PaneChatLayer {
         cx.notify();
     }
 
+    fn restore_pane_focus(&mut self, pane_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let may_take_focus = self
+            .focus_scope
+            .as_ref()
+            .is_none_or(|scope| scope.is_focused(window) || scope.contains_focused(window, cx));
+        if may_take_focus {
+            self.focus_pane(pane_id, window, cx);
+        } else {
+            // 목록이 입력을 쥐고 있으면 다음에 상세로 들어올 때의 대상만 기억한다.
+            self.focused_pane = Some(pane_id.to_string());
+            self.is_chat_focused = true;
+        }
+    }
+
     /// 작업 상세가 터미널 대신 채팅에 입력을 줄 때
     pub fn focus_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(pane) = self.focused_pane.clone() {
@@ -737,6 +761,7 @@ impl PaneChatLayer {
         &mut self,
         pane_id: &str,
         initial_snapshot: Option<PaneChatSnapshot>,
+        initial_provider: Option<AiSessionProvider>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -751,6 +776,7 @@ impl PaneChatLayer {
             translator: self.translator,
             preferences: self.preferences.clone(),
             initial_snapshot,
+            initial_provider,
         };
         let view = cx.new(|cx| PaneChatView::new(props, window, cx));
         let owner = pane_id.to_string();
@@ -918,12 +944,12 @@ impl PaneChatLayer {
         if !is_saved_chat_pane {
             self.save_mode(&pane_id, true, cx);
         }
-        self.open_pane(&pane_id, Some(snapshot), window, cx);
+        self.open_pane(&pane_id, Some(snapshot), None, window, cx);
         self.chat_panes.insert(pane_id.clone());
         self.sync_children(window, cx);
         // 채팅이 덮는 pane이 지금 쓰는 pane이면 입력도 채팅으로 옮겨야, 가려진 터미널에 글자가 들어가지 않는다
         if Some(&pane_id) == active.as_ref() && self.focused_pane.is_none() {
-            self.focus_pane(&pane_id, window, cx);
+            self.restore_pane_focus(&pane_id, window, cx);
         }
     }
 }

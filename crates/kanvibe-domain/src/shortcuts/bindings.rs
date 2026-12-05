@@ -49,6 +49,7 @@ pub enum ShortcutCommandId {
     TerminalTabPrevious,
     TerminalTabNext,
     TerminalToggleChat,
+    TerminalKeyboardFocus,
     TerminalTab1,
     TerminalTab2,
     TerminalTab3,
@@ -148,7 +149,7 @@ pub struct ShortcutCommandDefinition {
 }
 
 /// 번호 없이 하나씩 정의된 명령: (명령, 묶음, 기본 단축키, 라벨 키)
-const FIXED_COMMANDS: [(ShortcutCommandId, ShortcutCommandGroup, &str, &str); 18] = {
+const FIXED_COMMANDS: [(ShortcutCommandId, ShortcutCommandGroup, &str, &str); 19] = {
     use ShortcutCommandGroup::{Board, TaskDetail, Terminal};
     use ShortcutCommandId as Id;
     [
@@ -239,6 +240,12 @@ const FIXED_COMMANDS: [(ShortcutCommandId, ShortcutCommandGroup, &str, &str); 18
             Terminal,
             defaults::TERMINAL_TOGGLE_CHAT,
             "terminalToggleChat",
+        ),
+        (
+            Id::TerminalKeyboardFocus,
+            Terminal,
+            defaults::TERMINAL_KEYBOARD_FOCUS,
+            "terminalKeyboardFocus",
         ),
     ]
 };
@@ -773,7 +780,7 @@ mod tests {
                 "{definition:?}"
             );
         }
-        assert_eq!(used_shortcuts.len(), 32);
+        assert_eq!(used_shortcuts.len(), 33);
     }
 
     #[test]

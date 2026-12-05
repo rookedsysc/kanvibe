@@ -530,6 +530,11 @@ impl BoardView {
 
     pub(crate) fn toggle_detail_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.workspace.rail_folded = !self.workspace.rail_folded;
+        if self.route_content.is_some()
+            && let Some(services) = &self.services
+        {
+            services.save_task_list_folded(self.workspace.rail_folded);
+        }
         if self.workspace.rail_folded {
             self.focus_route_detail(window, cx);
         } else {
@@ -582,7 +587,11 @@ impl BoardView {
         {
             let first_entry = self.workspace.selected_task_id.is_none();
             if first_entry {
-                self.workspace.rail_folded = !wide;
+                self.workspace.rail_folded = self
+                    .services
+                    .as_ref()
+                    .and_then(|services| services.task_list_folded())
+                    .unwrap_or(!wide);
             }
             self.workspace.reveal_current_task |= first_entry || self.workspace.follow_current_task;
             self.workspace.selected_task_id = Some(task_id.clone());

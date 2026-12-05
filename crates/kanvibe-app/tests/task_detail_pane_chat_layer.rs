@@ -937,6 +937,7 @@ fn tab_keeps_focus_and_focused_pane_controls_accept_enter_and_space(cx: &mut Tes
                         terminal_tab_id: Some("@1".into()),
                         task_title: None,
                         translator: translator(),
+                        focus_scope: None,
                     },
                     cx,
                 )

@@ -1693,6 +1693,42 @@ fn detail_shortcuts_toggle_the_list_and_open_the_project_picker(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn opening_another_detail_restores_the_saved_task_list_fold(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    let first = task(&database, "First", TaskStatus::Progress, |_| {});
+    let second = task(&database, "Second", TaskStatus::Review, |_| {});
+    let mut board = open_board(cx, "/ko");
+    let search =
+        kanvibe_domain::i18n::Translator::new(kanvibe_domain::i18n::Locale::Ko, "workspace")
+            .translate("searchPlaceholder");
+    board.click(role_name("link", &first.title));
+    board.keys("ctrl-l");
+    assert!(!board.has_role_name("searchbox", &search));
+    let read_fold = || {
+        kanvibe_db::repositories::app_settings::find_app_setting(
+            &database.connection(),
+            "task_list_folded",
+        )
+        .unwrap()
+        .map(|setting| setting.value)
+    };
+    assert_eq!(read_fold().as_deref(), Some("true"));
+
+    let next_path = format!("/ko/task/{}", second.id);
+    let (root, visual) =
+        cx.add_window_view(move |window, cx| AppWindow::new(&next_path, window, cx));
+    board.app_window = root;
+    board.cx = visual.clone();
+    board.cx.update(|window, _| window.activate_window());
+    board.draw();
+    assert!(!board.has_role_name("searchbox", &search));
+    board.keys("ctrl-l");
+    assert!(board.has_role_name("searchbox", &search));
+    assert_eq!(read_fold().as_deref(), Some("false"));
+}
+
+#[gpui::test]
 fn detail_list_filters_are_above_search_and_desktop_selection_filters_the_list(
     cx: &mut TestAppContext,
 ) {
@@ -4931,6 +4967,24 @@ fn detail_list_arrow_navigation_keeps_focus_until_enter(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn detail_list_arrows_keep_focus_even_if_the_next_task_has_an_open_window(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    let first = task(&database, "First", TaskStatus::Progress, |_| {});
+    let second = task(&database, "Second", TaskStatus::Review, |_| {});
+    let third = task(&database, "Third", TaskStatus::Todo, |_| {});
+    let _other =
+        cx.add_window(|window, cx| AppWindow::new(&format!("/ko/task/{}", second.id), window, cx));
+    cx.run_until_parked();
+    let mut board = open_board(cx, "/ko");
+    board.click(role_name("link", &first.title));
+    board.keys("ctrl-l ctrl-l down");
+    assert_eq!(board.current_path(), format!("/ko/task/{}", second.id));
+    board.keys("down");
+    assert_eq!(board.current_path(), format!("/ko/task/{}", third.id));
+}
+
+#[gpui::test]
 fn clicking_a_card_focuses_the_window_already_showing_it(cx: &mut TestAppContext) {
     let dir = temp_dir();
     let database = init_app(cx, dir.path().to_path_buf(), true);
@@ -5782,6 +5836,29 @@ fn settings_button_opens_the_settings_of_the_current_locale(cx: &mut TestAppCont
     let mut board = open_board(cx, "/ko");
     board.click(role_name("button", "설정"));
     assert_eq!(board.current_path(), "/ko/settings");
+}
+
+#[gpui::test]
+fn detail_settings_button_opens_settings_and_returns_to_the_task(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    let card = task(&database, "설정 확인 작업", TaskStatus::Todo, |_| {});
+    let mut board = open_board(cx, "/ko");
+    board.click(role_name("link", &card.title));
+    let detail_path = board.current_path();
+    assert_eq!(detail_path, format!("/ko/task/{}", card.id));
+
+    board.click(role_name("button", "설정"));
+    assert_eq!(board.current_path(), "/ko/settings");
+    board.click(role_name("button", "돌아가기"));
+    assert_eq!(board.current_path(), detail_path);
+
+    let search =
+        kanvibe_domain::i18n::Translator::new(kanvibe_domain::i18n::Locale::Ko, "workspace")
+            .translate("searchPlaceholder");
+    assert!(board.has_role_name("searchbox", &search));
+    board.keys("ctrl-l");
+    assert!(!board.has_role_name("searchbox", &search));
 }
 
 #[gpui::test]
