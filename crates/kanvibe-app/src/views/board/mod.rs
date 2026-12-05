@@ -1,4 +1,4 @@
-//! `/:locale` 보드 화면. AppSettings `board_view_mode`에 따라 칸반(TS `BoardRoute`·`Board`)이나
+//! `/:locale` 보드 화면. 경로의 `view` 쿼리에 따라 칸반(TS `BoardRoute`·`Board`)이나
 //! 워크스페이스(TS `TaskWorkspaceRoute`)를 그린다.
 
 mod actions;
@@ -65,7 +65,7 @@ use board_model::{BoardFilters, DonePagination, ProjectCatalog, TaskDeletionStat
 pub use count_up::MotionPreference;
 use revision_tracked::RevisionTracked;
 pub use services::{BoardServiceFailure, BoardSnapshot, BoardViewMode};
-use services::{BoardServices, board_services, known_board_view_mode, remember_board_view_mode};
+use services::{BoardServices, board_services};
 pub use snapshot_session::forget_board_snapshot;
 pub use task_filters::TaskKindFilter;
 use text_field::{BoardTextField, TextFieldEvent};
@@ -163,7 +163,6 @@ pub struct BoardView {
     route_content: Option<gpui_kit::AnyView>,
     services: Option<Arc<BoardServices>>,
     view_mode: BoardViewMode,
-    sidebar_folded: bool,
     header_usage: header_usage::HeaderUsage,
     load_status: RouteLoadStatus,
     board: RevisionTracked<Option<KanbanBoard>>,
@@ -190,6 +189,7 @@ pub struct BoardView {
     project_options_scroll: ScrollHandle,
     is_popover_keyboard_navigated: bool,
     popover_focus: FocusHandle,
+    popover_return_focus: Option<FocusHandle>,
     project_search: Entity<BoardTextField>,
     menu_focus: FocusHandle,
     dialog_focus: FocusHandle,
@@ -227,7 +227,6 @@ pub struct BoardView {
     /// 만드는 중에 닫은 모달. 결과를 받을 때까지 붙잡아 둔다
     background_create_tasks: Vec<Entity<crate::components::create_task::CreateTaskModal>>,
     create_task_subscriptions: Vec<Subscription>,
-    _view_mode_load: Task<()>,
     _board_load: Task<()>,
     _load_delay_timer: Task<()>,
     polls: polls::BoardPolls,
@@ -257,9 +256,29 @@ impl BoardView {
         shell
     }
 
+    pub(crate) fn replace_task_detail(
+        &mut self,
+        route: &crate::routes::LocalizedRoute,
+        content: gpui_kit::AnyView,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use crate::routes::AppRoute::TaskDetail;
+        if self.locale() != route.locale
+            || !matches!(self.screen.route.route, TaskDetail { .. })
+            || !matches!(route.route, TaskDetail { .. })
+        {
+            return false;
+        }
+        self.screen.route = route.clone();
+        self.route_content = Some(content);
+        self.open_popover = None;
+        cx.notify();
+        true
+    }
+
     pub fn new(screen: ScreenContext, cx: &mut Context<Self>) -> Self {
         let services = board_services(cx);
-        let view_mode = known_board_view_mode(cx).unwrap_or(BoardViewMode::Kanban);
+        let view_mode = BoardViewMode::parse(query_value(&screen.route.search, "view"));
         let filters = BoardFilters {
             task_kind: TaskKindFilter::parse(query_value(
                 &screen.route.search,
@@ -284,7 +303,6 @@ impl BoardView {
             route_content: None,
             services,
             view_mode,
-            sidebar_folded: false,
             header_usage: Default::default(),
             load_status: RouteLoadStatus::default(),
             board: RevisionTracked::new(None),
@@ -306,6 +324,7 @@ impl BoardView {
             project_options_scroll: ScrollHandle::new(),
             is_popover_keyboard_navigated: false,
             popover_focus: cx.focus_handle(),
+            popover_return_focus: None,
             project_search,
             menu_focus: cx.focus_handle(),
             dialog_focus: cx.focus_handle(),
@@ -339,7 +358,6 @@ impl BoardView {
             create_task: None,
             background_create_tasks: Vec::new(),
             create_task_subscriptions: Vec::new(),
-            _view_mode_load: Task::ready(()),
             _board_load: Task::ready(()),
             _load_delay_timer: Task::ready(()),
             polls: polls::BoardPolls::default(),
@@ -353,7 +371,6 @@ impl BoardView {
         };
         MotionPreference::ensure_loaded(cx);
         view.subscribe_to_app_events(cx);
-        view.load_unknown_view_mode(cx);
         view._app_event_subscriptions.push(
             cx.observe_global::<crate::views::ai_accounts::UsageSnapshotUpdated>(
                 Self::receive_header_usage,
@@ -573,51 +590,6 @@ impl BoardView {
                 };
                 self.await_load(load, cx)
             }
-        }
-    }
-
-    /// 이 앱 실행에서 아직 보드 뷰를 읽지 않았으면 background에서 읽는다. 첫 조회처럼 한 프레임 안에 끝나면 첫 프레임부터
-    /// 저장된 뷰로 그리고, 더 걸리면 칸반 로딩 화면으로 시작해 결과가 오면 바꾼다
-    fn load_unknown_view_mode(&mut self, cx: &mut Context<Self>) {
-        if known_board_view_mode(cx).is_some() {
-            return;
-        }
-        let Some(services) = self.services.clone() else {
-            return;
-        };
-        let load = services.load_board_view_mode(cx);
-        match cx
-            .foreground_executor()
-            .block_with_timeout(FIRST_LOAD_WAIT, load)
-        {
-            Ok(result) => self.apply_loaded_view_mode(result, cx),
-            Err(load) => {
-                self._view_mode_load = cx.spawn(async move |this, cx| {
-                    let result = load.await;
-                    let _ = this.update(cx, |this, cx| this.apply_loaded_view_mode(result, cx));
-                });
-            }
-        }
-    }
-
-    /// 읽는 사이 명령 팔레트가 뷰를 바꿨으면 그 값을 따른다. 읽지 못하면 칸반으로 두고 다음 보드에서 다시 읽는다
-    fn apply_loaded_view_mode(
-        &mut self,
-        result: services::BoardServiceResult<BoardViewMode>,
-        cx: &mut Context<Self>,
-    ) {
-        match result {
-            Ok(stored) => {
-                if known_board_view_mode(cx).is_none() {
-                    remember_board_view_mode(stored, cx);
-                }
-                self.view_mode = known_board_view_mode(cx).unwrap_or(stored);
-                cx.notify();
-            }
-            Err(failure) => eprintln!(
-                "[kanvibe] failed to read board view mode: {}",
-                failure.reason
-            ),
         }
     }
 
@@ -862,7 +834,11 @@ impl Render for BoardView {
                 AppRoute::PaneLayout => Some("layout"),
                 _ => None,
             };
-            let content = if let Some(category) = category {
+            let content = if matches!(self.screen.route.route, AppRoute::TaskDetail { .. }) {
+                self.restore_task_kind_session(window, cx);
+                self.render_detail_workspace(detail, window, cx)
+                    .into_any_element()
+            } else if let Some(category) = category {
                 let wide = f32::from(window.viewport_size().width) >= WIDE_LAYOUT_MIN_WIDTH;
                 let settings = kanvibe_domain::i18n::Translator::new(self.locale(), "settings");
                 let nav = render_category_nav(

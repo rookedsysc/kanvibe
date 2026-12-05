@@ -83,6 +83,8 @@ const BUNDLED_ASSETS: [(&str, &[u8]); 12] = [
     ),
 ];
 
+gpui_kit::assets::icon_assets!(BoardNavigationIcons, [Columns3, LocateFixed, Pin]);
+
 /// 앱 번들 자산을 먼저 찾고, 없으면 GPUI Kit 기본 자산으로 넘긴다
 pub struct KanvibeAssets {
     kit_assets: gpui_kit::assets::Assets,
@@ -107,6 +109,9 @@ impl AssetSource for KanvibeAssets {
         if let Some((_, bytes)) = BUNDLED_ASSETS.iter().find(|(name, _)| *name == path) {
             return Ok(Some(Cow::Borrowed(*bytes)));
         }
+        if let Some(bytes) = BoardNavigationIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
         self.kit_assets.load(path)
     }
 
@@ -116,7 +121,29 @@ impl AssetSource for KanvibeAssets {
             .filter(|(name, _)| name.starts_with(path))
             .map(|(name, _)| SharedString::from(*name))
             .collect();
+        names.extend(BoardNavigationIcons.list(path)?);
         names.extend(self.kit_assets.list(path)?);
         Ok(names)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn board_navigation_icons_are_available_to_native_windows() {
+        let assets = KanvibeAssets::new();
+        for path in [
+            "icons/columns-3.svg",
+            "icons/locate-fixed.svg",
+            "icons/pin.svg",
+        ] {
+            let bytes = assets.load(path).expect("asset lookup").expect(path);
+            assert!(
+                std::str::from_utf8(&bytes).unwrap().contains("<svg"),
+                "{path}"
+            );
+        }
     }
 }

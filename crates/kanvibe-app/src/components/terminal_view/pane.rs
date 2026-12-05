@@ -10,8 +10,8 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui_kit::{
     App, ClipboardItem, Context, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render,
-    ScrollEvent, Styled, Task, Window, canvas, div,
+    KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, Render, ScrollEvent, Styled, Task, Window, canvas, div,
 };
 use kanvibe_domain::i18n::Translator;
 use kanvibe_domain::terminal_tabs::HERDR_SERVER_REPLACED_CLOSE_REASON;
@@ -35,7 +35,7 @@ use super::transport::{BridgeTransport, TerminalTransport};
 use super::window::{TerminalWindowEvent, ViewTerminalWindow, open_terminal_window};
 use crate::components::ime::{composition_selection, utf16_range};
 use crate::components::scroll_area::{PAGE_SCROLLBAR_WIDTH, paint_page_scrollbar};
-use crate::shortcuts::TERMINAL_KEY_CONTEXT;
+use crate::shortcuts::{SendTerminalTab, TERMINAL_KEY_CONTEXT};
 use crate::theme::ThemeTokens;
 
 /// xterm FitAddon이 칸 수를 셀 때 폭에서 빼는 스크롤 막대 자리(`ViewportConstants.DEFAULT_SCROLL_BAR_WIDTH`)
@@ -327,13 +327,7 @@ impl TerminalPane {
         cx.notify();
     }
 
-    fn handle_key_down(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let keystroke = &event.keystroke;
+    fn handle_keystroke(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) {
         if self.handle_clipboard_shortcut(keystroke, cx) {
             cx.stop_propagation();
             return;
@@ -380,7 +374,6 @@ impl TerminalPane {
         self.prepare_for_input(cx);
         self.write_input(&sequence);
         cx.stop_propagation();
-        let _ = window;
     }
 
     /// 입력하면 스크롤백 보기를 맨 아래로 돌리고 선택을 지운다. 깜박이던 커서는 보인 상태로 다시 센다(xterm.js)
@@ -896,7 +889,12 @@ impl Render for TerminalPane {
             .bg(gpui_kit::rgb(kanvibe_terminal::screen::TERMINAL_BACKGROUND))
             .key_context(TERMINAL_KEY_CONTEXT)
             .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(Self::handle_key_down))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                this.handle_keystroke(&event.keystroke, cx);
+            }))
+            .on_action(cx.listener(|this, tab: &SendTerminalTab, _, cx| {
+                this.handle_keystroke(&tab.keystroke, cx);
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|pane, event, window, cx| pane.handle_mouse_down(event, window, cx)),

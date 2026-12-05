@@ -500,6 +500,7 @@
         "taskDetailUsage": "AI usage panel",
         "taskSearch": "Task quick search",
         "boardNotification": "Notification center",
+        "toggleTaskList": "Toggle task list",
         "boardProjectFilter": "Project filter",
         "boardDesktopFilter": "Desktop filter",
         "commandPalette": "Command palette",
@@ -554,6 +555,8 @@
     "syncFailed": "Sync failed: {reason}"
   },
   "workspace": {
+    "revealCurrentTask": "Reveal current task",
+    "followCurrentTask": "Follow current task",
     "taskListLabel": "Tasks",
     "searchLabel": "Search tasks",
     "searchPlaceholder": "Search title, branch, project",

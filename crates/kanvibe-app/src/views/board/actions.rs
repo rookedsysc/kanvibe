@@ -69,11 +69,8 @@ impl BoardView {
         if self.open_popover == Some(popover) {
             self.close_popover(window, cx);
         } else {
-            if matches!(
-                popover,
-                HeaderPopover::ProjectFilter | HeaderPopover::DesktopFilter
-            ) {
-                self.sidebar_folded = false;
+            if self.open_popover.is_none() {
+                self.popover_return_focus = window.focused(cx);
             }
             self.open_popover = Some(popover);
             self.sort_menu = None;
@@ -104,7 +101,10 @@ impl BoardView {
         self.open_popover = None;
         self.sort_draft = None;
         self.sort_menu = None;
-        self.board_focus.focus(window, cx);
+        self.popover_return_focus
+            .take()
+            .unwrap_or_else(|| self.board_focus.clone())
+            .focus(window, cx);
         cx.notify();
     }
 
@@ -126,7 +126,27 @@ impl BoardView {
             origin_window: Some(window.window_handle().window_id()),
             should_open_new_window,
         };
-        navigate_to_task_detail(task_id, self.locale(), request, cx);
+        let task_id = task_id.to_owned();
+        let locale = self.locale();
+        let list = (self.route_content.is_some()
+            && window.last_input_was_keyboard()
+            && self.workspace_list_focus.is_focused(window))
+        .then(|| cx.entity().downgrade());
+        let origin = window.window_handle();
+        // 상세 작업 목록도 이 핸들러를 쓴다. 같은 창의 목록을 유지하므로 현재 BoardView 갱신이 끝나고 이동한다.
+        cx.defer(move |cx| {
+            let outcome = navigate_to_task_detail(&task_id, locale, request, cx);
+            if outcome == crate::windows::TaskNavigationOutcome::NavigatedInWindow
+                && let Some(list) = list
+            {
+                // 창이 경로 전환 뒤 루트에 포커스를 복구한 다음에 목록으로 돌려준다.
+                cx.defer(move |cx| {
+                    let _ = origin.update(cx, |_, window, cx| {
+                        let _ = list.update(cx, |list, cx| list.retain_list_focus(window, cx));
+                    });
+                });
+            }
+        });
     }
 
     pub(super) fn open_context_menu(

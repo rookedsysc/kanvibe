@@ -736,7 +736,8 @@ impl Render for CreateTaskModal {
                     .into_any_element(),
             );
         }
-        let branch_focused = self.branch_name_field.focus_handle(cx).is_focused(window);
+        let branch_focus = self.branch_name_field.focus_handle(cx);
+        let branch_focused = branch_focus.is_focused(window);
         let is_branch = matches!(self.mode, CreateTaskMode::Branch { .. });
         let branch_labels = Translator::new(self.locale, "branch");
         let branch_name_label = if is_branch {
@@ -746,14 +747,23 @@ impl Render for CreateTaskModal {
         };
         form.push(
             div()
-                .child(field_label(&theme, branch_name_label))
+                .child(field_label(&theme, branch_name_label.clone()))
                 .child(
                     input_box(&theme, branch_focused)
                         .h(px(39.0))
                         .flex()
                         .items_center()
                         .mono(400)
-                        .child(self.branch_name_field.clone()),
+                        .relative()
+                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                            branch_focus.focus(window, cx);
+                        })
+                        .child(self.branch_name_field.clone())
+                        .child(qa_target_layer(QaTargetDescription {
+                            role: "textbox",
+                            name: branch_name_label.into(),
+                            text: self.branch_name_field.read(cx).text().to_owned().into(),
+                        })),
                 )
                 .into_any_element(),
         );

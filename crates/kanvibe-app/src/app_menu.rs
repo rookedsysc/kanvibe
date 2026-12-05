@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 use kanvibe_domain::platform::ShortcutPlatform;
 use kanvibe_domain::shortcuts::bindings::{ShortcutBindings, ShortcutCommandId};
-use kanvibe_domain::shortcuts::key_event::is_blocked_shortcut_event;
+use kanvibe_domain::shortcuts::key_event::{is_blocked_shortcut_event, is_terminal_tab_input};
 use kanvibe_domain::shortcuts::notation::{ShortcutModifier, ShortcutParts};
 
 use crate::shortcuts::{CloseWindow, ShortcutState, shortcut_event_from_keystroke};
@@ -134,7 +134,8 @@ fn close_window_binding(cx: &App) -> Option<KeyBinding> {
     };
     let stroke = key.as_keystroke();
     let event = shortcut_event_from_keystroke(stroke);
-    if fixed_shortcut_action(stroke, cx).is_some()
+    if is_terminal_tab_input(&event)
+        || fixed_shortcut_action(stroke, cx).is_some()
         || is_blocked_shortcut_event(&event, ShortcutPlatform::Mac)
         || bindings.find_command_for_event(&event, ShortcutPlatform::Mac) != Some(command)
     {

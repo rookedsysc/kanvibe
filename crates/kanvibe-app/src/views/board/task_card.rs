@@ -545,39 +545,16 @@ impl BoardView {
             });
         content.push(div().child(title.children(unread)).into_any_element());
         content.extend(description.map(IntoElement::into_any_element));
-        let status =
-            Translator::new(self.locale(), "task.cardStatus").translate(task.status.as_str());
-        let priority = resolve_effective_priority(task, input.root_priorities).map(|value| {
-            priority_badge(
-                theme,
-                value,
-                is_inherited_priority(task, input.root_priorities),
-            )
-        });
-        content.push(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .text_size(px(11.))
-                .text_color(theme.text.muted)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(5.))
-                        .child(
-                            div()
-                                .size(px(9.))
-                                .rounded_full()
-                                .border_1()
-                                .border_color(super::column::status_dot_color(theme, task.status)),
-                        )
-                        .child(status),
+        if let Some(priority) = resolve_effective_priority(task, input.root_priorities) {
+            content.push(
+                priority_badge(
+                    theme,
+                    priority,
+                    is_inherited_priority(task, input.root_priorities),
                 )
-                .children(priority)
                 .into_any_element(),
-        );
+            );
+        }
         if let Some(display) = input.project {
             content.push(
                 div()
@@ -612,12 +589,7 @@ impl BoardView {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .child(
-                        gpui_kit::svg()
-                            .path("icons/git-branch.svg")
-                            .size(px(13.))
-                            .text_color(theme.text.muted),
-                    )
+                    .child(board_icon(BoardIcon::PullRequest, theme.text.muted, 13.))
                     .child(
                         div()
                             .truncate()
@@ -629,29 +601,14 @@ impl BoardView {
                     .into_any_element(),
             );
         }
-        content.push(self.task_card_badges(theme, input).into_any_element());
-        if !task.updated_at.is_empty() {
-            let label = Translator::new(self.locale(), "task").translate("updated");
-            let timestamp = crate::locale_format::format_date_time(&task.updated_at);
-            content.push(
-                div()
-                    .border_t_1()
-                    .border_color(theme.border.default)
-                    .pt(px(6.))
-                    .text_size(px(10.))
-                    .text_color(theme.text.muted)
-                    .child(format!("{label} {timestamp}"))
-                    .into_any_element(),
-            );
-        }
+        content.extend(
+            self.task_card_badges(theme, input)
+                .map(IntoElement::into_any_element),
+        );
         content
     }
 
-    fn task_card_badges(
-        &self,
-        theme: &ThemeTokens,
-        input: &TaskCardInput,
-    ) -> impl IntoElement + use<> {
+    fn task_card_badges(&self, theme: &ThemeTokens, input: &TaskCardInput) -> Option<Div> {
         let task = input.task;
         let mut badges: Vec<AnyElement> = Vec::new();
         if task.pr_url.is_some() {
@@ -731,13 +688,15 @@ impl BoardView {
                     .into_any_element(),
             );
         }
-        div()
-            .line_height(px(14.))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(6.0))
-            .children(badges)
+        (!badges.is_empty()).then(|| {
+            div()
+                .line_height(px(14.))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(6.0))
+                .children(badges)
+        })
     }
 
     fn render_card_failures(

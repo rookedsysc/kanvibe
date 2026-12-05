@@ -960,7 +960,7 @@ impl BoardView {
                 filters.selected_desktops.clear();
                 filters.selected_project_ids = Some(vec![board_project_id.clone()]);
                 this.sync_project_filter_query(cx);
-                this.show_destination(super::BoardViewMode::Kanban, window, cx);
+                this.show_destination(super::BoardViewMode::Kanban, cx);
                 this.board_focus.focus(window, cx);
                 cx.notify();
             }));

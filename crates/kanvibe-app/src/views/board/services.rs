@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use gpui_kit::{App, AppContext, Global, Task};
+use gpui_kit::{App, AppContext, Task};
 use kanvibe_ai::types::RunningAgentPane;
 use kanvibe_domain::background_sync::BackgroundTaskSyncStatus;
 use kanvibe_domain::board_sort::BoardSortPreference;
@@ -71,15 +71,11 @@ pub const PROJECT_SCAN_SERVICE: &str = "project.scanAndRegisterProjects";
 pub const PROJECT_DELETE_SERVICE: &str = "project.deleteProject";
 pub const LIST_SUBDIRECTORIES_SERVICE: &str = "project.listSubdirectories";
 pub const RUNNING_AGENT_PANES_SERVICE: &str = "project.getRunningAgentPanes";
-pub const APP_SETTING_SERVICE: &str = "appSettings.getAppSetting";
 pub const DISMISS_DONE_ALERT_SERVICE: &str = "appSettings.dismissDoneAlert";
 pub const SAVE_BOARD_SORT_SERVICE: &str = "appSettings.setBoardSortPreference";
 pub const NOTIFICATION_UNREAD_ONLY_SERVICE: &str = "appSettings.getNotificationUnreadOnlyEnabled";
 pub const SAVE_NOTIFICATION_UNREAD_ONLY_SERVICE: &str =
     "appSettings.setNotificationUnreadOnlyEnabled";
-
-/// AppSettings `board_view_mode`
-pub const BOARD_VIEW_MODE_KEY: &str = "board_view_mode";
 
 /// 보드 경로가 그릴 뷰(TS `BoardViewMode`)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,7 +94,14 @@ impl BoardViewMode {
         }
     }
 
-    /// 모르는 값과 읽기 실패는 칸반이다
+    pub fn href(self) -> &'static str {
+        match self {
+            Self::Kanban => "/",
+            Self::Workspace => "/?view=workspace",
+            Self::AgentSessions => "/?view=sessions",
+        }
+    }
+
     pub fn parse(value: Option<&str>) -> Self {
         match value {
             Some("workspace") => Self::Workspace,
@@ -106,20 +109,6 @@ impl BoardViewMode {
             _ => Self::Kanban,
         }
     }
-}
-
-/// 이 앱 실행에서 마지막으로 알려진 보드 뷰. 보드를 만들 때마다 UI 스레드에서 DB 잠금을 기다리지 않도록
-/// 처음 한 번만 background에서 읽고, 명령 팔레트가 뷰를 바꿀 때 함께 갱신한다
-struct KnownBoardViewMode(BoardViewMode);
-
-impl Global for KnownBoardViewMode {}
-
-pub fn known_board_view_mode(cx: &App) -> Option<BoardViewMode> {
-    cx.try_global::<KnownBoardViewMode>().map(|known| known.0)
-}
-
-pub fn remember_board_view_mode(mode: BoardViewMode, cx: &mut App) {
-    cx.set_global(KnownBoardViewMode(mode));
 }
 
 /// 분기 요청(TS `branchFromTask` 인자)
@@ -666,22 +655,6 @@ impl BoardServices {
                     .map_err(service_failure)
             },
         )
-    }
-
-    /// AppSettings `board_view_mode`(TS `getBoardViewMode`). 모르는 값은 칸반이다
-    pub fn load_board_view_mode(
-        self: &Arc<Self>,
-        cx: &App,
-    ) -> Task<BoardServiceResult<BoardViewMode>> {
-        let arguments = json_arguments(&[BOARD_VIEW_MODE_KEY]);
-        spawn_service_call(self, APP_SETTING_SERVICE, &arguments, cx, |services| {
-            let stored = services
-                .runtime
-                .app_settings()
-                .get_app_setting(BOARD_VIEW_MODE_KEY)
-                .map_err(service_failure)?;
-            Ok(BoardViewMode::parse(stored.as_deref()))
-        })
     }
 
     /// Done 이동 안내를 다시 보지 않는다(AppSettings `done_alert_dismissed`)

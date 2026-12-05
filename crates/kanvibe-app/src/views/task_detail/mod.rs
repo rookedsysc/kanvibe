@@ -120,6 +120,8 @@ pub struct TaskDetailView {
     live_sessions: live_sessions::LiveSessionsState,
     session_sort: Entity<crate::components::session_sort_picker::SessionSortPicker>,
     _refresh_signal: Option<gpui_kit::Subscription>,
+    /// 첫 화면이 준비되면 터미널로 입력 포커스를 옮긴다.
+    needs_initial_focus: bool,
     /// pane 전환을 마치면 다음 그리기에서 터미널에 입력 포커스를 돌린다
     should_refocus_terminal: bool,
     _automatic_pr_lookup: Option<Task<()>>,
@@ -248,6 +250,7 @@ impl TaskDetailView {
                 crate::components::session_sort_picker::SessionSortPicker::new(locale, cx)
             }),
             _refresh_signal: None,
+            needs_initial_focus: true,
             should_refocus_terminal: false,
             _automatic_pr_lookup: None,
             automatic_pr_lookup_task_id: None,
@@ -542,8 +545,12 @@ impl TaskDetailView {
         self.snapshot().is_some()
     }
 
+    pub(crate) fn keep_external_focus(&mut self) {
+        self.needs_initial_focus = false;
+    }
+
     /// 터미널 쪽으로 입력 포커스를 돌린다(TS `requestActiveTerminalFocusAfterUiSettles`)
-    fn focus_terminal(&self, window: &mut Window, cx: &mut App) {
+    pub(crate) fn focus_terminal(&self, window: &mut Window, cx: &mut App) {
         if self.pane_route.blocks_input() || self.layout.visible_panel(self.has_task()).is_some() {
             window.focus(&self.focus_handle, cx);
             return;
@@ -749,6 +756,7 @@ impl Render for TaskDetailView {
         }
         let has_shell_overlay = self.screen.navigator.has_focus_overlay(cx);
         if is_loaded
+            && std::mem::take(&mut self.needs_initial_focus)
             && !self.embedded
             && !has_shell_overlay
             && !has_pending_input

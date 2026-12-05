@@ -499,6 +499,7 @@
         "taskDetailUsage": "AI 用量面板",
         "taskSearch": "任务快速搜索",
         "boardNotification": "通知中心",
+        "toggleTaskList": "切换任务列表",
         "boardProjectFilter": "项目筛选",
         "boardDesktopFilter": "桌面筛选",
         "commandPalette": "命令面板",
@@ -553,6 +554,8 @@
     "syncFailed": "同步失败：{reason}"
   },
   "workspace": {
+    "revealCurrentTask": "定位当前任务",
+    "followCurrentTask": "跟随当前任务",
     "taskListLabel": "任务列表",
     "searchLabel": "搜索任务",
     "searchPlaceholder": "搜索标题、分支、项目",
