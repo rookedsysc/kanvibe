@@ -4,9 +4,11 @@ import '../../../../common/constants/app_colors.dart';
 import '../../../../common/constants/app_sizes.dart';
 import '../../../../common/l10n/app_localizations.dart';
 import '../../domain/mirror_pane.dart';
+import '../../../board/presentation/widgets/mobile_shell_theme.dart';
 
 class TerminalSurfaceBar extends StatelessWidget {
   const TerminalSurfaceBar({
+    this.branchLabel,
     required this.surfaces,
     required this.selected,
     required this.onWindowSelected,
@@ -21,6 +23,7 @@ class TerminalSurfaceBar extends StatelessWidget {
     super.key,
   });
 
+  final String? branchLabel;
   final TaskSurfaces surfaces;
   final MirrorPane selected;
   final ValueChanged<MirrorTab> onWindowSelected;
@@ -33,6 +36,16 @@ class TerminalSurfaceBar extends StatelessWidget {
   final ValueChanged<MirrorTab>? onWindowClose;
   final bool isClosingWindow;
 
+  String _windowLabel(BuildContext context, MirrorTab tab, int index) {
+    final name = tab.name;
+    if (name.trim().isNotEmpty && name != '$index' && name != '${index + 1}') {
+      return name;
+    }
+    return index == 0
+        ? context.tr('작업 세션')
+        : context.tr('셸 {index}', {'index': index + 1});
+  }
+
   @override
   Widget build(BuildContext context) {
     final windows = surfaces.tabs.where((tab) => tab.panes.isNotEmpty);
@@ -42,76 +55,105 @@ class TerminalSurfaceBar extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _Strip(
-            key: const ValueKey('terminal-window-strip'),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Semantics(
-                  identifier: 'create-terminal-tab',
-                  child: IconButton(
-                    tooltip: context.tr(isCreating ? '터미널 추가 중…' : '터미널 탭 추가'),
-                    onPressed: onCreate,
-                    icon: isCreating
-                        ? const SizedBox.square(
-                            dimension: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(
-                            Icons.add,
-                            size: 16,
-                            color: AppColors.textSecondary,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final branch = branchLabel;
+              return _Strip(
+                key: const ValueKey('terminal-window-strip'),
+                windowStrip: true,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      surfaces.sessionType.name,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: context.shellHoverText,
+                      ),
+                    ),
+                    if (constraints.maxWidth > 520 && branch != null) ...[
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 150),
+                        child: Text(
+                          branch,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: context.shellSecondary,
                           ),
-                  ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                if (windows.length > 1)
+                actions: [
                   Semantics(
-                    identifier: 'close-terminal-window-${window.id}',
+                    identifier: 'create-terminal-tab',
                     child: IconButton(
-                      tooltip: context.tr('현재 터미널 탭 닫기'),
-                      onPressed: onWindowClose == null
-                          ? null
-                          : () => onWindowClose!(window),
-                      icon: isClosingWindow
+                      tooltip: context.tr(
+                        isCreating ? '터미널 추가 중…' : '터미널 탭 추가',
+                      ),
+                      onPressed: onCreate,
+                      icon: isCreating
                           ? const SizedBox.square(
                               dimension: 14,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(
-                              Icons.close,
-                              size: 15,
-                              color: AppColors.textSecondary,
+                          : Icon(
+                              Icons.add,
+                              size: 16,
+                              color: context.shellSecondary,
                             ),
                     ),
                   ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Text(
-                    surfaces.sessionType.name,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
+                  if (windows.length > 1)
+                    Semantics(
+                      identifier: 'close-terminal-window-${window.id}',
+                      child: IconButton(
+                        tooltip: context.tr('현재 터미널 탭 닫기'),
+                        onPressed: onWindowClose == null
+                            ? null
+                            : () => onWindowClose!(window),
+                        icon: isClosingWindow
+                            ? const SizedBox.square(
+                                dimension: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Icon(
+                                Icons.close,
+                                size: 15,
+                                color: context.shellSecondary,
+                              ),
+                      ),
                     ),
-                  ),
-                ),
-              ],
-            ),
-            children: [
-              for (final tab in windows)
-                _Tab(
-                  id: 'terminal-window-${tab.id}',
-                  tooltip: tab.id,
-                  label: tab.name.trim().isEmpty ? tab.id : tab.name,
-                  selected: identical(window, tab),
-                  prefix: const Icon(
-                    Icons.terminal,
-                    size: 13,
-                    color: AppColors.textSecondary,
-                  ),
-                  onTap: () => onWindowSelected(tab),
-                ),
-            ],
+                ],
+                children: [
+                  for (final (index, tab) in windows.indexed)
+                    _Tab(
+                      id: 'terminal-window-${tab.id}',
+                      tooltip: tab.name.isEmpty
+                          ? tab.id
+                          : '${tab.name} (${tab.id})',
+                      label: _windowLabel(context, tab, index),
+                      selected: identical(window, tab),
+                      prefix: Icon(
+                        Icons.terminal,
+                        size: 14,
+                        color: identical(window, tab)
+                            ? context.shellHoverText
+                            : context.shellSecondary,
+                      ),
+                      onTap: () => onWindowSelected(tab),
+                    ),
+                ],
+              );
+            },
           ),
           _Strip(
             key: const ValueKey('terminal-pane-strip'),
@@ -181,23 +223,47 @@ class TerminalSurfaceBar extends StatelessWidget {
 }
 
 class _Strip extends StatelessWidget {
-  const _Strip({super.key, required this.children, required this.trailing});
+  const _Strip({
+    super.key,
+    required this.children,
+    required this.trailing,
+    this.windowStrip = false,
+    this.actions = const [],
+  });
+  final bool windowStrip;
+  final List<Widget> actions;
   final List<Widget> children;
   final Widget trailing;
 
   @override
   Widget build(BuildContext context) => Container(
     height: AppSizes.minTouchTarget,
-    foregroundDecoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: AppColors.borderStrong)),
+    color: windowStrip ? context.shellPanel : null,
+    padding: windowStrip ? const EdgeInsets.symmetric(horizontal: 7) : null,
+    foregroundDecoration: BoxDecoration(
+      border: Border(
+        bottom: BorderSide(
+          color: windowStrip ? context.shellEdge : AppColors.borderStrong,
+        ),
+      ),
     ),
     child: Row(
       children: [
         Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 5),
-            child: Row(children: children),
+          child: Row(
+            children: [
+              Flexible(
+                fit: windowStrip ? FlexFit.loose : FlexFit.tight,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: windowStrip
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.symmetric(horizontal: 5),
+                  child: Row(spacing: windowStrip ? 3 : 0, children: children),
+                ),
+              ),
+              ...actions,
+            ],
           ),
         ),
         trailing,
@@ -268,10 +334,10 @@ class _TabState extends State<_Tab> {
           child: Center(
             child: Container(
               constraints: const BoxConstraints(maxWidth: 156),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
               decoration: BoxDecoration(
                 color: widget.selected
-                    ? AppColors.buttonNeutral
+                    ? context.shellHover
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(5),
               ),
@@ -279,7 +345,7 @@ class _TabState extends State<_Tab> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   widget.prefix,
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 5),
                   Flexible(
                     child: Text(
                       widget.label,
@@ -288,8 +354,8 @@ class _TabState extends State<_Tab> {
                       style: TextStyle(
                         fontSize: 12,
                         color: widget.selected
-                            ? AppColors.textPrimary
-                            : AppColors.textSecondary,
+                            ? context.shellHoverText
+                            : context.shellSecondary,
                         fontWeight: widget.selected
                             ? FontWeight.w600
                             : FontWeight.normal,

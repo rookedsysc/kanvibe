@@ -752,8 +752,8 @@ fn task_title_precedes_project_metadata(cx: &mut TestAppContext) {
         .find(role_name("text", "kanvibe-demo"))
         .expect("card project");
     let sidebar = board
-        .find(role_name("button", "kanvibe-demo"))
-        .expect("project filter");
+        .find(role_name("checkbox", "kanvibe-demo"))
+        .expect("sidebar project filter");
     assert!(sidebar.origin.x < title.origin.x);
     assert!(title.origin.y < project.origin.y);
 }
@@ -1248,6 +1248,21 @@ fn ctrl_f_opens_the_board_find_bar(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn project_management_keeps_focus_when_board_find_is_requested(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    init_app(cx, dir.path().to_path_buf(), false);
+    let mut board = open_board(cx, "/ko?manageProjects=1");
+    let before = board.cx.update(|window, cx| window.focused(cx));
+    assert!(before.is_some());
+    board.cx.update(|window, cx| {
+        window.dispatch_action(Box::new(kanvibe_app::shortcuts::OpenBoardPageFind), cx);
+    });
+    board.draw();
+    assert_eq!(board.cx.update(|window, cx| window.focused(cx)), before);
+    assert!(!board.has_text("이전"));
+}
+
+#[gpui::test]
 fn escape_closes_the_find_bar(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = seeded_board(cx, false);
     board.keys("/");
@@ -1680,6 +1695,29 @@ fn changing_desktops_drops_project_selections_from_other_desktops(cx: &mut TestA
     board.click(role_name("checkbox", "전체 데스크톱"));
     // 로컬 프로젝트 선택이 지워져 전체로 돌아가도 되살아나지 않는다
     assert!(board.has_text("원격 작업") && board.has_text("로컬 작업"));
+}
+
+#[gpui::test]
+fn sidebar_project_checks_toggle_one_project_with_mouse_space_and_enter(cx: &mut TestAppContext) {
+    let (mut board, _database) = host_board(cx);
+    board.click(role_name("checkbox", "remote-app"));
+    assert!(board.has_text("로컬 작업") && !board.has_text("원격 작업"));
+    for (key, visible) in [("space", true), ("enter", false)] {
+        let keystroke = gpui_kit::Keystroke {
+            modifiers: Modifiers::default(),
+            key: key.into(),
+            key_char: None,
+        };
+        board.cx.simulate_event(gpui_kit::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        board.cx.simulate_event(gpui_kit::KeyUpEvent { keystroke });
+        board.draw();
+        assert!(board.has_text("로컬 작업"));
+        assert_eq!(board.has_text("원격 작업"), visible);
+    }
 }
 
 #[gpui::test]

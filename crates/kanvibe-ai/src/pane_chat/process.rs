@@ -17,6 +17,16 @@ pub enum PaneChatProvider {
 }
 
 impl PaneChatProvider {
+    pub fn session_provider(self) -> crate::providers::AiSessionProvider {
+        use crate::providers::AiSessionProvider;
+        match self {
+            Self::Claude => AiSessionProvider::Claude,
+            Self::Codex => AiSessionProvider::Codex,
+            Self::Gemini => AiSessionProvider::Gemini,
+            Self::Opencode => AiSessionProvider::Opencode,
+        }
+    }
+
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "claude" => Some(Self::Claude),

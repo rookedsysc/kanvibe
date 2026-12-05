@@ -289,6 +289,7 @@ fn match_macos_korean_shift_command(
     let (key, expected_command) = match (key_event.key.as_str(), modifiers.has_shift) {
         ("ㅉ", _) | ("ㅈ", true) => ("w", ShortcutCommandId::TerminalWindowClose),
         ("ㄲ", _) | ("ㄱ", true) => ("r", ShortcutCommandId::RefreshPage),
+        ("ㅓ", true) => ("j", ShortcutCommandId::TerminalToggleChat),
         _ => return None,
     };
     let latin_event = ShortcutKeyEvent {
@@ -469,6 +470,13 @@ mod tests {
             );
         }
 
+        let chat = shortcut_event_from_keystroke(&keystroke("cmd-shift-ㅓ"));
+        assert_eq!(
+            match_macos_korean_shift_command(&state, &chat),
+            Some(ShortcutCommandId::TerminalToggleChat)
+        );
+        let unshifted = shortcut_event_from_keystroke(&keystroke("cmd-ㅓ"));
+        assert_eq!(match_macos_korean_shift_command(&state, &unshifted), None);
         let event = shortcut_event_from_keystroke(&keystroke("cmd-ㅉ"));
         state.platform = ShortcutPlatform::Linux;
         assert_eq!(match_macos_korean_shift_command(&state, &event), None);

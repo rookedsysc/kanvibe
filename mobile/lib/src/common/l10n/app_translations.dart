@@ -1,4 +1,6 @@
 const appTranslations = <String, (String, String)>{
+  "작업 세션": ("Task session", "任务会话"),
+  "셸 {index}": ("Shell {index}", "Shell {index}"),
   "에이전트 세션 {sessions}개 · 서브에이전트 {children}개": ("{sessions} agent sessions · {children} subagents", "智能体会话 {sessions} 个 · 子智能体 {children} 个"),
   "하위 세션": ("Child sessions", "子会话"),
   "하위 세션 {count}개": ("{count} child sessions", "{count} 个子会话"),

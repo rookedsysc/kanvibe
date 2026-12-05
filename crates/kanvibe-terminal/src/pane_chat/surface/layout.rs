@@ -1,5 +1,6 @@
 //! 채팅이 덮을 pane들의 화면 좌표(TS `readPaneChatLayout`). 붙어 있는 클라이언트가 실제로 보여 주는 탭의 pane만 고른다.
 
+use kanvibe_ai::pane_chat::process::PaneChatProvider;
 use kanvibe_ai::pane_chat::snapshot::{PaneChatBounds, PaneChatLayout, PaneChatLayoutPane};
 use kanvibe_domain::task::SessionType;
 use kanvibe_process::worktree::quote_for_posix_shell;
@@ -56,6 +57,7 @@ pub(super) fn read_pane_chat_layout(
                 panes: vec![PaneChatLayoutPane {
                     id: pane_id.clone(),
                     tab_id: pane_id,
+                    provider: None,
                     bounds: None,
                 }],
             });
@@ -159,6 +161,8 @@ impl TmuxWindowViewport {
             .into_iter()
             .filter(|pane| !self.is_zoomed || pane.id == pane_id)
             .map(|pane| PaneChatLayoutPane {
+                provider: PaneChatProvider::parse(&pane.command)
+                    .map(PaneChatProvider::session_provider),
                 bounds: if self.is_zoomed {
                     valid_bounds(0.0, self.top_offset, self.width, self.height)
                 } else {
@@ -228,20 +232,27 @@ fn read_zellij_panes(
     let frames = parse_zellij_mirror_pane_list(&Value::Array(visible.clone()).to_string());
     let panes = frames
         .into_iter()
-        .map(|pane| PaneChatLayoutPane {
-            bounds: zellij_pane_bounds(&pane, &visible),
-            id: pane.id,
-            tab_id: pane.tab_id,
+        .map(|pane| {
+            let entry = visible.iter().find(|entry| {
+                super::is_zellij_terminal(entry) && super::zellij_pane_id(entry) == pane.id
+            });
+            PaneChatLayoutPane {
+                provider: entry
+                    .and_then(|entry| entry.get("terminal_command")?.as_str())
+                    .and_then(|cmd| cmd.split_whitespace().next()?.rsplit('/').next())
+                    .and_then(PaneChatProvider::parse)
+                    .map(PaneChatProvider::session_provider),
+                bounds: zellij_pane_bounds(&pane, entry),
+                id: pane.id,
+                tab_id: pane.tab_id,
+            }
         })
         .collect();
     Ok(Some(panes))
 }
 
 /// 테두리를 뺀 글자 영역이 유효하면 그 영역을, 아니면 테두리를 포함한 pane 영역을 쓴다
-fn zellij_pane_bounds(pane: &MirrorPane, visible: &[Value]) -> Option<PaneChatBounds> {
-    let entry = visible.iter().find(|candidate| {
-        super::zellij_pane_id(candidate) == pane.id && super::is_zellij_terminal(candidate)
-    });
+fn zellij_pane_bounds(pane: &MirrorPane, entry: Option<&Value>) -> Option<PaneChatBounds> {
     let content = entry.and_then(|entry| {
         valid_bounds(
             json_number(entry, "pane_content_x"),
@@ -338,6 +349,12 @@ fn read_herdr_panes(
         .map(|pane| PaneChatLayoutPane {
             id: pane.pane_id.clone(),
             tab_id: tab_id.clone(),
+            provider: owned
+                .iter()
+                .find(|entry| entry.pane_id == pane.pane_id)
+                .and_then(|entry| entry.agent_session.as_ref())
+                .and_then(|session| PaneChatProvider::parse(session.provider.id()))
+                .map(PaneChatProvider::session_provider),
             bounds: project_herdr_rect(&layout, pane, surface_bounds),
         })
         .collect();

@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use gpui_kit::{Entity, Focusable, TestAppContext, VisualTestContext, gpui, px};
+use gpui_kit::{AppContext, Entity, Focusable, TestAppContext, VisualTestContext, gpui, px};
+use kanvibe_app::qa::targets::{DescribedTarget, QaTargetRegistry, TargetQuery};
 use kanvibe_app::views::task_detail::pane_chat::{PaneArea, PaneChatLayer, PaneChatLayerEvent};
 use serde_json::{Value, json};
 use task_detail_pane_chat_support::*;
@@ -22,8 +23,8 @@ const SET_MODE: &str = "paneChat.setPaneChatMode";
 
 fn split(active: &str) -> Value {
     json!({ "activePaneId": active, "panes": [
-        { "id": "%1", "tabId": "@1", "bounds": { "left": 0, "top": 0, "width": 39, "height": 24 } },
-        { "id": "%2", "tabId": "@1", "bounds": { "left": 40, "top": 0, "width": 40, "height": 24 } }] })
+        { "id": "%1", "tabId": "@1", "provider":"claude", "bounds": { "left": 0, "top": 0, "width": 39, "height": 24 } },
+        { "id": "%2", "tabId": "@1", "provider":"claude", "bounds": { "left": 40, "top": 0, "width": 40, "height": 24 } }] })
 }
 
 /// 작업별로 저장된 pane 모드(TS `savedModes`). 층을 다시 열어도 같은 저장소를 본다
@@ -244,13 +245,81 @@ fn pane_without_a_cli_is_not_read_further(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn explicit_toggle_opens_chat_even_without_a_cli(cx: &mut TestAppContext) {
+fn explicit_toggle_leaves_a_plain_shell_in_terminal_mode(cx: &mut TestAppContext) {
     init(cx);
     let backend = backend(&saved_modes(), false);
+    let mut shell_layout = split("%1");
+    shell_layout["panes"][0]["provider"] = Value::Null;
+    backend.respond(LAYOUT, shell_layout);
     backend.respond(PROVIDER, Value::Null);
     let (layer, cx) = open_layer(cx, &backend, "task-1", true);
     toggle(&layer, cx, None);
-    assert!(is_visible(&layer, cx, "%1"));
+    assert!(!is_visible(&layer, cx, "%1"));
+}
+
+#[gpui::test]
+fn a_cli_started_in_an_unlabelled_terminal_is_detected_on_the_exact_pane(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| cx.set_global(QaTargetRegistry::default()));
+    for pane in ["term-1", "terminal_7"] {
+        let backend = backend(&saved_modes(), false);
+        backend.respond(
+            LAYOUT,
+            json!({ "activePaneId": pane, "panes": [
+            { "id": pane, "tabId": "1", "bounds": null },
+            { "id": "sibling", "tabId": "1", "bounds": null }
+        ] }),
+        );
+        backend.respond(PROVIDER, Value::Null);
+        let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+        let probes = backend.call_count(PROVIDER);
+        advance_poll(cx);
+        assert_eq!(
+            backend.call_count(PROVIDER),
+            probes,
+            "unchanged layout polls must not scan each shell"
+        );
+        let has_mode_button = |cx: &mut VisualTestContext| {
+            cx.update(|window, cx| {
+                cx.global_mut::<QaTargetRegistry>()
+                    .begin_frame(window.window_handle().window_id());
+                window.refresh();
+            });
+            settle(cx);
+            cx.update(|window, cx| {
+                cx.global::<QaTargetRegistry>()
+                    .find(
+                        window.window_handle().window_id(),
+                        &TargetQuery::Described(DescribedTarget {
+                            role: Some("button".into()),
+                            name: Some(format!("{} · {pane}", t("chatMode"))),
+                            exact: Some(true),
+                            ..Default::default()
+                        }),
+                    )
+                    .is_some()
+            })
+        };
+        assert!(!has_mode_button(cx));
+        backend.respond(PROVIDER, json!("codex"));
+        backend.signal_connection("task-1");
+        settle(cx);
+        assert!(has_mode_button(cx));
+        backend.respond(PROVIDER, Value::Null);
+        backend.signal_connection("task-1");
+        settle(cx);
+        assert!(!has_mode_button(cx));
+        backend.respond(PROVIDER, json!("codex"));
+        toggle(&layer, cx, None);
+        assert!(is_visible(&layer, cx, pane), "{pane}");
+        assert!(!is_opened(&layer, cx, "sibling"));
+        assert!(
+            backend
+                .calls(PROVIDER)
+                .iter()
+                .all(|args| args == &vec![json!("task-1"), json!(pane)])
+        );
+    }
 }
 
 #[gpui::test]
@@ -500,7 +569,7 @@ fn cover_hides_when_its_pane_is_no_longer_shown(cx: &mut TestAppContext) {
     toggle(&layer, cx, None);
     backend.respond(
         LAYOUT,
-        json!({ "activePaneId": "%3", "panes": [{ "id": "%3", "tabId": "@2", "bounds": null }] }),
+        json!({ "activePaneId": "%3", "panes": [{ "id": "%3", "tabId": "@2", "provider":"codex", "bounds": null }] }),
     );
     advance(cx, 1_600);
     assert!(is_opened(&layer, cx, "%1") && !is_visible(&layer, cx, "%1"));
@@ -697,8 +766,8 @@ fn layout_changes_and_read_failures_still_redraw_the_layer(cx: &mut TestAppConte
     backend.respond(
         LAYOUT,
         json!({ "activePaneId": "%1", "panes": [
-            { "id": "%1", "tabId": "@1", "bounds": { "left": 0, "top": 0, "width": 29, "height": 24 } },
-            { "id": "%2", "tabId": "@1", "bounds": { "left": 30, "top": 0, "width": 50, "height": 24 } }] }),
+            { "id": "%1", "tabId": "@1", "provider":"claude", "bounds": { "left": 0, "top": 0, "width": 29, "height": 24 } },
+            { "id": "%2", "tabId": "@1", "provider":"claude", "bounds": { "left": 30, "top": 0, "width": 50, "height": 24 } }] }),
     );
     advance_poll(cx);
     assert!(notifications.get() >= 1);
@@ -750,11 +819,227 @@ fn focused_chat_pane_disappearing_redraws_and_releases_focus(cx: &mut TestAppCon
     backend.respond(
         LAYOUT,
         json!({ "activePaneId": "%2", "panes": [
-            { "id": "%2", "tabId": "@1", "bounds": { "left": 0, "top": 0, "width": 80, "height": 24 } }] }),
+            { "id": "%2", "tabId": "@1", "provider":"claude", "bounds": { "left": 0, "top": 0, "width": 80, "height": 24 } }] }),
     );
     advance_poll(cx);
 
     assert!(notifications.get() >= 1);
     assert!(!layer.read_with(cx, |layer, _| layer.is_chat_focused()));
     assert!(!is_visible(&layer, cx, "%1"));
+}
+
+fn press_key(cx: &mut VisualTestContext, key: &'static str) {
+    let keystroke = gpui_kit::Keystroke::parse(key).unwrap();
+    cx.simulate_event(gpui_kit::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui_kit::KeyUpEvent { keystroke });
+    settle(cx);
+}
+
+fn click_retry(cx: &mut VisualTestContext) {
+    let retry = cx.update(|window, cx| {
+        cx.global::<QaTargetRegistry>()
+            .find(
+                window.window_handle().window_id(),
+                &TargetQuery::Described(DescribedTarget {
+                    role: Some("button".into()),
+                    name: Some(t("retry")),
+                    exact: Some(true),
+                    ..Default::default()
+                }),
+            )
+            .expect("the retry button is visible")
+    });
+    cx.simulate_click(retry.center(), gpui_kit::Modifiers::default());
+    settle(cx);
+}
+
+#[gpui::test]
+fn retry_completes_the_requested_chat_switch(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| cx.set_global(QaTargetRegistry::default()));
+    let backend = backend(&saved_modes(), false);
+    backend.respond(PROVIDER, json!("codex"));
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    for (request, expected) in [(None, "%1"), (Some("%2"), "%2")] {
+        backend.fail(LAYOUT, "temporarily unavailable");
+        toggle(&layer, cx, request);
+        assert_eq!(
+            layer.read_with(cx, |l, _| l.alert_message_key()),
+            Some("readError")
+        );
+        backend.respond(LAYOUT, split("%1"));
+        click_retry(cx);
+        assert!(is_visible(&layer, cx, expected));
+        assert_eq!(
+            backend.last_call(SET_MODE),
+            Some(vec![json!("task-1"), json!(expected), json!(true)])
+        );
+        close(&layer, cx, expected);
+    }
+}
+
+#[gpui::test]
+fn retry_after_a_failed_poll_only_refreshes_layout(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| cx.set_global(QaTargetRegistry::default()));
+    let backend = backend(&saved_modes(), false);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    backend.fail(LAYOUT, "temporarily unavailable");
+    advance_poll(cx);
+    backend.respond(LAYOUT, split("%2"));
+    click_retry(cx);
+    assert_eq!(layer.read_with(cx, |l, _| l.alert_message_key()), None);
+    assert!(!is_opened(&layer, cx, "%2"));
+    assert!(backend.calls(SET_MODE).is_empty());
+}
+
+#[gpui::test]
+fn retrying_an_inactive_terminal_header_keeps_its_original_target(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| cx.set_global(QaTargetRegistry::default()));
+    let backend = backend(&saved_modes(), false);
+    backend.fail(FOCUS, "tmux busy");
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    close(&layer, cx, "%2");
+    assert_eq!(
+        layer.read_with(cx, |l, _| l.alert_message_key()),
+        Some("returnError")
+    );
+    backend.respond(FOCUS, success());
+    click_retry(cx);
+    assert_eq!(
+        backend.calls(FOCUS),
+        [
+            vec![json!("task-1"), json!("%2")],
+            vec![json!("task-1"), json!("%2")]
+        ]
+    );
+    assert_eq!(layer.read_with(cx, |l, _| l.alert_message_key()), None);
+    assert!(!is_opened(&layer, cx, "%1"));
+    assert!(!is_opened(&layer, cx, "%2"));
+}
+
+#[gpui::test]
+fn tab_navigation_selects_a_sibling_and_activates_its_chat_button(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(&saved_modes(), false);
+    let (window, layer) = cx.update(|cx| {
+        gpui_kit::open_window(Default::default(), cx, |_, cx| {
+            cx.new(|cx| {
+                PaneChatLayer::new(
+                    kanvibe_app::views::task_detail::pane_chat::PaneChatLayerProps {
+                        client: backend.client(),
+                        task_id: "task-1".into(),
+                        terminal_tab_id: Some("@1".into()),
+                        task_title: None,
+                        translator: translator(),
+                    },
+                    cx,
+                )
+            })
+        })
+        .unwrap()
+    });
+    let cx = &mut VisualTestContext::from_window(window, cx);
+    cx.update(|w, _| w.activate_window());
+    set_layer_visible(&layer, cx, true);
+    for _ in 0..3 {
+        press_key(cx, "tab");
+    }
+    press_key(cx, "enter");
+    assert_eq!(
+        backend.last_call(FOCUS),
+        Some(vec![json!("task-1"), json!("%2")])
+    );
+    press_key(cx, "tab");
+    press_key(cx, "space");
+    assert!(is_visible(&layer, cx, "%2"));
+    assert!(!is_opened(&layer, cx, "%1"));
+}
+
+#[gpui::test]
+fn shortcut_retry_preserves_original_pane(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| cx.set_global(QaTargetRegistry::default()));
+    let backend = backend(&saved_modes(), false);
+    backend.respond(PROVIDER, json!("codex"));
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    backend.fail(LAYOUT, "busy");
+    toggle(&layer, cx, None);
+    assert_eq!(
+        layer.read_with(cx, |l, _| l.alert_message_key()),
+        Some("readError")
+    );
+    backend.respond(LAYOUT, split("%2"));
+    click_retry(cx);
+    assert_eq!(
+        backend.last_call(SET_MODE),
+        Some(vec![json!("task-1"), json!("%1"), json!(true)])
+    );
+}
+
+#[gpui::test]
+fn sibling_selection_during_shortcut_probe_keeps_terminal_focus(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(&saved_modes(), false);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    let provider = backend.hold(PROVIDER);
+    toggle(&layer, cx, None);
+    backend.respond(LAYOUT, split("%2"));
+    press_terminal(&layer, cx);
+    assert_eq!(
+        layer
+            .read_with(cx, |l, _| l.layout().unwrap().active_pane_id.clone())
+            .as_deref(),
+        Some("%2")
+    );
+    provider.send(Ok(json!("codex"))).unwrap();
+    settle(cx);
+    assert!(
+        !layer.read_with(cx, |l, _| l.is_chat_focused()),
+        "keyboard focus was taken from the sibling"
+    );
+}
+
+#[gpui::test]
+fn delayed_pointer_layout_decides_whether_chat_can_take_focus(cx: &mut TestAppContext) {
+    init(cx);
+    for active in ["%1", "%2"] {
+        let backend = backend(&saved_modes(), false);
+        backend.respond(PROVIDER, json!("codex"));
+        let (layer, window_cx) = open_layer(cx, &backend, "task-1", true);
+        let provider = backend.hold(PROVIDER);
+        toggle(&layer, window_cx, None);
+        let layout = backend.hold(LAYOUT);
+        press_terminal(&layer, window_cx);
+        provider.send(Ok(json!("codex"))).unwrap();
+        settle(window_cx);
+        assert!(backend.calls(SET_MODE).is_empty());
+        layout.send(Ok(split(active))).unwrap();
+        settle(window_cx);
+        assert_eq!(
+            is_chat_input_focused(&layer, window_cx, "%1"),
+            active == "%1"
+        );
+        assert_eq!(backend.call_count(SET_MODE), usize::from(active == "%1"));
+    }
+}
+
+#[gpui::test]
+fn shortcut_retry_without_an_original_pane_waits_for_another_shortcut(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| cx.set_global(QaTargetRegistry::default()));
+    let backend = backend(&saved_modes(), false);
+    backend.fail(LAYOUT, "busy");
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    toggle(&layer, cx, None);
+    backend.respond(LAYOUT, split("%2"));
+    click_retry(cx);
+    assert!(backend.calls(SET_MODE).is_empty());
+    toggle(&layer, cx, None);
+    assert!(is_visible(&layer, cx, "%2"));
 }

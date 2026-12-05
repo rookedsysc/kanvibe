@@ -12,7 +12,7 @@ use kanvibe_domain::i18n::Locale;
 
 use crate::navigation::NavigationHistory;
 use crate::qa::targets::QaTargetRegistry;
-use crate::routes::AppRoute;
+use crate::routes::{AppRoute, LocalizedRoute};
 use crate::shortcuts::{
     CloseWindow, NavigateBack, NavigateForward, OpenCommandPalette, OpenNewWindow, OpenTaskSearch,
     RefreshPage, RunTerminalTabCommand, TASK_DETAIL_KEY_CONTEXT, end_shortcut_capture,
@@ -179,6 +179,15 @@ impl AppWindow {
         &self.locale_shell
     }
 
+    pub(crate) fn has_focus_overlay(&self, cx: &App) -> bool {
+        self.locale_shell.read(cx).has_open_overlay(cx)
+            || self
+                .route_shell
+                .clone()
+                .or_else(|| self.screen.clone().downcast::<BoardView>().ok())
+                .is_some_and(|shell| shell.read(cx).notification_center().read(cx).is_open())
+    }
+
     /// 지금 경로의 화면 뷰
     pub fn screen(&self) -> &AnyView {
         &self.screen
@@ -190,25 +199,40 @@ impl AppWindow {
 
     /// 앱 안 경로로 이동한다(`router.push`)
     pub fn navigate(&mut self, href: &str, cx: &mut Context<Self>) {
-        let previous = self.history.current_route().route;
+        let previous = self.history.current_route();
         let path = self.history.current_path().to_owned();
         self.history.push(href);
-        let destination = &self.history.current_route().route;
-        if *destination == AppRoute::Settings && !is_preference_route(&previous) {
-            self.settings_origin = Some((path, self.screen.clone(), self.screen_focus.clone()));
-        }
-        if previous == AppRoute::Settings
-            && (is_preference_route(destination)
-                || self.history.current_route().search == "manageProjects=1")
-        {
-            self.settings_index = Some(self.screen.clone());
-        }
+        self.remember_preference_origin(previous, path);
         self.after_history_change(cx);
     }
 
+    fn remember_preference_origin(&mut self, previous: LocalizedRoute, path: String) {
+        let destination = self.history.current_route();
+        if (destination.route == AppRoute::Settings || destination.is_project_manager())
+            && !is_preference_route(&previous.route)
+            && !previous.is_project_manager()
+        {
+            self.settings_origin = Some((path, self.screen.clone(), self.screen_focus.clone()));
+        }
+        if previous.route == AppRoute::Settings
+            && (is_preference_route(&destination.route) || destination.is_project_manager())
+        {
+            self.settings_index = Some(self.screen.clone());
+        }
+    }
+
     pub fn open_settings(&mut self, focus: Option<FocusHandle>, cx: &mut Context<Self>) {
+        self.navigate_with_focus("/settings", focus, cx);
+    }
+
+    pub(crate) fn navigate_with_focus(
+        &mut self,
+        href: &str,
+        focus: Option<FocusHandle>,
+        cx: &mut Context<Self>,
+    ) {
         self.screen_focus = focus;
-        self.navigate("/settings", cx);
+        self.navigate(href, cx);
     }
 
     pub fn leave_settings(&mut self, cx: &mut Context<Self>) {
@@ -227,13 +251,22 @@ impl AppWindow {
     }
 
     pub fn go_back(&mut self, cx: &mut Context<Self>) {
-        self.history.back();
+        if !self.history.can_go_back() && self.history.current_route().is_project_manager() {
+            self.history.replace("/");
+        } else {
+            self.history.back();
+        }
         self.after_history_change(cx);
     }
 
     pub fn go_forward(&mut self, cx: &mut Context<Self>) {
+        let previous = self.history.current_route();
+        let path = self.history.current_path().to_owned();
         self.history.forward();
-        self.after_history_change(cx);
+        if self.history.current_path() != path {
+            self.remember_preference_origin(previous, path);
+            self.after_history_change(cx);
+        }
     }
 
     /// 화면을 다시 만들지 않고 지금 경로의 검색 문자열만 바꾼다(TS `navigate(..., { replace: true })`로 필터 쿼리를 고칠 때).
@@ -266,7 +299,7 @@ impl AppWindow {
                 .unwrap_or_else(|| Self::build_screen(&self.history, cx))
         } else {
             if !is_preference_route(&destination)
-                && self.history.current_route().search != "manageProjects=1"
+                && !self.history.current_route().is_project_manager()
             {
                 self.settings_origin = None;
                 self.settings_index = None;

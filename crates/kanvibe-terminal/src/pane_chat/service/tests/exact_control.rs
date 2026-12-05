@@ -890,9 +890,10 @@ fn invalid_layout_requests_are_rejected_and_unavailable_geometry_is_hidden() {
 #[test]
 fn the_service_boundary_preserves_the_selected_terminal_identity_and_cell_geometry() {
     let harness = Harness::new();
-    let layout = PaneChatLayout {
+    let mut layout = PaneChatLayout {
         active_pane_id: Some("%3".to_string()),
         panes: vec![PaneChatLayoutPane {
+            provider: None,
             id: "%3".to_string(),
             tab_id: "@1".to_string(),
             bounds: Some(PaneChatBounds {
@@ -903,17 +904,31 @@ fn the_service_boundary_preserves_the_selected_terminal_identity_and_cell_geomet
             }),
         }],
     };
+    for index in 4..12 {
+        let mut sibling = layout.panes[0].clone();
+        sibling.id = format!("%{index}");
+        layout.panes.push(sibling);
+    }
     harness.surfaces.set_layout(Ok(layout.clone()));
-    assert_eq!(
-        harness
-            .service
-            .get_pane_chat_layout(TASK, Some("term-1"))
-            .unwrap(),
-        layout
-    );
+    for _ in 0..2 {
+        assert_eq!(
+            harness
+                .service
+                .get_pane_chat_layout(TASK, Some("term-1"))
+                .unwrap(),
+            layout
+        );
+    }
     assert_eq!(
         harness.surfaces.layout_calls(),
-        vec![(TASK.to_string(), Some("term-1".to_string()))]
+        vec![(TASK.to_string(), Some("term-1".to_string())); 2]
+    );
+    assert!(harness.surfaces.calls().is_empty());
+    assert!(harness.runner.commands().is_empty());
+    // The dedicated lookup inspects the selected surface even if its layout carries no hint.
+    assert_eq!(
+        harness.service.get_pane_chat_agent_provider(TASK, "%3"),
+        Some(AiSessionProvider::Codex)
     );
     assert!(harness.writes().is_empty());
 }

@@ -45,12 +45,7 @@ pub(super) fn reader_scope(task: &PaneChatTask) -> PaneChatReaderScope {
 }
 
 pub(super) fn snapshot_provider(provider: PaneChatProvider) -> AiSessionProvider {
-    match provider {
-        PaneChatProvider::Claude => AiSessionProvider::Claude,
-        PaneChatProvider::Codex => AiSessionProvider::Codex,
-        PaneChatProvider::Gemini => AiSessionProvider::Gemini,
-        PaneChatProvider::Opencode => AiSessionProvider::Opencode,
-    }
+    provider.session_provider()
 }
 
 pub(super) fn model_provider(provider: PaneChatProvider) -> Option<PaneChatModelProvider> {

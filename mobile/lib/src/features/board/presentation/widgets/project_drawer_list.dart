@@ -9,6 +9,7 @@ import '../../../project_registry/presentation/registered_projects_screen.dart';
 import '../../application/board_desktop_filter_controller.dart';
 import '../../application/board_project_filter_controller.dart';
 import 'task_project_icon.dart';
+import 'project_choice_row.dart';
 import 'project_filter_button.dart';
 
 class ProjectDrawerList extends ConsumerStatefulWidget {
@@ -39,41 +40,6 @@ class _ProjectDrawerListState extends ConsumerState<ProjectDrawerList> {
     final selected = ref.watch(filter);
     final controller = ref.read(filter.notifier);
     final ids = projects.map((p) => p.id);
-    Widget option(
-      String label,
-      Widget icon,
-      bool checked,
-      VoidCallback choose,
-    ) => Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: OutlinedButton(
-        style: OutlinedButton.styleFrom(
-          alignment: Alignment.centerLeft,
-          minimumSize: const Size.fromHeight(44),
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          backgroundColor: checked
-              ? Theme.of(context).colorScheme.primary.withValues(alpha: .13)
-              : null,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
-        ),
-        onPressed: choose,
-        child: Row(
-          children: [
-            icon,
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-            Icon(
-              checked
-                  ? Icons.check_box_outlined
-                  : Icons.check_box_outline_blank,
-              size: 16,
-            ),
-          ],
-        ),
-      ),
-    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Column(
@@ -94,18 +60,20 @@ class _ProjectDrawerListState extends ConsumerState<ProjectDrawerList> {
             ),
           ),
           const SizedBox(height: 8),
-          option(
-            context.tr('전체 프로젝트'),
-            const Icon(Icons.view_column_outlined, size: 16),
-            controller.allProjectsSelected(ids),
-            () => controller.toggleAllProjects(ids),
+          ProjectChoiceRow(
+            identifier: 'project-filter-all',
+            label: context.tr('전체 프로젝트'),
+            icon: const Icon(Icons.view_column_outlined, size: 15),
+            checked: controller.allProjectsSelected(ids),
+            onPressed: () => controller.toggleAllProjects(ids),
           ),
           for (final project in projects.where((p) => p.matchesSearch(_query)))
-            option(
-              project.name,
-              TaskProjectIcon(dataUrl: project.iconDataUrl),
-              selected == null || selected.contains(project.id),
-              () => ref
+            ProjectChoiceRow(
+              identifier: 'project-filter-option-${project.id}',
+              label: project.name,
+              icon: TaskProjectIcon(dataUrl: project.iconDataUrl),
+              checked: selected == null || selected.contains(project.id),
+              onPressed: () => ref
                   .read(filter.notifier)
                   .toggleProject(project.id, allIds: ids),
             ),

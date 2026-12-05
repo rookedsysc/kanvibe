@@ -253,6 +253,11 @@ fn layout_pane(id: &str, tab_id: &str, bounds: (i64, i64, i64, i64)) -> PaneChat
     PaneChatLayoutPane {
         id: id.to_string(),
         tab_id: tab_id.to_string(),
+        provider: match id {
+            "%2" => Some(kanvibe_ai::providers::AiSessionProvider::Claude),
+            "%3" => Some(kanvibe_ai::providers::AiSessionProvider::Codex),
+            _ => None,
+        },
         bounds: Some(PaneChatBounds {
             left,
             top,
@@ -362,6 +367,7 @@ fn plain_terminal_layout_fills_requested_tab_without_cell_geometry() {
             active_pane_id: Some("term-b".to_string()),
             panes: vec![PaneChatLayoutPane {
                 id: "term-b".to_string(),
+                provider: None,
                 tab_id: "term-b".to_string(),
                 bounds: None,
             }],
@@ -760,6 +766,30 @@ fn zellij_root_stays_unknown_unless_the_lookup_narrows_to_one_pid() {
         assert_eq!(surface.root_pid, None, "{lookup:?}");
         assert_eq!(harness.screen(&surface), "zellij screen");
     }
+}
+
+#[test]
+fn zellij_provider_hints_use_the_launch_command_and_never_the_display_title() {
+    use kanvibe_ai::providers::AiSessionProvider;
+    let harness = Harness::new();
+    harness.set_session_type(SessionType::Zellij);
+    let panes = json!([
+        { "id": 2, "is_plugin": false, "is_focused": true, "tab_id": 1, "title": "codex", "pane_x": 0, "pane_y": 0, "pane_columns": 50, "pane_rows": 24 },
+        { "id": 3, "is_plugin": false, "tab_id": 1, "title": "work", "terminal_command": "/opt/tools/codex --yolo", "pane_x": 50, "pane_y": 0, "pane_columns": 50, "pane_rows": 24 }
+    ]);
+    respond_with_zellij(&harness, panes, json!([{ "tab_id": 1, "active": true }]));
+    let layout = harness.layout(None);
+    assert_eq!(
+        layout
+            .panes
+            .iter()
+            .map(|pane| (&*pane.id, pane.provider))
+            .collect::<Vec<_>>(),
+        vec![
+            ("terminal_2", None),
+            ("terminal_3", Some(AiSessionProvider::Codex))
+        ]
+    );
 }
 
 /// 1초마다 도는 배치 조회는 PID가 필요 없으므로 root를 찾지 않는다

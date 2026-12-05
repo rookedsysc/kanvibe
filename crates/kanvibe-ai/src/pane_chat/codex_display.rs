@@ -22,7 +22,7 @@ pub trait TerminalCellRow {
 }
 
 /// 화면의 footer 배치를 실제 TUI에서 확인한 버전. 상태 조회는 표시 설정을 바꾸지 않는다
-const THREAD_FOOTER_VERIFIED_VERSIONS: [&str; 1] = ["0.169.0"];
+const THREAD_FOOTER_VERIFIED_VERSIONS: [&str; 2] = ["0.169.0", "0.174.0"];
 const COMPOSER_MARKER: &str = "›";
 const COMPOSER_TEXT_COLUMN: usize = 2;
 /// 입력란이 비어 있을 때 Codex가 그 자리에 보여 주는 안내 문구. 사용자가 같은 글을 직접 입력할 수도 있어 글자만으로는 빈 입력란임이 증명되지 않는다

@@ -7,16 +7,13 @@
 //! TS 버튼: `relative rounded-md p-1.5 text-text-muted hover:bg-bg-page hover:text-text-primary`, 배지
 //! `absolute -right-1 -top-1 min-w-4 h-4 rounded-full bg-brand-primary px-1 text-[10px] font-semibold text-white`.
 //! 패널: `absolute right-0 z-50 mt-2 w-96 rounded-xl border border-border-default bg-bg-surface shadow-xl`.
-//! 작업 상세 터미널 위 띠에 둘 때는 `for_terminal_chrome`으로 TS `buttonClassName`(`text-terminal-text hover:text-white
-//! hover:bg-white/10`)과 `panelClassName`(`mt-3`)을 쓴다.
 
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, Context, Entity, EventEmitter, FocusHandle,
-    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, Window,
-    deferred, div, px, svg,
+    AnyElement, AnyWindowHandle, App, Context, Entity, FocusHandle, InteractiveElement,
+    IntoElement, KeyDownEvent, MouseButton, ParentElement, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Task, Window, deferred, div, px, svg,
 };
 use kanvibe_domain::i18n::{Locale, Translator};
 use kanvibe_domain::notifications::AppNotification;
@@ -67,15 +64,9 @@ pub fn visible_notifications(
         .collect()
 }
 
-/// 열린 패널이 닫혔다. 띄운 화면이 입력 포커스를 제자리로 돌릴 때 쓴다
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NotificationPanelClosed;
-
 pub struct NotificationCenterButton {
     locale: Locale,
     navigator: WindowNavigator,
-    /// 터미널 위 띠의 버튼(`text-terminal-text hover:text-white hover:bg-white/10`, 패널 `mt-3`)
-    is_terminal_chrome: bool,
     services: Option<Arc<BoardServices>>,
     background_sync: Entity<BackgroundSyncStore>,
     sync_review: Entity<BackgroundSyncReviewStore>,
@@ -123,7 +114,6 @@ impl NotificationCenterButton {
         let mut button = Self {
             locale,
             navigator,
-            is_terminal_chrome: false,
             services,
             background_sync,
             sync_review,
@@ -186,11 +176,6 @@ impl NotificationCenterButton {
         });
     }
 
-    pub fn for_terminal_chrome(mut self) -> Self {
-        self.is_terminal_chrome = true;
-        self
-    }
-
     pub fn is_open(&self) -> bool {
         self.is_open
     }
@@ -227,7 +212,6 @@ impl NotificationCenterButton {
         if let Some(handle) = self.return_focus.take() {
             handle.focus(window, cx);
         }
-        cx.emit(NotificationPanelClosed);
         cx.notify();
     }
 
@@ -535,8 +519,6 @@ fn open_window_paths(cx: &App) -> Vec<(gpui_kit::WindowId, String)> {
         .collect()
 }
 
-impl EventEmitter<NotificationPanelClosed> for NotificationCenterButton {}
-
 impl Render for NotificationCenterButton {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<ThemeTokens>();
@@ -562,10 +544,8 @@ impl NotificationCenterButton {
     ) -> impl IntoElement + use<> {
         let common = Translator::new(self.locale, "common");
         let label = common.translate("notifications");
-        let (icon_color, hover_background) = match self.is_terminal_chrome {
-            true => (theme.terminal.text, fade(gpui_kit::rgb(0xffffff), 0.1)),
-            false => (theme.text.muted, theme.background.page),
-        };
+        let icon_color = theme.text.muted;
+        let hover_background = theme.background.page;
         let sync = self.background_sync.read(cx).state();
         let is_cleaning = self.sync_review.read(cx).is_cleaning();
         let indicator = if is_cleaning || sync.is_running() {
