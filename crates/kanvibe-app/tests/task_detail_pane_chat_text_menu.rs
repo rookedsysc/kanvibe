@@ -52,6 +52,7 @@ fn open_chat(cx: &mut TestAppContext) -> &mut VisualTestContext {
                 translator: translator(),
                 preferences,
                 initial_snapshot: None,
+                initial_provider: None,
             };
             PaneChatView::new(props, window, cx)
         });

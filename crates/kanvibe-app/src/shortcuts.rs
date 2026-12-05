@@ -54,6 +54,7 @@ actions!(
         NavigateForward,
         /// 현재 pane 터미널·채팅 전환
         ToggleTerminalChat,
+        ToggleTerminalKeyboardFocus,
     ]
 );
 
@@ -256,6 +257,7 @@ fn task_detail_only_action(command: ShortcutCommandId) -> Option<Box<dyn Action>
     }
     match command {
         ShortcutCommandId::TerminalToggleChat => Some(Box::new(ToggleTerminalChat)),
+        ShortcutCommandId::TerminalKeyboardFocus => Some(Box::new(ToggleTerminalKeyboardFocus)),
         ShortcutCommandId::TaskDetailUsage => Some(Box::new(ToggleTaskDetailUsage)),
         _ => None,
     }

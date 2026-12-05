@@ -17,6 +17,7 @@ use crate::repositories::app_settings::{find_app_setting, save_app_setting};
 
 mod keys {
     pub const SIDEBAR_DEFAULT_COLLAPSED: &str = "sidebar_default_collapsed";
+    pub const TASK_LIST_FOLDED: &str = "task_list_folded";
     pub const SIDEBAR_HINT_DISMISSED: &str = "sidebar_hint_dismissed";
     pub const NOTIFICATION_ENABLED: &str = "notification_enabled";
     pub const NOTIFICATION_STATUSES: &str = "notification_statuses";
@@ -106,6 +107,16 @@ impl<'database> AppSettingsService<'database> {
 
     pub fn set_sidebar_default_collapsed(&self, is_collapsed: bool) -> DatabaseResult<()> {
         self.set_app_setting(keys::SIDEBAR_DEFAULT_COLLAPSED, &is_collapsed.to_string())
+    }
+
+    pub fn get_task_list_folded(&self) -> DatabaseResult<Option<bool>> {
+        Ok(self
+            .get_app_setting(keys::TASK_LIST_FOLDED)?
+            .and_then(|value| value.parse().ok()))
+    }
+
+    pub fn set_task_list_folded(&self, folded: bool) -> DatabaseResult<()> {
+        self.set_app_setting(keys::TASK_LIST_FOLDED, &folded.to_string())
     }
 
     pub fn get_sidebar_hint_dismissed(&self) -> DatabaseResult<bool> {

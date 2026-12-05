@@ -59,6 +59,7 @@ use crate::components::terminal_view::{TerminalPane, TerminalPaneEvent, Terminal
 use crate::shortcuts::{
     OpenCreateTask, OpenTaskDetailDockItem, RunTerminalTabCommand, ShortcutState,
     TASK_DETAIL_KEY_CONTEXT, ToggleTaskDetailUsage, ToggleTerminalChat,
+    ToggleTerminalKeyboardFocus,
 };
 use crate::theme::{ThemeTokens, radius, spacing};
 use crate::views::ScreenContext;
@@ -561,7 +562,7 @@ impl TaskDetailView {
             Some(_) if self.is_pane_chat_focused(cx) => self.focus_pane_chat(window, cx),
             Some(terminal) if self.layout.main_view == MainView::Terminal => {
                 let focus_handle = terminal.read(cx).focus_handle(cx);
-                window.focus(&focus_handle, cx);
+                crate::components::ime::focus_text_input(&focus_handle, window, cx);
             }
             _ => window.focus(&self.focus_handle, cx),
         }
@@ -826,6 +827,11 @@ impl Render for TaskDetailView {
                 view.toggle_pane_chat(window, cx)
             }))
             .on_action(
+                cx.listener(|view, _: &ToggleTerminalKeyboardFocus, window, cx| {
+                    view.toggle_terminal_keyboard_focus(window, cx)
+                }),
+            )
+            .on_action(
                 cx.listener(|view, action: &RunTerminalTabCommand, window, cx| {
                     view.run_terminal_tab_shortcut(action.command, window, cx)
                 }),
@@ -970,7 +976,8 @@ impl TaskDetailView {
             .border_color(colors.edge)
             .bg(colors.face)
             .child(self.render_tabs_or_session_name(theme, snapshot, cx))
-            .child(render_session_context(snapshot, theme));
+            .child(render_session_context(snapshot, theme))
+            .children(self.render_terminal_keyboard_switch(theme, window, cx));
         let entity = cx.entity().downgrade();
         div()
             .relative()
