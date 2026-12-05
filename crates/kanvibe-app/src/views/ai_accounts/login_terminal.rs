@@ -285,7 +285,7 @@ impl AiAccountLoginTerminal {
             .max(1.0) as u16;
         self.grid_layout = Some(GridLayout {
             header_height: px(0.),
-            header_rows: Default::default(),
+            pane_headers: Default::default(),
             origin: inner_bounds.origin,
             cell_size: size(px(CELL_WIDTH), px(CELL_HEIGHT)),
             columns,

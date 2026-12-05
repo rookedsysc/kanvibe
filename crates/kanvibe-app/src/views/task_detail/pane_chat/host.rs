@@ -72,10 +72,10 @@ impl TaskDetailView {
                 &layer,
                 window,
                 |view, layer, event, window, cx| match event {
-                    PaneChatLayerEvent::HeaderRowsChanged => {
+                    PaneChatLayerEvent::PaneHeadersChanged => {
                         if let Some(term) = &view.terminal {
-                            let rows = layer.read(cx).header_rows.clone();
-                            term.update(cx, |term, cx| term.set_pane_header_rows(rows, cx));
+                            let headers = layer.read(cx).pane_headers.clone();
+                            term.update(cx, |term, cx| term.set_pane_headers(headers, cx));
                         }
                     }
                     PaneChatLayerEvent::ReturnToTerminal => view.focus_terminal(window, cx),

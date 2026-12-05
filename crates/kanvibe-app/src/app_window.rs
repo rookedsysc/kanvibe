@@ -179,6 +179,15 @@ impl AppWindow {
         &self.locale_shell
     }
 
+    pub(crate) fn has_focus_overlay(&self, cx: &App) -> bool {
+        self.locale_shell.read(cx).has_open_overlay(cx)
+            || self
+                .route_shell
+                .clone()
+                .or_else(|| self.screen.clone().downcast::<BoardView>().ok())
+                .is_some_and(|shell| shell.read(cx).notification_center().read(cx).is_open())
+    }
+
     /// 지금 경로의 화면 뷰
     pub fn screen(&self) -> &AnyView {
         &self.screen

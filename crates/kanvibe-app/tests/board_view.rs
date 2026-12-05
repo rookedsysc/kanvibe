@@ -1248,6 +1248,21 @@ fn ctrl_f_opens_the_board_find_bar(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn project_management_keeps_focus_when_board_find_is_requested(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    init_app(cx, dir.path().to_path_buf(), false);
+    let mut board = open_board(cx, "/ko?manageProjects=1");
+    let before = board.cx.update(|window, cx| window.focused(cx));
+    assert!(before.is_some());
+    board.cx.update(|window, cx| {
+        window.dispatch_action(Box::new(kanvibe_app::shortcuts::OpenBoardPageFind), cx);
+    });
+    board.draw();
+    assert_eq!(board.cx.update(|window, cx| window.focused(cx)), before);
+    assert!(!board.has_text("이전"));
+}
+
+#[gpui::test]
 fn escape_closes_the_find_bar(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = seeded_board(cx, false);
     board.keys("/");

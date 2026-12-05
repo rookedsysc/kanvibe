@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use gpui_kit::{Entity, Focusable, TestAppContext, VisualTestContext, gpui, px};
+use gpui_kit::{AppContext, Entity, Focusable, TestAppContext, VisualTestContext, gpui, px};
+use kanvibe_app::qa::targets::{DescribedTarget, QaTargetRegistry, TargetQuery};
 use kanvibe_app::views::task_detail::pane_chat::{PaneArea, PaneChatLayer, PaneChatLayerEvent};
 use serde_json::{Value, json};
 use task_detail_pane_chat_support::*;
@@ -254,6 +255,71 @@ fn explicit_toggle_leaves_a_plain_shell_in_terminal_mode(cx: &mut TestAppContext
     let (layer, cx) = open_layer(cx, &backend, "task-1", true);
     toggle(&layer, cx, None);
     assert!(!is_visible(&layer, cx, "%1"));
+}
+
+#[gpui::test]
+fn a_cli_started_in_an_unlabelled_terminal_is_detected_on_the_exact_pane(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| cx.set_global(QaTargetRegistry::default()));
+    for pane in ["term-1", "terminal_7"] {
+        let backend = backend(&saved_modes(), false);
+        backend.respond(
+            LAYOUT,
+            json!({ "activePaneId": pane, "panes": [
+            { "id": pane, "tabId": "1", "bounds": null },
+            { "id": "sibling", "tabId": "1", "bounds": null }
+        ] }),
+        );
+        backend.respond(PROVIDER, Value::Null);
+        let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+        let probes = backend.call_count(PROVIDER);
+        advance_poll(cx);
+        assert_eq!(
+            backend.call_count(PROVIDER),
+            probes,
+            "unchanged layout polls must not scan each shell"
+        );
+        let has_mode_button = |cx: &mut VisualTestContext| {
+            cx.update(|window, cx| {
+                cx.global_mut::<QaTargetRegistry>()
+                    .begin_frame(window.window_handle().window_id());
+                window.refresh();
+            });
+            settle(cx);
+            cx.update(|window, cx| {
+                cx.global::<QaTargetRegistry>()
+                    .find(
+                        window.window_handle().window_id(),
+                        &TargetQuery::Described(DescribedTarget {
+                            role: Some("button".into()),
+                            name: Some(format!("{} · {pane}", t("chatMode"))),
+                            exact: Some(true),
+                            ..Default::default()
+                        }),
+                    )
+                    .is_some()
+            })
+        };
+        assert!(!has_mode_button(cx));
+        backend.respond(PROVIDER, json!("codex"));
+        backend.signal_connection("task-1");
+        settle(cx);
+        assert!(has_mode_button(cx));
+        backend.respond(PROVIDER, Value::Null);
+        backend.signal_connection("task-1");
+        settle(cx);
+        assert!(!has_mode_button(cx));
+        backend.respond(PROVIDER, json!("codex"));
+        toggle(&layer, cx, None);
+        assert!(is_visible(&layer, cx, pane), "{pane}");
+        assert!(!is_opened(&layer, cx, "sibling"));
+        assert!(
+            backend
+                .calls(PROVIDER)
+                .iter()
+                .all(|args| args == &vec![json!("task-1"), json!(pane)])
+        );
+    }
 }
 
 #[gpui::test]
@@ -760,4 +826,93 @@ fn focused_chat_pane_disappearing_redraws_and_releases_focus(cx: &mut TestAppCon
     assert!(notifications.get() >= 1);
     assert!(!layer.read_with(cx, |layer, _| layer.is_chat_focused()));
     assert!(!is_visible(&layer, cx, "%1"));
+}
+
+fn press_key(cx: &mut VisualTestContext, key: &'static str) {
+    let keystroke = gpui_kit::Keystroke::parse(key).unwrap();
+    cx.simulate_event(gpui_kit::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui_kit::KeyUpEvent { keystroke });
+    settle(cx);
+}
+
+#[gpui::test]
+fn retrying_an_inactive_terminal_header_keeps_its_original_target(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| cx.set_global(QaTargetRegistry::default()));
+    let backend = backend(&saved_modes(), false);
+    backend.fail(FOCUS, "tmux busy");
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    close(&layer, cx, "%2");
+    assert_eq!(
+        layer.read_with(cx, |l, _| l.alert_message_key()),
+        Some("returnError")
+    );
+    backend.respond(FOCUS, success());
+    let retry = cx.update(|window, cx| {
+        cx.global::<QaTargetRegistry>()
+            .find(
+                window.window_handle().window_id(),
+                &TargetQuery::Described(DescribedTarget {
+                    role: Some("button".into()),
+                    name: Some(t("retry")),
+                    exact: Some(true),
+                    ..Default::default()
+                }),
+            )
+            .expect("the return-to-terminal retry button is visible")
+    });
+    cx.simulate_click(retry.center(), gpui_kit::Modifiers::default());
+    settle(cx);
+    assert_eq!(
+        backend.calls(FOCUS),
+        [
+            vec![json!("task-1"), json!("%2")],
+            vec![json!("task-1"), json!("%2")]
+        ]
+    );
+    assert_eq!(layer.read_with(cx, |l, _| l.alert_message_key()), None);
+    assert!(!is_opened(&layer, cx, "%1"));
+    assert!(!is_opened(&layer, cx, "%2"));
+}
+
+#[gpui::test]
+fn tab_navigation_selects_a_sibling_and_activates_its_chat_button(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(&saved_modes(), false);
+    let (window, layer) = cx.update(|cx| {
+        gpui_kit::open_window(Default::default(), cx, |_, cx| {
+            cx.new(|cx| {
+                PaneChatLayer::new(
+                    kanvibe_app::views::task_detail::pane_chat::PaneChatLayerProps {
+                        client: backend.client(),
+                        task_id: "task-1".into(),
+                        terminal_tab_id: Some("@1".into()),
+                        task_title: None,
+                        translator: translator(),
+                    },
+                    cx,
+                )
+            })
+        })
+        .unwrap()
+    });
+    let cx = &mut VisualTestContext::from_window(window, cx);
+    cx.update(|w, _| w.activate_window());
+    set_layer_visible(&layer, cx, true);
+    for _ in 0..3 {
+        press_key(cx, "tab");
+    }
+    press_key(cx, "enter");
+    assert_eq!(
+        backend.last_call(FOCUS),
+        Some(vec![json!("task-1"), json!("%2")])
+    );
+    press_key(cx, "tab");
+    press_key(cx, "space");
+    assert!(is_visible(&layer, cx, "%2"));
+    assert!(!is_opened(&layer, cx, "%1"));
 }

@@ -5,12 +5,14 @@
 //! 확인 전에는 연결 화면 없이 터미널을 그대로 보인다. 전환 버튼과 단축키는 에이전트 CLI가 있는 pane에만 채팅을 연다.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use gpui_kit::{
     AnyElement, AppContext, Context, Entity, EventEmitter, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Pixels, Render, Styled, Subscription, Task, Window, div, px,
 };
 use kanvibe_ai::pane_chat::snapshot::{PaneChatLayout, PaneChatLayoutPane, PaneChatSnapshot};
+use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_domain::i18n::Translator;
 
 use super::client::PaneChatClient;
@@ -19,10 +21,13 @@ use super::toggle::{PaneHeader, render_pane_header};
 use super::view::{PERF_SCREEN, PaneChatView, PaneChatViewEvent, PaneChatViewProps};
 use super::widgets::view_button;
 use crate::components::TailwindText;
+use crate::components::terminal_view::paint::PaneHeaders;
 use crate::qa::perf_markers::mark_screen_phase;
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 
 const LAYOUT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1_000);
+/// 실행 명령을 알려 주지 않는 PTY는 활성 pane만 점검한다. 연결 신호와 직접 전환은 이 간격을 기다리지 않는다.
+const ACTIVE_PROVIDER_INTERVAL: Duration = Duration::from_secs(5);
 /// Codex가 "대화 ID 표시"를 기다리는 상태. 채팅에서 버튼을 눌러야 연결되므로 연다
 const CODEX_UNCONFIRMED_REASON: &str = "codex-thread-unconfirmed";
 
@@ -81,7 +86,7 @@ pub fn pane_area(
 /// 부모(작업 상세)에 알리는 요청
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaneChatLayerEvent {
-    HeaderRowsChanged,
+    PaneHeadersChanged,
     /// 채팅을 닫고 터미널로 돌아왔다. 터미널에 입력 포커스를 준다
     ReturnToTerminal,
     /// 채팅의 "히스토리"
@@ -103,8 +108,14 @@ pub struct PaneChatLayerProps {
     pub translator: Translator,
 }
 
+struct ActivePaneProvider {
+    pane_id: String,
+    provider: Option<AiSessionProvider>,
+    checked_at: Option<Instant>,
+}
+
 pub struct PaneChatLayer {
-    pub(super) header_rows: std::rc::Rc<[usize]>,
+    pub(super) pane_headers: PaneHeaders,
     client: PaneChatClient,
     task_id: String,
     terminal_tab_id: Option<String>,
@@ -115,7 +126,7 @@ pub struct PaneChatLayer {
     grid: Option<TerminalChatGrid>,
     layout: Option<PaneChatLayout>,
     is_layout_failed: bool,
-    is_return_failed: bool,
+    failed_terminal_pane: Option<String>,
     /// 지금 채팅으로 보이는 pane
     chat_panes: BTreeSet<String>,
     /// 한 번이라도 연 채팅 화면. 터미널로 돌려도 초안이 남도록 화면을 지우지 않는다
@@ -126,6 +137,7 @@ pub struct PaneChatLayer {
     /// 저장된 모드는 채팅이지만 그 pane의 CLI를 아직 확인하지 못해 터미널로 보이는 pane
     saved_chat_panes_awaiting_agent: HashSet<String>,
     probing_panes: HashSet<String>,
+    active_provider: Option<ActivePaneProvider>,
     /// 확인하는 중에 연결 신호를 받은 pane. 그 확인이 연결하지 못하고 끝나면 한 번 더 확인한다
     reprobe_panes: HashSet<String>,
     focused_pane: Option<String>,
@@ -142,7 +154,7 @@ pub struct PaneChatLayer {
     window_handle: Option<gpui_kit::AnyWindowHandle>,
     _read: Option<Task<()>>,
     _poll_timer: Option<Task<()>>,
-    _close: Option<Task<()>>,
+    _switch: Option<Task<()>>,
     _modes: Option<Task<()>>,
     _connection_signals: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -159,7 +171,7 @@ impl PaneChatLayer {
             cx.notify();
         });
         let mut layer = Self {
-            header_rows: Default::default(),
+            pane_headers: Default::default(),
             client: props.client,
             task_id: props.task_id,
             terminal_tab_id: props.terminal_tab_id,
@@ -170,13 +182,14 @@ impl PaneChatLayer {
             grid: None,
             layout: None,
             is_layout_failed: false,
-            is_return_failed: false,
+            failed_terminal_pane: None,
             chat_panes: BTreeSet::new(),
             views: Vec::new(),
             modes_status: ModesStatus::Loading,
             decided_modes: HashMap::new(),
             saved_chat_panes_awaiting_agent: HashSet::new(),
             probing_panes: HashSet::new(),
+            active_provider: None,
             reprobe_panes: HashSet::new(),
             focused_pane: None,
             is_chat_focused: false,
@@ -189,7 +202,7 @@ impl PaneChatLayer {
             window_handle: None,
             _read: None,
             _poll_timer: None,
-            _close: None,
+            _switch: None,
             _modes: None,
             _connection_signals: None,
             _subscriptions: vec![observe_preferences],
@@ -217,6 +230,9 @@ impl PaneChatLayer {
     fn handle_connection_signal(&mut self, cx: &mut Context<Self>) {
         if !self.is_visible {
             return;
+        }
+        if let Some(observation) = &mut self.active_provider {
+            observation.checked_at = None;
         }
         let probing: Vec<String> = self.probing_panes.iter().cloned().collect();
         self.reprobe_panes.extend(probing);
@@ -268,11 +284,13 @@ impl PaneChatLayer {
 
     /// 아래쪽 안내(배치를 읽지 못함·터미널로 돌아가지 못함)
     pub fn alert_message_key(&self) -> Option<&'static str> {
-        let is_shown = self.is_visible && (self.is_layout_failed || self.is_return_failed);
-        is_shown.then_some(match self.is_return_failed {
-            true => "returnError",
-            false => "readError",
-        })
+        if !self.is_visible {
+            return None;
+        }
+        if self.failed_terminal_pane.is_some() {
+            return Some("returnError");
+        }
+        self.is_layout_failed.then_some("readError")
     }
 
     /// 전환 버튼이 붙은 pane(활성 pane이 채팅이 아닐 때)
@@ -313,6 +331,8 @@ impl PaneChatLayer {
     /// 보이기가 바뀌면 진행 중인 읽기와 전환을 버리고 새 세대로 시작한다
     fn restart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.generation += 1;
+        self.active_provider = None;
+        self.failed_terminal_pane = None;
         self._read = None;
         self._poll_timer = None;
         self.is_reading = false;
@@ -416,17 +436,23 @@ impl PaneChatLayer {
             }
         }
         if self.layout != shown_before.0 {
-            let mut rows: Vec<_> = self
+            let spans = self
                 .layout
                 .iter()
                 .flat_map(|layout| &layout.panes)
-                .map(|pane| pane.bounds.map_or(0, |b| b.top.max(0) as usize))
+                .filter_map(|pane| match pane.bounds {
+                    None => Some((0, 0..usize::MAX)),
+                    Some(b) if b.top >= 0 && b.left >= 0 && b.width > 0 && b.height > 0 => Some((
+                        b.top as usize,
+                        b.left as usize..b.left.saturating_add(b.width) as usize,
+                    )),
+                    _ => None,
+                })
                 .collect();
-            rows.sort_unstable();
-            rows.dedup();
-            if self.header_rows.as_ref() != rows.as_slice() {
-                self.header_rows = rows.into();
-                cx.emit(PaneChatLayerEvent::HeaderRowsChanged);
+            let headers = PaneHeaders::new(spans);
+            if self.pane_headers != headers {
+                self.pane_headers = headers;
+                cx.emit(PaneChatLayerEvent::PaneHeadersChanged);
             }
         }
         if std::mem::take(&mut self.needs_fresh_read) {
@@ -461,6 +487,13 @@ impl PaneChatLayer {
         cx: &mut Context<Self>,
     ) {
         self.is_layout_failed = false;
+        if self
+            .failed_terminal_pane
+            .as_ref()
+            .is_some_and(|failed| !layout.panes.iter().any(|pane| &pane.id == failed))
+        {
+            self.failed_terminal_pane = None;
+        }
         let has_focused_pane = self
             .focused_pane
             .as_ref()
@@ -511,6 +544,7 @@ impl PaneChatLayer {
         if !self.is_visible || self.is_toggle_pending {
             return;
         }
+        self.failed_terminal_pane = None;
         let focused_chat = self.focused_pane.clone().filter(|focused| {
             self.chat_panes.contains(focused)
                 && self
@@ -536,14 +570,31 @@ impl PaneChatLayer {
             return;
         };
         let pane = requested.or_else(|| layout.active_pane_id.clone());
-        let Some(pane) = pane.filter(|pane| {
-            layout
-                .panes
-                .iter()
-                .any(|entry| &entry.id == pane && entry.provider.is_some())
-        }) else {
+        let Some(pane) = pane.filter(|id| layout.panes.iter().any(|entry| &entry.id == id)) else {
             return;
         };
+        let generation = self.generation;
+        self.is_toggle_pending = true;
+        let check = self.client.get_agent_provider(&self.task_id, &pane, cx);
+        self._switch = Some(cx.spawn_in(window, async move |this, cx| {
+            let provider = check.await.ok().flatten();
+            let _ = this.update_in(cx, |layer, window, cx| {
+                if generation != layer.generation {
+                    return;
+                }
+                layer.is_toggle_pending = false;
+                let still_present = layer
+                    .layout
+                    .as_ref()
+                    .is_some_and(|layout| layout.panes.iter().any(|entry| entry.id == pane));
+                if provider.is_some() && still_present {
+                    layer.open_selected_chat(pane, window, cx);
+                }
+            });
+        }));
+    }
+
+    fn open_selected_chat(&mut self, pane: String, window: &mut Window, cx: &mut Context<Self>) {
         self.saved_chat_panes_awaiting_agent.remove(&pane);
         self.open_pane(&pane, None, window, cx);
         self.save_mode(&pane, true, cx);
@@ -559,9 +610,9 @@ impl PaneChatLayer {
         }
         let generation = self.generation;
         self.is_toggle_pending = true;
-        self.is_return_failed = false;
+        self.failed_terminal_pane = None;
         let request = self.client.focus_terminal(&self.task_id, &pane_id, cx);
-        self._close = Some(cx.spawn_in(window, async move |this, cx| {
+        self._switch = Some(cx.spawn_in(window, async move |this, cx| {
             let result = request.await;
             let _ = this.update_in(cx, |layer, window, cx| {
                 layer.finish_close(generation, pane_id, matches!(result, Ok(true)), window, cx)
@@ -578,15 +629,15 @@ impl PaneChatLayer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.is_toggle_pending = false;
         if !self.is_visible || self.generation != generation {
             return;
         }
+        self.is_toggle_pending = false;
         if !is_returned {
-            self.is_return_failed = true;
             if self.chat_panes.contains(&pane_id) {
                 self.focus_pane(&pane_id, window, cx);
             }
+            self.failed_terminal_pane = Some(pane_id);
             cx.notify();
             return;
         }
@@ -706,22 +757,40 @@ impl PaneChatLayer {
         for pane in &layout.panes {
             let is_awaiting = Some(&pane.id) == default_chat_pane.as_ref()
                 || self.saved_chat_panes_awaiting_agent.contains(&pane.id);
-            if is_awaiting && self.probing_panes.insert(pane.id.clone()) {
-                self.probe_pane(pane.id.clone(), active.clone(), cx);
+            let needs_header = is_loaded
+                && self.modes_status == ModesStatus::Loaded
+                && active.as_ref() == Some(&pane.id)
+                && pane.provider.is_none()
+                && !self.chat_panes.contains(&pane.id)
+                && !self.active_provider.as_ref().is_some_and(|probe| {
+                    probe.pane_id == pane.id
+                        && probe
+                            .checked_at
+                            .is_some_and(|at| at.elapsed() < ACTIVE_PROVIDER_INTERVAL)
+                });
+            if (is_awaiting || needs_header) && self.probing_panes.insert(pane.id.clone()) {
+                self.probe_pane(pane.id.clone(), active.clone(), is_awaiting, cx);
             }
         }
     }
 
     /// CLI가 실행 중이고, 대화를 보낼 수 있거나 Codex가 "대화 ID 표시"를 기다리면 열 수 있다. CLI가 없는 pane이 많아 값싼 확인부터 한다
-    fn probe_pane(&mut self, pane_id: String, active: Option<String>, cx: &mut Context<Self>) {
+    fn probe_pane(
+        &mut self,
+        pane_id: String,
+        active: Option<String>,
+        should_open: bool,
+        cx: &mut Context<Self>,
+    ) {
         let generation = self.generation;
         let client = self.client.clone();
         let task_id = self.task_id.clone();
         mark_screen_phase(PERF_SCREEN, "probe_start");
         let provider = client.get_agent_provider(&task_id, &pane_id, cx);
         cx.spawn(async move |this, cx| {
-            let confirmed = match provider.await {
-                Ok(Some(_)) => {
+            let provider = provider.await.ok().flatten();
+            let confirmed = match provider {
+                Some(_) if should_open => {
                     let snapshot =
                         cx.update(|cx| client.get_snapshot(&task_id, Some(&pane_id), cx));
                     snapshot.await.ok().filter(|snapshot| {
@@ -737,8 +806,33 @@ impl PaneChatLayer {
             let window_handle = this
                 .update(cx, |layer, cx| {
                     layer.probing_panes.remove(&pane_id);
+                    if layer.generation != generation {
+                        return None;
+                    }
+                    if layer
+                        .layout
+                        .as_ref()
+                        .and_then(|l| l.active_pane_id.as_ref())
+                        == Some(&pane_id)
+                    {
+                        let previous = layer.active_provider.replace(ActivePaneProvider {
+                            pane_id: pane_id.clone(),
+                            provider,
+                            checked_at: Some(Instant::now()),
+                        });
+                        if previous
+                            .filter(|probe| probe.pane_id == pane_id)
+                            .and_then(|probe| probe.provider)
+                            != provider
+                        {
+                            cx.notify();
+                        }
+                    }
                     // 확인하는 사이 온 신호는 이 확인이 보지 못했을 수 있다. 연결하지 못했으면 그 신호 몫으로 한 번 더 확인한다
                     if layer.reprobe_panes.remove(&pane_id) && !is_ready {
+                        if let Some(observation) = &mut layer.active_provider {
+                            observation.checked_at = None;
+                        }
                         layer.probe_agent_panes(cx);
                     }
                     layer.window_handle
@@ -861,14 +955,9 @@ impl PaneChatLayer {
             } => (left, top, width, height),
         };
         let first = pane.bounds.map_or(0, |b| b.top as usize);
-        let end = pane
-            .bounds
-            .map_or(grid.rows, |b| (b.top + b.height) as usize);
-        let preceding = self.header_rows.partition_point(|row| *row < first);
-        let following = self.header_rows.partition_point(|row| *row < end);
+        let column = pane.bounds.map_or(0, |b| b.left as usize);
+        let preceding = self.pane_headers.depth_at(first, column).saturating_sub(1);
         let header_y = top + grid.header_height * preceding as f32;
-        let body_height =
-            height + grid.header_height * following.saturating_sub(preceding + 1) as f32;
         Some((
             PaneArea::Cells {
                 left,
@@ -880,7 +969,7 @@ impl PaneChatLayer {
                 left,
                 top: header_y + grid.header_height,
                 width,
-                height: body_height,
+                height,
             },
         ))
     }
@@ -897,7 +986,14 @@ impl PaneChatLayer {
                     continue;
                 };
                 let is_chat = self.chat_panes.contains(&pane.id);
-                let provider = pane.provider.or_else(|| {
+                let foreground = self
+                    .active_provider
+                    .as_ref()
+                    .filter(|probe| {
+                        probe.pane_id == pane.id && layout.active_pane_id.as_ref() == Some(&pane.id)
+                    })
+                    .and_then(|probe| probe.provider);
+                let provider = pane.provider.or(foreground).or_else(|| {
                     self.chat_view(&pane.id)
                         .filter(|_| is_chat)?
                         .read(cx)
@@ -930,6 +1026,7 @@ impl PaneChatLayer {
                             theme,
                             cx.listener(move |layer, _, window, cx| {
                                 if layer.is_pane_chat_visible(&pick) {
+                                    layer.failed_terminal_pane = None;
                                     layer.focus_pane(&pick, window, cx);
                                 } else {
                                     layer.close_pane(pick.clone(), window, cx);
@@ -993,7 +1090,13 @@ impl PaneChatLayer {
             self.translator.translate("paneChat.retry"),
             false,
         )
-        .on_click(cx.listener(|layer, _, window, cx| layer.toggle(None, window, cx)));
+        .on_click(cx.listener(|layer, _, window, cx| {
+            if let Some(pane_id) = layer.failed_terminal_pane.clone() {
+                layer.close_pane(pane_id, window, cx);
+            } else {
+                layer.load_layout(true, window, cx);
+            }
+        }));
         Some(
             div()
                 .absolute()

@@ -37,6 +37,16 @@ pub fn render_session_context(
     let colors = theme.task_tabs();
     div()
         .id("terminal-task-context")
+        .role(gpui_kit::Role::Group)
+        .aria_label(snapshot.task.title.clone())
+        .relative()
+        .child(crate::qa::targets::qa_target_layer(
+            crate::qa::targets::QaTargetDescription {
+                role: "group",
+                name: snapshot.task.title.clone().into(),
+                text: String::new().into(),
+            },
+        ))
         .flex()
         .items_center()
         .min_w_0()

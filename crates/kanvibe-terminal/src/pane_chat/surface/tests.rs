@@ -768,6 +768,30 @@ fn zellij_root_stays_unknown_unless_the_lookup_narrows_to_one_pid() {
     }
 }
 
+#[test]
+fn zellij_provider_hints_use_the_launch_command_and_never_the_display_title() {
+    use kanvibe_ai::providers::AiSessionProvider;
+    let harness = Harness::new();
+    harness.set_session_type(SessionType::Zellij);
+    let panes = json!([
+        { "id": 2, "is_plugin": false, "is_focused": true, "tab_id": 1, "title": "codex", "pane_x": 0, "pane_y": 0, "pane_columns": 50, "pane_rows": 24 },
+        { "id": 3, "is_plugin": false, "tab_id": 1, "title": "work", "terminal_command": "/opt/tools/codex --yolo", "pane_x": 50, "pane_y": 0, "pane_columns": 50, "pane_rows": 24 }
+    ]);
+    respond_with_zellij(&harness, panes, json!([{ "tab_id": 1, "active": true }]));
+    let layout = harness.layout(None);
+    assert_eq!(
+        layout
+            .panes
+            .iter()
+            .map(|pane| (&*pane.id, pane.provider))
+            .collect::<Vec<_>>(),
+        vec![
+            ("terminal_2", None),
+            ("terminal_3", Some(AiSessionProvider::Codex))
+        ]
+    );
+}
+
 /// 1초마다 도는 배치 조회는 PID가 필요 없으므로 root를 찾지 않는다
 #[test]
 fn zellij_layout_poll_does_not_look_up_the_pane_root() {

@@ -884,6 +884,7 @@ impl Render for BoardView {
             let shell = self.render_shell(content, window, cx);
             return div()
                 .id("task-window-shell")
+                .on_action(cx.listener(Self::toggle_notification_center))
                 .relative()
                 .size_full()
                 .child(shell)

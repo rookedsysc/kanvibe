@@ -26,7 +26,9 @@ use super::mouse::{
     build_mouse_motion_report, build_wheel_input, is_selection_press, take_whole_wheel_lines,
     word_bounds,
 };
-use super::paint::{GridLayout, GridPaintState, ScreenPaintFrame, measure_cell_size, paint_screen};
+use super::paint::{
+    GridLayout, GridPaintState, PaneHeaders, ScreenPaintFrame, measure_cell_size, paint_screen,
+};
 use super::scroll_bar::ScrollbackPosition;
 use super::status::{TerminalConnection, render_connection_overlay};
 use super::transport::{BridgeTransport, TerminalTransport};
@@ -72,7 +74,7 @@ pub struct TerminalPane {
     pub(super) closed_reason: Option<String>,
     /// 마지막 그리기의 칸 크기와 자리. 마우스 좌표를 칸으로 바꿀 때 쓴다
     layout: Rc<RefCell<Option<GridLayout>>>,
-    header_rows: Rc<[usize]>,
+    pane_headers: PaneHeaders,
     /// 마지막 그리기의 스크롤 막대 홈(오른쪽 끝 띠). 막대를 누른 자리를 가릴 때 쓴다
     scroll_bar_track: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
     /// 스크롤 막대 thumb을 끄는 중이면 누른 자리와 thumb 윗변의 거리
@@ -157,7 +159,7 @@ impl TerminalPane {
             connection,
             closed_reason: None,
             layout: Rc::new(RefCell::new(None)),
-            header_rows: Rc::default(),
+            pane_headers: PaneHeaders::default(),
             scroll_bar_track: Rc::default(),
             scroll_bar_grab_offset: None,
             paint_frame: Rc::default(),
@@ -862,7 +864,7 @@ impl Render for TerminalPane {
         );
         let entity = cx.entity();
         let layout_slot = Rc::clone(&self.layout);
-        let header_rows = self.header_rows.clone();
+        let pane_headers = self.pane_headers.clone();
         let paint_inputs = PaintInputs {
             paint_frame: Rc::clone(&self.paint_frame),
             runtime: self.runtime.clone(),
@@ -880,7 +882,7 @@ impl Render for TerminalPane {
         };
         let grid = canvas(
             move |bounds, window, cx| {
-                prepaint_grid(bounds, &layout_slot, header_rows, &entity, window, cx)
+                prepaint_grid(bounds, &layout_slot, pane_headers, &entity, window, cx)
             },
             move |bounds, layout, window, cx| paint_inputs.paint(bounds, layout, window, cx),
         )
@@ -943,9 +945,9 @@ impl Render for TerminalPane {
 
 impl TerminalPane {
     /// 화면 칸 영역의 폭. 연결되어 한 번 그려진 뒤에만 있다. 화면이 칸 영역 오른쪽 끝에 붙는 버튼을 놓을 때 쓴다
-    pub fn set_pane_header_rows(&mut self, rows: Rc<[usize]>, cx: &mut Context<Self>) {
-        if self.header_rows != rows {
-            self.header_rows = rows;
+    pub fn set_pane_headers(&mut self, headers: PaneHeaders, cx: &mut Context<Self>) {
+        if self.pane_headers != headers {
+            self.pane_headers = headers;
             cx.notify();
         }
     }
@@ -1004,7 +1006,7 @@ impl TerminalPane {
 fn prepaint_grid(
     bounds: gpui_kit::Bounds<gpui_kit::Pixels>,
     layout_slot: &Rc<RefCell<Option<GridLayout>>>,
-    header_rows: Rc<[usize]>,
+    pane_headers: PaneHeaders,
     entity: &gpui_kit::Entity<TerminalPane>,
     window: &mut Window,
     cx: &mut App,
@@ -1014,13 +1016,13 @@ fn prepaint_grid(
     let available_width = f32::from(bounds.size.width).trunc() - XTERM_SCROLL_BAR_WIDTH;
     let columns = (available_width / f32::from(cell_size.width)).floor();
     // Keep at least half of a short viewport for the terminal cells.
-    let header_height = gpui_kit::px(
-        (f32::from(bounds.size.height) / (2 * header_rows.len().max(1)) as f32).min(35.0),
-    );
-    let available_height = bounds.size.height - header_height * header_rows.len() as f32;
+    let header_depth = pane_headers.max_depth();
+    let header_height =
+        gpui_kit::px((f32::from(bounds.size.height) / (2 * header_depth.max(1)) as f32).min(35.0));
+    let available_height = bounds.size.height - header_height * header_depth as f32;
     let rows = (f32::from(available_height).trunc() / f32::from(cell_size.height)).floor();
     let layout = GridLayout {
-        header_rows,
+        pane_headers,
         header_height,
         origin: bounds.origin,
         cell_size,

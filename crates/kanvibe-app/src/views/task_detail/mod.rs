@@ -51,7 +51,6 @@ use kanvibe_domain::i18n::Translator;
 use kanvibe_domain::task::SessionType;
 
 use crate::components::TailwindText;
-use crate::components::notification_center::{NotificationCenterButton, NotificationPanelClosed};
 use crate::components::spinner::is_spinner_animated;
 use crate::components::terminal_tabs::{
     TerminalTabsController, TerminalTabsEvent, render_terminal_loader,
@@ -59,7 +58,7 @@ use crate::components::terminal_tabs::{
 use crate::components::terminal_view::{TerminalPane, TerminalPaneEvent, TerminalTarget};
 use crate::shortcuts::{
     OpenCreateTask, OpenTaskDetailDockItem, RunTerminalTabCommand, ShortcutState,
-    TASK_DETAIL_KEY_CONTEXT, ToggleNotificationCenter, ToggleTaskDetailUsage, ToggleTerminalChat,
+    TASK_DETAIL_KEY_CONTEXT, ToggleTaskDetailUsage, ToggleTerminalChat,
 };
 use crate::theme::{ThemeTokens, radius, spacing};
 use crate::views::ScreenContext;
@@ -121,10 +120,7 @@ pub struct TaskDetailView {
     live_sessions: live_sessions::LiveSessionsState,
     session_sort: Entity<crate::components::session_sort_picker::SessionSortPicker>,
     _refresh_signal: Option<gpui_kit::Subscription>,
-    /// 터미널 위 띠의 알림 센터(TS `NotificationCenterButton`)
-    notification_center: Entity<NotificationCenterButton>,
-    _notification_panel_closed: gpui_kit::Subscription,
-    /// 알림 패널이 닫혀 다음 그리기에서 터미널로 입력 포커스를 돌려야 한다
+    /// pane 전환을 마치면 다음 그리기에서 터미널에 입력 포커스를 돌린다
     should_refocus_terminal: bool,
     _automatic_pr_lookup: Option<Task<()>>,
     /// `gh` 설치 확인을 이미 거친 자동 PR 조회의 작업. 보드 갱신으로 다시 도는 조회는 확인·질문을 되풀이하지 않는다
@@ -212,16 +208,6 @@ impl TaskDetailView {
             });
         let pane_route = pane_route::PaneRoute::from_query(&screen.route.search);
         let locale = screen.route.locale;
-        let navigator = screen.navigator.clone();
-        let notification_center =
-            cx.new(|cx| NotificationCenterButton::new(locale, navigator, cx).for_terminal_chrome());
-        let notification_panel_closed = cx.subscribe(
-            &notification_center,
-            |view, _, _: &NotificationPanelClosed, cx| {
-                view.should_refocus_terminal = true;
-                cx.notify();
-            },
-        );
         let terminal_tabs = cx.new(|_| TerminalTabsController::new(task_id.clone(), locale));
         let terminal_tabs_events = [
             cx.observe(&terminal_tabs, |_, _, cx| cx.notify()),
@@ -262,8 +248,6 @@ impl TaskDetailView {
                 crate::components::session_sort_picker::SessionSortPicker::new(locale, cx)
             }),
             _refresh_signal: None,
-            notification_center,
-            _notification_panel_closed: notification_panel_closed,
             should_refocus_terminal: false,
             _automatic_pr_lookup: None,
             automatic_pr_lookup_task_id: None,
@@ -763,11 +747,7 @@ impl Render for TaskDetailView {
         if is_loaded && let Some(command) = self.initial_dock.take() {
             self.run_dock_command(command, window, cx);
         }
-        let has_shell_overlay = self
-            .screen
-            .navigator
-            .locale_shell(cx)
-            .is_some_and(|shell| shell.read(cx).has_open_overlay(cx));
+        let has_shell_overlay = self.screen.navigator.has_focus_overlay(cx);
         if is_loaded
             && !self.embedded
             && !has_shell_overlay
@@ -805,13 +785,6 @@ impl Render for TaskDetailView {
             .on_action(
                 cx.listener(|view, action: &OpenTaskDetailDockItem, window, cx| {
                     view.activate_dock_position(action.position, window, cx)
-                }),
-            )
-            .on_action(
-                cx.listener(|view, _: &ToggleNotificationCenter, window, cx| {
-                    view.notification_center
-                        .update(cx, |center, cx| center.toggle_by_keyboard(window, cx));
-                    cx.notify();
                 }),
             )
             .on_action(cx.listener(|view, _: &OpenCreateTask, window, cx| {
@@ -968,13 +941,7 @@ impl TaskDetailView {
             .border_color(colors.edge)
             .bg(colors.face)
             .child(self.render_tabs_or_session_name(theme, snapshot, cx))
-            .child(render_session_context(snapshot, theme))
-            .children(
-                self.notification_center
-                    .read(cx)
-                    .is_open()
-                    .then(|| self.notification_center.clone()),
-            );
+            .child(render_session_context(snapshot, theme));
         let entity = cx.entity().downgrade();
         div()
             .relative()

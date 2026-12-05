@@ -12,6 +12,7 @@ use kanvibe_terminal::screen::{
 };
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use super::mouse::{GridPoint, GridSelection};
 use crate::fonts::terminal_font;
@@ -21,10 +22,77 @@ pub const TERMINAL_FONT_SIZE: f32 = 14.0;
 /// TS 테마 `selectionBackground: #3b82f680`
 pub(crate) const SELECTION_BACKGROUND: u32 = 0x3b82f680;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct HeaderBand {
+    row: usize,
+    columns: Range<usize>,
+    depth: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PaneHeaders(Rc<[HeaderBand]>);
+
+impl PaneHeaders {
+    pub(crate) fn new(mut spans: Vec<(usize, Range<usize>)>) -> Self {
+        spans.sort_unstable_by_key(|(row, columns)| (*row, columns.start, columns.end));
+        spans.dedup();
+        let mut bands: Vec<HeaderBand> = Vec::with_capacity(spans.len());
+        for (row, columns) in spans {
+            // A pane spanning two stacks must start below the taller stack.
+            let preceding = bands
+                .iter()
+                .filter(|band| {
+                    band.row < row
+                        && band.columns.start < columns.end
+                        && columns.start < band.columns.end
+                })
+                .map(|band| band.depth)
+                .max()
+                .unwrap_or(0);
+            bands.push(HeaderBand {
+                row,
+                columns,
+                depth: preceding + 1,
+            });
+        }
+        Self(bands.into())
+    }
+
+    pub(crate) fn depth_at(&self, row: usize, column: usize) -> usize {
+        self.0
+            .iter()
+            .rev()
+            .find(|band| band.row <= row && band.columns.contains(&column))
+            .map_or(0, |band| band.depth)
+    }
+
+    pub(super) fn max_depth(&self) -> usize {
+        self.0.iter().map(|band| band.depth).max().unwrap_or(0)
+    }
+
+    fn column_runs(&self, row: usize, end: usize) -> impl Iterator<Item = Range<usize>> + '_ {
+        let mut start = 0;
+        std::iter::from_fn(move || {
+            if start >= end {
+                return None;
+            }
+            let next = self
+                .0
+                .iter()
+                .take_while(|band| band.row <= row)
+                .flat_map(|band| [band.columns.start, band.columns.end])
+                .filter(|boundary| start < *boundary && *boundary < end)
+                .min()
+                .unwrap_or(end);
+            Some(std::mem::replace(&mut start, next)..next)
+        })
+    }
+}
+
 /// 셀 크기와 그릴 자리. 그리기 전에 글꼴 측정으로 정한다
 #[derive(Debug, Clone, PartialEq)]
 pub struct GridLayout {
-    pub header_rows: std::rc::Rc<[usize]>,
+    pub pane_headers: PaneHeaders,
     pub header_height: Pixels,
     pub origin: Point<Pixels>,
     pub cell_size: Size<Pixels>,
@@ -36,17 +104,27 @@ impl GridLayout {
     /// 창 좌표를 칸으로 바꾼다. 화면 밖은 가장자리 칸으로 붙인다
     pub fn grid_point(&self, position: Point<Pixels>) -> GridPoint {
         let column = f32::from(position.x - self.origin.x) / f32::from(self.cell_size.width);
-        let mut y = position.y - self.origin.y;
-        for &row in self.header_rows.iter() {
-            if y < self.cell_size.height * row as f32 {
+        let column = (column.max(0.0) as usize).min(usize::from(self.columns.max(1)) - 1);
+        let y = position.y - self.origin.y;
+        let mut offset = px(0.);
+        let mut last_row = usize::from(self.rows.max(1)) - 1;
+        for band in self
+            .pane_headers
+            .0
+            .iter()
+            .filter(|band| band.columns.contains(&column))
+        {
+            let next_offset = self.header_height * band.depth as f32;
+            if y < self.cell_size.height * band.row as f32 + next_offset {
+                last_row = last_row.min(band.row);
                 break;
             }
-            y -= self.header_height;
+            offset = next_offset;
         }
-        let row = f32::from(y) / f32::from(self.cell_size.height);
+        let row = (f32::from(y - offset) / f32::from(self.cell_size.height)).max(0.) as usize;
         GridPoint {
-            row: (row.max(0.0) as usize).min(usize::from(self.rows.max(1)) - 1),
-            column: (column.max(0.0) as usize).min(usize::from(self.columns.max(1)) - 1),
+            row: row.min(last_row),
+            column,
         }
     }
 
@@ -55,7 +133,7 @@ impl GridLayout {
             self.origin.x + self.cell_size.width * column as f32,
             self.origin.y
                 + self.cell_size.height * row as f32
-                + self.header_height * self.header_rows.partition_point(|r| *r <= row) as f32,
+                + self.header_height * self.pane_headers.depth_at(row, column) as f32,
         )
     }
 }
@@ -120,8 +198,12 @@ pub fn paint_screen(
 ) {
     let fonts = TerminalFonts::new();
     for (row, cells) in frame.visible_rows().iter().enumerate() {
-        paint_row_backgrounds(cells, row, state, window);
-        paint_row_text(cells, row, state, &fonts, window, cx);
+        for columns in state.layout.pane_headers.column_runs(row, cells.len()) {
+            let start = columns.start;
+            let cells = &cells[columns];
+            paint_row_backgrounds(cells, start, row, state, window);
+            paint_row_text(cells, start, row, state, &fonts, window, cx);
+        }
     }
     let Some(cursor) = frame.cursor else {
         return;
@@ -196,23 +278,32 @@ fn merge_column_runs<T: PartialEq + Copy>(
 
 fn paint_row_backgrounds(
     cells: &[ScreenCell],
+    start: usize,
     row: usize,
     state: &GridPaintState<'_>,
     window: &mut Window,
 ) {
     let backgrounds = merge_column_runs(cells.iter().map(|cell| resolve_cell_colors(cell).1));
     for (columns, background) in backgrounds {
-        window.paint_quad(fill(column_run_bounds(row, &columns, state), background));
+        window.paint_quad(fill(
+            column_run_bounds(row, start, &columns, state),
+            background,
+        ));
     }
     let Some(selection) = state.selection else {
         return;
     };
-    let selected_columns = merge_column_runs(
-        (0..cells.len()).map(|column| selection.contains(GridPoint { row, column }).then_some(())),
-    );
+    let selected_columns = merge_column_runs((0..cells.len()).map(|column| {
+        selection
+            .contains(GridPoint {
+                row,
+                column: start + column,
+            })
+            .then_some(())
+    }));
     for (columns, ()) in selected_columns {
         window.paint_quad(fill(
-            column_run_bounds(row, &columns, state),
+            column_run_bounds(row, start, &columns, state),
             gpui_kit::rgba(SELECTION_BACKGROUND),
         ));
     }
@@ -220,11 +311,12 @@ fn paint_row_backgrounds(
 
 fn column_run_bounds(
     row: usize,
+    start: usize,
     columns: &Range<usize>,
     state: &GridPaintState<'_>,
 ) -> Bounds<Pixels> {
     let cell_size = state.layout.cell_size;
-    let origin = state.layout.cell_origin(row, columns.start);
+    let origin = state.layout.cell_origin(row, start + columns.start);
     let width = cell_size.width * columns.len() as f32;
     Bounds::new(origin, size(width, cell_size.height))
 }
@@ -304,6 +396,7 @@ fn is_same_style(left: &TextRun, right: &TextRun) -> bool {
 
 fn paint_row_text(
     cells: &[ScreenCell],
+    start: usize,
     row: usize,
     state: &GridPaintState<'_>,
     fonts: &TerminalFonts,
@@ -311,7 +404,8 @@ fn paint_row_text(
     cx: &mut App,
 ) {
     let mut batch: Option<TextBatch> = None;
-    for (column, cell) in cells.iter().enumerate() {
+    for (index, cell) in cells.iter().enumerate() {
+        let column = start + index;
         if cell.width == 0 {
             continue;
         }
@@ -593,9 +687,41 @@ mod tests {
     }
 
     #[test]
+    fn asymmetric_headers_keep_cell_positions_and_pointer_hits_in_the_same_pane() {
+        let layout = GridLayout {
+            pane_headers: PaneHeaders::new(vec![(0, 0..39), (0, 40..80), (10, 40..80)]),
+            header_height: px(35.),
+            origin: point(px(10.), px(20.)),
+            cell_size: size(px(8.), px(20.)),
+            columns: 80,
+            rows: 24,
+        };
+        let left = layout.cell_origin(10, 12);
+        let right = layout.cell_origin(10, 50);
+        assert_eq!(left.y, px(255.));
+        assert_eq!(right.y, px(290.));
+        for column in [12, 50] {
+            for row in 0..24 {
+                let center = layout.cell_origin(row, column) + point(px(4.), px(10.));
+                assert_eq!(layout.grid_point(center), GridPoint { row, column });
+            }
+        }
+        // The second header covers only the right pane. Dragging through the
+        // corresponding strip on the left must progress through terminal rows.
+        let rows = (254..=291)
+            .map(|y| layout.grid_point(point(left.x, px(y as f32))).row)
+            .collect::<Vec<_>>();
+        assert!(rows.windows(2).all(|next| next[0] <= next[1]));
+        assert_eq!(rows.first(), Some(&9));
+        assert_eq!(rows.last(), Some(&11));
+        let runs = layout.pane_headers.column_runs(10, 80).collect::<Vec<_>>();
+        assert_eq!(runs, [0..39, 39..40, 40..80]);
+    }
+
+    #[test]
     fn pointer_positions_clamp_to_the_grid() {
         let layout = GridLayout {
-            header_rows: Default::default(),
+            pane_headers: Default::default(),
             header_height: px(0.),
             origin: point(px(10.0), px(20.0)),
             cell_size: size(px(8.0), px(17.0)),

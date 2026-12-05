@@ -191,20 +191,25 @@ pub(super) fn find_text_matches(view: &BoardView, query: &str) -> Vec<FindTextMa
 }
 
 impl BoardView {
+    pub(super) fn toggle_notification_center(
+        &mut self,
+        _: &ToggleNotificationCenter,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.has_shortcut_blocker(cx) {
+            self.notification_center
+                .update(cx, |center, cx| center.toggle_by_keyboard(window, cx));
+        }
+    }
+
     pub(super) fn register_board_actions(
         &self,
         element: gpui_kit::Stateful<gpui_kit::Div>,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Stateful<gpui_kit::Div> {
         element
-            .on_action(
-                cx.listener(|this, _: &ToggleNotificationCenter, window, cx| {
-                    if !this.has_shortcut_blocker(cx) {
-                        this.notification_center
-                            .update(cx, |center, cx| center.toggle_by_keyboard(window, cx))
-                    }
-                }),
-            )
+            .on_action(cx.listener(Self::toggle_notification_center))
             .on_action(cx.listener(|this, _: &OpenProjectFilter, window, cx| {
                 if !this.has_shortcut_blocker(cx)
                     && this.open_popover != Some(HeaderPopover::ProjectFilter)
@@ -421,6 +426,12 @@ impl BoardView {
     }
 
     pub(super) fn open_find_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_project_manager
+            || self.view_mode != super::BoardViewMode::Kanban
+            || self.board.is_none()
+        {
+            return;
+        }
         self.find_bar.is_open = true;
         self.find_bar.has_match = None;
         let focus = self.find_field.read(cx).focus_handle(cx);

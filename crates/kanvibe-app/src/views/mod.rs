@@ -66,6 +66,12 @@ impl WindowNavigator {
         Some(app_window.read(cx).locale_shell().clone())
     }
 
+    pub(crate) fn has_focus_overlay(&self, cx: &App) -> bool {
+        self.app_window
+            .upgrade()
+            .is_some_and(|window| window.read(cx).has_focus_overlay(cx))
+    }
+
     pub fn open_settings(&self, focus: Option<gpui_kit::FocusHandle>, cx: &mut App) {
         self.navigate_with_focus("/settings", focus, cx);
     }
