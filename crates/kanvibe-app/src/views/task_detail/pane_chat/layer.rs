@@ -21,7 +21,7 @@ use super::toggle::{PaneHeader, render_pane_header};
 use super::view::{PERF_SCREEN, PaneChatView, PaneChatViewEvent, PaneChatViewProps};
 use super::widgets::view_button;
 use crate::components::TailwindText;
-use crate::components::terminal_view::paint::PaneHeaders;
+use crate::components::terminal_view::paint::{PaneHeaders, pane_header_height};
 use crate::qa::perf_markers::mark_screen_phase;
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 
@@ -164,6 +164,7 @@ pub struct PaneChatLayer {
     _switch: Option<Task<()>>,
     _modes: Option<Task<()>>,
     _connection_signals: Option<Task<()>>,
+    _window_activation: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -213,6 +214,7 @@ impl PaneChatLayer {
             _switch: None,
             _modes: None,
             _connection_signals: None,
+            _window_activation: None,
             _subscriptions: vec![observe_preferences],
         };
         layer.load_modes(cx);
@@ -314,7 +316,16 @@ impl PaneChatLayer {
             .layout
             .as_ref()
             .and_then(|layout| layout.panes.iter().find(|pane| pane.id == pane_id));
-        pane_area(pane, self.grid)
+        pane_area(pane, self.projected_grid())
+    }
+
+    fn projected_grid(&self) -> Option<TerminalChatGrid> {
+        let mut grid = self.grid?;
+        let row_height =
+            self.pane_headers
+                .projected_row_height(grid.height, grid.rows, grid.header_height);
+        grid.height = row_height * grid.rows as f32;
+        Some(grid)
     }
 
     /// 작업 상세가 그릴 때마다 터미널이 보이는지와 칸 영역을 알린다
@@ -326,6 +337,16 @@ impl PaneChatLayer {
         cx: &mut Context<Self>,
     ) {
         self.window_handle = Some(window.window_handle());
+        if self._window_activation.is_none() {
+            self._window_activation =
+                Some(cx.observe_window_activation(window, |layer, window, cx| {
+                    if layer.is_visible && window.is_window_active() {
+                        layer.load_layout(true, window, cx);
+                    } else {
+                        layer._poll_timer = None;
+                    }
+                }));
+        }
         if self.grid != grid {
             self.grid = grid;
             self.sync_children(window, cx);
@@ -457,9 +478,9 @@ impl PaneChatLayer {
                 .iter()
                 .flat_map(|layout| &layout.panes)
                 .filter_map(|pane| match pane.bounds {
-                    None => Some((0, 0..usize::MAX)),
+                    None => Some((0..usize::MAX, 0..usize::MAX)),
                     Some(b) if b.top >= 0 && b.left >= 0 && b.width > 0 && b.height > 0 => Some((
-                        b.top as usize,
+                        b.top as usize..b.top.saturating_add(b.height) as usize,
                         b.left as usize..b.left.saturating_add(b.width) as usize,
                     )),
                     _ => None,
@@ -518,7 +539,9 @@ impl PaneChatLayer {
             self.focused_pane = None;
             self.is_chat_focused = false;
         }
-        let restore = std::mem::take(&mut self.should_restore_focus)
+        let should_restore_focus =
+            std::mem::take(&mut self.should_restore_focus) || !has_focused_pane;
+        let restore = should_restore_focus
             .then(|| {
                 self.focused_pane
                     .clone()
@@ -532,6 +555,8 @@ impl PaneChatLayer {
         if let Some(pane) = restore {
             self.sync_children(window, cx);
             self.focus_pane(&pane, window, cx);
+        } else if !has_focused_pane {
+            cx.emit(PaneChatLayerEvent::ReturnToTerminal);
         }
     }
 
@@ -985,15 +1010,9 @@ impl PaneChatLayer {
         }
     }
 
-    fn pane_frames(&self, id: &str) -> Option<(PaneArea, PaneArea)> {
-        let grid = self.grid?;
-        let pane = self
-            .layout
-            .as_ref()?
-            .panes
-            .iter()
-            .find(|pane| pane.id == id)?;
-        let (left, top, width, height) = match self.area_of(id)? {
+    fn pane_frame(&self, pane: &PaneChatLayoutPane, is_chat: bool) -> Option<PaneArea> {
+        let grid = self.projected_grid()?;
+        let (left, top, width, height) = match pane_area(Some(pane), Some(grid))? {
             PaneArea::Full => (px(0.), px(0.), grid.width, grid.height),
             PaneArea::Cells {
                 left,
@@ -1002,38 +1021,35 @@ impl PaneChatLayer {
                 height,
             } => (left, top, width, height),
         };
-        let first = pane.bounds.map_or(0, |b| b.top as usize);
-        let column = pane.bounds.map_or(0, |b| b.left as usize);
-        let preceding = self.pane_headers.depth_at(first, column).saturating_sub(1);
-        let header_y = top + grid.header_height * preceding as f32;
-        Some((
-            PaneArea::Cells {
-                left,
-                top: header_y,
-                width,
-                height: grid.header_height,
+        Some(PaneArea::Cells {
+            left,
+            top,
+            width,
+            height: if is_chat {
+                height
+            } else {
+                pane_header_height(height, grid.header_height)
             },
-            PaneArea::Cells {
-                left,
-                top: header_y + grid.header_height,
-                width,
-                height,
-            },
-        ))
+        })
     }
 
-    fn render_headers(&self, theme: &ThemeTokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut headers = Vec::new();
-        if let Some(layout) = self.layout.as_ref().filter(|_| self.is_visible) {
-            let selected = self
-                .focused_pane
-                .as_ref()
-                .or(layout.active_pane_id.as_ref());
-            for (index, pane) in layout.panes.iter().enumerate() {
-                let Some((header, _)) = self.pane_frames(&pane.id) else {
-                    continue;
-                };
-                let is_chat = self.chat_panes.contains(&pane.id);
+    fn render_panes(&self, theme: &ThemeTokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(layout) = self.layout.as_ref().filter(|_| self.is_visible) else {
+            return Vec::new();
+        };
+        let selected = self
+            .focused_pane
+            .as_ref()
+            .or(layout.active_pane_id.as_ref());
+        layout
+            .panes
+            .iter()
+            .enumerate()
+            .filter_map(|(index, pane)| {
+                let chat = self
+                    .chat_view(&pane.id)
+                    .filter(|_| self.chat_panes.contains(&pane.id));
+                let frame = self.pane_frame(pane, chat.is_some())?;
                 let foreground = self
                     .active_provider
                     .as_ref()
@@ -1041,91 +1057,74 @@ impl PaneChatLayer {
                         probe.pane_id == pane.id && layout.active_pane_id.as_ref() == Some(&pane.id)
                     })
                     .and_then(|probe| probe.provider);
-                let provider = pane.provider.or(foreground).or_else(|| {
-                    self.chat_view(&pane.id)
-                        .filter(|_| is_chat)?
-                        .read(cx)
-                        .snapshot()?
-                        .provider
-                });
+                let provider = pane
+                    .provider
+                    .or(foreground)
+                    .or_else(|| chat.as_ref()?.read(cx).snapshot()?.provider);
                 let title = provider
                     .map(|agent| agent.label().to_owned())
                     .unwrap_or_else(|| self.translator.translate("paneChat.shell"));
-                let mode = self.translator.translate(if is_chat {
+                let mode = self.translator.translate(if chat.is_some() {
                     "paneChat.terminalMode"
                 } else {
                     "paneChat.chatMode"
                 });
                 let pick = pane.id.clone();
                 let toggle = pane.id.clone();
-                headers.push(
-                    Self::positioned(header)
-                        .overflow_hidden()
-                        .child(render_pane_header(
-                            PaneHeader {
-                                id: &pane.id,
-                                number: index + 1,
-                                title,
-                                mode,
-                                selected: selected == Some(&pane.id),
-                                can_switch: provider.is_some() || is_chat,
-                                is_chat,
-                            },
-                            theme,
-                            cx.listener(move |layer, _, window, cx| {
-                                if layer.is_pane_chat_visible(&pick) {
-                                    layer.failed_terminal_pane = None;
-                                    layer.focus_pane(&pick, window, cx);
-                                } else {
-                                    layer.close_pane(pick.clone(), window, cx);
-                                }
-                            }),
-                            cx.listener(move |layer, _, window, cx| {
-                                if layer.is_pane_chat_visible(&toggle) {
-                                    layer.close_pane(toggle.clone(), window, cx);
-                                } else {
-                                    layer.toggle(Some(toggle.clone()), window, cx);
-                                }
-                            }),
-                        ))
-                        .into_any_element(),
+                let header = render_pane_header(
+                    PaneHeader {
+                        id: &pane.id,
+                        number: index + 1,
+                        title,
+                        mode,
+                        selected: selected == Some(&pane.id),
+                        provider,
+                        chat: chat.as_ref(),
+                    },
+                    theme,
+                    cx,
+                    cx.listener(move |layer, _, window, cx| {
+                        if layer.is_pane_chat_visible(&pick) {
+                            layer.failed_terminal_pane = None;
+                            layer.focus_pane(&pick, window, cx);
+                        } else {
+                            layer.close_pane(pick.clone(), window, cx);
+                        }
+                    }),
+                    cx.listener(move |layer, _, window, cx| {
+                        if layer.is_pane_chat_visible(&toggle) {
+                            layer.close_pane(toggle.clone(), window, cx);
+                        } else {
+                            layer.toggle(Some(toggle.clone()), window, cx);
+                        }
+                    }),
                 );
-            }
-        }
-        headers
-    }
-
-    fn render_chat_panes(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let theme = *cx.global::<ThemeTokens>();
-        self.views
-            .iter()
-            .filter_map(|(pane_id, view)| {
-                let area = self
-                    .pane_frames(pane_id)
-                    .map(|(_, body)| body)
-                    .filter(|_| self.is_pane_chat_visible(pane_id))?;
-                let owner = pane_id.clone();
-                Some(
-                    Self::positioned(area)
-                        .id(gpui_kit::SharedString::from(format!(
-                            "pane-chat-cover-{pane_id}"
-                        )))
-                        .flex()
-                        .flex_col()
-                        .min_h_0()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .bg(theme.background.page)
-                        .occlude()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |layer, _, _, cx| {
-                                layer.handle_chat_pointer_down(&owner, cx)
-                            }),
-                        )
-                        .child(view.clone())
-                        .into_any_element(),
-                )
+                let panel = Self::positioned(frame).overflow_hidden();
+                if let Some(chat) = chat {
+                    let owner = pane.id.clone();
+                    return Some(
+                        panel
+                            .id(gpui_kit::SharedString::from(format!(
+                                "pane-chat-cover-{owner}"
+                            )))
+                            .flex()
+                            .flex_col()
+                            .min_h_0()
+                            .min_w_0()
+                            .bg(theme.background.page)
+                            .occlude()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |layer, _, _, cx| {
+                                    layer.handle_chat_pointer_down(&owner, cx)
+                                }),
+                            )
+                            .child(header)
+                            .child(chat)
+                            .into_any_element(),
+                    );
+                }
+                Some(panel.child(header).into_any_element())
             })
             .collect()
     }
@@ -1177,9 +1176,8 @@ impl Render for PaneChatLayer {
             .absolute()
             .inset_0()
             .overflow_hidden()
-            .children(self.render_headers(&theme, cx))
             .children(self.is_loading_shown().then(|| self.render_loading(&theme)))
-            .children(self.render_chat_panes(cx))
+            .children(self.render_panes(&theme, cx))
             .children(self.render_alert(&theme, cx))
     }
 }

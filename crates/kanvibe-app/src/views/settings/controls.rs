@@ -182,8 +182,19 @@ pub fn native_checkbox(
     is_disabled: bool,
     on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let (background, border) = checkbox_colors(theme, is_checked);
     let element = pressable(id, "checkbox", accessible_name, "")
+        .size(px(box_size))
+        .child(native_checkbox_indicator(theme, box_size, is_checked));
+    make_pressable(element, theme, is_disabled, on_toggle)
+}
+
+pub(crate) fn native_checkbox_indicator(
+    theme: &ThemeTokens,
+    box_size: f32,
+    is_checked: bool,
+) -> Div {
+    let (background, border) = checkbox_colors(theme, is_checked);
+    div()
         .flex()
         .flex_none()
         .items_center()
@@ -193,8 +204,13 @@ pub fn native_checkbox(
         .border_1()
         .border_color(border)
         .bg(background)
-        .when_checked(is_checked, box_size);
-    make_pressable(element, theme, is_disabled, on_toggle)
+        .children(is_checked.then(|| {
+            div()
+                .text_size(px(box_size * 0.8))
+                .line_height(px(box_size))
+                .text_color(gpui_kit::white())
+                .child("✓")
+        }))
 }
 
 fn checkbox_colors(theme: &ThemeTokens, is_checked: bool) -> (Rgba, Rgba) {
@@ -214,26 +230,6 @@ fn gray(level: u8) -> Rgba {
         g: value,
         b: value,
         a: 1.0,
-    }
-}
-
-trait CheckMark {
-    fn when_checked(self, is_checked: bool, box_size: f32) -> Self;
-}
-
-impl CheckMark for Stateful<Div> {
-    /// 체크 표시는 흰 ✓ 글자로 그린다
-    fn when_checked(self, is_checked: bool, box_size: f32) -> Self {
-        if !is_checked {
-            return self;
-        }
-        self.child(
-            div()
-                .text_size(px(box_size * 0.8))
-                .line_height(px(box_size))
-                .text_color(gpui_kit::white())
-                .child("✓"),
-        )
     }
 }
 
