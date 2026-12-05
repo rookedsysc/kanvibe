@@ -800,13 +800,14 @@ fn unread_count_badge_is_shown(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn unread_badge_sits_on_the_project_name_line(cx: &mut TestAppContext) {
+fn unread_badge_sits_beside_the_title_with_a_project(cx: &mut TestAppContext) {
     let mut board = unread_board(cx, true);
     let badge = board.find(role_name("status", "읽지 않음 1개")).unwrap();
     let title = board
         .find(TargetQuery::ExactText("알림 있는 작업".into()))
         .unwrap();
-    assert!(badge.origin.y < title.origin.y);
+    assert!(badge.origin.x >= title.origin.x + title.size.width);
+    assert!(badge.origin.y < title.origin.y + title.size.height);
 }
 
 #[gpui::test]
@@ -1190,26 +1191,40 @@ fn menu_arrow_keys_cycle_through_items(cx: &mut TestAppContext) {
 // ───────────── 헤더 ─────────────
 
 #[gpui::test]
-fn task_kind_segment_changes_the_shown_cards(cx: &mut TestAppContext) {
+fn kanban_toolbar_groups_search_project_desktop_and_sort_in_order(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = seeded_board(cx, false);
-    board.click(role_name("button", "Project"));
-    assert!(board.has_text("루트 작업"));
-    assert!(!board.has_text("물려받는 작업"));
-    board.click(role_name("button", "Task"));
-    assert!(!board.has_text("루트 작업"));
-    assert!(board.has_text("물려받는 작업"));
+    let controls = ["검색", "전체 프로젝트", "데스크톱 필터", "정렬"]
+        .map(|name| board.find(role_name("button", name)).unwrap());
+    for pair in controls.windows(2) {
+        assert!(pair[0].right() <= pair[1].left());
+        assert_eq!(pair[0].center().y, pair[1].center().y);
+        assert_eq!(pair[0].size.height, pair[1].size.height);
+    }
+    for name in ["Project", "Task", "All"] {
+        assert!(!board.has_role_name("button", name));
+    }
+    let actions = ["프로젝트 스캔", "+ 새 작업", "설정"]
+        .map(|name| board.find(role_name("button", name)).unwrap());
+    for pair in actions.windows(2) {
+        assert!(pair[0].right() <= pair[1].left());
+        assert_eq!(pair[0].center().y, pair[1].center().y);
+    }
+    assert!(actions[0].bottom() <= controls[0].top());
 }
 
 #[gpui::test]
-fn kanban_groups_project_desktop_and_kind_filters_above_status_and_sort(cx: &mut TestAppContext) {
-    let (mut board, _database, _dir) = seeded_board(cx, false);
-    let status = board.find(role_name("button", "전체 작업")).unwrap();
-    let sort = board.find(role_name("button", "정렬")).unwrap();
-    assert_eq!(status.center().y, sort.center().y);
-    assert!(status.right() < sort.left());
-    for name in ["All", "데스크톱 필터", "전체 프로젝트"] {
-        assert!(board.find(role_name("button", name)).unwrap().bottom() <= status.top());
-    }
+fn global_session_filters_share_the_sort_row_and_reclose_on_click(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    init_app(cx, dir.path().to_path_buf(), false);
+    let mut board = open_board(cx, "/ko?view=sessions");
+    let desktop = board.find(role_name("button", "데스크톱 필터")).unwrap();
+    let sort = board.find(role_name("button", "세션 정렬")).unwrap();
+    assert!(desktop.right() <= sort.left());
+    assert_eq!(desktop.center().y, sort.center().y);
+    board.click(role_name("button", "데스크톱 필터"));
+    assert!(board.has_role_name("dialog", "데스크톱 필터"));
+    board.click(role_name("button", "데스크톱 필터"));
+    assert!(!board.has_role_name("dialog", "데스크톱 필터"));
 }
 
 #[gpui::test]
@@ -1220,7 +1235,7 @@ fn board_header_has_no_logout_button(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn task_kind_query_selects_the_segment_on_entry(cx: &mut TestAppContext) {
+fn legacy_task_kind_link_shows_both_root_and_ordinary_tasks(cx: &mut TestAppContext) {
     let dir = temp_dir();
     let database = init_app(cx, dir.path().to_path_buf(), false);
     let demo = project(&database, "demo", None);
@@ -1231,7 +1246,7 @@ fn task_kind_query_selects_the_segment_on_entry(cx: &mut TestAppContext) {
     task(&database, "일반", TaskStatus::Todo, |_| {});
     let mut board = open_board(cx, "/ko?taskKind=project");
     assert!(board.has_text("루트"));
-    assert!(!board.has_text("일반"));
+    assert!(board.has_text("일반"));
 }
 
 #[gpui::test]
@@ -1675,6 +1690,35 @@ fn detail_shortcuts_toggle_the_list_and_open_the_project_picker(cx: &mut TestApp
     board.keys("cmd-l");
     assert!(board.has_role_name("searchbox", &search));
     assert!(!board.has_role_name("link", "원격 작업"));
+}
+
+#[gpui::test]
+fn detail_list_filters_are_above_search_and_desktop_selection_filters_the_list(
+    cx: &mut TestAppContext,
+) {
+    let (mut board, _database) = host_board(cx);
+    board.click(role_name("link", "로컬 작업"));
+    let search_label =
+        kanvibe_domain::i18n::Translator::new(kanvibe_domain::i18n::Locale::Ko, "workspace")
+            .translate("searchPlaceholder");
+    let field = board.find(role_name("searchbox", &search_label)).unwrap();
+    let controls = ["검색", "전체 프로젝트", "데스크톱 필터", "정렬"]
+        .map(|label| board.find(role_name("button", label)).unwrap());
+    assert!(
+        controls
+            .iter()
+            .all(|control| control.bottom() <= field.top())
+    );
+    assert!(
+        controls
+            .windows(2)
+            .all(|pair| pair[0].right() <= pair[1].left())
+    );
+    board.click(role_name("button", "데스크톱 필터"));
+    board.click(role_name("checkbox", "devbox"));
+    board.keys("escape");
+    assert!(board.has_role_name("link", "원격 작업"));
+    assert!(!board.has_role_name("link", "로컬 작업"));
 }
 
 #[gpui::test]
@@ -2644,6 +2688,39 @@ fn registry_dialog_shows_the_scan_form_and_registered_projects(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn scan_dialog_reserves_room_for_long_paths_and_project_actions(cx: &mut TestAppContext) {
+    use gpui_kit::{px, size};
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    let long_name = "desktop-".repeat(15);
+    let entry = project(&database, &long_name, None);
+    let mut board = open_board(cx, "/ko");
+    board.cx.simulate_resize(size(px(1200.), px(900.)));
+    board.draw();
+    board.click(role_name("button", "프로젝트 스캔"));
+    for compact in [false, true] {
+        if compact {
+            board.cx.simulate_resize(size(px(520.), px(700.)));
+            board.draw();
+        }
+        let dialog = board.find(role_name("dialog", "프로젝트 스캔")).unwrap();
+        let viewport = board.cx.update(|window, _| window.viewport_size());
+        assert!((dialog.size.height - viewport.height * 0.85).abs() <= px(2.));
+        assert!(dialog.origin.y > px(0.) && dialog.bottom() < viewport.height);
+        let path = board.find(role_name("text", &entry.repo_path)).unwrap();
+        let action = board.find(role_name("button", "칸반 열기")).unwrap();
+        if compact {
+            assert!(dialog.size.width <= viewport.width - px(32.));
+            assert!(path.bottom() + px(8.) <= action.top());
+        } else {
+            assert!(dialog.size.width > px(700.));
+            assert!(path.right() + px(8.) <= action.left());
+        }
+        assert!(action.right() < dialog.right());
+    }
+}
+
+#[gpui::test]
 fn registry_editor_is_centered_and_escape_returns_to_the_registry(cx: &mut TestAppContext) {
     let (mut board, _database) = host_board(cx);
     board.click(role_name("button", "프로젝트 스캔"));
@@ -2737,13 +2814,50 @@ fn open_dialog_blocks_the_find_shortcut(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn priority_badge_is_aligned_to_the_right(cx: &mut TestAppContext) {
+fn priority_badge_aligns_with_the_title_on_both_root_and_worktree_cards(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = seeded_board(cx, false);
-    let session = board.find(TargetQuery::ExactText("tmux".into())).unwrap();
-    let priority = board
-        .find(role_name("status", "inherited-priority"))
-        .unwrap();
-    assert!(priority.origin.x > session.origin.x + gpui_kit::px(100.0));
+    for (task, marker) in [
+        ("루트 작업", "priority"),
+        ("물려받는 작업", "inherited-priority"),
+    ] {
+        let title = board.find(role_name("link", task)).unwrap();
+        let card = board.find(role_name("article", task)).unwrap();
+        let priority = board.find(role_name("status", marker)).unwrap();
+        assert!(priority.origin.x >= title.origin.x + title.size.width);
+        assert!((f32::from(title.origin.y - priority.origin.y)).abs() < 4.);
+        let inset = card.origin.x + card.size.width - priority.origin.x - priority.size.width;
+        assert!(
+            (f32::from(inset) - 12.).abs() < 2.,
+            "card end inset {inset:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn cards_share_the_desktop_filter_host_resolution(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    let remote = project(&database, "infra", Some("project-host"));
+    for (name, host) in [
+        ("프로젝트 호스트", None),
+        ("작업 호스트", Some("task-host")),
+    ] {
+        task(&database, name, TaskStatus::Todo, |task| {
+            task.project_id = Some(remote.id.clone());
+            task.ssh_host = host.map(str::to_owned);
+        });
+    }
+    task(&database, "로컬 작업", TaskStatus::Todo, |_| {});
+    let mut board = open_board(cx, "/ko");
+    for (title, host) in [
+        ("프로젝트 호스트", "project-host"),
+        ("작업 호스트", "task-host"),
+        ("로컬 작업", "로컬"),
+    ] {
+        let card = board.find(role_name("article", title)).unwrap();
+        let desktop = board.find(TargetQuery::ExactText(host.into())).unwrap();
+        assert!(contains(card, desktop), "{title} should show {host}");
+    }
 }
 
 fn save_diff_stats(database: &Database, task_id: &str, files: i64) {
@@ -3533,7 +3647,7 @@ fn notification_shortcut_opens_only_the_notification_center(cx: &mut TestAppCont
 fn desktop_filter_shortcut_opens_the_desktop_filter(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = seeded_board(cx, true);
     board.dispatch(kanvibe_app::shortcuts::OpenDesktopFilter);
-    assert!(board.has_text("로컬"));
+    assert!(board.has_role_name("checkbox", "로컬"));
 }
 
 #[gpui::test]
@@ -3561,7 +3675,7 @@ fn filter_and_notification_shortcuts_are_ignored_behind_a_context_menu(cx: &mut 
     board.dispatch(kanvibe_app::shortcuts::ToggleNotificationCenter);
 
     assert!(!board.has_role_name("option", "kanvibe-demo"));
-    assert!(!board.has_text("로컬"));
+    assert!(!board.has_role_name("checkbox", "로컬"));
     assert!(!board.has_role_name("button", "지금 동기화"));
 }
 
@@ -6351,4 +6465,88 @@ fn a_project_with_a_github_icon_shows_the_icon_instead_of_the_initial(cx: &mut T
     let mut board = open_board(cx, "/ko");
     assert!(board.has_role_name("img", "api icon"));
     assert!(board.find(test_id("project-initial-icon")).is_none());
+}
+
+#[gpui::test]
+fn pressing_the_open_filter_trigger_again_dismisses_its_panel(cx: &mut TestAppContext) {
+    let (mut board, _database) = host_board(cx);
+    for (label, target) in [
+        ("전체 프로젝트", role_name("option", "remote-app")),
+        ("데스크톱 필터", role_name("checkbox", "devbox")),
+        ("정렬", role_name("dialog", "작업 정렬")),
+    ] {
+        let trigger = if label == "전체 프로젝트" {
+            TargetQuery::ExactText(label.into())
+        } else {
+            role_name("button", label)
+        };
+        let point = board.find(trigger).expect(label).center();
+        for expected in [true, false, true, false] {
+            board.cx.simulate_click(point, Modifiers::default());
+            board.draw();
+            assert_eq!(board.find(target.clone()).is_some(), expected, "{label}");
+        }
+    }
+}
+
+#[gpui::test]
+fn pressing_the_open_status_filter_again_dismisses_its_options(cx: &mut TestAppContext) {
+    let (mut board, _database, _tasks) = workspace_board(cx);
+    let trigger = role_name("button", "작업 상태");
+    let point = board.find(trigger).unwrap().center();
+    for expected in [true, false, true, false] {
+        board.cx.simulate_click(point, Modifiers::default());
+        board.draw();
+        assert_eq!(board.has_role_name("button", "모든 상태"), expected);
+    }
+}
+
+#[gpui::test]
+fn escape_from_keyboard_overlays_restores_the_card_that_opened_them(cx: &mut TestAppContext) {
+    let (mut board, _database, _dir) = seeded_board(cx, false);
+    board
+        .cx
+        .update(|_, cx| cx.global_mut::<ShortcutState>().platform = ShortcutPlatform::Mac);
+    focus_first_card(&mut board);
+    let original = board.cx.update(|window, cx| window.focused(cx)).unwrap();
+    for shortcut in [
+        "/",
+        "n",
+        "cmd-shift-f",
+        "cmd-shift-d",
+        "cmd-shift-i",
+        "cmd-shift-p",
+        "cmd-shift-o",
+    ] {
+        board.keys(shortcut);
+        assert!(
+            !board.cx.update(|window, _| original.is_focused(window)),
+            "{shortcut} opens"
+        );
+        board.keys("escape");
+        assert!(
+            board.cx.update(|window, _| original.is_focused(window)),
+            "{shortcut} restores"
+        );
+    }
+}
+
+#[gpui::test]
+fn pressing_a_filter_shortcut_twice_returns_to_the_original_control(cx: &mut TestAppContext) {
+    let (mut board, _database) = host_board(cx);
+    board
+        .cx
+        .update(|_, cx| cx.global_mut::<ShortcutState>().platform = ShortcutPlatform::Mac);
+    focus_first_card(&mut board);
+    let original = board.cx.update(|window, cx| window.focused(cx)).unwrap();
+    for (shortcut, target) in [
+        ("cmd-shift-f", role_name("option", "remote-app")),
+        ("cmd-shift-d", role_name("dialog", "데스크톱 필터")),
+    ] {
+        board.keys(shortcut);
+        assert!(board.find(target.clone()).is_some());
+        board.keys(shortcut);
+        assert!(board.find(target).is_none());
+        assert!(board.cx.update(|window, _| original.is_focused(window)));
+    }
 }

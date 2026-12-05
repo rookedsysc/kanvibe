@@ -86,14 +86,6 @@ pub enum BoardViewMode {
 }
 
 impl BoardViewMode {
-    pub fn setting_value(self) -> &'static str {
-        match self {
-            Self::Kanban => "kanban",
-            Self::Workspace => "workspace",
-            Self::AgentSessions => "sessions",
-        }
-    }
-
     pub fn href(self) -> &'static str {
         match self {
             Self::Kanban => "/",

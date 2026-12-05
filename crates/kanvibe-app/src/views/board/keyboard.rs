@@ -88,6 +88,7 @@ pub(super) fn next_focus_position(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct FindBarState {
     pub is_open: bool,
+    return_focus: Option<gpui_kit::FocusHandle>,
     pub has_match: Option<bool>,
     pub current_match: Option<usize>,
 }
@@ -205,8 +206,7 @@ impl BoardView {
     }
 
     pub(crate) fn open_project_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.has_shortcut_blocker(cx) && self.open_popover != Some(HeaderPopover::ProjectFilter)
-        {
+        if !self.has_shortcut_blocker(cx) {
             self.toggle_popover(HeaderPopover::ProjectFilter, window, cx)
         }
     }
@@ -222,9 +222,7 @@ impl BoardView {
                 this.open_project_picker(window, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenDesktopFilter, window, cx| {
-                if !this.has_shortcut_blocker(cx)
-                    && this.open_popover != Some(HeaderPopover::DesktopFilter)
-                {
+                if !this.has_shortcut_blocker(cx) {
                     this.toggle_popover(HeaderPopover::DesktopFilter, window, cx)
                 }
             }))
@@ -445,6 +443,9 @@ impl BoardView {
         {
             return;
         }
+        if !self.find_bar.is_open {
+            self.find_bar.return_focus = window.focused(cx);
+        }
         self.find_bar.is_open = true;
         self.find_bar.has_match = None;
         let focus = self.find_field.read(cx).focus_handle(cx);
@@ -453,10 +454,13 @@ impl BoardView {
     }
 
     fn close_find_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.find_bar = FindBarState::default();
+        let previous = std::mem::take(&mut self.find_bar).return_focus;
         self.find_field
             .update(cx, |field, cx| field.set_text("", cx));
-        self.board_focus.focus(window, cx);
+        previous
+            .as_ref()
+            .unwrap_or(&self.board_focus)
+            .focus(window, cx);
         cx.notify();
     }
 

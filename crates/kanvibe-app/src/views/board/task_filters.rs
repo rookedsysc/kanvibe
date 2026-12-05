@@ -1,5 +1,5 @@
 //! 보드·워크스페이스가 함께 쓰는 거르기·정렬·프로젝트 표시 규칙.
-//! TS `boardTaskSort.ts`, `useTaskKindFilterParams.ts`, `projectDisplay.ts`, `DesktopFilter.tsx`의 순수 함수를 옮겼다.
+//! TS `boardTaskSort.ts`, `projectDisplay.ts`, `DesktopFilter.tsx`의 순수 함수를 옮겼다.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -12,37 +12,6 @@ use kanvibe_domain::project::Project;
 use kanvibe_domain::task::{KanbanTask, TaskPriority};
 use kanvibe_process::project_color::compute_project_color;
 
-/// 헤더 세그먼트 `Project/Task/All`의 값(TS `TaskKindFilter`)
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TaskKindFilter {
-    Project,
-    Task,
-    All,
-}
-
-impl TaskKindFilter {
-    pub const ORDER: [TaskKindFilter; 3] = [Self::Project, Self::Task, Self::All];
-    /// URL 쿼리 이름(`?taskKind=project`)
-    pub const QUERY_KEY: &'static str = "taskKind";
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Project => "project",
-            Self::Task => "task",
-            Self::All => "all",
-        }
-    }
-
-    /// 모르는 값은 `All`이다
-    pub fn parse(value: Option<&str>) -> Self {
-        match value {
-            Some("project") => Self::Project,
-            Some("task") => Self::Task,
-            _ => Self::All,
-        }
-    }
-}
-
 /// 프로젝트의 기본 브랜치를 들고 있는 task가 그 프로젝트의 root task다
 pub fn is_project_root_task(task: &KanbanTask, projects: &HashMap<String, Project>) -> bool {
     let (Some(project_id), Some(branch_name)) = (&task.project_id, &task.branch_name) else {
@@ -51,18 +20,6 @@ pub fn is_project_root_task(task: &KanbanTask, projects: &HashMap<String, Projec
     projects
         .get(project_id)
         .is_some_and(|project| !project.is_worktree && *branch_name == project.default_branch)
-}
-
-pub fn matches_task_kind_filter(
-    task: &KanbanTask,
-    filter: TaskKindFilter,
-    projects: &HashMap<String, Project>,
-) -> bool {
-    match filter {
-        TaskKindFilter::All => true,
-        TaskKindFilter::Project => is_project_root_task(task, projects),
-        TaskKindFilter::Task => !is_project_root_task(task, projects),
-    }
 }
 
 /// 선택한 메인 프로젝트와 그 worktree 프로젝트의 ID 집합. 선택이 없으면 `None`이라 전체를 보여 준다
@@ -608,20 +565,6 @@ pub(crate) mod tests {
         assert_eq!(
             sorted_ids(&[older, newer], &preference, &HashMap::new()),
             ["newer", "older"]
-        );
-    }
-
-    #[test]
-    fn missing_task_kind_query_defaults_to_all() {
-        assert_eq!(TaskKindFilter::parse(None), TaskKindFilter::All);
-    }
-
-    #[test]
-    fn unknown_task_kind_values_fall_back_to_all() {
-        assert_eq!(TaskKindFilter::parse(Some("weird")), TaskKindFilter::All);
-        assert_eq!(
-            TaskKindFilter::parse(Some("project")),
-            TaskKindFilter::Project
         );
     }
 

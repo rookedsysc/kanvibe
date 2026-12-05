@@ -10,7 +10,6 @@ use super::board_model::{
     restore_moved_task, should_confirm_done_move,
 };
 use super::services::detach_setting_save;
-use super::task_filters::TaskKindFilter;
 use super::{BoardView, HeaderPopover, OpenContextMenu};
 use crate::qa::prompts::confirm_action;
 use crate::windows::{TaskNavigationRequest, navigate_to_task_detail};
@@ -25,13 +24,6 @@ impl BoardView {
             .entry(task_id.to_string())
             .or_insert_with(|| cx.focus_handle())
             .clone()
-    }
-
-    pub(super) fn set_task_kind_filter(&mut self, filter: TaskKindFilter, cx: &mut Context<Self>) {
-        self.workspace.hidden_selection_id = self.workspace.selected_task_id.clone();
-        self.filters.get_mut().task_kind = filter;
-        self.sync_task_kind_query(filter, cx);
-        cx.notify();
     }
 
     /// 프로젝트 필터 트리거의 칩: 앞의 두 이름과 나머지 개수(`+N` 배지)
@@ -95,6 +87,17 @@ impl BoardView {
             }
         }
         cx.notify();
+    }
+
+    pub(super) fn close_popover_on_outside_press(
+        &mut self,
+        event: &gpui_kit::MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.popover_trigger_bounds.contains(event.position) {
+            self.close_popover(window, cx);
+        }
     }
 
     pub(super) fn close_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {

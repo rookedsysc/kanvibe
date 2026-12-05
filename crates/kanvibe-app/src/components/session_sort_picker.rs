@@ -8,6 +8,7 @@ use kanvibe_domain::board_sort::BoardSortDirection;
 use kanvibe_domain::i18n::{Locale, Translator};
 use kanvibe_domain::session_sort::{SessionSortField, SessionSortKey, parse_session_sort};
 
+use crate::components::popover::{POPOVER_LAYER_PRIORITY, PopoverTriggerBounds};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::services::AppServices;
 use crate::theme::ThemeTokens;
@@ -62,6 +63,7 @@ pub struct SessionSortPicker {
     store: Entity<SessionSortStore>,
     draft: Option<Vec<SessionSortKey>>,
     focus: FocusHandle,
+    trigger_bounds: PopoverTriggerBounds,
     save_failed: bool,
     _subscription: Subscription,
 }
@@ -92,6 +94,7 @@ impl SessionSortPicker {
             store,
             draft: None,
             focus: cx.focus_handle(),
+            trigger_bounds: Default::default(),
             save_failed: false,
             _subscription: subscription,
         }
@@ -125,25 +128,44 @@ impl SessionSortPicker {
 }
 
 impl Render for SessionSortPicker {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<ThemeTokens>();
         let tr = Translator::new(self.locale, "sessionSort");
         let trigger = tr.translate("label");
-        let mut picker = div().flex().flex_col().items_start().child(button(
-            "open-session-sort",
-            trigger,
-            theme,
-            cx.listener(|this, _, window, cx| {
-                this.save_failed = false;
-                this.draft = if this.draft.is_none() {
-                    Some(this.keys(cx).to_vec())
-                } else {
-                    None
-                };
-                this.focus.focus(window, cx);
-                cx.notify();
-            }),
-        ));
+        let mut picker = div().relative().flex().flex_col().items_start().child(
+            button(
+                "open-session-sort",
+                trigger,
+                theme,
+                cx.listener(|this, _, window, cx| {
+                    this.save_failed = false;
+                    this.draft = if this.draft.is_none() {
+                        Some(this.keys(cx).to_vec())
+                    } else {
+                        None
+                    };
+                    this.focus.focus(window, cx);
+                    cx.notify();
+                }),
+            )
+            .aria_expanded(self.draft.is_some())
+            .child(self.trigger_bounds.layer())
+            .h(px(28.))
+            .flex()
+            .flex_row_reverse()
+            .items_center()
+            .gap(px(5.))
+            .border_1()
+            .border_color(theme.border.default)
+            .text_size(px(12.))
+            .text_color(theme.text.secondary)
+            .child(
+                gpui_kit::svg()
+                    .path(crate::assets::icon_paths::SORT_LINES)
+                    .size(px(14.))
+                    .text_color(theme.text.secondary),
+            ),
+        );
         if let Some(draft) = self.draft.clone() {
             let mut rows: Vec<AnyElement> = Vec::new();
             for (index, key) in draft.iter().enumerate() {
@@ -259,27 +281,55 @@ impl Render for SessionSortPicker {
                     theme,
                     cx.listener(|this, _, _, cx| this.apply(cx)),
                 ));
-            picker = picker.child(
-                div()
-                    .id("session-sort-options")
-                    .track_focus(&self.focus)
-                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                        if event.keystroke.key == "escape" {
+            let panel = div()
+                .id("session-sort-options")
+                .role(gpui_kit::Role::Dialog)
+                .aria_label(tr.translate("label"))
+                .occlude()
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "escape" {
+                        this.draft = None;
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }))
+                .on_mouse_down_out(
+                    cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                        if !this.trigger_bounds.contains(event.position) {
                             this.draft = None;
-                            cx.stop_propagation();
                             cx.notify();
                         }
-                    }))
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .bg(theme.background.surface)
-                    .border_1()
-                    .border_color(theme.border.default)
-                    .p(px(8.))
-                    .children(rows)
-                    .child(actions)
-                    .children(self.save_failed.then(|| tr.translate("saveFailure"))),
+                    }),
+                )
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .mt(px(4.))
+                .w(px(320.))
+                .max_w(window.viewport_size().width - px(16.))
+                .max_h(window.viewport_size().height * 0.7)
+                .overflow_y_scroll()
+                .rounded(px(6.))
+                .bg(theme.background.surface)
+                .border_1()
+                .border_color(theme.border.default)
+                .shadow(crate::components::box_shadows(&theme.shadow.md))
+                .text_size(px(12.))
+                .p(px(8.))
+                .children(rows)
+                .child(actions)
+                .children(self.save_failed.then(|| tr.translate("saveFailure")));
+            picker = picker.child(
+                div().absolute().top_full().right_0().w_0().child(
+                    gpui_kit::deferred(
+                        gpui_kit::anchored()
+                            .anchor(gpui_kit::Anchor::TopRight)
+                            .snap_to_window()
+                            .child(panel),
+                    )
+                    .with_priority(POPOVER_LAYER_PRIORITY),
+                ),
             );
         }
         picker
@@ -291,7 +341,7 @@ fn button(
     label: String,
     theme: ThemeTokens,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     div()
         .id(id.into())
         .relative()

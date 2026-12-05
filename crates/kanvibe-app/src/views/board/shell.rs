@@ -1,3 +1,4 @@
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, Window, div, px, svg,
@@ -6,9 +7,9 @@ use kanvibe_domain::i18n::Translator;
 
 use super::{
     BoardView, BoardViewMode, board_model,
-    header::{HeaderLabels, is_mac_titlebar_layout},
+    header::{HeaderLabels, is_mac_titlebar_layout, tool_icon, toolbar_button},
 };
-use crate::{qa::targets::qa_button_layer, shortcuts::OpenTaskSearch, theme::ThemeTokens};
+use crate::{qa::targets::qa_button_layer, theme::ThemeTokens};
 
 impl BoardView {
     pub(super) fn show_destination(&mut self, mode: BoardViewMode, cx: &mut Context<Self>) {
@@ -103,14 +104,15 @@ impl BoardView {
         });
         let count = self.live_sessions.running_panes.len();
         let session_label = format!("{} {count}", shell.translate("sessions"));
+        let width = f32::from(window.viewport_size().width);
         let mut header = div()
             .bg(header_bg)
             .h(px(42.))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(8.))
-            .px(px(12.))
+            .gap(px(if width < 650. { 3. } else { 8. }))
+            .px(px(if width < 650. { 5. } else { 12. }))
             .border_b_1()
             .border_color(theme.border.default);
         if is_mac_titlebar_layout(cx) {
@@ -144,15 +146,6 @@ impl BoardView {
         if !cfg!(target_os = "macos") {
             header = header.pr(crate::views::window_controls::WINDOW_CONTROLS_WIDTH + px(8.));
         }
-        let mut mode_label = div().flex().items_center();
-        if wide_list {
-            mode_label = mode_label.pl(px(8.)).gap(px(7.)).child(
-                svg()
-                    .path("icons/list.svg")
-                    .size(px(14.))
-                    .text_color(theme.text.muted),
-            );
-        }
         let is_settings =
             matches!(
                 self.screen.route.route,
@@ -161,19 +154,6 @@ impl BoardView {
                     | crate::routes::AppRoute::PaneLayout
             ) || (matches!(self.screen.route.route, crate::routes::AppRoute::AiAccounts)
                 && crate::views::ai_accounts::usage_provider(&self.screen.route.search).is_none());
-        let destination_label = if is_detail {
-            shell.translate("workspace")
-        } else if self.is_registry_open && self.is_project_manager {
-            Translator::new(self.locale(), "settings").translate("registryEditor.manage")
-        } else if matches!(self.screen.route.route, crate::routes::AppRoute::AiAccounts)
-            && !is_settings
-        {
-            Translator::new(self.locale(), "taskDetail.aiUsage").translate("title")
-        } else if is_settings {
-            Translator::new(self.locale(), "settings").translate("title")
-        } else {
-            shell.translate(self.view_mode.setting_value())
-        };
         let back_label = Translator::new(self.locale(), "settings").translate("returnLabel");
         let return_control = (is_settings || self.is_project_manager).then(|| {
             div()
@@ -198,6 +178,11 @@ impl BoardView {
                 .child(format!("‹ {back_label}"))
                 .child(qa_button_layer(&back_label, &back_label))
         });
+        let compact = width < 820.;
+        let sessions = self.route_content.is_none()
+            && !self.is_project_manager
+            && self.view_mode == BoardViewMode::AgentSessions;
+        let rail_hidden = self.workspace.rail_folded && (is_detail || wide_list);
         let header = header
             .child(
                 div()
@@ -207,7 +192,6 @@ impl BoardView {
                     .items_center()
                     .gap(px(if wide_list { 12. } else { 8. }))
                     .children(return_control)
-                    .child(mode_label.child(destination_label))
                     .children((wide_list || is_detail).then(|| {
                         let action = shell.translate(if self.workspace.rail_folded {
                             "showList"
@@ -242,12 +226,6 @@ impl BoardView {
                                 this.toggle_detail_list(window, cx)
                             }))
                     }))
-                    .children(is_detail.then(|| {
-                        div()
-                            .w(px(160.))
-                            .min_w_0()
-                            .child(self.render_project_filter(&theme, &labels, cx))
-                    }))
                     .children(context_icon)
                     .children(context_label.map(|text| {
                         div()
@@ -257,83 +235,40 @@ impl BoardView {
                             .child(text)
                     })),
             )
-            .child(
-                div()
-                    .id("board-open-search")
-                    .relative()
-                    .cursor_pointer()
-                    .px(px(6.))
-                    .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenTaskSearch), cx))
-                    .child(
-                        svg()
-                            .path("icons/search.svg")
-                            .size(px(16.))
-                            .text_color(theme.text.secondary),
-                    )
-                    .child(qa_button_layer(&shell.translate("search"), "")),
+            .children(
+                (self.route_content.is_some() && !is_detail || self.is_project_manager)
+                    .then(|| self.render_search_button(&theme)),
             )
             .child(self.render_notification_button())
-            .child(self.render_usage_indicators(
-                &theme,
-                window.viewport_size().width > px(1050.),
-                cx,
-            ))
+            .child(self.render_usage_indicators(&theme, width, cx))
             .child(
-                div()
-                    .id("board-session-count")
-                    .relative()
-                    .cursor_pointer()
-                    .px(px(8.))
+                toolbar_button("board-session-count", &session_label, &theme)
+                    .flex_none()
+                    .aria_toggled(sessions.into())
+                    .when(sessions, |el| el.border_color(theme.brand.primary))
+                    .child(tool_icon("icons/activity.svg", theme.text.secondary))
+                    .children((!compact).then(|| shell.translate("sessions")))
+                    .child(
+                        div()
+                            .px(px(4.))
+                            .rounded(px(3.))
+                            .bg(theme.background.page)
+                            .text_color(theme.text.secondary)
+                            .child(count.to_string()),
+                    )
+                    .child(qa_button_layer(&session_label, &session_label))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.show_destination(BoardViewMode::AgentSessions, cx)
-                    }))
-                    .child(session_label.clone())
-                    .child(qa_button_layer(&session_label, &session_label)),
+                    })),
             )
-            .child(self.render_new_task_button(&theme, &labels, cx));
-        let filters = (self.route_content.is_none() && !self.is_project_manager).then(|| {
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .px(px(12.))
-                .py(px(4.))
-                .border_b_1()
-                .border_color(theme.border.default)
-                .child(
-                    div()
-                        .w(px(160.))
-                        .min_w_0()
-                        .child(self.render_project_filter(&theme, &labels, cx)),
-                )
-                .child(
-                    div()
-                        .w(px(160.))
-                        .min_w_0()
-                        .child(self.render_desktop_filter(&theme, &labels, cx)),
-                )
-                .children((self.view_mode == BoardViewMode::Kanban).then(|| {
-                    div()
-                        .w(px(180.))
-                        .min_w_0()
-                        .child(self.render_task_kind_filter(&theme, &labels, cx))
-                }))
-        });
-        let footer = div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .px(px(8.))
-            .border_t_1()
-            .border_color(theme.border.default)
-            .bg(header_bg)
-            .child(self.render_settings_button(&theme, &labels, cx))
             .children(
-                (self.route_content.is_none() && !self.is_project_manager)
-                    .then(|| self.render_scan_button(&theme, &labels, cx)),
-            );
+                (!self.is_project_manager)
+                    .then(|| self.render_scan_button(&theme, &labels, compact, cx)),
+            )
+            .child(self.render_new_task_button(&theme, &labels, compact, cx))
+            .child(self.render_settings_button(&theme, &labels, cx));
+        let tools =
+            rail_hidden.then(|| self.render_filter_toolbar(&theme, &labels, width < 550., cx));
         div()
             .size_full()
             .flex()
@@ -342,9 +277,18 @@ impl BoardView {
             .text_color(theme.text.primary)
             .bg(theme.background.page)
             .child(header)
-            .children(filters)
+            .children(tools.map(|tools| {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .px(px(12.))
+                    .py(px(5.))
+                    .border_b_1()
+                    .border_color(theme.border.default)
+                    .child(tools)
+            }))
             .child(div().relative().flex_1().min_w_0().min_h_0().child(content))
-            .child(footer)
             .into_any_element()
     }
 }

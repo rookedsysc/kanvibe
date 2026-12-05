@@ -197,7 +197,6 @@ fn priority_badge(
         TaskPriority::High => ("P1", theme.priority.high),
     };
     let base = div()
-        .ml_auto()
         .flex_none()
         .rounded(radius::BASE)
         .border_1()
@@ -289,9 +288,8 @@ fn unread_badge(
     aria_label: String,
 ) -> impl IntoElement + use<> {
     div()
-        .absolute()
-        .right_0()
-        .top(px(-2.0))
+        .relative()
+        .flex_none()
         .h(spacing(5.0))
         .flex()
         .items_center()
@@ -313,9 +311,8 @@ fn unread_badge(
 
 fn crown_marker(theme: &ThemeTokens) -> impl IntoElement + use<> {
     div()
-        .absolute()
-        .right(spacing(2.0))
-        .top(spacing(2.0))
+        .relative()
+        .flex_none()
         .size(spacing(5.0))
         .flex()
         .items_center()
@@ -469,7 +466,6 @@ impl BoardView {
             .flex_col()
             .gap(px(7.0))
             .cursor_pointer()
-            .when_base_project(is_base_project(task))
             .children(self.task_card_content(theme, &input))
             .child(card_qa_target(task, focus_handle.clone()));
         if is_focused {
@@ -507,11 +503,10 @@ impl BoardView {
             unread_badge(theme, input.unread_count, unread_label)
         });
         let mut content = Vec::new();
-        if is_base_project(task) {
-            content.push(crown_marker(theme).into_any_element());
-        }
         let title = div()
             .relative()
+            .flex_1()
+            .min_w_0()
             .child(
                 div()
                     .whitespace_normal()
@@ -543,18 +538,25 @@ impl BoardView {
                     .text_color(theme.text.muted)
                     .child(self.find_highlighted(&task.id, FindField::Description, first_line))
             });
-        content.push(div().child(title.children(unread)).into_any_element());
-        content.extend(description.map(IntoElement::into_any_element));
-        if let Some(priority) = resolve_effective_priority(task, input.root_priorities) {
-            content.push(
-                priority_badge(
-                    theme,
-                    priority,
-                    is_inherited_priority(task, input.root_priorities),
-                )
+        let priority = resolve_effective_priority(task, input.root_priorities).map(|priority| {
+            priority_badge(
+                theme,
+                priority,
+                is_inherited_priority(task, input.root_priorities),
+            )
+        });
+        content.push(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(5.))
+                .child(title)
+                .children(unread)
+                .children(is_base_project(task).then(|| crown_marker(theme)))
+                .children(priority)
                 .into_any_element(),
-            );
-        }
+        );
+        content.extend(description.map(IntoElement::into_any_element));
         if let Some(display) = input.project {
             content.push(
                 div()
@@ -604,6 +606,34 @@ impl BoardView {
         content.extend(
             self.task_card_badges(theme, input)
                 .map(IntoElement::into_any_element),
+        );
+        let host = self
+            .board
+            .as_ref()
+            .and_then(|board| board.catalog.task_host(task));
+        let desktop = host
+            .map(str::to_owned)
+            .unwrap_or_else(|| Translator::new(self.locale(), "common").translate("local"));
+        content.push(
+            div()
+                .relative()
+                .flex()
+                .items_start()
+                .gap(px(6.))
+                .text_size(px(11.))
+                .line_height(px(16.))
+                .text_color(theme.text.secondary)
+                .child(
+                    gpui_kit::svg()
+                        .path(crate::assets::icon_paths::MONITOR)
+                        .mt(px(1.))
+                        .size(px(13.))
+                        .flex_none()
+                        .text_color(theme.text.muted),
+                )
+                .child(div().min_w_0().child(desktop.clone()))
+                .child(badge_label_layer("status", "desktop", &desktop))
+                .into_any_element(),
         );
         content
     }
@@ -676,18 +706,6 @@ impl BoardView {
             badges.push(diff.into_any_element());
         }
         badges.extend(self.render_running_agents(theme, task));
-        if let Some(ssh_host) = &task.ssh_host {
-            // 긴 호스트는 말줄임 대신 배지 안에서 줄을 바꿔 전부 보인다(`break-all`)
-            badges.push(
-                badge(theme, theme.tag.ssh)
-                    .flex_shrink(1.0)
-                    .min_w_0()
-                    .relative()
-                    .child(div().min_w_0().child(ssh_host.clone()))
-                    .child(badge_label_layer("status", "ssh", ssh_host))
-                    .into_any_element(),
-            );
-        }
         (!badges.is_empty()).then(|| {
             div()
                 .line_height(px(14.))
@@ -782,19 +800,6 @@ impl BoardView {
         })
     }
 }
-
-trait BaseProjectPadding: Styled + Sized {
-    /// 기본 브랜치 표시가 붙는 카드는 오른쪽 여백을 넓힌다(`pr-8`)
-    fn when_base_project(self, is_base_project: bool) -> Self {
-        if is_base_project {
-            self.pr(spacing(8.0))
-        } else {
-            self
-        }
-    }
-}
-
-impl<E: Styled> BaseProjectPadding for E {}
 
 #[cfg(test)]
 mod tests {

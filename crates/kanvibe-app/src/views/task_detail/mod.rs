@@ -100,6 +100,7 @@ pub struct TaskDetailView {
     terminal_tabs: Entity<TerminalTabsController>,
     _terminal_tabs_events: [gpui_kit::Subscription; 2],
     focus_handle: FocusHandle,
+    panel_return_focus: Option<FocusHandle>,
     translator: Translator,
     common: Translator,
     _load_task: Option<Task<()>>,
@@ -231,6 +232,7 @@ impl TaskDetailView {
             terminal_tabs,
             _terminal_tabs_events: terminal_tabs_events,
             focus_handle: cx.focus_handle(),
+            panel_return_focus: None,
             translator: Translator::new(locale, "taskDetail"),
             common: Translator::new(locale, "common"),
             _load_task: None,
@@ -580,6 +582,17 @@ impl TaskDetailView {
         cx: &mut Context<Self>,
     ) {
         let has_task = self.has_task();
+        let opens_panel = matches!(
+            command,
+            DockCommand::TogglePanel(_) | DockCommand::OpenPullRequest | DockCommand::ShowChanges
+        );
+        if opens_panel {
+            if self.panel_return_focus.is_none() {
+                self.panel_return_focus = window.focused(cx);
+            }
+        } else {
+            self.panel_return_focus = None;
+        }
         match command {
             DockCommand::TogglePanel(panel) => self.layout.toggle_panel(panel, has_task),
             DockCommand::ToggleHistory => {
@@ -613,7 +626,7 @@ impl TaskDetailView {
         if self.layout.visible_panel(has_task).is_some() {
             window.focus(&self.focus_handle, cx);
         } else {
-            self.focus_terminal(window, cx);
+            self.restore_panel_focus(window, cx);
         }
         cx.notify();
     }
@@ -655,8 +668,16 @@ impl TaskDetailView {
         }
         self.layout.close_panel();
         self.sync_terminal_visibility(cx);
-        self.focus_terminal(window, cx);
+        self.restore_panel_focus(window, cx);
         cx.notify();
+    }
+
+    fn restore_panel_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(previous) = self.panel_return_focus.take() {
+            previous.focus(window, cx);
+        } else {
+            self.focus_terminal(window, cx);
+        }
     }
 }
 

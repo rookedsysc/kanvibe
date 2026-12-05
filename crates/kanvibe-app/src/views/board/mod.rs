@@ -29,7 +29,6 @@ mod shell;
 mod snapshot_session;
 mod task_card;
 mod task_filters;
-mod task_kind_session;
 pub(crate) mod text_field;
 mod workspace;
 
@@ -67,7 +66,6 @@ use revision_tracked::RevisionTracked;
 pub use services::{BoardServiceFailure, BoardSnapshot, BoardViewMode};
 use services::{BoardServices, board_services};
 pub use snapshot_session::forget_board_snapshot;
-pub use task_filters::TaskKindFilter;
 use text_field::{BoardTextField, TextFieldEvent};
 
 /// 첫 조회가 이 시간보다 오래 걸리면 지연 안내를 띄운다(TS `INITIAL_DESKTOP_LOAD_TIMEOUT_MS`)
@@ -190,6 +188,7 @@ pub struct BoardView {
     is_popover_keyboard_navigated: bool,
     popover_focus: FocusHandle,
     popover_return_focus: Option<FocusHandle>,
+    popover_trigger_bounds: crate::components::popover::PopoverTriggerBounds,
     project_search: Entity<BoardTextField>,
     menu_focus: FocusHandle,
     dialog_focus: FocusHandle,
@@ -242,8 +241,8 @@ pub struct BoardView {
     )>,
     _subscriptions: Vec<Subscription>,
     _app_event_subscriptions: Vec<Subscription>,
-    /// 작업 종류·프로젝트 필터를 기억할 창(첫 렌더에서 정한다)
-    task_kind_window: Option<gpui_kit::WindowId>,
+    /// 프로젝트·데스크톱·상태 선택을 기억할 창(첫 렌더에서 정한다)
+    filter_window: Option<gpui_kit::WindowId>,
 }
 
 impl BoardView {
@@ -281,10 +280,6 @@ impl BoardView {
         let services = board_services(cx);
         let view_mode = BoardViewMode::parse(query_value(&screen.route.search, "view"));
         let filters = BoardFilters {
-            task_kind: TaskKindFilter::parse(query_value(
-                &screen.route.search,
-                TaskKindFilter::QUERY_KEY,
-            )),
             selected_project_ids: project_filter_session::parse_selected_project_ids(
                 &screen.route.search,
             ),
@@ -326,6 +321,7 @@ impl BoardView {
             is_popover_keyboard_navigated: false,
             popover_focus: cx.focus_handle(),
             popover_return_focus: None,
+            popover_trigger_bounds: Default::default(),
             project_search,
             menu_focus: cx.focus_handle(),
             dialog_focus: cx.focus_handle(),
@@ -369,7 +365,7 @@ impl BoardView {
             session_graph: None,
             _subscriptions: Vec::new(),
             _app_event_subscriptions: Vec::new(),
-            task_kind_window: None,
+            filter_window: None,
         };
         MotionPreference::ensure_loaded(cx);
         view.subscribe_to_app_events(cx);
@@ -837,7 +833,7 @@ impl Render for BoardView {
                 _ => None,
             };
             let content = if matches!(self.screen.route.route, AppRoute::TaskDetail { .. }) {
-                self.restore_task_kind_session(window, cx);
+                self.restore_project_filter_session(window, cx);
                 self.render_detail_workspace(detail, window, cx)
                     .into_any_element()
             } else if let Some(category) = category {
@@ -874,7 +870,7 @@ impl Render for BoardView {
             self.is_project_manager = true;
             self.open_project_registry(window, cx);
         }
-        self.restore_task_kind_session(window, cx);
+        self.restore_project_filter_session(window, cx);
         self.ensure_board_polls(window, cx);
         if self.view_mode != BoardViewMode::AgentSessions {
             self.close_session_graph();

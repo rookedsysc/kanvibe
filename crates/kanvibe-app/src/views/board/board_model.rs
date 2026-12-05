@@ -11,10 +11,9 @@ use kanvibe_services::kanban::TasksByStatus;
 use crate::text_collation::LocaleCollator;
 
 use super::task_filters::{
-    BoardSortContext, ProjectDisplay, TaskKindFilter, build_project_display_map,
-    build_project_filter_set, build_project_root_priority_map, is_on_desktops,
-    matches_project_filter, matches_task_kind_filter, pick_available_desktops,
-    sort_tasks_for_board,
+    BoardSortContext, ProjectDisplay, build_project_display_map, build_project_filter_set,
+    build_project_root_priority_map, is_on_desktops, matches_project_filter,
+    pick_available_desktops, sort_tasks_for_board,
 };
 
 pub fn column(tasks: &TasksByStatus, status: TaskStatus) -> &Vec<KanbanTask> {
@@ -213,10 +212,9 @@ impl DonePagination {
 }
 
 /// 헤더 필터 선택
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct BoardFilters {
     pub statuses: Vec<TaskStatus>,
-    pub task_kind: TaskKindFilter,
     /// None includes all registered projects and unregistered tasks. Some([]) is an explicit empty selection.
     pub selected_project_ids: Option<Vec<String>>,
     pub selected_desktops: Vec<String>,
@@ -244,17 +242,6 @@ impl BoardFilters {
     }
 }
 
-impl Default for BoardFilters {
-    fn default() -> Self {
-        Self {
-            statuses: Vec::new(),
-            task_kind: TaskKindFilter::All,
-            selected_project_ids: None,
-            selected_desktops: Vec::new(),
-        }
-    }
-}
-
 /// 보드가 받은 프로젝트로 만든 조회표
 #[derive(Debug, Clone, Default)]
 pub struct ProjectCatalog {
@@ -265,6 +252,15 @@ pub struct ProjectCatalog {
 }
 
 impl ProjectCatalog {
+    pub(super) fn task_host<'a>(&'a self, task: &'a KanbanTask) -> Option<&'a str> {
+        task.ssh_host.as_deref().or_else(|| {
+            self.by_id
+                .get(task.project_id.as_ref()?)?
+                .ssh_host
+                .as_deref()
+        })
+    }
+
     pub fn new(projects: Vec<Project>) -> Self {
         let displays = build_project_display_map(&projects);
         let names = displays
@@ -335,15 +331,8 @@ pub fn displayed_tasks(
         collator,
     };
     let is_visible = |task: &&KanbanTask| {
-        let host = task.ssh_host.clone().or_else(|| {
-            task.project_id
-                .as_ref()
-                .and_then(|id| catalog.by_id.get(id))
-                .and_then(|project| project.ssh_host.clone())
-        });
         matches_project_filter(task, filter_set.as_ref())
-            && matches_task_kind_filter(task, filters.task_kind, &catalog.by_id)
-            && is_on_desktops(host.as_deref(), &active_desktops)
+            && is_on_desktops(catalog.task_host(task), &active_desktops)
     };
     let mut displayed = TasksByStatus::default();
     for &status in filters.status_order() {
@@ -579,12 +568,10 @@ mod tests {
         assert_eq!(filters.status_order(), &TASK_STATUS_ORDER);
     }
 
-    fn displayed_todo_ids(kind: TaskKindFilter) -> Vec<String> {
+    #[test]
+    fn unfiltered_board_includes_roots_and_ordinary_tasks() {
         let (tasks, catalog) = root_and_child_catalog();
-        let filters = BoardFilters {
-            task_kind: kind,
-            ..BoardFilters::default()
-        };
+        let filters = BoardFilters::default();
         let displayed = displayed_tasks(
             &tasks,
             &filters,
@@ -593,25 +580,8 @@ mod tests {
             &BoardSortPreference::default(),
             &korean_collator(),
         );
-        displayed.todo.into_iter().map(|task| task.id).collect()
-    }
-
-    #[test]
-    fn project_filter_shows_only_default_branch_root_tasks() {
-        assert_eq!(displayed_todo_ids(TaskKindFilter::Project), ["root"]);
-    }
-
-    #[test]
-    fn task_filter_hides_project_roots() {
-        assert_eq!(displayed_todo_ids(TaskKindFilter::Task), ["child", "loose"]);
-    }
-
-    #[test]
-    fn all_filter_shows_roots_and_ordinary_tasks() {
-        assert_eq!(
-            displayed_todo_ids(TaskKindFilter::All),
-            ["root", "child", "loose"]
-        );
+        let ids: Vec<_> = displayed.todo.iter().map(|task| task.id.as_str()).collect();
+        assert_eq!(ids, ["root", "child", "loose"]);
     }
 
     fn priority_sorted_todo(tasks: &TasksByStatus, catalog: &ProjectCatalog) -> Vec<String> {

@@ -110,8 +110,7 @@ impl BoardView {
         let count = match status {
             TaskStatus::Done
                 if self.filters.selected_project_ids.is_none()
-                    && self.filters.selected_desktops.is_empty()
-                    && self.filters.task_kind == super::TaskKindFilter::All =>
+                    && self.filters.selected_desktops.is_empty() =>
             {
                 self.board
                     .as_ref()

@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, AppContext, Context, Focusable, InteractiveElement, IntoElement, KeyDownEvent,
     ParentElement, Rgba, ScrollAnchor, StatefulInteractiveElement, Styled, Window, div, px, rgb,
@@ -21,8 +22,8 @@ use super::board_model::{ProjectCatalog, column, root_priorities};
 use super::column::{status_dot_color, status_label};
 use super::header::{HeaderLabels, qa_button_layer, qa_text_layer};
 use super::task_filters::{
-    BoardSortContext, TaskKindFilter, build_project_filter_set, matches_project_filter,
-    matches_task_kind_filter, sort_tasks_for_board,
+    BoardSortContext, build_project_filter_set, is_on_desktops, matches_project_filter,
+    pick_available_desktops, sort_tasks_for_board,
 };
 use crate::components::TailwindText;
 use crate::routes::{AppRoute, LocalizedRoute};
@@ -69,7 +70,7 @@ pub(super) fn initial_task_id(tasks: &TasksByStatus) -> Option<String> {
 pub(super) struct WorkspaceListQuery<'a> {
     pub search: &'a str,
     pub statuses: &'a [TaskStatus],
-    pub task_kind: TaskKindFilter,
+    pub desktops: &'a [String],
     pub selected_project_ids: Option<&'a [String]>,
     pub sort_preference: &'a BoardSortPreference,
     pub collator: &'a LocaleCollator,
@@ -124,7 +125,7 @@ pub(super) fn workspace_listed_tasks(
                 .iter()
                 .filter(|task| {
                     matches_project_filter(task, filter_set.as_ref())
-                        && matches_task_kind_filter(task, query.task_kind, &catalog.by_id)
+                        && is_on_desktops(catalog.task_host(task), query.desktops)
                         && matches_search(task, &normalized_search, catalog)
                 })
                 .cloned()
@@ -250,10 +251,12 @@ impl BoardView {
                 return Vec::new();
             };
             let collator = LocaleCollator::for_locale(self.locale());
+            let hosts = board.catalog.desktop_hosts(&board.ssh_hosts, &board.tasks);
+            let desktops = pick_available_desktops(&self.filters.selected_desktops, &hosts);
             let query = WorkspaceListQuery {
                 search: self.workspace_search.read(cx).text(),
                 statuses: &self.filters.statuses,
-                task_kind: self.filters.task_kind,
+                desktops: &desktops,
                 selected_project_ids: self.filters.selected_project_ids.as_deref(),
                 sort_preference: &board.sort_preference,
                 collator: &collator,
@@ -780,9 +783,9 @@ impl BoardView {
         let filters = self.render_workspace_filters(theme, &labels, &header_labels, window, cx);
         let width = f32::from(window.viewport_size().width);
         let rail = if width >= LIST_SPLIT_WIDTH {
-            div().w(px((width * 0.23).clamp(205., 270.)))
+            div().w(px((width * 0.24).clamp(304., 328.)))
         } else if self.route_content.is_some() {
-            div().w(px((width - 32.).clamp(0., 270.)))
+            div().w(px((width - 24.).clamp(0., 328.)))
         } else {
             div().w_full()
         };
@@ -909,9 +912,7 @@ impl BoardView {
             .text_scale(text_scale::SM)
             .child(self.workspace_search.clone())
             .child(qa_text_layer("searchbox", &search_placeholder));
-        let sort = self
-            .render_sort_button(theme, header_labels, false, cx)
-            .into_any_element();
+        let tools = self.render_filter_toolbar(theme, header_labels, true, cx);
         div()
             .flex()
             .flex_col()
@@ -920,6 +921,7 @@ impl BoardView {
             .py(px(10.5))
             .border_b_1()
             .border_color(theme.border.default)
+            .child(tools)
             .child(
                 div()
                     .min_h(px(18.))
@@ -937,8 +939,7 @@ impl BoardView {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(self.render_status_picker(theme, cx))
-                    .child(sort),
+                    .child(self.render_status_picker(theme, cx)),
             )
     }
 
@@ -977,6 +978,9 @@ impl BoardView {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.toggle_popover(super::HeaderPopover::StatusFilter, window, cx)
             }))
+            .when(open, |button| {
+                button.child(self.popover_trigger_bounds.layer())
+            })
             .child(summary.clone())
             .child(qa_button_layer(&label, &summary));
         let panel = open.then(|| {
@@ -992,9 +996,7 @@ impl BoardView {
                                 cx.stop_propagation();
                             }
                         }))
-                        .on_mouse_down_out(
-                            cx.listener(|this, _, window, cx| this.close_popover(window, cx)),
-                        )
+                        .on_mouse_down_out(cx.listener(Self::close_popover_on_outside_press))
                         .occlude()
                         .w(px(184.))
                         .rounded(radius::MD)
@@ -1360,7 +1362,7 @@ mod tests {
         let mut query = WorkspaceListQuery {
             search: "",
             statuses: &statuses,
-            task_kind: TaskKindFilter::All,
+            desktops: &[],
             selected_project_ids: None,
             sort_preference: &preference,
             collator: &collator,
@@ -1431,7 +1433,7 @@ mod tests {
             let query = WorkspaceListQuery {
                 search: "",
                 statuses: &statuses,
-                task_kind: TaskKindFilter::All,
+                desktops: &[],
                 selected_project_ids: None,
                 sort_preference: &preference,
                 collator: &collator,
@@ -1456,7 +1458,7 @@ mod tests {
         let query = WorkspaceListQuery {
             search: "",
             statuses: &statuses,
-            task_kind: TaskKindFilter::All,
+            desktops: &[],
             selected_project_ids: Some(&selected),
             sort_preference: &preference,
             collator: &collator,
@@ -1468,16 +1470,6 @@ mod tests {
                 .into_iter()
                 .map(|task| task.id)
                 .collect::<Vec<_>>(),
-            ["root"]
-        );
-    }
-
-    #[test]
-    fn project_kind_keeps_only_default_branch_tasks() {
-        let (tasks, catalog) = sample();
-        assert_eq!(
-            listed(&tasks, &catalog, |query| query.task_kind =
-                TaskKindFilter::Project),
             ["root"]
         );
     }
@@ -1519,7 +1511,7 @@ mod tests {
         let query = WorkspaceListQuery {
             search: "",
             statuses: &statuses,
-            task_kind: TaskKindFilter::All,
+            desktops: &[],
             selected_project_ids: None,
             sort_preference: &preference,
             collator: &collator,
@@ -1548,7 +1540,7 @@ mod tests {
         let query = WorkspaceListQuery {
             search: "",
             statuses: &statuses,
-            task_kind: TaskKindFilter::All,
+            desktops: &[],
             selected_project_ids: None,
             sort_preference: &preference,
             collator: &collator,
