@@ -1,4 +1,4 @@
-//! pane 채팅 화면 그리기(TS `PaneChatView`의 JSX). 머리줄, 대화 영역(대화·연결 안내·현재 CLI 화면·보낸 말풍선·작업 중 표시),
+//! pane 채팅 화면 그리기(TS `PaneChatView`의 JSX). 대화 영역(대화·연결 안내·현재 CLI 화면·보낸 말풍선·작업 중 표시),
 //! 선택 카드, 입력창 순서로 쌓는다. 선택 화면이 떠 있는 동안 입력창은 지우지 않고 가려 쓰던 글을 남긴다.
 
 use std::rc::Rc;
@@ -10,14 +10,12 @@ use gpui_kit::{
 use kanvibe_ai::message_instructions::is_ai_instruction_message;
 use kanvibe_ai::pane_chat::snapshot::{PaneChatTranscriptStatus, get_pane_chat_prompt_dialog_key};
 
-use super::super::ai_provider_icon::ai_provider_icon;
 use super::view::{PERF_SCREEN, PaneChatView};
 use super::visible_transcript::{VisibleTranscript, VisibleTranscriptInputs};
 use super::widgets::view_button;
 use crate::components::TailwindText;
 use crate::qa::perf_markers::mark_screen_phase;
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
-use crate::text_baseline::{TextFamily, aligned_text};
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 
 /// 대화가 아래 끝에서 이만큼 안이면 새 메시지를 따라 내려간다
@@ -163,91 +161,6 @@ impl PaneChatView {
         match f32::from(window.viewport_size().width) >= 640.0 {
             true => spacing(8.0),
             false => spacing(4.0),
-        }
-    }
-
-    fn render_header(&self, theme: &ThemeTokens, cx: &mut Context<Self>) -> AnyElement {
-        let provider_icon = self
-            .session
-            .snapshot()
-            .and_then(|snapshot| snapshot.provider)
-            .map(|provider| ai_provider_icon(provider, 18.0));
-        let history = view_button(theme, "pane-chat-history", self.t("history"), false)
-            .on_click(cx.listener(|view, _, _, cx| view.open_history(cx)));
-        let terminal = view_button(theme, "pane-chat-terminal", self.t("terminal"), false)
-            .on_click(cx.listener(|view, _, _, cx| view.open_terminal(cx)));
-        div()
-            .flex()
-            .flex_none()
-            .min_h(px(56.0))
-            .flex_wrap()
-            .items_center()
-            .gap(spacing(2.0))
-            .border_b_1()
-            .border_color(theme.border.subtle)
-            .px(spacing(4.0))
-            .py(spacing(2.0))
-            .children(provider_icon)
-            .child(header_titles(
-                theme,
-                self.header_title(),
-                self.header_subtitle(),
-            ))
-            .child(
-                div()
-                    .ml_auto()
-                    .flex()
-                    .flex_none()
-                    .gap(spacing(2.0))
-                    .child(self.render_instructions_toggle(theme, cx))
-                    .child(history)
-                    .child(terminal),
-            )
-            .into_any_element()
-    }
-
-    /// "지침 표시" 체크 상자. 설정을 읽기 전과 저장하는 동안에는 바꿀 수 없다
-    fn render_instructions_toggle(
-        &self,
-        theme: &ThemeTokens,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let preferences = self.preferences.read(cx);
-        let is_checked = preferences.should_show_instructions;
-        let is_disabled = !preferences.is_loaded || preferences.is_saving;
-        let label = self.t("showInstructions");
-        let box_mark = crate::views::settings::controls::native_checkbox(
-            theme,
-            "pane-chat-show-instructions-box",
-            label.clone(),
-            13.0,
-            is_checked,
-            is_disabled,
-            |_, _, _| {},
-        );
-        let toggle = div()
-            .id("pane-chat-show-instructions")
-            .relative()
-            .flex()
-            .min_h(px(40.0))
-            .items_center()
-            .gap(spacing(2.0))
-            .rounded(radius::MD)
-            .border_1()
-            .border_color(theme.border.default)
-            .bg(theme.background.surface)
-            .px(spacing(3.0))
-            .text_scale(text_scale::XS)
-            .text_color(theme.text.primary)
-            .child(box_mark)
-            .child(aligned_text(label, text_scale::XS, TextFamily::Sans));
-        match is_disabled {
-            true => toggle.into_any_element(),
-            false => toggle
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.background.page))
-                .on_click(cx.listener(|view, _, _, cx| view.toggle_show_instructions(cx)))
-                .into_any_element(),
         }
     }
 
@@ -476,7 +389,6 @@ impl Render for PaneChatView {
                 .absolute()
                 .size_full(),
             )
-            .child(self.render_header(&theme, cx))
             .children(self.render_alerts(&theme, cx))
             .child(self.render_transcript_area(&theme, padding, window, cx))
             .children(
@@ -497,30 +409,6 @@ impl Render for PaneChatView {
             .children(is_new.then(|| div().flex_1()))
             .children(text_menu)
     }
-}
-
-/// 머리줄 왼쪽: 작업 제목과 CLI 이름·pane 식별값 줄
-fn header_titles(theme: &ThemeTokens, title: String, subtitle: String) -> AnyElement {
-    div()
-        .min_w_0()
-        .flex_1()
-        .flex_basis(px(112.0))
-        .child(
-            div()
-                .truncate()
-                .text_scale(text_scale::SM)
-                .css_weight(500)
-                .text_color(theme.text.primary)
-                .child(aligned_text(title, text_scale::SM, TextFamily::Sans)),
-        )
-        .child(
-            div()
-                .truncate()
-                .text_scale(text_scale::XS)
-                .text_color(theme.text.secondary)
-                .child(aligned_text(subtitle, text_scale::XS, TextFamily::Sans)),
-        )
-        .into_any_element()
 }
 
 /// 대화 스크롤 영역. 빈 대화면 첫 화면 안내를 아래쪽(입력창 바로 위)에 붙인다

@@ -24,50 +24,56 @@ pub(crate) const SELECTION_BACKGROUND: u32 = 0x3b82f680;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct HeaderBand {
-    row: usize,
+    rows: Range<usize>,
     columns: Range<usize>,
-    depth: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PaneHeaders(Rc<[HeaderBand]>);
+pub struct PaneHeaders {
+    bands: Rc<[HeaderBand]>,
+    max_depth: usize,
+}
 
 impl PaneHeaders {
-    pub(crate) fn new(mut spans: Vec<(usize, Range<usize>)>) -> Self {
-        spans.sort_unstable_by_key(|(row, columns)| (*row, columns.start, columns.end));
+    pub(crate) fn new(mut spans: Vec<(Range<usize>, Range<usize>)>) -> Self {
+        spans.sort_unstable_by_key(|(rows, columns)| {
+            (rows.start, columns.start, rows.end, columns.end)
+        });
         spans.dedup();
-        let mut bands: Vec<HeaderBand> = Vec::with_capacity(spans.len());
-        for (row, columns) in spans {
-            // A pane spanning two stacks must start below the taller stack.
+        let mut bands = Vec::<HeaderBand>::with_capacity(spans.len());
+        let mut depths = Vec::with_capacity(spans.len());
+        for (rows, columns) in spans {
             let preceding = bands
                 .iter()
-                .filter(|band| {
-                    band.row < row
+                .zip(&depths)
+                .filter(|(band, _)| {
+                    band.rows.start < rows.start
                         && band.columns.start < columns.end
                         && columns.start < band.columns.end
                 })
-                .map(|band| band.depth)
+                .map(|(_, depth)| *depth)
                 .max()
                 .unwrap_or(0);
-            bands.push(HeaderBand {
-                row,
-                columns,
-                depth: preceding + 1,
-            });
+            bands.push(HeaderBand { rows, columns });
+            depths.push(preceding + 1);
         }
-        Self(bands.into())
-    }
-
-    pub(crate) fn depth_at(&self, row: usize, column: usize) -> usize {
-        self.0
-            .iter()
-            .rev()
-            .find(|band| band.row <= row && band.columns.contains(&column))
-            .map_or(0, |band| band.depth)
+        Self {
+            bands: bands.into(),
+            max_depth: depths.into_iter().max().unwrap_or(0),
+        }
     }
 
     pub(super) fn max_depth(&self) -> usize {
-        self.0.iter().map(|band| band.depth).max().unwrap_or(0)
+        self.max_depth
+    }
+
+    pub(crate) fn projected_row_height(
+        &self,
+        height: Pixels,
+        rows: usize,
+        header: Pixels,
+    ) -> Pixels {
+        (height + header * self.max_depth as f32) / rows.max(1) as f32
     }
 
     fn column_runs(&self, row: usize, end: usize) -> impl Iterator<Item = Range<usize>> + '_ {
@@ -77,9 +83,9 @@ impl PaneHeaders {
                 return None;
             }
             let next = self
-                .0
+                .bands
                 .iter()
-                .take_while(|band| band.row <= row)
+                .filter(|band| band.rows.contains(&row))
                 .flat_map(|band| [band.columns.start, band.columns.end])
                 .filter(|boundary| start < *boundary && *boundary < end)
                 .min()
@@ -87,6 +93,11 @@ impl PaneHeaders {
             Some(std::mem::replace(&mut start, next)..next)
         })
     }
+}
+
+/// pane이 차지하는 비율을 유지하고 헤더는 그 pane의 셀 영역에서 공간을 뺀다.
+pub(crate) fn pane_header_height(band_height: Pixels, preferred: Pixels) -> Pixels {
+    preferred.min(band_height / 2.)
 }
 
 /// 셀 크기와 그릴 자리. 그리기 전에 글꼴 측정으로 정한다
@@ -101,39 +112,65 @@ pub struct GridLayout {
 }
 
 impl GridLayout {
+    fn projected_row_height(&self) -> Pixels {
+        self.pane_headers.projected_row_height(
+            self.cell_size.height * f32::from(self.rows),
+            usize::from(self.rows),
+            self.header_height,
+        )
+    }
+
+    fn pane_rows(&self, band: &HeaderBand, projected_row_height: Pixels) -> (Pixels, Pixels) {
+        let end = band.rows.end.min(usize::from(self.rows));
+        let height = projected_row_height * end.saturating_sub(band.rows.start) as f32;
+        let header = pane_header_height(height, self.header_height);
+        let row_height = (height - header) / end.saturating_sub(band.rows.start).max(1) as f32;
+        (header, row_height)
+    }
+
     /// 창 좌표를 칸으로 바꾼다. 화면 밖은 가장자리 칸으로 붙인다
     pub fn grid_point(&self, position: Point<Pixels>) -> GridPoint {
         let column = f32::from(position.x - self.origin.x) / f32::from(self.cell_size.width);
         let column = (column.max(0.0) as usize).min(usize::from(self.columns.max(1)) - 1);
         let y = position.y - self.origin.y;
-        let mut offset = px(0.);
-        let mut last_row = usize::from(self.rows.max(1)) - 1;
-        for band in self
+        let projected = self.projected_row_height();
+        let unadjusted_row = (f32::from(y) / f32::from(projected)).max(0.) as usize;
+        let row = self
             .pane_headers
-            .0
+            .bands
             .iter()
-            .filter(|band| band.columns.contains(&column))
-        {
-            let next_offset = self.header_height * band.depth as f32;
-            if y < self.cell_size.height * band.row as f32 + next_offset {
-                last_row = last_row.min(band.row);
-                break;
-            }
-            offset = next_offset;
-        }
-        let row = (f32::from(y - offset) / f32::from(self.cell_size.height)).max(0.) as usize;
+            .find(|band| band.rows.contains(&unadjusted_row) && band.columns.contains(&column))
+            .map_or(unadjusted_row, |band| {
+                let (header, row_height) = self.pane_rows(band, projected);
+                let body_top = projected * band.rows.start as f32 + header;
+                let body_row = (f32::from(y - body_top) / f32::from(row_height)).max(0.) as usize;
+                (band.rows.start + body_row).min(band.rows.end - 1)
+            });
         GridPoint {
-            row: row.min(last_row),
+            row: row.min(usize::from(self.rows.max(1)) - 1),
             column,
         }
     }
 
-    pub(super) fn cell_origin(&self, row: usize, column: usize) -> Point<Pixels> {
-        point(
-            self.origin.x + self.cell_size.width * column as f32,
-            self.origin.y
-                + self.cell_size.height * row as f32
-                + self.header_height * self.pane_headers.depth_at(row, column) as f32,
+    pub(super) fn cell_bounds(&self, row: usize, column: usize) -> Bounds<Pixels> {
+        let x = self.origin.x + self.cell_size.width * column as f32;
+        let projected = self.projected_row_height();
+        let (y, height) = self
+            .pane_headers
+            .bands
+            .iter()
+            .find(|band| band.rows.contains(&row) && band.columns.contains(&column))
+            .map_or((projected * row as f32, projected), |band| {
+                let (header, row_height) = self.pane_rows(band, projected);
+                let top = projected * band.rows.start as f32;
+                (
+                    top + header + row_height * (row - band.rows.start) as f32,
+                    row_height,
+                )
+            });
+        Bounds::new(
+            point(x, self.origin.y + y),
+            size(self.cell_size.width, height),
         )
     }
 }
@@ -315,10 +352,9 @@ fn column_run_bounds(
     columns: &Range<usize>,
     state: &GridPaintState<'_>,
 ) -> Bounds<Pixels> {
-    let cell_size = state.layout.cell_size;
-    let origin = state.layout.cell_origin(row, start + columns.start);
-    let width = cell_size.width * columns.len() as f32;
-    Bounds::new(origin, size(width, cell_size.height))
+    let mut bounds = state.layout.cell_bounds(row, start + columns.start);
+    bounds.size.width *= columns.len() as f32;
+    bounds
 }
 
 /// 같은 꾸밈이 이어진 한 칸짜리 글자 묶음
@@ -465,7 +501,7 @@ fn paint_batch(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let origin = state.layout.cell_origin(row, batch.start_column);
+    let bounds = state.layout.cell_bounds(row, batch.start_column);
     let line = window.text_system().shape_line(
         SharedString::from(batch.text),
         px(TERMINAL_FONT_SIZE),
@@ -473,8 +509,8 @@ fn paint_batch(
         force_width,
     );
     let _ = line.paint(
-        origin,
-        state.layout.cell_size.height,
+        bounds.origin,
+        bounds.size.height,
         TextAlign::Left,
         None,
         window,
@@ -494,10 +530,11 @@ fn paint_cursor(
     if !cursor.is_visible || usize::from(state.layout.rows) <= cursor.row {
         return;
     }
-    let origin = state.layout.cell_origin(cursor.row, cursor.column);
-    let cell_size = state.layout.cell_size;
+    let cell = state.layout.cell_bounds(cursor.row, cursor.column);
+    let origin = cell.origin;
+    let cell_size = cell.size;
     if let Some(marked_text) = state.marked_text.filter(|text| !text.is_empty()) {
-        paint_marked_text(marked_text, origin, state, window, cx);
+        paint_marked_text(marked_text, cell, window, cx);
         return;
     }
     if state.is_focused && !state.is_cursor_blink_on {
@@ -562,13 +599,7 @@ fn cursor_glyph_batch(
     })
 }
 
-fn paint_marked_text(
-    marked_text: &str,
-    origin: Point<Pixels>,
-    state: &GridPaintState<'_>,
-    window: &mut Window,
-    cx: &mut App,
-) {
+fn paint_marked_text(marked_text: &str, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     let color: Hsla = rgb(TERMINAL_FOREGROUND).into();
     let run = TextRun {
         len: marked_text.len(),
@@ -589,8 +620,8 @@ fn paint_marked_text(
         None,
     );
     let _ = line.paint(
-        origin,
-        state.layout.cell_size.height,
+        bounds.origin,
+        bounds.size.height,
         TextAlign::Left,
         None,
         window,
@@ -687,33 +718,30 @@ mod tests {
     }
 
     #[test]
-    fn asymmetric_headers_keep_cell_positions_and_pointer_hits_in_the_same_pane() {
+    fn asymmetric_panes_fill_the_same_grid_and_keep_pointer_hits_in_the_pane() {
         let layout = GridLayout {
-            pane_headers: PaneHeaders::new(vec![(0, 0..39), (0, 40..80), (10, 40..80)]),
+            pane_headers: PaneHeaders::new(vec![(0..24, 0..39), (0..10, 40..80), (10..24, 40..80)]),
             header_height: px(35.),
             origin: point(px(10.), px(20.)),
             cell_size: size(px(8.), px(20.)),
             columns: 80,
             rows: 24,
         };
-        let left = layout.cell_origin(10, 12);
-        let right = layout.cell_origin(10, 50);
-        assert_eq!(left.y, px(255.));
-        assert_eq!(right.y, px(290.));
-        for column in [12, 50] {
+        let projected = layout.projected_row_height();
+        let left_bottom = layout.cell_bounds(23, 12).bottom();
+        let right_bottom = layout.cell_bounds(23, 50).bottom();
+        assert!((f32::from(left_bottom - right_bottom)).abs() < 0.01);
+        assert!((f32::from(left_bottom - px(570.))).abs() < 0.01);
+
+        let split = layout.origin.y + projected * 10.;
+        assert!((f32::from(layout.cell_bounds(9, 50).bottom() - split)).abs() < 0.01);
+        assert_eq!(layout.cell_bounds(10, 50).origin.y, split + px(35.));
+        for column in [12, 39, 50] {
             for row in 0..24 {
-                let center = layout.cell_origin(row, column) + point(px(4.), px(10.));
+                let center = layout.cell_bounds(row, column).center();
                 assert_eq!(layout.grid_point(center), GridPoint { row, column });
             }
         }
-        // The second header covers only the right pane. Dragging through the
-        // corresponding strip on the left must progress through terminal rows.
-        let rows = (254..=291)
-            .map(|y| layout.grid_point(point(left.x, px(y as f32))).row)
-            .collect::<Vec<_>>();
-        assert!(rows.windows(2).all(|next| next[0] <= next[1]));
-        assert_eq!(rows.first(), Some(&9));
-        assert_eq!(rows.last(), Some(&11));
         let runs = layout.pane_headers.column_runs(10, 80).collect::<Vec<_>>();
         assert_eq!(runs, [0..39, 39..40, 40..80]);
     }
