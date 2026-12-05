@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'session_sort.dart';
+
 class LiveAiSubtask {
   const LiveAiSubtask({required this.id, this.name, this.lastActiveAt});
   final String id;
@@ -13,6 +17,7 @@ class LiveAiSession {
     this.sessionId,
     this.currentTask,
     this.lastActiveAt,
+    this.terminalSessionName,
     this.terminalWindowId,
     this.terminalWindowName,
   });
@@ -22,7 +27,27 @@ class LiveAiSession {
   final String state;
   final DateTime? lastActiveAt;
   final List<LiveAiSubtask> runningSubtasks;
+  final String? terminalSessionName;
   final String? terminalWindowId;
+
+  SessionSortValues sortValues({
+    required String taskId,
+    required String project,
+    String? taskTitle,
+  }) => (
+    id: jsonEncode([
+      taskId,
+      provider,
+      sessionId,
+      terminalSessionName,
+      terminalWindowId,
+    ]),
+    title: taskTitle ?? currentTask ?? provider,
+    project: project,
+    agent: provider,
+    status: state,
+    lastActivityAt: lastActiveAt,
+  );
   final String? terminalWindowName;
 }
 

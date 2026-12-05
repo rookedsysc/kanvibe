@@ -13,6 +13,7 @@ import '../../../common/network/desktop_client.dart';
 import '../../../common/network/desktop_connection.dart';
 import '../../../common/providers.dart';
 import '../../task_detail/presentation/widgets/terminal_soft_keyboard.dart';
+import '../../board/presentation/widgets/board_navigation.dart';
 import '../application/ai_accounts_controller.dart';
 import '../data/ai_login_frame.dart';
 import '../domain/ai_account.dart';
@@ -21,10 +22,12 @@ class AiAccountLoginScreen extends ConsumerStatefulWidget {
   const AiAccountLoginScreen({
     required this.account,
     required this.connection,
+    this.showNavigation = false,
     super.key,
   });
   final AiAccount account;
   final DesktopConnection connection;
+  final bool showNavigation;
   @override
   ConsumerState<AiAccountLoginScreen> createState() =>
       _AiAccountLoginScreenState();
@@ -259,6 +262,9 @@ class _AiAccountLoginScreenState extends ConsumerState<AiAccountLoginScreen>
     });
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
+      bottomNavigationBar: widget.showNavigation
+          ? const BoardNavigation(settingsSelected: true)
+          : null,
       appBar: AppBar(
         title: Text(
           context.tr('{provider} 로그인', {

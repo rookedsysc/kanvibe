@@ -1,6 +1,14 @@
+import '../../settings/application/app_shortcuts.dart';
+import '../../settings/presentation/pc_settings_screen.dart';
+import '../../board/presentation/widgets/board_navigation.dart';
+import '../../board/presentation/widgets/header_usage_indicators.dart';
+import '../../notifications/presentation/notification_center_screen.dart';
+import '../../board/presentation/task_quick_search_screen.dart';
+
 import 'dart:async';
 
-import '../../ai_sessions/presentation/live_ai_sessions_screen.dart';
+import '../../ai_sessions/presentation/session_graph.dart';
+import '../../ai_accounts/presentation/ai_usage_screen.dart';
 import '../../diff/presentation/diff_screen.dart';
 import 'widgets/pane_terminal_view.dart';
 import 'widgets/terminal_management_sheet.dart';
@@ -14,8 +22,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../common/constants/app_colors.dart';
+import '../../board/presentation/widgets/mobile_shell_theme.dart';
 import '../../../common/constants/app_sizes.dart';
-import '../../../common/constants/app_theme.dart';
+import 'widgets/terminal_surface_bar.dart';
 import '../../../common/network/desktop_command.dart';
 import '../../../common/providers.dart';
 import '../../board/application/task_deletion.dart';
@@ -31,27 +40,50 @@ import '../../pane_chat/presentation/pane_chat_view.dart';
 import '../../task_create/domain/session_type.dart';
 import '../../task_create/presentation/create_task_screen.dart';
 import '../domain/mirror_pane.dart';
-import 'pane_chat_shortcut.dart';
 import 'surface_unavailable_message.dart';
 import 'widgets/task_info_sheet.dart';
+import 'widgets/task_dock_details.dart';
 import 'widgets/task_session_type_sheet.dart';
 import 'widgets/task_status_sheet.dart';
 import 'widgets/terminal_chrome_header.dart';
+
+enum TaskDockTab {
+  overview('개요', Icons.info_outline),
+  terminal('터미널', Icons.terminal),
+  history('대화 기록', Icons.history),
+  pullRequest('풀 리퀘스트', Icons.call_merge),
+  changes('변경 사항', Icons.difference_outlined),
+  sessions('에이전트 세션', Icons.account_tree_outlined),
+  hooks('훅 상태', Icons.sensors),
+  usage('사용량', Icons.bar_chart);
+
+  const TaskDockTab(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
 
 /// 프로젝트·브랜치와 태스크 동작을 상단에 모으고 선택한 pane을 표시한다.
 class TaskDetailScreen extends ConsumerStatefulWidget {
   const TaskDetailScreen({
     required this.task,
     this.embedded = false,
+    this.returnToList = false,
+    this.onDockTabChanged,
     this.onTaskDeleted,
     this.initialWindowId,
+    this.initialPaneId,
+    this.initialTab = TaskDockTab.terminal,
     super.key,
   });
 
   /// 보드에서 고른 태스크. 제목뿐 아니라 정보 시트가 그리는 칸까지 이 안에 들어 있다
   final BoardTask task;
   final String? initialWindowId;
+  final String? initialPaneId;
+  final TaskDockTab initialTab;
   final bool embedded;
+  final bool returnToList;
+  final ValueChanged<TaskDockTab>? onDockTabChanged;
   final VoidCallback? onTaskDeleted;
 
   @override
@@ -61,12 +93,20 @@ class TaskDetailScreen extends ConsumerStatefulWidget {
 class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     with WidgetsBindingObserver {
   String? _selectedPaneId;
+  final _lastPaneByWindow = <(SessionType, String), String>{};
+  final _commandDrafts =
+      <(SessionType, String, String), TextEditingController>{};
+  final _activeDockKey = GlobalKey();
+  TaskDockTab? _visibleDockTab;
+  late TaskDockTab _tab = widget.initialTab;
+  late bool _visitedTerminal = widget.initialTab == TaskDockTab.terminal;
   final _chatModePaneIds = <String>{};
   final _chatPaneIds = <String>{};
 
   /// 이 화면에서 사용자가 이미 모드를 바꾼 pane. 저장된 모드를 읽는 동안 바꾼 선택을 조회 결과로 덮지 않는다
   final _userChosenPaneIds = <String>{};
   bool _didSelectInitialWindow = false;
+  bool _initialPaneUnavailable = false;
   ({String tabId, TaskSurfaces surfaces, Future<TaskSurfaces?> future})?
   _pendingTabGeometry;
 
@@ -78,6 +118,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
   /// 닫고 있는 탭과 지금 단계의 문구. 확인 창으로 답을 기다리는 동안은 문구가 없다.
   /// 이 값이 있는 동안 다른 닫기와 추가는 받지 않는다
   ({String paneId, String? progressLabel})? _closingTab;
+  bool _closingWindow = false;
 
   bool _isAppResumed =
       (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
@@ -93,6 +134,9 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
 
   @override
   void dispose() {
+    for (final draft in _commandDrafts.values) {
+      draft.dispose();
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -170,6 +214,12 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
   }
 
   void _toggleSelectedPaneChat() {
+    if (_tab != TaskDockTab.terminal ||
+        _initialPaneUnavailable ||
+        (!_didSelectInitialWindow &&
+            (widget.initialWindowId != null || widget.initialPaneId != null))) {
+      return;
+    }
     if (!(ModalRoute.isCurrentOf(context) ?? true)) return;
     final panes = ref.read(surfacesProvider(_task.id)).value?.surfaces.allPanes;
     if (panes == null || panes.isEmpty) return;
@@ -290,17 +340,22 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     );
   }
 
-  Future<bool> _askCloseConfirmation(String message) async {
+  Future<bool> _askCloseConfirmation(
+    String message, {
+    String title = '탭을 닫을까요?',
+  }) async {
     if (!mounted) return false;
     // 프로세스 확인은 끝났고 이제 사용자의 답을 기다린다
-    setState(
-      () => _closingTab = (paneId: _closingTab!.paneId, progressLabel: null),
-    );
+    if (_closingTab case final closing?) {
+      setState(
+        () => _closingTab = (paneId: closing.paneId, progressLabel: null),
+      );
+    }
     final isConfirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: context.colors.bgSurface,
-        title: Text(context.tr('탭을 닫을까요?')),
+        title: Text(context.tr(title)),
         content: Text(context.tr(message)),
         actions: [
           TextButton(
@@ -316,6 +371,63 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
       ),
     );
     return isConfirmed ?? false;
+  }
+
+  Future<void> _closeWindow(MirrorTab window) async {
+    if (_closingWindow || _closingTab != null) return;
+    final taskId = _task.id;
+    final connection = ref
+        .read(connectionControllerProvider)
+        .value
+        ?.activeConnection;
+    final controller = ref.read(surfacesProvider(taskId).notifier);
+    setState(() => _closingWindow = true);
+    try {
+      final names = await controller.fetchWindowCloseProcesses(window.id);
+      if (!mounted ||
+          _task.id != taskId ||
+          connection !=
+              ref.read(connectionControllerProvider).value?.activeConnection) {
+        return;
+      }
+      final message = names == null
+          ? context.tr('실행 중인 프로세스를 확인하지 못했습니다. 이 창의 모든 pane을 닫습니다.')
+          : names.isEmpty
+          ? context.tr('이 터미널 창의 모든 pane을 닫습니다.')
+          : context.tr('이 창을 닫으면 {names} 프로세스가 종료됩니다.', {
+              'names': names.join(', '),
+            });
+      if (!await _askCloseConfirmation(message, title: '터미널 창을 닫을까요?') ||
+          !mounted ||
+          _task.id != taskId ||
+          connection !=
+              ref.read(connectionControllerProvider).value?.activeConnection) {
+        return;
+      }
+      final surfaces = await controller.closeWindow(window.id);
+      if (!mounted || surfaces == null || _task.id != taskId) return;
+      final remaining = surfaces.tabs.where((tab) => tab.panes.isNotEmpty);
+      if (remaining.isEmpty) return;
+      setState(() {
+        _lastPaneByWindow.remove((surfaces.sessionType, window.id));
+        if (!surfaces.allPanes.any((pane) => pane.id == _selectedPaneId)) {
+          _selectedPaneId = _paneForWindow(
+            surfaces.sessionType,
+            remaining.first,
+          ).id;
+        }
+      });
+    } on DesktopCommandFailure catch (error) {
+      _showNotice(error.message);
+    } on DesktopUpdateRequiredException {
+      _showNotice(desktopUpdateRequiredMessage);
+    } on DesktopDisconnectedException {
+      _showNotice(desktopDisconnectedMessage);
+    } catch (_) {
+      _showNotice('탭을 닫지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+    } finally {
+      if (mounted) setState(() => _closingWindow = false);
+    }
   }
 
   /// 누른 탭 하나만 닫는다. 확인하는 동안과 닫는 동안 대상 탭에 진행을 보이고 다른 닫기는 받지 않는다
@@ -535,60 +647,18 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     final headerActions =
         <({String id, String label, IconData icon, VoidCallback? onPressed})>[
           (
+            id: 'settings',
+            label: context.tr('설정'),
+            icon: Icons.settings_outlined,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const PcSettingsScreen()),
+            ),
+          ),
+          (
             id: 'create-task-from-current',
             label: _isPreparingCreateTask ? '불러오는 중…' : '새 태스크',
             icon: Icons.add_task,
             onPressed: _isPreparingCreateTask ? null : _openCreateTask,
-          ),
-          (
-            id: 'chat-history',
-            label: context.tr('대화 기록'),
-            icon: Icons.history,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ChatHistoryScreen(taskId: _task.id),
-              ),
-            ),
-          ),
-          (
-            id: 'live-ai-sessions',
-            label: context.tr('실행 중 AI 세션'),
-            icon: Icons.smart_toy_outlined,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => LiveAiSessionsScreen(
-                  taskId: _task.id,
-                  onSelectWindow: (windowId) {
-                    final panes =
-                        ref
-                            .read(surfacesProvider(_task.id))
-                            .value
-                            ?.surfaces
-                            .allPanes ??
-                        [];
-                    final pane = panes
-                        .where((pane) => pane.tabId == windowId)
-                        .firstOrNull;
-                    if (pane != null) {
-                      setState(() => _selectedPaneId = pane.id);
-                      Navigator.of(context).pop();
-                    } else {
-                      _showNotice(context.tr('해당 터미널 탭을 찾지 못했습니다.'));
-                    }
-                  },
-                ),
-              ),
-            ),
-          ),
-          (
-            id: 'task-diff',
-            label: context.tr('변경 파일'),
-            icon: Icons.difference_outlined,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => DiffScreen(taskId: _task.id),
-              ),
-            ),
           ),
           (
             id: 'manage-terminal',
@@ -665,86 +735,300 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
             ),
         ];
 
+    final tabs = TaskDockTab.values
+        .where(
+          (tab) =>
+              tab != TaskDockTab.pullRequest ||
+              (_task.prUrl?.trim().isNotEmpty ?? false),
+        )
+        .toList();
+    final active = tabs.contains(_tab) ? _tab : TaskDockTab.terminal;
+    if (_visibleDockTab != active) {
+      _visibleDockTab = active;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final target = _activeDockKey.currentContext;
+        if (target == null) return;
+        Scrollable.ensureVisible(
+          target,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+        Scrollable.ensureVisible(
+          target,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        );
+      });
+    }
+    final taskMenu = Semantics(
+      identifier: 'task-more',
+      child: PopupMenuButton<VoidCallback>(
+        icon: widget.embedded ? null : const Icon(Icons.menu, size: 18),
+        tooltip: context.tr('태스크 메뉴'),
+        onSelected: (action) => action(),
+        itemBuilder: (_) => _taskMenuItems(headerActions),
+      ),
+    );
+    final pageColor = Theme.of(context).brightness == Brightness.dark
+        ? AppColors.taskDockBackground
+        : context.colors.bgPage;
     final content = Scaffold(
+      backgroundColor: pageColor,
+      bottomNavigationBar: widget.embedded ? null : const BoardNavigation(),
       appBar: AppBar(
+        backgroundColor: pageColor,
+        toolbarHeight: widget.embedded ? 44 : 42,
         automaticallyImplyLeading: !widget.embedded,
+        leading: widget.embedded ? null : taskMenu,
         titleSpacing: AppSizes.p8,
         leadingWidth: AppSizes.minTouchTarget,
-        title: TerminalChromeHeader(task: _task),
+        title: widget.embedded ? TerminalChromeHeader(task: _task) : null,
         actions: [
-          Semantics(
-            identifier: 'task-more',
-            child: PopupMenuButton<VoidCallback>(
-              tooltip: context.tr('태스크 메뉴'),
-              onSelected: (action) => action(),
-              itemBuilder: (_) => [
-                for (final action in headerActions)
-                  PopupMenuItem<VoidCallback>(
-                    value: action.onPressed,
-                    enabled: action.onPressed != null,
-                    child: Semantics(
-                      identifier: action.id,
-                      child: Tooltip(
-                        message: action.label,
-                        child: Row(
-                          children: [
-                            Icon(
-                              action.icon,
-                              color: action.id == 'task-pull-request'
-                                  ? AppColors.brandPrimary
-                                  : null,
-                            ),
-                            SizedBox(width: AppSizes.p12),
-                            Flexible(child: Text(action.label)),
-                          ],
-                        ),
-                      ),
+          if (!widget.embedded) ...[
+            IconButton(
+              tooltip: context.tr('전체 태스크 검색'),
+              icon: const Icon(Icons.search, size: 18),
+              onPressed: () async {
+                final found = await showTaskQuickSearch(context);
+                if (context.mounted && found != null && found.id != _task.id) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => TaskDetailScreen(task: found),
                     ),
-                  ),
-              ],
+                  );
+                }
+              },
             ),
-          ),
+            const NotificationCenterButton(),
+            const HeaderUsageIndicators(),
+          ],
+          if (widget.embedded) taskMenu,
         ],
       ),
       body: SafeArea(
         child: Column(
           children: [
-            Expanded(
-              child: surfaces.when(
-                loading: () => Center(child: CircularProgressIndicator()),
-                error: (error, _) => _SurfacesUnavailable(
-                  reason: error is SurfaceUnavailableException
-                      ? error.reason
-                      : SurfaceUnavailableReason.unknown,
-                  message: switch (error) {
-                    DesktopUpdateRequiredException() =>
-                      desktopUpdateRequiredMessage,
-                    DesktopDisconnectedException() =>
-                      desktopDisconnectedMessage,
-                    DesktopCommandFailure() => error.message,
-                    _ => null,
-                  },
-                  onRetry: () => ref
-                      .read(surfacesProvider(_task.id).notifier)
-                      .startSession(),
+            if (!widget.embedded)
+              SizedBox(
+                height: 30,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: TerminalChromeHeader(
+                    task: _task,
+                    boardLabel: widget.returnToList
+                        ? context.tr('목록으로')
+                        : ref.watch(boardDestinationProvider).label,
+                    returnToList: widget.returnToList,
+                  ),
                 ),
-                data: (value) => _buildSurfaces(
-                  value.surfaces,
-                  isCreating: value.isCreating,
-                  isMutating: value.isMutating,
+              ),
+            Container(
+              height: 39,
+              decoration: BoxDecoration(
+                color: context.shellBackground,
+                border: Border(bottom: BorderSide(color: context.shellDivider)),
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final tab in tabs) ...[
+                      if (tab != tabs.first) const SizedBox(width: 1),
+                      Semantics(
+                        key: tab == active ? _activeDockKey : null,
+                        selected: tab == active,
+                        child: InkWell(
+                          key: ValueKey('task-dock-${tab.name}'),
+                          onTap: () {
+                            setState(() {
+                              _tab = tab;
+                              if (tab == TaskDockTab.terminal) {
+                                _visitedTerminal = true;
+                              }
+                            });
+                            widget.onDockTabChanged?.call(tab);
+                          },
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(
+                                  width: 2,
+                                  color: tab == active
+                                      ? context.shellAccent
+                                      : Colors.transparent,
+                                ),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    tab.icon,
+                                    size: 14,
+                                    color: tab == active
+                                        ? context.shellHoverText
+                                        : context.shellMuted,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    context.tr(tab.label),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: tab == active
+                                          ? context.shellHoverText
+                                          : context.shellMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
+            Expanded(
+              child: Stack(
+                key: const ValueKey('task-dock-content'),
+                fit: StackFit.expand,
+                children: [
+                  if (_visitedTerminal || active == TaskDockTab.terminal)
+                    Offstage(
+                      offstage: active != TaskDockTab.terminal,
+                      child: ExcludeFocus(
+                        excluding: active != TaskDockTab.terminal,
+                        child: TickerMode(
+                          enabled: active == TaskDockTab.terminal,
+                          child: surfaces.when(
+                            loading: () =>
+                                Center(child: CircularProgressIndicator()),
+                            error: (error, _) => _SurfacesUnavailable(
+                              reason: error is SurfaceUnavailableException
+                                  ? error.reason
+                                  : SurfaceUnavailableReason.unknown,
+                              message: switch (error) {
+                                DesktopUpdateRequiredException() =>
+                                  desktopUpdateRequiredMessage,
+                                DesktopDisconnectedException() =>
+                                  desktopDisconnectedMessage,
+                                DesktopCommandFailure() => error.message,
+                                _ => null,
+                              },
+                              onRetry: () => ref
+                                  .read(surfacesProvider(_task.id).notifier)
+                                  .startSession(),
+                            ),
+                            data: (value) => _buildSurfaces(
+                              value.surfaces,
+                              isCreating: value.isCreating,
+                              isMutating: value.isMutating,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (active != TaskDockTab.terminal)
+                    switch (active) {
+                      TaskDockTab.overview => TaskInfoSheet(
+                        task: _task,
+                        memo: TaskMemoEditor(taskId: _task.id),
+                        onEdit: _editTask,
+                      ),
+                      TaskDockTab.history => ChatHistoryScreen(
+                        embedded: true,
+                        taskId: _task.id,
+                      ),
+                      TaskDockTab.pullRequest => TaskPullRequestPanel(
+                        task: _task,
+                        openPullRequest: _openPullRequest,
+                        showChanges: () =>
+                            setState(() => _tab = TaskDockTab.changes),
+                      ),
+                      TaskDockTab.changes => DiffScreen(
+                        taskId: _task.id,
+                        inTaskDock: true,
+                      ),
+                      TaskDockTab.sessions => AgentSessionGraph(
+                        tasks: [_task],
+                        onOpenPane: (_, window, paneId) {
+                          final pane = surfaces.value?.surfaces.allPanes
+                              .where((p) => p.tabId == window && p.id == paneId)
+                              .firstOrNull;
+                          if (pane == null) {
+                            _showNotice(context.tr('해당 터미널 탭을 찾지 못했습니다.'));
+                            return;
+                          }
+                          setState(() {
+                            _selectedPaneId = pane.id;
+                            _didSelectInitialWindow = true;
+                            _initialPaneUnavailable = false;
+                            _tab = TaskDockTab.terminal;
+                          });
+                        },
+                      ),
+                      TaskDockTab.hooks => TaskHookStatuses(taskId: _task.id),
+                      TaskDockTab.usage => const AiUsageScreen(embedded: true),
+                      TaskDockTab.terminal => const SizedBox.shrink(),
+                    },
+                ],
+              ),
+            ),
+            if (!widget.embedded) const Divider(height: 1, thickness: 1),
           ],
         ),
       ),
     );
     return CallbackShortcuts(
       bindings: {
-        paneChatShortcut(Theme.of(context).platform): _toggleSelectedPaneChat,
+        readAppActivator(
+          ref.watch(appShortcutsProvider).value,
+          AppShortcut.paneChat,
+          Theme.of(context).platform,
+        ): _toggleSelectedPaneChat,
       },
       child: Focus(autofocus: true, child: content),
     );
+  }
+
+  List<PopupMenuEntry<VoidCallback>> _taskMenuItems(
+    List<({String id, String label, IconData icon, VoidCallback? onPressed})>
+    headerActions,
+  ) => [
+    for (final action in headerActions)
+      PopupMenuItem<VoidCallback>(
+        value: action.onPressed,
+        enabled: action.onPressed != null,
+        child: Semantics(
+          identifier: action.id,
+          child: Tooltip(
+            message: action.label,
+            child: Row(
+              children: [
+                Icon(
+                  action.icon,
+                  color: action.id == 'task-pull-request'
+                      ? AppColors.brandPrimary
+                      : null,
+                ),
+                SizedBox(width: AppSizes.p12),
+                Flexible(child: Text(action.label)),
+              ],
+            ),
+          ),
+        ),
+      ),
+  ];
+
+  MirrorPane _paneForWindow(SessionType sessionType, MirrorTab window) {
+    final lastPaneId = _lastPaneByWindow[(sessionType, window.id)];
+    return window.panes.where((pane) => pane.id == lastPaneId).firstOrNull ??
+        window.panes.first;
   }
 
   Widget _buildSurfaces(
@@ -762,37 +1046,78 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
       );
     }
 
-    if (!_didSelectInitialWindow && widget.initialWindowId != null) {
-      _selectedPaneId = tabs
-          .where((pane) => pane.tabId == widget.initialWindowId)
-          .firstOrNull
-          ?.id;
+    if (!_didSelectInitialWindow &&
+        (widget.initialWindowId != null || widget.initialPaneId != null)) {
+      final target = tabs
+          .where(
+            (pane) =>
+                (widget.initialWindowId == null ||
+                    pane.tabId == widget.initialWindowId) &&
+                (widget.initialPaneId == null ||
+                    pane.id == widget.initialPaneId),
+          )
+          .firstOrNull;
+      _selectedPaneId = target?.id;
+      _initialPaneUnavailable = target == null;
       _didSelectInitialWindow = true;
     }
+    if (_initialPaneUnavailable) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(context.tr('해당 터미널 탭을 찾지 못했습니다.')),
+            TextButton(
+              onPressed: () => setState(() => _initialPaneUnavailable = false),
+              child: Text(context.tr('터미널 열기')),
+            ),
+          ],
+        ),
+      );
+    }
     final matchingIndex = tabs.indexWhere((pane) => pane.id == _selectedPaneId);
-    final selectedIndex = matchingIndex < 0 ? 0 : matchingIndex;
+    final selected = tabs[matchingIndex < 0 ? 0 : matchingIndex];
+    _lastPaneByWindow[(surfaces.sessionType, selected.tabId)] = selected.id;
 
     return Column(
       children: [
-        _SurfaceTabBar(
-          tabs: tabs,
-          selectedIndex: selectedIndex,
-          onSelected: (index) => setState(() {
-            _selectedPaneId = tabs[index].id;
-          }),
+        TerminalSurfaceBar(
+          branchLabel: _task.branchName ?? _task.projectName,
+          surfaces: surfaces,
+          selected: selected,
+          onWindowSelected: (window) => setState(
+            () => _selectedPaneId = _paneForWindow(
+              surfaces.sessionType,
+              window,
+            ).id,
+          ),
+          onSelected: (pane) => setState(() => _selectedPaneId = pane.id),
+          chatToggle: _PaneChatToggle(
+            target: (taskId: _task.id, paneId: selected.id),
+            isChatMode: _chatModePaneIds.contains(selected.id),
+            onPressed: _toggleSelectedPaneChat,
+          ),
           isCreating: isCreating,
           closingTab: _closingTab,
-          onCreate: isMutating || _closingTab != null
+          isClosingWindow: _closingWindow,
+          onWindowClose: isMutating || _closingWindow || _closingTab != null
+              ? null
+              : _closeWindow,
+          onCreate: isMutating || _closingWindow || _closingTab != null
               ? null
               : _createTerminalTab,
           // 탭이 하나뿐이면 세션이 끝나 버리므로 닫을 수 없다
-          onClose: isMutating || _closingTab != null || tabs.length == 1
+          onClose:
+              isMutating ||
+                  _closingWindow ||
+                  _closingTab != null ||
+                  tabs.length == 1
               ? null
               : (tab) => _closeTab(tabs, tab),
         ),
         Expanded(
           child: _buildSelectedSurface(
-            tabs[selectedIndex],
+            selected,
             surfaces,
             isMutating: isMutating,
           ),
@@ -833,7 +1158,9 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
             : const Center(child: CircularProgressIndicator()),
       );
     }
-    final routeActive = ModalRoute.isCurrentOf(context) ?? true;
+    final routeActive =
+        _tab == TaskDockTab.terminal &&
+        (ModalRoute.isCurrentOf(context) ?? true);
     final chatMode = _chatModePaneIds.contains(pane.id);
     return KeyedSubtree(
       key: ValueKey(surfaces.sessionType),
@@ -855,6 +1182,11 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                 canRespondToDeviceQueries: surfaces.canRespondToDeviceQueries,
                 isActive: !chatMode && routeActive,
                 onToggleChat: _toggleSelectedPaneChat,
+                commandDraft: _commandDrafts.putIfAbsent((
+                  surfaces.sessionType,
+                  pane.tabId,
+                  pane.id,
+                ), TextEditingController.new),
               ),
             ),
           ),
@@ -877,15 +1209,6 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                 ),
               ),
             ),
-          Positioned(
-            top: AppSizes.p12,
-            right: AppSizes.p12,
-            child: _PaneChatToggle(
-              target: (taskId: _task.id, paneId: pane.id),
-              isChatMode: chatMode,
-              onPressed: _toggleSelectedPaneChat,
-            ),
-          ),
         ],
       ),
     );
@@ -915,202 +1238,19 @@ class _PaneChatToggle extends ConsumerWidget {
       toggled: isChatMode,
       child: OutlinedButton.icon(
         onPressed: onPressed,
-        icon: const Icon(Icons.forum_outlined, size: AppSizes.p16),
-        label: Text(context.tr('채팅')),
+        icon: Icon(isChatMode ? Icons.terminal : Icons.chat_bubble_outline, size: 14),
+        label: Text(context.tr(isChatMode ? '터미널' : '채팅')),
         style: OutlinedButton.styleFrom(
-          foregroundColor: context.colors.textPrimary,
-          backgroundColor: context.colors.buttonNeutral,
-          minimumSize: const Size(0, AppSizes.minTouchTarget),
-          padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
           side: BorderSide(
-            color: isChatMode
-                ? AppColors.brandPrimary
-                : context.colors.borderStrong,
+            color: isChatMode ? AppColors.brandPrimary : AppColors.borderStrong,
           ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppSizes.radiusCard),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SurfaceTabBar extends StatelessWidget {
-  const _SurfaceTabBar({
-    required this.tabs,
-    required this.selectedIndex,
-    required this.onSelected,
-    required this.isCreating,
-    required this.closingTab,
-    required this.onCreate,
-    required this.onClose,
-  });
-
-  final List<MirrorPane> tabs;
-  final int selectedIndex;
-  final ValueChanged<int> onSelected;
-
-  /// 탭을 추가하는 중일 때만 추가 버튼에 진행을 보인다. 닫기 같은 다른 요청 중에는 버튼만 막는다
-  final bool isCreating;
-  final ({String paneId, String? progressLabel})? closingTab;
-  final VoidCallback? onCreate;
-  final ValueChanged<MirrorPane>? onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: AppSizes.minTouchTarget,
-      color: AppColors.terminalChrome,
-      foregroundDecoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.borderDefault)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: EdgeInsets.symmetric(horizontal: AppSizes.p8),
-              itemCount: tabs.length,
-              itemBuilder: (context, index) => _SurfaceTabButton(
-                tab: tabs[index],
-                isSelected: index == selectedIndex,
-                onTap: () => onSelected(index),
-                onClose: onClose == null ? null : () => onClose!(tabs[index]),
-                closingLabel: closingTab?.paneId == tabs[index].id
-                    ? closingTab!.progressLabel
-                    : null,
-              ),
-            ),
-          ),
-          Semantics(
-            identifier: 'create-terminal-tab',
-            child: IconButton(
-              onPressed: onCreate,
-              tooltip: context.tr(isCreating ? '터미널 추가 중…' : '터미널 탭 추가'),
-              icon: isCreating
-                  ? const SizedBox.square(
-                      dimension: AppSizes.p16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Icon(Icons.add, color: AppColors.textSecondary),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SurfaceTabButton extends StatelessWidget {
-  const _SurfaceTabButton({
-    required this.tab,
-    required this.isSelected,
-    required this.onTap,
-    required this.onClose,
-    this.closingLabel,
-  });
-
-  final MirrorPane tab;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  /// null이면 닫을 수 없는 탭이다
-  final VoidCallback? onClose;
-
-  /// 이 탭을 닫는 중이면 그 단계 문구. 탭 이름 아래 줄 대신 보인다
-  final String? closingLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final name = [
-      tab.command.trim(),
-      tab.tabName.trim(),
-      'pane',
-    ].firstWhere((value) => value.isNotEmpty);
-    return Semantics(
-      identifier: 'terminal-tab-${tab.id}',
-      selected: isSelected,
-      button: true,
-      label: context.tr('{name} {id} 탭', {'name': name, 'id': tab.id}),
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          width: 160,
-          alignment: Alignment.center,
-          padding: EdgeInsets.only(left: AppSizes.p12),
-          // 밑줄이 높이를 차지하면 닫기 버튼이 최소 터치 크기보다 작아져 위에 덧그린다
-          foregroundDecoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: isSelected ? AppColors.brandPrimary : Colors.transparent,
-                width: 2,
-              ),
-            ),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Flexible(
-                      child: Tooltip(
-                        message: tab.id,
-                        child: Text(
-                          name,
-                          overflow: TextOverflow.ellipsis,
-                          style: monoStyle(
-                            fontSize: 13,
-                            color: isSelected
-                                ? AppColors.textPrimary
-                                : AppColors.textSecondary,
-                            fontWeight: isSelected
-                                ? FontWeight.w700
-                                : FontWeight.w400,
-                          ),
-                        ),
-                      ),
-                    ),
-                    // 평소에는 이름만 보이고, 닫는 중일 때만 그 단계 문구를 아래 줄에 보인다
-                    if (closingLabel != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        closingLabel!,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelSmall
-                            ?.copyWith(color: AppColors.textSecondary),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              Semantics(
-                identifier: 'close-terminal-tab-${tab.id}',
-                child: IconButton(
-                  onPressed: onClose,
-                  tooltip: context.tr('탭 닫기'),
-                  iconSize: AppSizes.p16,
-                  constraints: BoxConstraints.tightFor(
-                    width: AppSizes.minTouchTarget,
-                    height: AppSizes.minTouchTarget,
-                  ),
-                  icon: closingLabel == null
-                      ? Icon(
-                          Icons.close,
-                          color: onClose == null
-                              ? AppColors.textMuted
-                              : AppColors.textSecondary,
-                        )
-                      : const SizedBox.square(
-                          dimension: AppSizes.p12,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                ),
-              ),
-            ],
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+          minimumSize: const Size(0, 30),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          foregroundColor: isChatMode
+              ? AppColors.textPrimary
+              : AppColors.textSecondary,
+          textStyle: const TextStyle(fontSize: 12),
         ),
       ),
     );

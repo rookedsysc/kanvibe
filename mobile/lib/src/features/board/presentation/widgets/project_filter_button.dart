@@ -24,41 +24,44 @@ class ProjectFilterButton extends ConsumerWidget {
       ),
     );
     final selected = connectionId == null
-        ? const <String>{}
+        ? null
         : ref.watch(boardProjectFilterProvider(connectionId));
     final count =
         board.value?.creatableProjects
-            .where((project) => selected.contains(project.id))
+            .where((project) => selected?.contains(project.id) ?? false)
             .length ??
         0;
 
     return Semantics(
       key: const ValueKey('project-filter'),
       identifier: 'project-filter',
-      selected: count > 0,
-      value: count == 0
+      selected: selected != null,
+      value: selected == null
           ? context.tr('전체 프로젝트')
           : context.tr('{count}개 선택', {'count': count}),
       child: IconButton(
         onPressed: connectionId == null || !board.hasValue || board.isLoading
             ? null
-            : () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                useSafeArea: true,
-                constraints: const BoxConstraints(
-                  maxWidth: AppSizes.tabletBreakpoint,
-                ),
-                builder: (_) => const _ProjectFilterSheet(),
-              ),
+            : () {
+                Scaffold.maybeOf(context)?.closeDrawer();
+                showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  constraints: const BoxConstraints(
+                    maxWidth: AppSizes.tabletBreakpoint,
+                  ),
+                  builder: (_) => const _ProjectFilterSheet(),
+                );
+              },
         constraints: const BoxConstraints(
           minWidth: AppSizes.minTouchTarget,
           minHeight: AppSizes.minTouchTarget,
         ),
         tooltip: context.tr('프로젝트 필터'),
-        color: count > 0 ? AppColors.brandPrimary : null,
+        color: selected != null ? AppColors.brandPrimary : null,
         icon: Badge(
-          isLabelVisible: count > 0,
+          isLabelVisible: selected != null,
           backgroundColor: AppColors.brandPrimary,
           textColor: Theme.of(context).colorScheme.onPrimary,
           label: Text('$count'),
@@ -104,15 +107,17 @@ class _ProjectFilterSheetState extends ConsumerState<_ProjectFilterSheet> {
       ),
     );
     final selected = connectionId == null
-        ? const <String>{}
+        ? null
         : ref.watch(boardProjectFilterProvider(connectionId));
     final desktops = connectionId == null
         ? const <String>{}
         : ref.watch(boardDesktopFilterProvider(connectionId));
     final projects = board.value?.projectsOnDesktops(desktops) ?? const [];
-    final hasSelection = projects.any(
-      (project) => selected.contains(project.id),
-    );
+
+    final ids = projects.map((project) => project.id);
+    final controller = connectionId == null
+        ? null
+        : ref.read(boardProjectFilterProvider(connectionId).notifier);
     final matches = projects
         .where((project) => project.matchesSearch(_query))
         .toList();
@@ -182,15 +187,10 @@ class _ProjectFilterSheetState extends ConsumerState<_ProjectFilterSheet> {
                         key: const ValueKey('project-filter-all'),
                         identifier: 'project-filter-all',
                         child: CheckboxListTile(
-                          value: !hasSelection,
-                          onChanged: connectionId == null
+                          value: controller?.allProjectsSelected(ids) ?? false,
+                          onChanged: controller == null
                               ? null
-                              : (_) => ref
-                                    .read(
-                                      boardProjectFilterProvider(connectionId)
-                                          .notifier,
-                                    )
-                                    .showAllProjects(),
+                              : (_) => controller.toggleAllProjects(ids),
                           title: Text(context.tr('전체 프로젝트')),
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: AppSizes.p16,
@@ -237,7 +237,9 @@ class _ProjectFilterSheetState extends ConsumerState<_ProjectFilterSheet> {
                             ),
                             identifier: 'project-filter-option-${project.id}',
                             child: CheckboxListTile(
-                              value: selected.contains(project.id),
+                              value:
+                                  selected == null ||
+                                  selected.contains(project.id),
                               onChanged: connectionId == null
                                   ? null
                                   : (_) => ref
@@ -246,7 +248,13 @@ class _ProjectFilterSheetState extends ConsumerState<_ProjectFilterSheet> {
                                             connectionId,
                                           ).notifier,
                                         )
-                                        .toggleProject(project.id),
+                                        .toggleProject(
+                                          project.id,
+                                          allIds: board
+                                              .requireValue
+                                              .creatableProjects
+                                              .map((p) => p.id),
+                                        ),
                               secondary: Container(
                                 width: AppSizes.p12,
                                 height: AppSizes.p12,

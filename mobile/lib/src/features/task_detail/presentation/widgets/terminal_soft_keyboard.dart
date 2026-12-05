@@ -29,6 +29,9 @@ class TerminalSoftKeyboard extends StatefulWidget {
     this.sessionType = SessionType.terminal,
     this.onSessionAction,
     this.isBusy = false,
+    this.commandDraft,
+    this.canSubmitCommand = false,
+    this.terminalFocusNode,
     super.key,
   });
 
@@ -38,6 +41,9 @@ class TerminalSoftKeyboard extends StatefulWidget {
   final SessionType sessionType;
   final ValueChanged<String>? onSessionAction;
   final bool isBusy;
+  final TextEditingController? commandDraft;
+  final bool canSubmitCommand;
+  final FocusNode? terminalFocusNode;
 
   @override
   State<TerminalSoftKeyboard> createState() => _TerminalSoftKeyboardState();
@@ -48,7 +54,7 @@ class _TerminalSoftKeyboardState extends State<TerminalSoftKeyboard>
     implements DeltaTextInputClient {
   bool _ctrlPressed = false;
   bool _altPressed = false;
-  bool _isShortcutBarVisible = true;
+  late bool _isShortcutBarVisible = widget.commandDraft == null;
   TextInputConnection? _connection;
   TextEditingValue _buffer = _emptyBuffer;
 
@@ -237,7 +243,7 @@ class _TerminalSoftKeyboardState extends State<TerminalSoftKeyboard>
                 },
                 child: widget.child,
               ),
-              if (!_isShortcutBarVisible)
+              if (!_isShortcutBarVisible && widget.commandDraft == null)
                 Positioned(
                   right: 8,
                   bottom: 8,
@@ -268,10 +274,100 @@ class _TerminalSoftKeyboardState extends State<TerminalSoftKeyboard>
             onShortcut: _pressShortcut,
             onCollapse: _collapseShortcutBar,
             isBusy: widget.isBusy,
+          )
+        else if (widget.commandDraft case final draft?)
+          Container(
+            key: const ValueKey('terminal-input'),
+            decoration: const BoxDecoration(
+              color: AppColors.terminalBg,
+              border: Border(top: BorderSide(color: AppColors.borderStrong)),
+            ),
+            height: 40,
+            child: Row(
+              children: [
+                const SizedBox(width: 8),
+                const Icon(
+                  Icons.chevron_right,
+                  size: 18,
+                  color: AppColors.textSecondary,
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Semantics(
+                    identifier: 'terminal-command-draft',
+                    container: true,
+                    child: Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      onFocusChange: (hasFocus) {
+                        if (hasFocus) {
+                          _closeKeyboard();
+                          _clearModifiers();
+                        }
+                      },
+                      child: TextField(
+                        controller: draft,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        enableIMEPersonalizedLearning: false,
+                        textInputAction: TextInputAction.send,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textPrimary,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: context.tr('명령 입력'),
+                          hintStyle: const TextStyle(
+                            color: AppColors.textSecondary,
+                          ),
+                          border: InputBorder.none,
+                          isCollapsed: true,
+                        ),
+                        onSubmitted: (_) => _submitCommand(draft),
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: context.tr('단축키 바 펼치기'),
+                  onPressed: () {
+                    widget.terminalFocusNode?.requestFocus();
+                    setState(() => _isShortcutBarVisible = true);
+                  },
+                  icon: const Icon(
+                    Icons.keyboard_outlined,
+                    size: 16,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                IconButton(
+                  tooltip: context.tr('명령 전송'),
+                  onPressed: widget.canSubmitCommand
+                      ? () => _submitCommand(draft)
+                      : null,
+                  icon: const Icon(
+                    Icons.arrow_upward,
+                    size: 15,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
       ],
     ),
   );
+
+  void _submitCommand(TextEditingController draft) {
+    if (!widget.canSubmitCommand) return;
+    final value = draft.value;
+    if (value.isComposingRangeValid && !value.composing.isCollapsed) return;
+    final command = value.text.trim();
+    if (command.isEmpty) return;
+    widget.terminal.textInput(command);
+    widget.terminal.keyInput(xterm.TerminalKey.enter);
+    draft.clear();
+  }
 
   void _onPointerDown(PointerDownEvent event) {
     _activePointers.add(event.pointer);

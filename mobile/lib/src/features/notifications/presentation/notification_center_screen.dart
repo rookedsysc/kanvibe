@@ -1,4 +1,5 @@
 import 'sync_review_screen.dart';
+import '../../board/presentation/widgets/mobile_shell_theme.dart';
 import '../../../common/l10n/app_localizations.dart';
 
 import 'package:flutter/material.dart';
@@ -19,6 +20,15 @@ import 'background_sync_card.dart';
 const _notificationButtonConstraints = BoxConstraints(
   minWidth: AppSizes.minTouchTarget,
   minHeight: AppSizes.minTouchTarget,
+);
+
+Future<void> showNotificationCenter(BuildContext context) => showDialog<void>(
+  context: context,
+  builder: (_) => const ShellDialog(
+    maxWidth: 500,
+    maxHeight: 275,
+    child: ScaffoldMessenger(child: NotificationCenterScreen(compact: true)),
+  ),
 );
 
 class NotificationCenterButton extends ConsumerWidget {
@@ -45,21 +55,18 @@ class NotificationCenterButton extends ConsumerWidget {
     );
     return Semantics(
       identifier: 'notification-center',
+      value: [
+        if (unread > 0) context.tr('읽지 않은 알림 {count}개', {'count': unread}),
+        if (syncRunning) context.tr('백그라운드 동기화 진행 중'),
+      ].join(', '),
       child: IconButton(
         constraints: _notificationButtonConstraints,
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => NotificationCenterScreen()),
-        ),
+        onPressed: () => showNotificationCenter(context),
         tooltip: context.tr('알림'),
         icon: Badge(
           isLabelVisible: unread > 0 || syncRunning,
-          label: syncRunning
-              ? Icon(
-                  Icons.sync,
-                  size: 12,
-                  semanticLabel: context.tr('백그라운드 동기화 진행 중'),
-                )
-              : Text(unread > 99 ? '99+' : '$unread'),
+          backgroundColor: context.shellAccent,
+          smallSize: 5,
           child: Icon(Icons.notifications_outlined),
         ),
       ),
@@ -68,7 +75,8 @@ class NotificationCenterButton extends ConsumerWidget {
 }
 
 class NotificationCenterScreen extends ConsumerStatefulWidget {
-  const NotificationCenterScreen({super.key});
+  const NotificationCenterScreen({super.key, this.compact = false});
+  final bool compact;
 
   @override
   ConsumerState<NotificationCenterScreen> createState() =>
@@ -107,6 +115,10 @@ class _NotificationCenterScreenState
   }
 
   Future<void> _open(InboxNotification notification) async {
+    if (!notification.hasSyncReview && notification.taskId == null) {
+      await _markRead(notification);
+      return;
+    }
     if (_openingId != null) return;
     final connection = ref
         .read(connectionControllerProvider)
@@ -189,6 +201,155 @@ class _NotificationCenterScreenState
         .value
         ?.activeConnection;
     final isUpdating = inbox.value?.isUpdating == true;
+    if (widget.compact) {
+      final actionStyle = OutlinedButton.styleFrom(
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
+        side: BorderSide(color: context.shellEdge),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+        minimumSize: const Size(0, 32),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      );
+      return Scaffold(
+        backgroundColor: context.shellPanel,
+        body: Column(
+          children: [
+            SizedBox(
+              height: 69,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 7, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        context.tr('알림 센터'),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const CloseButton(),
+                  ],
+                ),
+              ),
+            ),
+            Divider(height: 1, color: context.shellEdge),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: () => ref.refresh(notificationInboxProvider.future),
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 18,
+                  ),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        Semantics(
+                          identifier: 'notifications-mark-all-read',
+                          child: OutlinedButton.icon(
+                            style: actionStyle,
+                            onPressed:
+                                isUpdating ||
+                                    (inbox.value?.unreadCount ?? 0) == 0
+                                ? null
+                                : _markAllRead,
+                            icon: const Icon(Icons.check, size: 15),
+                            label: Text(context.tr('모두 읽음')),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          style: actionStyle,
+                          onPressed: connection == null
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        NotificationSettingsScreen(),
+                                  ),
+                                ),
+                          icon: const Icon(Icons.settings_outlined, size: 15),
+                          label: Text(context.tr('알림 설정')),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    ...inbox.when(
+                      loading: () => [const LinearProgressIndicator()],
+                      error: (_, _) => [
+                        Text(context.tr('알림을 불러오지 못했습니다.')),
+                        TextButton(
+                          onPressed: () =>
+                              ref.invalidate(notificationInboxProvider),
+                          child: Text(context.tr('다시 시도')),
+                        ),
+                      ],
+                      data: (value) => [
+                        if (value.notifications.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 24),
+                            child: Center(child: Text(context.tr('알림이 없습니다.'))),
+                          ),
+                        for (final notice in value.notifications)
+                          ListTile(
+                            key: ValueKey(notice.id),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                            ),
+                            minTileHeight: 55,
+                            minLeadingWidth: 16,
+                            horizontalTitleGap: 10,
+                            shape: Border(
+                              bottom: BorderSide(
+                                color: context.shellEdge,
+                                width: .5,
+                              ),
+                            ),
+                            dense: true,
+                            leading: const Icon(
+                              Icons.notifications_none,
+                              size: 17,
+                            ),
+                            title: Text(
+                              notice.title,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Text(notice.body),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (!notice.isRead)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 5),
+                                    child: Icon(
+                                      Icons.circle,
+                                      size: 6,
+                                      color: context.shellAccent,
+                                    ),
+                                  ),
+                                const Icon(Icons.chevron_right, size: 16),
+                              ],
+                            ),
+                            onTap: isUpdating || _openingId != null
+                                ? null
+                                : () => _open(notice),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         title: Column(

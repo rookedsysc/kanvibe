@@ -109,7 +109,7 @@ void main() {
     expect(container.read(boardProjectFilterProvider('second')), {'three'});
     await container
         .read(boardProjectFilterProvider('first').notifier)
-        .showAllProjects();
+        .toggleAllProjects(const ['one', 'two', 'three']);
     container.dispose();
 
     container = ProviderContainer();
@@ -117,7 +117,7 @@ void main() {
     container.read(boardProjectFilterProvider('first'));
     container.read(boardProjectFilterProvider('second'));
     await container.pump();
-    expect(container.read(boardProjectFilterProvider('first')), isEmpty);
+    expect(container.read(boardProjectFilterProvider('first')), isNull);
     expect(container.read(boardProjectFilterProvider('second')), {'three'});
   });
 
@@ -149,7 +149,7 @@ void main() {
     await container.pump();
     final first = controller.toggleProject('one');
     final second = controller.toggleProject('two');
-    final cleared = controller.showAllProjects();
+    final cleared = controller.toggleAllProjects(const ['one', 'two', 'three']);
     await container.pump();
     expect(store.writes, [
       {'one'},
@@ -159,9 +159,9 @@ void main() {
     expect(store.writes, [
       {'one'},
       {'one', 'two'},
-      <String>{},
+      null,
     ]);
-    expect(container.read(boardProjectFilterProvider('pc')), isEmpty);
+    expect(container.read(boardProjectFilterProvider('pc')), isNull);
   });
 
   test('저장값이 없거나 JSON 또는 프로젝트 목록이 손상되면 전체로 본다', () async {
@@ -172,9 +172,9 @@ void main() {
         key: 'kanvibe_board_project_filter_v1:pc',
         value: raw,
       );
-      expect(await store.read('pc'), isEmpty);
+      expect(await store.read('pc'), isNull);
     }
-    expect(await store.read('missing'), isEmpty);
+    expect(await store.read('missing'), isNull);
     await storage.write(
       key: 'kanvibe_board_project_filter_v1:pc',
       value: '["one", "one"]',
@@ -197,8 +197,8 @@ void main() {
 
     first.toggleProject('one');
     expect(container.read(boardProjectFilterProvider('first')), {'two'});
-    first.showAllProjects();
-    expect(container.read(boardProjectFilterProvider('first')), isEmpty);
+    first.toggleAllProjects(const ['one', 'two', 'three']);
+    expect(container.read(boardProjectFilterProvider('first')), isNull);
     expect(container.read(boardProjectFilterProvider('second')), {'three'});
   });
 
@@ -274,13 +274,13 @@ void main() {
 class _ControlledFilterStore extends BoardProjectFilterStore {
   final loaded = Completer<Set<String>>();
   final firstWrite = Completer<void>();
-  final writes = <Set<String>>[];
+  final writes = <Set<String>?>[];
 
   @override
   Future<Set<String>> read(String connectionId) => loaded.future;
 
   @override
-  Future<void> write(String connectionId, Set<String> projectIds) async {
+  Future<void> write(String connectionId, Set<String>? projectIds) async {
     writes.add(projectIds);
     if (writes.length == 1) await firstWrite.future;
   }

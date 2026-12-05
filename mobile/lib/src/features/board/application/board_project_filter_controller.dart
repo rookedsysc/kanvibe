@@ -8,18 +8,19 @@ import 'board_desktop_filter_controller.dart';
 import 'board_pagination_controller.dart';
 import 'board_sort_controller.dart';
 import '../domain/board_view_options.dart';
+import '../domain/task_status.dart';
 
 final boardProjectFilterStoreProvider = Provider<BoardProjectFilterStore>(
   (ref) => BoardProjectFilterStore(),
 );
 
 final boardProjectFilterProvider =
-    NotifierProvider.family<BoardProjectFilterController, Set<String>, String>(
+    NotifierProvider.family<BoardProjectFilterController, Set<String>?, String>(
       BoardProjectFilterController.new,
     );
 
 /// 기기 저장소가 실패해도 보드는 메모리의 선택으로 계속 사용할 수 있다.
-class BoardProjectFilterController extends Notifier<Set<String>> {
+class BoardProjectFilterController extends Notifier<Set<String>?> {
   BoardProjectFilterController(this._connectionId);
 
   final String _connectionId;
@@ -27,9 +28,9 @@ class BoardProjectFilterController extends Notifier<Set<String>> {
   Future<void> _pendingSave = Future.value();
 
   @override
-  Set<String> build() {
+  Set<String>? build() {
     _restore(++_revision);
-    return const {};
+    return null;
   }
 
   Future<void> _restore(int revision) async {
@@ -43,7 +44,7 @@ class BoardProjectFilterController extends Notifier<Set<String>> {
     }
   }
 
-  Future<void> _save(Set<String> selected) {
+  Future<void> _save(Set<String>? selected) {
     ++_revision;
     state = selected;
     final store = ref.read(boardProjectFilterStoreProvider);
@@ -55,13 +56,32 @@ class BoardProjectFilterController extends Notifier<Set<String>> {
     return _pendingSave;
   }
 
-  Future<void> toggleProject(String projectId) {
-    final selected = {...state};
+  Future<void> toggleProject(
+    String projectId, {
+    Iterable<String> allIds = const [],
+  }) {
+    final complete = allIds.toSet();
+    final selected = {...?state};
+    if (state == null) selected.addAll(complete);
     if (!selected.remove(projectId)) selected.add(projectId);
-    return _save(Set.unmodifiable(selected));
+    return _save(
+      complete.isNotEmpty && selected.containsAll(complete)
+          ? null
+          : Set.unmodifiable(selected),
+    );
   }
 
-  Future<void> showAllProjects() => _save(const {});
+  Future<void> showProject(String projectId) =>
+      _save(Set.unmodifiable({projectId}));
+
+  bool allProjectsSelected(Iterable<String> ids) {
+    final selection = state;
+    return selection == null ||
+        (ids.isNotEmpty && ids.every(selection.contains));
+  }
+
+  Future<void> toggleAllProjects(Iterable<String> ids) =>
+      _save(allProjectsSelected(ids) ? const <String>{} : null);
 
   /// 데스크톱 필터를 바꾸면 다른 데스크톱 프로젝트의 선택을 지워, 숨은 선택이 보드를 비우지 않게 한다
   Future<void> retainProjectsOnDesktops(
@@ -71,8 +91,10 @@ class BoardProjectFilterController extends Notifier<Set<String>> {
     final visibleIds = {
       for (final project in snapshot.projectsOnDesktops(desktops)) project.id,
     };
-    if (state.every(visibleIds.contains)) return;
-    await _save(Set.unmodifiable(state.intersection(visibleIds)));
+    final selection = state;
+    if (selection == null || selection.every(visibleIds.contains)) return;
+    final retained = selection.intersection(visibleIds);
+    await _save(retained.isEmpty ? null : Set.unmodifiable(retained));
   }
 }
 
@@ -94,15 +116,17 @@ final filteredBoardProvider = Provider<AsyncValue<BoardSnapshot>>((ref) {
   final selected = ref.watch(boardProjectFilterProvider(connectionId));
   final desktops = ref.watch(boardDesktopFilterProvider(connectionId));
   final kind = ref.watch(boardTaskKindProvider);
+  final statuses = ref.watch(boardStatusesProvider);
   final sort = ref.watch(boardSortProvider).value ?? const [];
   return board.whenData((snapshot) {
     final filtered = snapshot
         .filterByDesktops(desktops)
         .filterByProjectIds(selected);
     return filtered.withTasks({
-      for (final entry in filtered.tasksByStatus.entries)
-        entry.key: sortBoardTasks(
-          entry.value
+      for (final status in statuses.isEmpty ? TaskStatus.values : statuses)
+        status: sortBoardTasks(
+          filtered
+              .tasksIn(status)
               .where(
                 (task) =>
                     kind == BoardTaskKind.all ||

@@ -91,6 +91,7 @@ class ChatMarkdownBody extends StatelessWidget {
       return _TapToLoadImage(uri: uri, label: alt ?? title, fallback: fallback);
     }
 
+    final inlineSyntaxes = [_TranscriptHtmlSyntax()];
     final builders = {'pre': _CodeBlockBuilder()};
     void openTappedLink(String _, String? href, String _) =>
         _openLink(context, href);
@@ -98,6 +99,7 @@ class ChatMarkdownBody extends StatelessWidget {
     if (padding != null) {
       return Markdown(
         data: data,
+        inlineSyntaxes: inlineSyntaxes,
         selectable: true,
         padding: padding,
         styleSheet: styleSheet,
@@ -108,6 +110,7 @@ class ChatMarkdownBody extends StatelessWidget {
     }
     return MarkdownBody(
       data: data,
+      inlineSyntaxes: inlineSyntaxes,
       selectable: true,
       softLineBreak: true,
       fitContent: false,
@@ -217,4 +220,26 @@ class _ReadableColumnWidth extends IntrinsicColumnWidth {
         super.maxIntrinsicWidth(cells, containerWidth),
         _maxTableColumnWidth,
       );
+}
+
+/// Accept only inert formatting without attributes. Other markup stays plain text.
+class _TranscriptHtmlSyntax extends md.InlineSyntax {
+  _TranscriptHtmlSyntax()
+    : super(
+        r'<br\s*/?>|<(strong|b|em|i|code|kbd|s)>([^<>\n]*)</\1>',
+        startCharacter: 60,
+        caseSensitive: false,
+      );
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    final element = switch (match[1]?.toLowerCase()) {
+      null => md.Element.empty('br'),
+      'b' || 'strong' => md.Element.text('strong', match[2]!),
+      'i' || 'em' => md.Element.text('em', match[2]!),
+      's' => md.Element.text('del', match[2]!),
+      _ => md.Element.text('code', match[2]!),
+    };
+    parser.addNode(element);
+    return true;
+  }
 }

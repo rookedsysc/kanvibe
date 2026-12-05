@@ -1,0 +1,199 @@
+{
+  "issue": 532,
+  "pr": 548,
+  "appSourceCommit": "8b3266cee2826dbf3ded993197441464a2d2a760",
+  "diffFingerprint": "69496bdd3f7f575137375c9504969a1f194cdba0",
+  "designCommit": "f0509a98f75e63192632bfa51284fb1819cbc96d",
+  "profileApkSha256": "9ab6c863947daf4d050a2cc1370d7b9e368faafb118c37a7114c08c99e0b1f02",
+  "fixtureSha256": "3ddda0ea0e2d8393dc4c14069788c2d2bf380893d76db74f9425fb842bf4381d",
+  "beforeAndroidRepair": "f361cf5ce5a5f8ac8e3a03f34bff6a4cba7adb99",
+  "capture": {
+    "device": "emulator-5582",
+    "android": "15",
+    "model": "sdk_gphone64_x86_64",
+    "viewport": [
+      390,
+      844
+    ],
+    "dpi": 160,
+    "renderer": "swiftshader_indirect",
+    "controlledDesktopFixture": true,
+    "camera": "Default on canvas and task. Same pan as captured browser in activity and child."
+  },
+  "filter": {
+    "global": {
+      "running": 3,
+      "waiting": 1
+    },
+    "afterTappingWaiting": "Design System, task 126, pane %4, Claude",
+    "Maestro": "waiting-filter.junit.xml",
+    "screen": "waiting-filter-390.png",
+    "video": "waiting-filter.mp4",
+    "flow": "waiting-filter.yaml"
+  },
+  "states": [
+    {
+      "issue": 532,
+      "state": "canvas",
+      "platform": "Android 15, 390 × 844",
+      "design": "design/sessions/canvas-390.png",
+      "native": "canvas-390.png",
+      "sha": "8b3266cee2826dbf3ded993197441464a2d2a760",
+      "native_sha256": "393cd8c77ed39b03b6f9dea8e1f01543b32f211a22616c8baaf1736f66090ffd",
+      "design_sha256": "124b2bc825a38b9b29a199809a67a1ab4bab85aa3e5a4830b3d1258406bbb62c",
+      "reference_sha": "f0509a98f75e63192632bfa51284fb1819cbc96d",
+      "overlay": "canvas-390-overlay.png",
+      "actual_geometry_dp": {
+        "state": "canvas",
+        "viewport": [
+          9.0,
+          162.5,
+          372.0,
+          571.5
+        ],
+        "panes": [
+          {
+            "id": "[<(pane, 128, %1, codex)>]",
+            "xywh": [
+              21.0,
+              203.0,
+              244.0,
+              420.0
+            ]
+          },
+          {
+            "id": "[<(pane, 124, %2, codex)>]",
+            "xywh": [
+              21.0,
+              633.0,
+              244.0,
+              420.0
+            ]
+          }
+        ],
+        "zoom": 1.0,
+        "name": "canvas-390.png"
+      }
+    },
+    {
+      "issue": 532,
+      "state": "activity",
+      "platform": "Android 15, 390 × 844",
+      "design": "issue-532/design-same-pan/activity-390.png",
+      "native": "activity-390.png",
+      "sha": "8b3266cee2826dbf3ded993197441464a2d2a760",
+      "native_sha256": "3a70bda21850e8012920e7149d8c23cb50c60cb47b45f45a26f2f2220e965b70",
+      "design_sha256": "a27d5ee5fc33ba5163392d413f0aa8a68bad9bd0aaefa3c8da4decce82c8b735",
+      "reference_sha": "f0509a98f75e63192632bfa51284fb1819cbc96d",
+      "overlay": "activity-390-overlay.png",
+      "actual_geometry_dp": {
+        "state": "activity",
+        "viewport": [
+          9.0,
+          162.5,
+          372.0,
+          571.5
+        ],
+        "panes": [
+          {
+            "id": "[<(pane, 128, %1, codex)>]",
+            "xywh": [
+              79.0,
+              275.0,
+              244.0,
+              420.0
+            ]
+          },
+          {
+            "id": "[<(pane, 124, %2, codex)>]",
+            "xywh": [
+              79.0,
+              705.0,
+              244.0,
+              420.0
+            ]
+          }
+        ],
+        "zoom": 1.0,
+        "name": "activity-390.png"
+      }
+    },
+    {
+      "issue": 532,
+      "state": "child",
+      "platform": "Android 15, 390 × 844",
+      "design": "issue-532/design-same-pan/child-390.png",
+      "native": "child-390.png",
+      "sha": "8b3266cee2826dbf3ded993197441464a2d2a760",
+      "native_sha256": "fd2f40c758305fe44306908590138ce3c8838c6ef554500e8b5069b3d6b5c46a",
+      "design_sha256": "8fee9e1e9bec5df42b13d8d9e0ac46c11f936faf3dd8ab4179dc1bfa96a728c1",
+      "reference_sha": "f0509a98f75e63192632bfa51284fb1819cbc96d",
+      "overlay": "child-390-overlay.png",
+      "actual_geometry_dp": {
+        "state": "child-preview",
+        "viewport": [
+          9.0,
+          162.5,
+          372.0,
+          571.5
+        ],
+        "panes": [
+          {
+            "id": "[<(pane, 128, %1, codex)>]",
+            "xywh": [
+              -194.0,
+              275.0,
+              244.0,
+              420.0
+            ]
+          },
+          {
+            "id": "[<(pane, 124, %2, codex)>]",
+            "xywh": [
+              -194.0,
+              705.0,
+              244.0,
+              420.0
+            ]
+          }
+        ],
+        "zoom": 1.0,
+        "name": "child-390.png"
+      }
+    },
+    {
+      "issue": 532,
+      "state": "task",
+      "platform": "Android 15, 390 × 844",
+      "design": "design/sessions/task-390.png",
+      "native": "task-390.png",
+      "sha": "8b3266cee2826dbf3ded993197441464a2d2a760",
+      "native_sha256": "03a1b58c1fca5bc6e5a3da0fc7c3edc1f7201dce5d5a12fea5a8d70cb8fe6666",
+      "design_sha256": "b5292855963a8cb5b8a9c568cb9d67c09dfe5ab11f8b6f02de71aba65add6a32",
+      "reference_sha": "f0509a98f75e63192632bfa51284fb1819cbc96d",
+      "overlay": "task-390-overlay.png",
+      "actual_geometry_dp": {
+        "state": "task",
+        "viewport": [
+          0.0,
+          181.0,
+          390.0,
+          568.0
+        ],
+        "panes": [
+          {
+            "id": "[<(pane, 128, %1, codex)>]",
+            "xywh": [
+              12.0,
+              221.5,
+              244.0,
+              420.0
+            ]
+          }
+        ],
+        "zoom": 1.0,
+        "name": "task-390.png"
+      }
+    }
+  ]
+}
