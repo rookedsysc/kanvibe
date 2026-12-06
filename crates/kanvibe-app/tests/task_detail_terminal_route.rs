@@ -22,7 +22,7 @@ use kanvibe_app::services::AppServices;
 use kanvibe_app::shortcuts::{
     OpenTaskDetailDockItem, RunTerminalTabCommand, ShortcutState, ToggleTerminalChat,
 };
-use kanvibe_app::views::task_detail::TaskDetailView;
+use kanvibe_app::views::task_detail::{RenameTarget, TaskDetailView};
 use kanvibe_app::views::{ScreenContext, WindowNavigator};
 use kanvibe_db::Database;
 use kanvibe_db::repositories::app_settings::save_app_setting;
@@ -2252,4 +2252,38 @@ fn the_command_palette_moves_this_task_and_updates_the_screen(cx: &mut TestAppCo
         .entity()
         .read_with(&detail.cx, |view, _| view.palette_move_target());
     assert_eq!(moved, Some((stored.id.clone(), TaskStatus::Review)));
+}
+
+#[gpui::test]
+fn the_command_palette_runs_a_dock_shortcut_command_on_this_task(cx: &mut TestAppContext) {
+    let dir = target_temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf());
+    let stored = task(&database, "task title", no_session);
+    let mut detail = open_routed_detail(cx, &stored.id);
+    assert!(!detail.has("heading", INFO_PANEL));
+
+    detail.keys("ctrl-shift-p");
+    detail.cx.simulate_input("dock overview");
+    detail.keys("enter");
+
+    assert!(detail.has("heading", INFO_PANEL));
+}
+
+#[gpui::test]
+fn the_command_palette_renames_the_task_title_from_its_current_value(cx: &mut TestAppContext) {
+    let dir = target_temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf());
+    let stored = task(&database, "task title", no_session);
+    let mut detail = open_routed_detail(cx, &stored.id);
+
+    detail.keys("ctrl-shift-p");
+    detail.cx.simulate_input("rename title");
+    detail.keys("enter");
+    detail.cx.simulate_input(" v2");
+    detail.keys("enter");
+
+    let title = detail.entity().read_with(&detail.cx, |view, cx| {
+        view.palette_rename_value(RenameTarget::Title, cx)
+    });
+    assert_eq!(title.as_deref(), Some("task title v2"));
 }

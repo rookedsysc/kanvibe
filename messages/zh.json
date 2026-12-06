@@ -553,7 +553,12 @@
     "syncNoChanges": "同步完成：无变更",
     "syncBoardUpdated": "同步完成：已更新看板",
     "syncReviewNeeded": "同步完成：有需要确认的项目",
-    "syncFailed": "同步失败：{reason}"
+    "syncFailed": "同步失败：{reason}",
+    "renamePaneLabel": "重命名窗格",
+    "renameTabLabel": "重命名终端标签页",
+    "renameTitleLabel": "修改任务标题",
+    "renameDescriptionLabel": "编辑任务描述",
+    "renameHint": "Enter 保存 · Esc 取消"
   },
   "workspace": {
     "revealCurrentTask": "定位当前任务",

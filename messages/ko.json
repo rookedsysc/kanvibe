@@ -554,7 +554,12 @@
     "syncNoChanges": "동기화 완료: 변경 없음",
     "syncBoardUpdated": "동기화 완료: 보드를 갱신했습니다",
     "syncReviewNeeded": "동기화 완료: 확인할 항목이 있습니다",
-    "syncFailed": "동기화하지 못했습니다: {reason}"
+    "syncFailed": "동기화하지 못했습니다: {reason}",
+    "renamePaneLabel": "pane 이름 바꾸기",
+    "renameTabLabel": "터미널 탭 이름 바꾸기",
+    "renameTitleLabel": "작업 제목 바꾸기",
+    "renameDescriptionLabel": "작업 설명 편집",
+    "renameHint": "Enter 저장 · Esc 취소"
   },
   "workspace": {
     "revealCurrentTask": "현재 작업으로 이동",

@@ -513,16 +513,28 @@ fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx:
     ) {
         return;
     }
+    if dispatch_shortcut_command(command, is_task_detail_route, window, cx) {
+        cx.stop_propagation();
+    }
+}
+
+/// 단축키와 커맨드 팔레트가 함께 쓰는 명령 실행. 포커스 경로로 동작을 보낸다. 실행했으면 `true`
+pub fn dispatch_shortcut_command(
+    command: ShortcutCommandId,
+    is_task_detail_route: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
     match route_shortcut_command(command, is_task_detail_route) {
         ShortcutRouting::Intercept(action) => {
             window.dispatch_action(action, cx);
-            cx.stop_propagation();
+            true
         }
         ShortcutRouting::WhenHandled(action) if window.is_action_available(action.as_ref(), cx) => {
             window.dispatch_action(action, cx);
-            cx.stop_propagation();
+            true
         }
-        ShortcutRouting::WhenHandled(_) | ShortcutRouting::PassThrough => {}
+        ShortcutRouting::WhenHandled(_) | ShortcutRouting::PassThrough => false,
     }
 }
 

@@ -554,7 +554,12 @@
     "syncNoChanges": "Sync complete: no changes",
     "syncBoardUpdated": "Sync complete: board updated",
     "syncReviewNeeded": "Sync complete: items need review",
-    "syncFailed": "Sync failed: {reason}"
+    "syncFailed": "Sync failed: {reason}",
+    "renamePaneLabel": "Rename pane",
+    "renameTabLabel": "Rename terminal tab",
+    "renameTitleLabel": "Rename task title",
+    "renameDescriptionLabel": "Edit task description",
+    "renameHint": "Enter save · Esc cancel"
   },
   "workspace": {
     "revealCurrentTask": "Reveal current task",
