@@ -20,7 +20,7 @@ use kanvibe_domain::project::Project;
 use crate::app_events::{RefreshScope, subscribe_to_refresh};
 use crate::components::{TailwindText, fade};
 use crate::services::ServiceResult;
-use crate::theme::{ThemeTokens, radius, spacing, text_scale};
+use crate::theme::{ThemeTokens, project_name_color, radius, spacing, text_scale};
 use crate::views::ScreenContext;
 use crate::views::settings::controls::set_window_title_once;
 use crate::views::settings::controls::{
@@ -28,6 +28,7 @@ use crate::views::settings::controls::{
     visible_text,
 };
 use crate::views::settings::route_load::INITIAL_LOAD_TIMEOUT;
+use crate::views::task_detail::saved_project_color;
 use editor::PaneLayoutEditor;
 
 /// `max-w-2xl`
@@ -509,7 +510,10 @@ impl PaneLayoutView {
         let name = div()
             .text_scale(text_scale::SM)
             .css_weight(500)
-            .text_color(theme.text.primary)
+            .text_color(project_name_color(
+                &saved_project_color(&row.project),
+                theme.background.surface,
+            ))
             .child(row.project.name.clone());
         let summary = pressable(
             keyed_id("pane-layout-project", &row.project.id),

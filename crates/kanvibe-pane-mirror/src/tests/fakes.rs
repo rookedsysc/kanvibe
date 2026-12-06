@@ -8,6 +8,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use kanvibe_ai::codex_app_server::{ForwardedUnixSocket, UnixSocketForwarder};
+use kanvibe_ai::{AiError, AiResult};
 use kanvibe_domain::task::{KanbanTask, SessionType, TaskStatus};
 use kanvibe_process::exec::{ExecGitError, ExecGitOptions, ShellCommandRunner};
 use kanvibe_process::worktree::PaneLayoutSelection;
@@ -951,6 +953,16 @@ impl HerdrClientRelayFactory for UnusedTerminalPeers {
 impl RemoteHostConnections for UnusedTerminalPeers {
     fn connection(&self, _ssh_host: &str) -> Result<Option<Arc<dyn RemoteHostConnection>>, String> {
         Ok(None)
+    }
+}
+
+impl UnixSocketForwarder for UnusedTerminalPeers {
+    fn forward(
+        &self,
+        _ssh_host: &str,
+        _remote_socket_path: &str,
+    ) -> AiResult<Box<dyn ForwardedUnixSocket>> {
+        Err(AiError::message("미러 테스트는 원격 소켓을 잇지 않는다"))
     }
 }
 

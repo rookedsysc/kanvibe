@@ -21,6 +21,7 @@ use kanvibe_terminal::environment::TerminalHostEnvironment;
 use kanvibe_terminal::herdr::HerdrService;
 use kanvibe_terminal::herdr_client_proxy::NativeHerdrClientRelayFactory;
 use kanvibe_terminal::pty::NativePtySpawner;
+use kanvibe_terminal::socket_forwarding::SshUnixSocketForwarder;
 use kanvibe_terminal::terminal_bridge::{
     RemoteImageTransfer, TaskHookInstallFailure, TerminalBridge, TerminalBridgeDependencies,
     TerminalBridgeEvents, TerminalSessions,
@@ -210,6 +211,11 @@ fn build_registry(
                 environment,
             )),
             remote_hosts: Arc::clone(&config.remote_host_connections),
+            socket_forwarder: Arc::new(SshUnixSocketForwarder::new(
+                Arc::clone(&foundation.ssh_config),
+                Arc::clone(environment),
+                temporary_directory(environment),
+            )),
             events: events.clone(),
         },
         config.is_terminal_debug_logging_enabled(),

@@ -10,6 +10,7 @@ use super::board_model::{
     restore_moved_task, should_confirm_done_move,
 };
 use super::services::detach_setting_save;
+use super::task_filters::ProjectDisplay;
 use super::{BoardView, HeaderPopover, OpenContextMenu};
 use crate::qa::prompts::confirm_action;
 use crate::windows::{TaskNavigationRequest, navigate_to_task_detail, navigate_to_task_from_list};
@@ -40,6 +41,13 @@ impl BoardView {
     }
 
     pub(super) fn selected_project_names(&self) -> Vec<String> {
+        self.selected_project_displays()
+            .into_iter()
+            .map(|display| display.name.clone())
+            .collect()
+    }
+
+    pub(super) fn selected_project_displays(&self) -> Vec<&ProjectDisplay> {
         let Some(board) = self.board.as_ref() else {
             return Vec::new();
         };
@@ -48,7 +56,7 @@ impl BoardView {
             .as_deref()
             .unwrap_or_default()
             .iter()
-            .filter_map(|id| board.catalog.names.get(id).cloned())
+            .filter_map(|id| board.catalog.displays.get(id))
             .collect()
     }
 

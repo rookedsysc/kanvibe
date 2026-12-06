@@ -53,21 +53,22 @@ impl BoardView {
             .filter(|_| !self.is_project_manager)
             .as_deref()
             .and_then(|id| board_model::find_task(&self.board.as_ref()?.tasks, id));
-        let context_icon = task.and_then(|task| {
+        let context_project = task.and_then(|task| {
             let id = task.project_id.as_ref()?;
-            let display = self.board.as_ref()?.catalog.displays.get(id)?;
-            Some(super::task_card::project_marker(display, 16.))
+            self.board.as_ref()?.catalog.displays.get(id)
         });
+        let context_icon =
+            context_project.map(|display| super::task_card::project_marker(display, 16.));
         let context_label = task.map(|task| {
-            let project = task
-                .project_id
-                .as_ref()
-                .and_then(|id| self.board.as_ref()?.catalog.names.get(id));
-            [project.map(String::as_str), Some(task.title.as_str())]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" · ")
+            let label = [
+                context_project.map(|display| display.name.as_str()),
+                Some(task.title.as_str()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
+            super::task_card::project_prefixed_text(label, context_project, header_bg)
         });
         let count = self.live_sessions.running_panes.len();
         let session_label = format!("{} {count}", shell.translate("sessions"));
@@ -206,7 +207,6 @@ impl BoardView {
                 (self.route_content.is_some() && !is_detail || self.is_project_manager)
                     .then(|| self.render_search_button(&theme)),
             )
-            .child(self.render_notification_button())
             .child(self.render_usage_indicators(&theme, width, cx))
             .child(
                 toolbar_button("board-session-count", &session_label, &theme)
@@ -233,6 +233,7 @@ impl BoardView {
                     .then(|| self.render_scan_button(&theme, &labels, compact, cx)),
             )
             .child(self.render_new_task_button(&theme, &labels, compact, cx))
+            .child(self.render_notification_button())
             .child(self.render_settings_button(&theme, &labels, cx));
         div()
             .size_full()

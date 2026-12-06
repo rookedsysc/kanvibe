@@ -42,8 +42,9 @@ pub trait UnixSocketForwarder: Send + Sync {
     ) -> AiResult<Box<dyn ForwardedUnixSocket>>;
 }
 
-/// 열려 있는 터널. 값을 버리면 터널과 임시 디렉터리를 정리한다
-pub trait ForwardedUnixSocket {
+/// 열려 있는 터널. 값을 버리면 터널과 임시 디렉터리를 정리한다.
+/// 터미널 화면이 닫힐 때 다른 스레드에서 버릴 수 있도록 스레드 사이로 옮길 수 있어야 한다
+pub trait ForwardedUnixSocket: Send {
     fn local_path(&self) -> &str;
 }
 

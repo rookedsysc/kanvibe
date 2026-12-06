@@ -88,6 +88,7 @@ impl Harness {
             herdr: peers.clone(),
             herdr_relays: peers.clone(),
             remote_hosts: peers.clone(),
+            socket_forwarder: peers.clone(),
             events: peers,
         });
         let tasks = Arc::new(FakeTasks::default());

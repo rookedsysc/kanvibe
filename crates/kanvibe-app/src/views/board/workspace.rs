@@ -896,7 +896,11 @@ impl BoardView {
                             .truncate()
                             .text_color(theme.text.muted)
                             .text_scale(text_scale::XS)
-                            .child(subtitle),
+                            .child(super::task_card::project_prefixed_text(
+                                subtitle,
+                                project,
+                                theme.background.surface,
+                            )),
                     )
                     .children(project.map(|display| qa_text_layer("text", &display.name)))
             }));
