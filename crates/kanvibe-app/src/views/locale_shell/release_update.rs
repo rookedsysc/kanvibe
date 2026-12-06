@@ -258,6 +258,7 @@ impl LocaleShell {
         };
         let dialog = div()
             .id("release-update-dialog")
+            .key_context(crate::shortcuts::RELEASE_DIALOG_KEY_CONTEXT)
             .track_focus(&self.release_focus)
             .on_key_down(cx.listener(Self::handle_release_key))
             .occlude()
