@@ -265,34 +265,6 @@ pub fn inline_load_error(
         .child(make_pressable(retry, theme, false, on_retry))
 }
 
-/// 다른 설정 화면으로 가는 행. `flex items-center justify-between w-full px-3 py-2 text-sm bg-bg-page
-/// border border-border-default rounded-md text-text-primary hover:border-brand-primary`
-pub fn navigation_row(
-    theme: &ThemeTokens,
-    id: impl Into<ElementId>,
-    label: String,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
-    let hover_border = theme.brand.primary;
-    let row = pressable(id, "link", label.clone(), label.clone())
-        .flex()
-        .items_center()
-        .justify_between()
-        .w_full()
-        .px(spacing(3.0))
-        .py(spacing(2.0))
-        .text_scale(text_scale::SM)
-        .bg(theme.background.page)
-        .border_1()
-        .border_color(theme.border.default)
-        .rounded(radius::MD)
-        .text_color(theme.text.primary)
-        .hover(move |style| style.border_color(hover_border))
-        .child(label)
-        .child(div().text_color(theme.text.muted).child("→"));
-    make_pressable(row, theme, false, on_click)
-}
-
 /// 화면 오른쪽 위 "돌아가기" 글자 링크(`text-sm text-brand-primary hover:underline`)
 pub fn text_link(
     theme: &ThemeTokens,
