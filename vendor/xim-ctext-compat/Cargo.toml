@@ -1,0 +1,13 @@
+[package]
+name = "xim-ctext"
+version = "0.3.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[features]
+default = ["std"]
+std = ["upstream/std"]
+
+[dependencies]
+upstream = { package = "xim-ctext", version = "=0.5.1", default-features = false }

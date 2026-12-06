@@ -2,14 +2,14 @@
 
 ## Runtime Environment Safety
 
-- Avoid writing code that mutates generic process or server environment variables, because Electron main, hook servers, shells, tmux, zellij, and spawned child processes can inherit those values.
+- Avoid writing code that mutates generic process or server environment variables, because the desktop app process, the in-process hook server, shells, tmux, zellij, and spawned child processes can inherit those values.
 - Do not set generic environment variables such as `PORT`, `NODE_ENV`, `HOST`, `PATH`, `HOME`, or similar process-wide defaults to express KanVibe runtime state.
 - Treat `PORT`, `HOST`, `NODE_ENV`, `PATH`, `HOME`, and `KANVIBE_*` as examples, not the full boundary. Do not introduce behavior that can affect the overall process-wide, user-wide, shell-wide, tmux-wide, zellij-wide, or agent-wide environment.
-- Avoid global environment side effects such as mutating `process.env` for runtime wiring, writing shell startup files, exporting variables into interactive sessions, changing global package-manager or OS environment config, or forwarding server/runtime environments wholesale.
-- Prefer explicit function arguments, typed configuration objects, or module-local state for runtime wiring such as server ports, hosts, feature flags, and mode selection.
+- Avoid global environment side effects such as calling `std::env::set_var` for runtime wiring, writing shell startup files, exporting variables into interactive sessions, changing global package-manager or OS environment config, or forwarding server/runtime environments wholesale.
+- Prefer explicit function arguments, typed configuration structs, or module-local state for runtime wiring such as server ports, hosts, feature flags, and mode selection. Read the process environment once at startup and pass the values down.
 - If an environment variable is truly required, use a KanVibe-scoped name such as `KANVIBE_*`, document why it must be process-wide, and keep it out of user shell environments unless shell inheritance is the intended behavior.
 - When constructing child process, PTY, shell, tmux, or zellij environments, start from the narrowest required environment and avoid blindly leaking server-only runtime values into interactive sessions.
-- Route local child process and terminal environment creation through `createLocalShellEnvironment()` so `PORT`, `HOST`, `NODE_ENV`, and KanVibe internal `KANVIBE_*` values are stripped before user-visible shells run.
+- Route local child process and terminal environment creation through `create_local_shell_environment()` in `kanvibe-process` (`crates/kanvibe-process/src/shell_environment.rs`) so `PORT`, `HOST`, `NODE_ENV`, and KanVibe internal `KANVIBE_*` values are stripped before user-visible shells run.
 - When changing terminal or child process environment handling, add focused tests that assert server/runtime variables do not appear in task terminal environments.
 
 ### Approved Exception: tmux `set-clipboard`
@@ -30,45 +30,53 @@ The rule above forbids agent-wide side effects. Typing `/statusline thread-id` i
 - Guard that respects the user's choice: KanVibe types the command only when the user presses "대화 ID 표시" in the pane chat view, never while polling. It pastes the command once, only on the verified version allowlist, only when Codex's own dim empty-composer hint proves the input box is empty, inside the task mutation queue, and only after re-checking the same pane and CLI process before the paste and before Enter.
 - Failure default: when any check fails or the pasted command does not echo back in the composer, KanVibe does not send Enter and leaves the conversation unconnected. It never falls back to typing characters one by one, guessing the newest conversation, or changing Codex configuration.
 
+### Approved Exception: `codex` Wrapper on the Pane Shell `PATH`
+
+The rule above forbids shell-wide side effects. Putting KanVibe's `codex` wrapper folder first on the `PATH` of pane shells that KanVibe starts is an approved exception, because a Codex 0.174 TUI attached to the shared app-server daemon gives KanVibe no other way to learn which conversation a pane shows without typing into it.
+
+- Why no narrower scope exists: the wrapper must run in place of `codex` inside the user's own shell, before the TUI starts, so it can start the TUI with `--remote unix://<pane relay socket>`. The pane shell environment is the narrowest place that reaches that command. KanVibe adds the folder only to the child environment of a pane it creates: a new local terminal, a tmux session it bootstraps (tmux 3.2 or later: as session environment through `new-session -e`, and, because tmux gives a pane started from a command-line client that client's `PATH`, by respawning the session's first pane from a second tmux client that carries the `PATH` only after the session exists, so the server's global environment never gets it), or a zellij session it creates. It never calls `std::env::set_var`, never edits shell startup files, and never touches the tmux global environment, existing sessions, Herdr, or remote panes. The wrapper folder lives in the app data folder, and `create_local_shell_environment()` still strips `PORT`, `HOST`, `NODE_ENV`, and `KANVIBE_*`.
+- Guard that respects the user's choice: the setting "Codex 대화 자동 연결" (`codex_shim_enabled`, on by default) creates or removes the `codex` link in that folder, and a pane gets the folder only while the link exists. The wrapper passes the user's arguments through unchanged when they choose a connection themselves (`--remote`, `--no-daemon`), run a non-interactive subcommand, ask for help or the version, or use a Codex build without these options. Permission arguments such as `-s`, `-a`, `-p`, `--yolo`, a permission `-c`, `--add-dir`, or `--worktree` run with `--no-daemon`, because remote mode drops or rejects them.
+- Failure default: when the wrapper cannot find the real `codex`, it exits with 127 like the shell. When the daemon socket is missing or the relay cannot start, it runs `codex --no-daemon` with the same arguments, and when it cannot classify the arguments, it runs them unchanged. The relay only forwards bytes, removes only the WebSocket compression header from the upgrade request, writes the conversation ID into a 0700 runtime folder, and deletes that folder when the TUI exits. Pane chat falls back to the existing hook and "Show conversation ID" paths when the connection file is missing.
+
 ## App-Wide UI Settings
 
-- Store app-wide UI preferences in the app settings layer (`appSettingsService` / `AppSettings`), not in route-specific state or route cache.
-- Treat `AppSettings` as the source of truth for preferences that must survive app restarts, such as "don't show again" dismissals.
-- Use route state and route cache only for route-local render data. Do not persist global UI preferences in route cache.
-- If an old route cache contains a former global preference field, strip or ignore that field when reading the cache.
-- Avoid `sessionStorage` or `localStorage` for app-wide preferences unless the requested behavior is explicitly browser-session scoped.
+- Store app-wide UI preferences in the app settings layer (`AppSettingsService` in `kanvibe-db`, backed by the `app_settings` table), not in view state or per-route state.
+- Treat `app_settings` as the source of truth for preferences that must survive app restarts, such as "don't show again" dismissals.
+- Use view state and per-route state only for route-local render data. Do not persist global UI preferences there.
+- If persisted per-route state contains a former global preference field, strip or ignore that field when reading it.
+- Avoid per-window session state (window-scoped globals that vanish when the app quits) for app-wide preferences unless the requested behavior is explicitly window-session scoped.
 
 ### Sidebar Hint Dismissal
 
 - The sidebar fold hint dismissal is app-wide.
-- The dismissal should be written through `dismissSidebarHint()` and persisted as `sidebar_hint_dismissed` in `AppSettings`.
-- `TaskDetailRoute` may keep a local React state copy for rendering, but it must not write `sidebarHintDismissed` into task-detail route cache.
+- The dismissal should be written through `AppSettingsService::dismiss_sidebar_hint()` and persisted as `sidebar_hint_dismissed` in `app_settings`.
+- The task detail view (`TaskDetailView`) may keep a local copy for rendering, but it must not store the dismissal in task-detail per-route state.
 
 ## Shortcut Handling
 
-- Define shortcut commands in shared shortcut utilities with semantic command names, then consume those definitions from renderer components and Electron main handlers.
-- Keep shortcut formatting, capture, browser-event matching, and Electron `before-input-event` matching behind the shared shortcut interface.
+- Define shortcut commands in the shared shortcut module (`kanvibe_domain::shortcuts`, `ShortcutCommandId` and `shortcut_command_definitions()`) with semantic command names, then consume those definitions from GPUI views and the app-level dispatcher (`crates/kanvibe-app/src/shortcuts.rs`).
+- Keep shortcut formatting, capture, and key-event matching behind the shared shortcut interface (`kanvibe_domain::shortcuts::notation` and `key_event`).
 - Express cross-platform shortcuts with the `Mod` modifier. `Mod` means `Command` on macOS and `Control` on Linux or other non-macOS platforms.
-- Resolve the active shortcut platform through the shared platform helper instead of checking `navigator.platform`, `process.platform`, `metaKey`, or `ctrlKey` directly in feature code.
-- Renderer keyboard events and Electron `before-input-event` inputs must be routed through the same shared matcher so macOS and Linux behavior stays consistent.
-- Shortcut capture UIs must store normalized shortcut strings from the shared capture helper, not hand-built modifier strings.
-- When adding or changing a shortcut, cover the shared command definition, display formatting, Electron input matching, renderer global handling, and any user-configurable capture flow with focused tests.
-- Task detail dock shortcuts must use the shared dock shortcut helpers and bind to `Mod+{number}`. Electron `before-input-event` must intercept these before terminal input receives them.
-- Terminal tab shortcuts use `Mod+Alt+{number}`, so plain `Mod+{number}` stays with the task detail dock.
+- Resolve the active shortcut platform through the shared platform helper (`ShortcutPlatform::current()`) instead of checking `cfg!(target_os)`, `Keystroke` `platform`/`control` modifiers, or the OS name directly in feature code.
+- View key handlers (`on_key_down`) and the app-wide keystroke interceptor (`App::intercept_keystrokes` in `install_shortcut_dispatch()`) must convert GPUI keystrokes with `shortcut_event_from_keystroke()` and use the same shared matcher (`match_shortcut_event()`) so macOS and Linux behavior stays consistent.
+- Shortcut capture UIs must store normalized shortcut strings from the shared capture helper (`capture_shortcut_from_event()`), not hand-built modifier strings.
+- When adding or changing a shortcut, cover the shared command definition, display formatting, key-event matching, the app-level dispatch through GPUI key contexts, and any user-configurable capture flow with focused tests.
+- Task detail dock shortcuts must use the shared dock shortcut helper (`task_detail_dock_shortcut()`) and bind to `Mod+{number}`. The app-level keystroke interceptor must handle these before the focused terminal (`Terminal` key context) receives them.
+- Terminal tab shortcuts use `Mod+Alt+{number}` (`terminal_tab_shortcut()`), so plain `Mod+{number}` stays with the task detail dock.
 - Do not bind an app shortcut to `Cmd+Shift+{number}` on macOS. The system claims `Cmd+Shift+3/4/5` for screenshots and never delivers them to the app, so such a binding fails silently on some numbers only.
-- Task detail dock numbering excludes the back-to-board button and must be derived from the dock item array order, not hard-coded per item. Keep PR as the conditional slot after the first three dock items: with PR it is slot 4 and later items shift to 5+, without PR the next dock item gets slot 4.
+- Task detail dock numbering excludes the back-to-board button and must be derived from the dock item array order (`TASK_DETAIL_DOCK_ITEM_IDS`), not hard-coded per item. Keep PR as the conditional slot after the first three dock items: with PR it is slot 4 and later items shift to 5+, without PR the next dock item gets slot 4.
 
 ## Task Navigation
 
-- Route all task-detail transitions through `navigateToTaskDetail()` in `src/desktop/renderer/utils/taskNavigation.ts`.
+- Route all task-detail transitions through `navigate_to_task_detail()` in `crates/kanvibe-app/src/windows.rs`.
 - Before navigating the current window to a task detail route, focus an already-open window for the same task detail route when one exists.
-- Keep explicit new-window actions on `openInternalRouteInNewWindow()` or `navigateToTaskDetail(..., { openInNewWindow: true })` so Electron main can reuse its existing-window focus policy.
-- Do not hand-roll `router.push("/task/...")`, `redirect("/.../task/...")`, or `window.location.hash` for task detail transitions in feature components.
+- Keep explicit new-window actions on `navigate_to_task_detail()` with `TaskNavigationRequest { should_open_new_window: true, .. }`, or on `open_href()` for in-app links, so the window registry can reuse its existing-window focus policy.
+- Do not hand-roll `AppWindow::navigate()` with a task detail href, or call `open_app_window()` for a task detail route, in feature views.
 
 ## UI Color Tokens
 
 - Use `#0064FF` as the primary point color for PR buttons, primary actions, selected states, links, focus borders, and other important interactive highlights.
-- Keep point-color usage behind semantic tokens such as `--color-brand-primary`, `--color-brand-hover`, `--color-brand-active`, `--color-brand-subtle`, and `--color-tag-pr-*` instead of hard-coding hex values in components.
+- Keep point-color usage behind the semantic theme tokens in `crates/kanvibe-app/src/theme.rs` instead of hard-coding hex values in views: `ThemeTokens.brand` (`primary`, `hover`, `active`, `subtle`; formerly the CSS tokens `--color-brand-primary`, `--color-brand-hover`, `--color-brand-active`, `--color-brand-subtle`) and `tag.pull_request` (formerly `--color-tag-pr-*`).
 - Use `#202632` for neutral button-like surfaces that should read as actionable but not alerting, such as compact shortcut buttons, base/project badges, and non-notification controls.
-- Keep neutral button usage behind semantic tokens such as `--color-button-neutral-*`, `--color-tag-project-*`, and `--color-tag-base-*`.
-- Do not use the primary point color for warning, error, success, or notification severity. Keep those on the existing `status-*` semantic tokens.
+- Keep neutral button usage behind semantic tokens: `ThemeTokens.button_neutral` (formerly `--color-button-neutral-*`), `tag.project` (formerly `--color-tag-project-*`), and `tag.base_branch` (formerly `--color-tag-base-*`).
+- Do not use the primary point color for warning, error, success, or notification severity. Keep those on the existing `ThemeTokens.status` semantic tokens.

@@ -891,6 +891,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('pane-chat-composer-actions')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('첨부 추가'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('사진 선택'));
@@ -930,6 +934,10 @@ void main() {
       addTearDown(container.dispose);
       addTearDown(client.close);
       await fixtures.pumpChat(tester, container);
+      await tester.tap(
+        find.byKey(const ValueKey('pane-chat-composer-actions')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('스킬 선택'));
       await tester.pump(const Duration(milliseconds: 250));
       await tester.pumpAndSettle();

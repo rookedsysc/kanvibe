@@ -174,6 +174,10 @@ void main() {
       expect(find.text('현재 %19 답변'), findsOneWidget);
       expect(find.bySemanticsIdentifier('pane-chat-screen'), findsNothing);
       expect(find.text('› 현재 CLI 화면'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('pane-chat-composer-actions')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('CLI'));
       await tester.pumpAndSettle();
       expect(find.bySemanticsIdentifier('pane-chat-screen'), findsOneWidget);
@@ -202,6 +206,8 @@ void main() {
     expect(queries, isNotEmpty);
     expect(queries.every((query) => query['wantsScreen'] == 'false'), isTrue);
     queries.clear();
+    await tester.tap(find.byKey(const ValueKey('pane-chat-composer-actions')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('CLI'));
     await tester.pump();
     expect(queries.first, {'paneId': '%19'});
@@ -595,6 +601,40 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('하드웨어 Enter는 전송하고 Shift+Enter는 전송하지 않는다', (tester) async {
+    final sent = <String>[];
+    final client = DesktopClient(
+      httpClient: MockClient((request) async {
+        if (request.method == 'GET') {
+          return response({'snapshot': snapshotJson()});
+        }
+        sent.add((jsonDecode(request.body) as Map)['text'] as String);
+        return response({'success': true});
+      }),
+    );
+    final container = setup(client);
+    addTearDown(container.dispose);
+    addTearDown(client.close);
+    await pumpChat(tester, container);
+    await tester.enterText(find.byType(TextField), '질문');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    expect(sent, isEmpty);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '질문\n',
+    );
+    await tester.enterText(find.byType(TextField), '두 번째 줄');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(sent, ['두 번째 줄']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+    await tester.pump();
+  });
+
   testWidgets('변경된 CLI 토큰은 이전 초안을 새 대상에 보내지 않는다', (tester) async {
     var token = 'target-a';
     var sends = 0;
@@ -663,6 +703,8 @@ void main() {
     addTearDown(client.close);
     await pumpChat(tester, container);
     expect(find.textContaining('대화 기록을 아직 연결하지'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('pane-chat-composer-actions')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('모델'));
     await tester.pumpAndSettle();
     expect(find.text('모델 선택 화면: GPT-5'), findsOneWidget);
@@ -704,6 +746,12 @@ void main() {
     ]) {
       tester.view.physicalSize = size;
       await pumpChat(tester, container);
+      if (find.byTooltip('중단').evaluate().isEmpty) {
+        await tester.tap(
+          find.byKey(const ValueKey('pane-chat-composer-actions')),
+        );
+        await tester.pumpAndSettle();
+      }
       if (find.text('CLI').evaluate().isNotEmpty) {
         await tester.tap(find.text('CLI'));
         await tester.pumpAndSettle();
@@ -787,6 +835,8 @@ void main() {
     final shell = find
         .ancestor(of: find.byType(TextField), matching: find.byType(Container))
         .first;
+    await tester.tap(find.byKey(const ValueKey('pane-chat-composer-actions')));
+    await tester.pumpAndSettle();
     final shellRect = tester.getRect(shell);
     for (final control in [
       find.text('모델'),
@@ -1103,6 +1153,10 @@ void main() {
       openedContainer = setup(client);
       addTearDown(client.close);
       await pumpChat(tester, openedContainer);
+      await tester.tap(
+        find.byKey(const ValueKey('pane-chat-composer-actions')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('모델'));
       await tester.pumpAndSettle();
       return changes;
@@ -1332,7 +1386,61 @@ void main() {
     });
   });
 
-  testWidgets('연달아 실행한 도구는 한 줄로 접히고 펼치면 실행한 순서대로 보인다', (tester) async {
+  testWidgets('긴 도구 묶음을 열고 닫아도 요약 위치가 유지된다', (tester) async {
+    tester.view.physicalSize = const Size(390, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = DesktopClient(
+      httpClient: MockClient((_) async {
+        final snapshot = snapshotJson();
+        (snapshot['transcript'] as Map<String, dynamic>)['messages'] = [
+          for (var index = 0; index < 12; index++)
+            {'role': 'assistant', 'fullText': '최신 답변 $index'},
+          for (var index = 0; index < 6; index++)
+            {'role': 'tool', 'fullText': '명령 $index'},
+          for (var index = 0; index < 12; index++)
+            {'role': 'user', 'fullText': '이전 질문 $index'},
+        ];
+        return response({'snapshot': snapshot});
+      }),
+    );
+    final container = setup(client);
+    addTearDown(client.close);
+    await pumpChat(tester, container);
+    final summary = find.text('도구 실행 6건');
+    final transcript = find
+        .descendant(
+          of: find.byWidgetPredicate(
+            (widget) =>
+                widget is ListView &&
+                widget.key is PageStorageKey<String> &&
+                (widget.key! as PageStorageKey<String>).value.startsWith(
+                  'pane-chat-transcript:',
+                ),
+          ),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(summary, 120, scrollable: transcript);
+    await Scrollable.ensureVisible(tester.element(summary), alignment: 0.5);
+    await tester.pumpAndSettle();
+    final before = tester.getTopLeft(summary).dy;
+
+    await tester.tap(summary);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(summary).dy, closeTo(before, 1));
+    expect(find.text('명령 0'), findsOneWidget);
+
+    await tester.tap(summary);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(summary).dy, closeTo(before, 1));
+    expect(find.text('명령 0'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('짧은 도구 묶음은 펼쳐서 시작하고 접었다 열어도 실행 순서를 유지한다', (tester) async {
     final client = DesktopClient(
       httpClient: MockClient((_) async {
         final snapshot = snapshotJson();
@@ -1349,10 +1457,13 @@ void main() {
     addTearDown(container.dispose);
     addTearDown(client.close);
     await pumpChat(tester, container);
-    expect(find.text('도구 실행 2개'), findsOneWidget);
+    expect(find.text('도구 실행 2건'), findsOneWidget);
+    expect(find.text('Read auth.ts'), findsOneWidget);
+    await tester.tap(find.text('도구 실행 2건'));
+    await tester.pumpAndSettle();
     expect(find.text('Read auth.ts'), findsNothing);
     expect(find.text('Edit auth.ts'), findsNothing);
-    await tester.tap(find.text('도구 실행 2개'));
+    await tester.tap(find.text('도구 실행 2건'));
     await tester.pumpAndSettle();
     expect(
       tester.getTopLeft(find.text('Read auth.ts')).dy,
@@ -1415,11 +1526,9 @@ void main() {
     await tester.tap(find.bySemanticsIdentifier('terminal-tab-%20'));
     await tester.pumpAndSettle();
     expect(toggle, findsNothing);
-    await tester.tap(find.byTooltip('태스크 메뉴'));
-    await tester.pumpAndSettle();
     expect(
       find.descendant(
-        of: find.bySemanticsIdentifier('chat-history'),
+        of: find.byKey(const ValueKey('task-dock-history')),
         matching: find.byIcon(Icons.history),
       ),
       findsOneWidget,
@@ -1435,9 +1544,7 @@ void main() {
     ('', 'codex', 'codex'),
     ('', '', 'pane'),
   ]) {
-    testWidgets('탭은 번호 없이 이름만 보이고 채팅은 정확한 pane과 초안을 유지한다: $readable', (
-      tester,
-    ) async {
+    testWidgets('pane의 순서와 이름을 구분하고 각 채팅 초안을 유지한다: $readable', (tester) async {
       const ids = ['same-uuid-prefix-0001', 'same-uuid-prefix-0002'];
       final client = _PaneFixtureClient(
         surfaces: TaskSurfaces(
@@ -1487,7 +1594,8 @@ void main() {
           findsOneWidget,
         );
       }
-      expect(find.textContaining(' · '), findsNothing);
+      expect(find.text('1 ·'), findsOneWidget);
+      expect(find.text('2 ·'), findsOneWidget);
       expect(find.byTooltip(ids.first), findsWidgets);
       await tester.enterText(find.byType(TextField).last, 'first pane draft');
       await tester.tap(find.bySemanticsIdentifier('terminal-tab-${ids.last}'));
@@ -1570,12 +1678,10 @@ void main() {
         tester.widget<TextField>(find.byType(TextField).last).controller!.text,
         'A draft',
       );
-      await tester.tap(find.byTooltip('태스크 메뉴'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('대화 기록'));
+      await tester.tap(find.byKey(const ValueKey('task-dock-history')));
       await tester.pumpAndSettle();
       await toggle();
-      await tester.pageBack();
+      await tester.tap(find.byKey(const ValueKey('task-dock-terminal')));
       await tester.pumpAndSettle();
       expect(find.text('현재 %19 답변'), findsOneWidget);
       expect(
@@ -1656,14 +1762,12 @@ void main() {
       tester.widget<TextField>(find.byType(TextField).last).controller!.text,
       '첫 pane 초안',
     );
-    await tester.tap(find.byTooltip('태스크 메뉴'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('대화 기록'));
+    await tester.tap(find.byKey(const ValueKey('task-dock-history')));
     await tester.pumpAndSettle();
     final readsInHistory = client.readTargets.length;
     await tester.pump(const Duration(seconds: 3));
     expect(client.readTargets.length, readsInHistory);
-    await tester.pageBack();
+    await tester.tap(find.byKey(const ValueKey('task-dock-terminal')));
     await tester.pumpAndSettle();
     expect(
       tester.widget<TextField>(find.byType(TextField).last).controller!.text,

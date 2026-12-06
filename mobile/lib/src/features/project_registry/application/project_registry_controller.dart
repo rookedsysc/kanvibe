@@ -15,6 +15,7 @@ class ProjectRegistryState {
   const ProjectRegistryState({
     this.path = '~',
     this.sshHost,
+    this.homeDirectory,
     this.directories = const [],
     this.isLoading = false,
     this.isScanning = false,
@@ -25,12 +26,32 @@ class ProjectRegistryState {
 
   final String path;
   final String? sshHost;
+  final String? homeDirectory;
   final List<String> directories;
   final bool isLoading;
   final bool isScanning;
   final bool hasDirectory;
   final String? failure;
   final ProjectScanResult? result;
+
+  String comparisonPath(String input) {
+    final home = homeDirectory;
+    final expanded = home != null && (input == '~' || input.startsWith('~/'))
+        ? (input == '~'
+              ? home
+              : '${home.replaceFirst(RegExp(r'/+$'), '')}${input.substring(1)}')
+        : input;
+    final parts = <String>[];
+    for (final part in expanded.split('/')) {
+      if (part.isEmpty || part == '.') continue;
+      if (part == '..' && expanded.startsWith('/')) {
+        if (parts.isNotEmpty) parts.removeLast();
+      } else {
+        parts.add(part);
+      }
+    }
+    return '${expanded.startsWith('/') ? '/' : ''}${parts.join('/')}';
+  }
 
   bool get isBusy => isLoading || isScanning;
   bool get canGoUp => path != '~' && path != '/';
@@ -67,6 +88,7 @@ class ProjectRegistryController extends Notifier<ProjectRegistryState> {
   Future<void> browse(String path) async {
     if (state.isBusy) return;
     final sshHost = state.sshHost;
+    final home = state.homeDirectory;
     final normalized = path.trim().replaceFirst(RegExp(r'/+$'), '');
     final target = normalized.isEmpty && path.trim().startsWith('/')
         ? '/'
@@ -75,6 +97,7 @@ class ProjectRegistryController extends Notifier<ProjectRegistryState> {
       state = ProjectRegistryState(
         path: state.path,
         sshHost: sshHost,
+        homeDirectory: home,
         directories: state.directories,
         hasDirectory: state.hasDirectory,
         failure: '절대 경로 또는 ~/로 시작하는 경로를 입력해 주세요.',
@@ -85,6 +108,7 @@ class ProjectRegistryController extends Notifier<ProjectRegistryState> {
     state = ProjectRegistryState(
       path: target,
       sshHost: sshHost,
+      homeDirectory: home,
       isLoading: true,
     );
     try {
@@ -93,13 +117,14 @@ class ProjectRegistryController extends Notifier<ProjectRegistryState> {
       _requireCurrentConnection();
       final directories = await ref
           .read(projectRegistryRepositoryProvider)
-          .browse(connection, target, sshHost);
+          .browse(connection, target, sshHost, includeHome: home == null);
       if (!_accepts(generation)) return;
       _requireCurrentConnection();
       state = ProjectRegistryState(
         path: target,
         sshHost: sshHost,
-        directories: directories,
+        homeDirectory: directories.homeDirectory ?? home,
+        directories: directories.directories,
         hasDirectory: true,
       );
     } catch (error) {
@@ -107,6 +132,7 @@ class ProjectRegistryController extends Notifier<ProjectRegistryState> {
       state = ProjectRegistryState(
         path: target,
         sshHost: sshHost,
+        homeDirectory: home,
         failure: _failureMessage(error),
       );
     }
@@ -121,28 +147,41 @@ class ProjectRegistryController extends Notifier<ProjectRegistryState> {
     await browse(index == 0 ? '/' : state.path.substring(0, index));
   }
 
-  Future<void> scan() async {
+  Future<void> scan() => _register(null);
+
+  Future<void> register(String name) => _register(name.trim());
+
+  Future<void> _register(String? name) async {
     final previous = state;
     if (previous.isBusy || !previous.hasDirectory) return;
     final generation = ++_requestGeneration;
     state = ProjectRegistryState(
       path: previous.path,
       sshHost: previous.sshHost,
+      homeDirectory: previous.homeDirectory,
       directories: previous.directories,
       hasDirectory: true,
       isScanning: true,
     );
     try {
       _requireCurrentConnection();
-      final result = await ref
-          .read(projectRegistryRepositoryProvider)
-          .scan(connection, previous.path, previous.sshHost);
+      final repository = ref.read(projectRegistryRepositoryProvider);
+      final result = name == null
+          ? await repository.scan(connection, previous.path, previous.sshHost)
+          : await repository.register(
+              connection,
+              previous.comparisonPath(previous.path),
+              previous.sshHost,
+              name,
+            );
       if (!_accepts(generation)) return;
       _requireCurrentConnection();
       ref.invalidate(boardProvider);
+      ref.invalidate(registeredProjectsProvider(connection));
       state = ProjectRegistryState(
         path: previous.path,
         sshHost: previous.sshHost,
+        homeDirectory: previous.homeDirectory,
         directories: previous.directories,
         hasDirectory: true,
         result: result,
@@ -152,6 +191,7 @@ class ProjectRegistryController extends Notifier<ProjectRegistryState> {
       state = ProjectRegistryState(
         path: previous.path,
         sshHost: previous.sshHost,
+        homeDirectory: previous.homeDirectory,
         directories: previous.directories,
         hasDirectory: true,
         failure: _failureMessage(error),
@@ -165,6 +205,9 @@ class ProjectRegistryController extends Notifier<ProjectRegistryState> {
       if (error.statusCode == 404) return '프로젝트 등록을 사용하려면 데스크톱 앱을 업데이트해 주세요.';
       if (error.isUnauthorized) return 'PC 연결 인증이 만료되었습니다. PC를 다시 연결해 주세요.';
       if (error.statusCode == 400) {
+        if (error.message case final String reason when reason.isNotEmpty) {
+          return reason;
+        }
         return '폴더를 열 수 없습니다. 경로와 PC의 접근 권한을 확인해 주세요.';
       }
     }
