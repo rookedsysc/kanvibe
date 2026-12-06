@@ -436,6 +436,82 @@ fn retrying_a_pane_link_opens_the_original_target(cx: &mut TestAppContext) {
     );
 }
 
+const NOTIFICATION_PANE_GONE: &str = "알림을 보낸 pane을 찾지 못해 작업 터미널을 열었습니다.";
+
+/// 일반 터미널 task에 탭 두 개를 만들고 나중 탭이 활성인 상태를 돌려준다. 일반 터미널은 탭 ID가 곧 pane ID다
+fn two_local_tabs(cx: &mut TestAppContext, database: &Database) -> (KanbanTask, String, String) {
+    let stored = task(database, "notified terminal", terminal_session);
+    let registry = cx.update(|cx| {
+        cx.global::<AppServices>()
+            .runtime()
+            .unwrap()
+            .terminal_registry()
+            .clone()
+    });
+    let sender = registry.create_local_terminal_tab(&stored.id).id;
+    let other = registry.create_local_terminal_tab(&stored.id).id;
+    (stored, sender, other)
+}
+
+fn is_active_local_tab(cx: &mut TestAppContext, task_id: &str, tab_id: &str) -> bool {
+    cx.update(|cx| {
+        cx.global::<AppServices>()
+            .runtime()
+            .unwrap()
+            .terminal_registry()
+            .list_local_terminal_tabs(task_id)
+            .iter()
+            .any(|tab| tab.id == tab_id && tab.is_active)
+    })
+}
+
+#[gpui::test]
+fn a_notification_link_selects_the_pane_that_sent_it(cx: &mut TestAppContext) {
+    let dir = target_temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf());
+    let (stored, sender, other) = two_local_tabs(cx, &database);
+    assert!(is_active_local_tab(cx, &stored.id, &other));
+
+    let mut detail =
+        open_routed_detail(cx, &format!("{}?paneId={sender}&fallback=task", stored.id));
+
+    assert!(is_active_local_tab(cx, &stored.id, &sender));
+    assert!(!detail.has("alert", NOTIFICATION_PANE_GONE));
+}
+
+#[gpui::test]
+fn a_notification_whose_pane_is_gone_opens_the_task_terminal_with_a_notice(
+    cx: &mut TestAppContext,
+) {
+    let dir = target_temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf());
+    let (stored, _, active) = two_local_tabs(cx, &database);
+
+    let mut detail = open_routed_detail(
+        cx,
+        &format!("{}?paneId=closed-pane&fallback=task", stored.id),
+    );
+
+    assert!(detail.has_containing("alert", NOTIFICATION_PANE_GONE));
+    // 안내 화면으로 막지 않고 task 터미널이 바로 입력을 받는다
+    assert!(detail.is_terminal_focused());
+    assert!(is_active_local_tab(cx, &stored.id, &active));
+}
+
+#[gpui::test]
+fn a_session_link_to_a_closed_pane_still_explains_instead_of_moving_on(cx: &mut TestAppContext) {
+    let dir = target_temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf());
+    let (stored, _, active) = two_local_tabs(cx, &database);
+
+    let mut detail = open_routed_detail(cx, &format!("{}?paneId=closed-pane", stored.id));
+
+    assert!(!detail.has_containing("alert", NOTIFICATION_PANE_GONE));
+    // 세션 그래프 링크는 지금처럼 안내 화면에서 멈춘다
+    assert!(!detail.is_terminal_focused());
+    assert!(is_active_local_tab(cx, &stored.id, &active));
+}
+
 #[gpui::test]
 fn refresh_replaces_the_shown_task_with_the_latest_data(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

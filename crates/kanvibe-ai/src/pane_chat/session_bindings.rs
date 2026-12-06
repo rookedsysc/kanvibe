@@ -376,21 +376,23 @@ impl PaneChatSessionBindings {
     }
 
     /// 대화 ID는 hook에서 받고, 실행 ID는 실제 에이전트 조상 프로세스에서만 얻는다.
-    /// 채팅 메타데이터를 얻지 못해도 기존 태스크 상태 hook은 성공해야 하므로 실패는 조용히 무시한다
+    /// 채팅 메타데이터를 얻지 못해도 기존 태스크 상태 hook은 성공해야 하므로 실패는 조용히 무시한다.
+    /// 공유 서버가 아닌 에이전트 조상 프로세스를 찾아 바인딩을 저장했으면 `true`다. 그때만 hook 환경이 그 pane의 것임이 증명된다
     pub fn record_pane_chat_session_binding(
         &self,
         context: &PaneChatBindingContext,
         metadata: &Value,
-    ) {
+    ) -> bool {
         let observation = {
             let mut table = self.lock();
             table.observation_sequence += 1;
             table.observation_sequence
         };
         let Some((provider, hook_pid, payload)) = read_hook_payload(metadata, context) else {
-            return;
+            return false;
         };
-        let _ = self.record_hook_payload(context, observation, provider, hook_pid, &payload);
+        self.record_hook_payload(context, observation, provider, hook_pid, &payload)
+            .unwrap_or(false)
     }
 
     fn record_hook_payload(
@@ -400,14 +402,14 @@ impl PaneChatSessionBindings {
         provider: PaneChatProvider,
         hook_pid: i64,
         payload: &Value,
-    ) -> AiResult<()> {
+    ) -> AiResult<bool> {
         let options = CommandOptions {
             max_buffer_bytes: None,
             timeout_ms: Some(PROCESS_PROBE_TIMEOUT_MS),
         };
         let output = context.reader.host.run(PROCESS_LIST_COMMAND, options)?;
         let Some(process) = find_provider_ancestor(&output, hook_pid, provider) else {
-            return Ok(());
+            return Ok(false);
         };
         let pending_source = if provider == PaneChatProvider::Gemini {
             gemini_pending_source(payload, context)?
@@ -437,7 +439,7 @@ impl PaneChatSessionBindings {
         };
         self.lock().store(key, pending_binding);
         self.announce_recorded(&context.task_id);
-        Ok(())
+        Ok(true)
     }
 
     /// 호출자가 현재 pane의 PID와 시작 시각을 검증한 뒤 조회한다

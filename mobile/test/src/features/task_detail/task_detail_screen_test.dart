@@ -116,6 +116,7 @@ Future<FakeDesktopClient> pumpDetail(
   BoardTask task = _task,
   String? initialWindowId,
   String? initialPaneId,
+  bool shouldOpenTaskWhenPaneMissing = false,
   Object? statusError,
   FakeDesktopClient? desktopClient,
 }) async {
@@ -142,6 +143,7 @@ Future<FakeDesktopClient> pumpDetail(
         task: task,
         initialWindowId: initialWindowId,
         initialPaneId: initialPaneId,
+        shouldOpenTaskWhenPaneMissing: shouldOpenTaskWhenPaneMissing,
       ),
       client: client,
       size: size,
@@ -277,6 +279,34 @@ void main() {
       expect(terminal.pane.id, '%21');
     });
   }
+
+  testWidgets('알림의 pane ID만으로 그 pane을 고른다', (tester) async {
+    await pumpDetail(
+      tester,
+      size: const Size(390, 844),
+      initialPaneId: '%21',
+      shouldOpenTaskWhenPaneMissing: true,
+    );
+
+    final terminal = tester.widget<PaneTerminalView>(
+      find.byType(PaneTerminalView),
+    );
+    expect(terminal.pane.id, '%21');
+    expect(find.text('알림을 보낸 pane을 찾지 못해 작업 터미널을 열었습니다.'), findsNothing);
+  });
+
+  testWidgets('알림의 pane이 사라졌으면 안내를 띄우고 태스크 터미널을 연다', (tester) async {
+    await pumpDetail(
+      tester,
+      size: const Size(390, 844),
+      initialPaneId: '%99',
+      shouldOpenTaskWhenPaneMissing: true,
+    );
+
+    expect(find.text('해당 터미널 탭을 찾지 못했습니다.'), findsNothing);
+    expect(find.text('알림을 보낸 pane을 찾지 못해 작업 터미널을 열었습니다.'), findsOneWidget);
+    expect(find.byType(PaneTerminalView), findsOneWidget);
+  });
 
   testWidgets('다른 window에 있는 pane 링크에는 입력을 연결하지 않는다', (tester) async {
     final client = await pumpDetail(

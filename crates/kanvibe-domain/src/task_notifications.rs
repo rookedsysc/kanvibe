@@ -168,6 +168,10 @@ pub struct TaskStatusNotification {
     pub new_status: String,
     pub task_id: String,
     pub locale: String,
+    /// 상태를 알린 hook의 멀티플렉서 pane
+    pub pane_id: Option<String>,
+    /// 상태를 알린 에이전트의 마지막 답변. 설명 다음 줄에 붙인다
+    pub last_assistant_message: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,6 +204,13 @@ pub fn build_task_status_notification(payload: &TaskStatusNotification) -> Prepa
     {
         body_lines.push(description.to_string());
     }
+    if let Some(last_assistant_message) = payload
+        .last_assistant_message
+        .as_deref()
+        .filter(|text| !text.is_empty())
+    {
+        body_lines.push(last_assistant_message.to_string());
+    }
     let body = body_lines.join("\n");
 
     PreparedNotification {
@@ -214,6 +225,7 @@ pub fn build_task_status_notification(payload: &TaskStatusNotification) -> Prepa
                 payload.task_id, payload.new_status
             )),
             action: None,
+            pane_id: payload.pane_id.clone(),
         },
         title,
         body,
@@ -234,6 +246,7 @@ pub fn build_hook_status_target_missing_notification(
 
     PreparedNotification {
         desktop_payload: DesktopNotificationPayload {
+            pane_id: None,
             title: title.clone(),
             body: body.clone(),
             task_id: None,
@@ -280,6 +293,7 @@ fn build_hook_tunnel_notification(
     locale_text: &str,
 ) -> DesktopNotificationPayload {
     DesktopNotificationPayload {
+        pane_id: None,
         title: format!("{ssh_host} — {title}"),
         body,
         task_id: None,
@@ -401,6 +415,7 @@ pub fn build_background_sync_review_notification(
 
     PreparedNotification {
         desktop_payload: DesktopNotificationPayload {
+            pane_id: None,
             title: title.clone(),
             body: body.clone(),
             task_id: None,
@@ -431,6 +446,8 @@ mod tests {
     #[test]
     fn task_status_notification_has_a_stable_path_and_dedupe_key() {
         let notification = build_task_status_notification(&TaskStatusNotification {
+            pane_id: None,
+            last_assistant_message: None,
             project_name: "kanvibe".into(),
             branch_name: "fix/session-prompt".into(),
             task_title: "세션 프롬프트 회귀".into(),
@@ -449,6 +466,27 @@ mod tests {
             serde_json::to_string(&notification.desktop_payload).unwrap(),
             r#"{"title":"kanvibe — fix/session-prompt","body":"세션 프롬프트 회귀: review로 변경\n원격 sshHost 전달 누락 수정","taskId":"task-1","locale":"fr-FR","relativePath":"/fr-FR/task/task-1","dedupeKey":"task-status:task-1:review"}"#
         );
+    }
+
+    #[test]
+    fn task_status_notification_puts_the_last_answer_after_the_description() {
+        let notification = build_task_status_notification(&TaskStatusNotification {
+            pane_id: None,
+            last_assistant_message: Some("테스트를 모두 통과했습니다.".into()),
+            project_name: "kanvibe".into(),
+            branch_name: "fix/session-prompt".into(),
+            task_title: "세션 프롬프트 회귀".into(),
+            description: Some("원격 sshHost 전달 누락 수정".into()),
+            new_status: "review".into(),
+            task_id: "task-1".into(),
+            locale: "ko".into(),
+        });
+
+        assert_eq!(
+            notification.body,
+            "세션 프롬프트 회귀: review로 변경\n원격 sshHost 전달 누락 수정\n테스트를 모두 통과했습니다."
+        );
+        assert_eq!(notification.desktop_payload.body, notification.body);
     }
 
     #[test]

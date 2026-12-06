@@ -98,6 +98,7 @@ fn counting_callbacks() -> (NotificationDeliveryCallbacks, Arc<AtomicUsize>) {
 
 fn task_payload() -> DesktopNotificationPayload {
     DesktopNotificationPayload {
+        pane_id: None,
         title: "title".into(),
         body: "body".into(),
         task_id: Some("task-1".into()),
@@ -110,6 +111,8 @@ fn task_payload() -> DesktopNotificationPayload {
 
 fn status_changed(new_status: &str) -> BoardEvent {
     BoardEvent::TaskStatusChanged(TaskStatusChangedPayload {
+        pane_id: None,
+        last_assistant_message: None,
         project_name: "kanvibe".into(),
         branch_name: "feat/login".into(),
         task_title: "로그인 구현".into(),
@@ -301,6 +304,52 @@ fn delivers_board_events_whose_status_is_enabled() {
     assert_eq!(stored[0].title, "kanvibe — feat/login");
     assert_eq!(stored[0].dedupe_key, "task-status:task-1:review");
     assert_eq!(fixture.presenter.shown_count(), 1);
+}
+
+#[test]
+fn a_status_change_from_a_hook_pane_keeps_that_pane_on_the_notification() {
+    let fixture = fixture();
+    fixture.set_notification_settings(true, &["review"]);
+    let BoardEvent::TaskStatusChanged(changed) = status_changed("review") else {
+        unreachable!()
+    };
+    let from_pane = BoardEvent::TaskStatusChanged(TaskStatusChangedPayload {
+        pane_id: Some("w1:p2".into()),
+        ..changed
+    });
+
+    fixture
+        .service
+        .deliver_board_event_notification(&from_pane, "ko", &Default::default())
+        .unwrap();
+
+    let stored = fixture.store.list_notifications().unwrap();
+    assert_eq!(stored[0].pane_id.as_deref(), Some("w1:p2"));
+    let shown = fixture.presenter.shown.lock().unwrap();
+    assert_eq!(shown[0].0.pane_id.as_deref(), Some("w1:p2"));
+}
+
+#[test]
+fn a_status_change_with_the_last_answer_shows_and_stores_it_in_the_body() {
+    let fixture = fixture();
+    fixture.set_notification_settings(true, &["review"]);
+    let BoardEvent::TaskStatusChanged(changed) = status_changed("review") else {
+        unreachable!()
+    };
+    let with_answer = BoardEvent::TaskStatusChanged(TaskStatusChangedPayload {
+        last_assistant_message: Some("작업을 마쳤습니다.".into()),
+        ..changed
+    });
+
+    fixture
+        .service
+        .deliver_board_event_notification(&with_answer, "ko", &Default::default())
+        .unwrap();
+
+    let stored = fixture.store.list_notifications().unwrap();
+    assert!(stored[0].body.ends_with("\n작업을 마쳤습니다."));
+    let shown = fixture.presenter.shown.lock().unwrap();
+    assert!(shown[0].0.body.ends_with("\n작업을 마쳤습니다."));
 }
 
 #[test]

@@ -43,6 +43,8 @@ impl DesktopNotificationPresenter for RecordingPresenter {
 
 fn review_status_event() -> BoardEvent {
     BoardEvent::TaskStatusChanged(TaskStatusChangedPayload {
+        pane_id: None,
+        last_assistant_message: None,
         project_name: "sample-app".into(),
         branch_name: "feat/notify".into(),
         task_title: "알림 확인".into(),

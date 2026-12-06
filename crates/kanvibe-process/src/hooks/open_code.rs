@@ -225,6 +225,8 @@ pub struct OpenCodeHooksStatus {
     pub has_bounded_notify_timeout: bool,
     pub has_target_fanout: bool,
     pub has_parallel_target_fanout: bool,
+    pub has_terminal_pane_metadata: bool,
+    pub has_last_assistant_message: bool,
     pub has_main_session_guard: bool,
     pub has_duplicate_progress_guard: bool,
     pub has_pane_chat_binding: bool,
@@ -249,6 +251,8 @@ struct PluginContentChecks {
     has_bounded_notify_timeout: bool,
     has_target_fanout: bool,
     has_parallel_target_fanout: bool,
+    has_terminal_pane_metadata: bool,
+    has_last_assistant_message: bool,
     has_main_session_guard: bool,
     has_duplicate_progress_guard: bool,
     bound_task_id: Option<String>,
@@ -270,6 +274,11 @@ impl PluginContentChecks {
             has_target_fanout: has_target_fanout(content),
             has_parallel_target_fanout: content
                 .contains("await Promise.all(readKanvibeTargets().map("),
+            has_terminal_pane_metadata: content.contains("readKanvibeTerminalPaneId()")
+                && content.contains("paneId: KANVIBE_TERMINAL_PANE_ID"),
+            has_last_assistant_message: content
+                .contains("readKanvibeLastAssistantMessage(getSessionID(")
+                && content.contains("lastAssistantMessage }"),
             has_main_session_guard: content.contains("isMainSession(message)")
                 && content.contains("isMainSession(event.properties)"),
             has_duplicate_progress_guard: content.contains("lastUserMessageBySession")
@@ -288,6 +297,8 @@ impl PluginContentChecks {
             && self.has_bounded_notify_timeout
             && self.has_target_fanout
             && self.has_parallel_target_fanout
+            && self.has_terminal_pane_metadata
+            && self.has_last_assistant_message
             && self.has_main_session_guard
             && self.has_duplicate_progress_guard
     }
@@ -505,6 +516,8 @@ fn build_status(parts: StatusParts) -> OpenCodeHooksStatus {
         has_bounded_notify_timeout: checks.has_bounded_notify_timeout,
         has_target_fanout: checks.has_target_fanout,
         has_parallel_target_fanout: checks.has_parallel_target_fanout,
+        has_terminal_pane_metadata: checks.has_terminal_pane_metadata,
+        has_last_assistant_message: checks.has_last_assistant_message,
         has_main_session_guard: checks.has_main_session_guard,
         has_duplicate_progress_guard: checks.has_duplicate_progress_guard,
         has_pane_chat_binding: parts.has_pane_chat_binding,

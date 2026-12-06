@@ -192,6 +192,8 @@ fn notification_candidate(
                 new_status: changed.new_status.clone(),
                 task_id: changed.task_id.clone(),
                 locale: locale.to_string(),
+                pane_id: changed.pane_id.clone(),
+                last_assistant_message: changed.last_assistant_message.clone(),
             });
             Some((changed.new_status.clone(), prepared.desktop_payload))
         }

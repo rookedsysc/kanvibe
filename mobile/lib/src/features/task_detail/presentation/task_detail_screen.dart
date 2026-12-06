@@ -72,6 +72,7 @@ class TaskDetailScreen extends ConsumerStatefulWidget {
     this.onTaskDeleted,
     this.initialWindowId,
     this.initialPaneId,
+    this.shouldOpenTaskWhenPaneMissing = false,
     this.initialTab = TaskDockTab.terminal,
     super.key,
   });
@@ -80,6 +81,9 @@ class TaskDetailScreen extends ConsumerStatefulWidget {
   final BoardTask task;
   final String? initialWindowId;
   final String? initialPaneId;
+
+  /// 알림에서 연 pane이 사라졌으면 안내 화면에서 멈추지 않고 알림만 띄운 뒤 태스크 터미널을 연다
+  final bool shouldOpenTaskWhenPaneMissing;
   final TaskDockTab initialTab;
   final bool embedded;
   final bool returnToList;
@@ -1058,8 +1062,14 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
           )
           .firstOrNull;
       _selectedPaneId = target?.id;
-      _initialPaneUnavailable = target == null;
+      _initialPaneUnavailable =
+          target == null && !widget.shouldOpenTaskWhenPaneMissing;
       _didSelectInitialWindow = true;
+      if (target == null && widget.shouldOpenTaskWhenPaneMissing) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _showNotice('알림을 보낸 pane을 찾지 못해 작업 터미널을 열었습니다.'),
+        );
+      }
     }
     if (_initialPaneUnavailable) {
       return Center(
@@ -1238,7 +1248,10 @@ class _PaneChatToggle extends ConsumerWidget {
       toggled: isChatMode,
       child: OutlinedButton.icon(
         onPressed: onPressed,
-        icon: Icon(isChatMode ? Icons.terminal : Icons.chat_bubble_outline, size: 14),
+        icon: Icon(
+          isChatMode ? Icons.terminal : Icons.chat_bubble_outline,
+          size: 14,
+        ),
         label: Text(context.tr(isChatMode ? '터미널' : '채팅')),
         style: OutlinedButton.styleFrom(
           side: BorderSide(

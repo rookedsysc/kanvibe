@@ -177,33 +177,45 @@ pub fn navigate_to_task_pane(
     pane_id: &str,
     cx: &mut App,
 ) -> TaskNavigationOutcome {
-    navigate_task(
-        task_id,
-        locale,
-        request,
-        Some((window_id, pane_id)),
-        true,
-        cx,
-    )
+    let pane_query = form_urlencoded::Serializer::new(String::new())
+        .append_pair("windowId", window_id)
+        .append_pair("paneId", pane_id)
+        .finish();
+    navigate_task(task_id, locale, request, Some(pane_query), true, cx)
+}
+
+/// 알림을 눌렀을 때 간다. 알림이 pane을 알면 task 상세가 그 pane을 고르고, 그 pane이 사라졌으면 안내만 남기고 task 터미널을 연다.
+/// pane을 모르는 알림(옛 알림, hook이 아닌 상태 변경)은 지금까지처럼 task만 연다
+pub fn navigate_to_notified_task(
+    task_id: &str,
+    pane_id: Option<&str>,
+    locale: Locale,
+    request: TaskNavigationRequest,
+    cx: &mut App,
+) -> TaskNavigationOutcome {
+    let pane_query = pane_id
+        .filter(|pane_id| !pane_id.is_empty())
+        .map(|pane_id| {
+            form_urlencoded::Serializer::new(String::new())
+                .append_pair("paneId", pane_id)
+                .append_pair("fallback", "task")
+                .finish()
+        });
+    navigate_task(task_id, locale, request, pane_query, true, cx)
 }
 
 fn navigate_task(
     task_id: &str,
     locale: Locale,
     request: TaskNavigationRequest,
-    pane: Option<(&str, &str)>,
+    pane_query: Option<String>,
     should_activate_existing: bool,
     cx: &mut App,
 ) -> TaskNavigationOutcome {
     let task_href = task_detail_href(task_id, Some(locale.as_str()));
-    let href = if let Some((tab, pane)) = pane {
-        let query = form_urlencoded::Serializer::new(String::new())
-            .append_pair("windowId", tab)
-            .append_pair("paneId", pane)
-            .finish();
-        format!("{task_href}?{query}")
-    } else {
-        task_href.clone()
+    let href = match &pane_query {
+        Some(query) => format!("{task_href}?{query}"),
+        None => task_href.clone(),
     };
     let registry = cx.default_global::<WindowRegistry>();
     let existing_window = find_task_detail_window_to_focus(
@@ -220,7 +232,7 @@ fn navigate_task(
         if let Some(current) = current {
             let _ = handle.update(cx, |_, window, cx| {
                 current.update(cx, |app_window, cx| {
-                    if pane.is_some() {
+                    if pane_query.is_some() {
                         app_window.navigate(&href, cx);
                     } else {
                         app_window.activate_task_terminal(window, cx);

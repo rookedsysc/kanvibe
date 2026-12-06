@@ -75,6 +75,7 @@ fn notification_center_lists_what_the_runtime_store_holds(cx: &mut TestAppContex
         runtime
             .notification_store()
             .create_notification(&DesktopNotificationPayload {
+                pane_id: None,
                 title: "Review 상태로 바뀌었습니다".into(),
                 body: "알림 확인".into(),
                 task_id: Some("task-1".into()),
@@ -107,6 +108,7 @@ fn notification_center_follows_store_writes_from_other_writers(cx: &mut TestAppC
 
     let created = store
         .create_notification(&DesktopNotificationPayload {
+            pane_id: None,
             title: "모바일 읽음".into(),
             body: "모바일에서 읽을 알림".into(),
             task_id: None,
@@ -188,6 +190,8 @@ fn notification_text_follows_the_locale_of_the_first_window(cx: &mut TestAppCont
     emit_board_event(
         cx,
         BoardEvent::TaskStatusChanged(kanvibe_services::board_notifier::TaskStatusChangedPayload {
+            pane_id: None,
+            last_assistant_message: None,
             project_name: "sample-app".into(),
             branch_name: "feat/notify".into(),
             task_title: "Locale".into(),
