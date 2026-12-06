@@ -1209,6 +1209,25 @@ fn global_session_filters_share_the_sort_row_and_reclose_on_click(cx: &mut TestA
 }
 
 #[gpui::test]
+fn board_header_places_notifications_just_left_of_settings(cx: &mut TestAppContext) {
+    let (mut board, _database, _dir) = seeded_board(cx, false);
+    let mut left_of = |name: &str| {
+        board
+            .find(role_name("button", name))
+            .unwrap_or_else(|| panic!("{name} button not found"))
+            .origin
+            .x
+    };
+    let new_task = left_of("+ 새 작업");
+    let notifications = left_of("알림");
+    let settings = left_of("설정");
+    assert!(
+        new_task < notifications && notifications < settings,
+        "알림 버튼은 새 작업 버튼과 설정 버튼 사이에 있어야 한다: {new_task:?} {notifications:?} {settings:?}"
+    );
+}
+
+#[gpui::test]
 fn board_header_has_no_logout_button(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = seeded_board(cx, false);
     assert!(board.find(text_contains("로그아웃")).is_none());
