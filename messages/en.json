@@ -473,7 +473,11 @@
       "graphKeys": "Agent Sessions fixed keys · move, preview and zoom",
       "apply": "Save",
       "defaultLabel": "Default",
-      "contexts": {"global": "Global", "board": "Board", "taskDetail": "Task detail" },
+      "contexts": {
+        "global": "Global",
+        "board": "Board",
+        "taskDetail": "Task detail"
+      },
       "search": "Search commands or shortcuts",
       "reserved": "Reserved by the system",
       "title": "Keyboard shortcuts",
@@ -555,7 +559,9 @@
     "syncNoChanges": "Sync complete: no changes",
     "syncBoardUpdated": "Sync complete: board updated",
     "syncReviewNeeded": "Sync complete: items need review",
-    "syncFailed": "Sync failed: {reason}"
+    "syncFailed": "Sync failed: {reason}",
+    "newChatLabel": "New chat — open a Claude or Codex chat for this task",
+    "newChatNeedsTask": "New chat — open a task or select a card"
   },
   "workspace": {
     "revealCurrentTask": "Reveal current task",
@@ -1069,5 +1075,18 @@
     "addFailed": "Could not add the account: {reason}",
     "removing": "Removing…",
     "removeFailed": "Could not remove the account: {reason}"
+  },
+  "chatTab": {
+    "allow": "Allow",
+    "deny": "Deny",
+    "newChat": "New chat",
+    "close": "Close chat tab",
+    "closeWhileWorkingTitle": "A response is in progress",
+    "closeWhileWorkingBody": "Closing the tab stops the current response. Close it?",
+    "closeConfirm": "Close",
+    "cancel": "Cancel",
+    "providerLabel": "CLI",
+    "providerLocked": "The CLI is fixed once the chat starts",
+    "providerUnavailable": "Not supported yet"
   }
 }
