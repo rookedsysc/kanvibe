@@ -5,7 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::gpui;
-use gpui_kit::{Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext};
+use gpui_kit::{
+    AppContext, Bounds, ClipboardItem, Entity, Modifiers, MouseButton, Pixels, TestAppContext,
+    VisualTestContext,
+};
 use kanvibe_app::app_window::AppWindow;
 use kanvibe_app::qa::faults::{FaultMode, ServiceFault};
 use kanvibe_app::qa::options::{DEFAULT_WINDOW_SIZE, LaunchOptions, QaOptions};
@@ -129,7 +132,15 @@ fn open_board(cx: &mut TestAppContext, path: &str) -> Board {
     let RouteResolution::Render(_) = resolve_route_path(path) else {
         panic!("{path} must render");
     };
-    let (app_window, visual) = cx.add_window_view(|window, cx| AppWindow::new(path, window, cx));
+    // 실제 앱 창처럼 gpui-kit `Root`로 감싼다. `Root`가 거는 Tab 포커스 순회 같은 창 전역 키 바인딩도 시험에 걸린다
+    let (window, app_window) = cx
+        .update(|cx| {
+            gpui_kit::open_window(Default::default(), cx, |window, cx| {
+                cx.new(|cx| AppWindow::new(path, window, cx))
+            })
+        })
+        .expect("open the board window");
+    let mut visual = VisualTestContext::from_window(window, cx);
     let (view, shell) = visual.update(|_, cx| {
         let app_window = app_window.read(cx);
         let view = app_window
@@ -141,9 +152,9 @@ fn open_board(cx: &mut TestAppContext, path: &str) -> Board {
     });
     let mut board = Board {
         view,
-        app_window: app_window.clone(),
+        app_window,
         shell,
-        cx: visual.clone(),
+        cx: visual,
     };
     board.draw();
     board
@@ -3739,17 +3750,58 @@ fn herdr_task_is_not_created_when_the_dependency_is_not_ready(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn tab_and_shift_tab_leave_the_create_form_focus_in_place(cx: &mut TestAppContext) {
+fn tab_and_shift_tab_walk_the_main_inputs_from_the_base_branch(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = create_task_modal(cx, None, "tmux");
     board.keys("tab");
     board.type_text("b");
+    board.keys("tab");
+    board.type_text("d");
     board.keys("shift-tab");
     board.type_text("c");
+    board.keys("shift-tab");
+    board.type_text("x");
     let view = board.view.clone();
     let texts = board
         .cx
         .update(|_, cx| view.read(cx).create_task_field_texts(cx));
-    assert_eq!(texts, Some(["mainbc".into(), "".into(), "".into()]));
+    assert_eq!(
+        texts,
+        Some(["mainx".to_string(), "bc".to_string(), "d".to_string()])
+    );
+}
+
+#[gpui::test]
+fn create_form_inputs_copy_cut_and_paste_with_the_clipboard(cx: &mut TestAppContext) {
+    let (mut board, _database, _dir) = create_task_modal(cx, None, "tmux");
+    board.keys("ctrl-a ctrl-c tab ctrl-v");
+    board.type_text("-x");
+    board.keys("ctrl-a ctrl-x tab ctrl-v");
+    let view = board.view.clone();
+    let texts = board
+        .cx
+        .update(|_, cx| view.read(cx).create_task_field_texts(cx));
+    assert_eq!(
+        texts,
+        Some(["main".to_string(), "".to_string(), "main-x".to_string()])
+    );
+}
+
+#[gpui::test]
+fn pasting_several_lines_into_a_create_form_input_joins_them_with_spaces(cx: &mut TestAppContext) {
+    let (mut board, _database, _dir) = create_task_modal(cx, None, "tmux");
+    board.keys("tab");
+    board
+        .cx
+        .update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("fix/a\nb\r\nc".into())));
+    board.keys("ctrl-v");
+    let view = board.view.clone();
+    let texts = board
+        .cx
+        .update(|_, cx| view.read(cx).create_task_field_texts(cx));
+    assert_eq!(
+        texts.map(|texts| texts[1].clone()).as_deref(),
+        Some("fix/a b  c")
+    );
 }
 
 #[gpui::test]
@@ -4127,14 +4179,18 @@ fn late_failure_for_the_previous_project_is_ignored(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn tab_leaves_the_open_branch_list_and_selection_alone(cx: &mut TestAppContext) {
+fn tab_moves_to_the_next_input_while_the_branch_list_is_open(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = create_task_modal(cx, None, "tmux");
     board.keys("down");
     assert!(board.has_role_name("button", "main"));
-    board.keys("tab shift-tab");
-    assert!(board.has_role_name("button", "main"));
-    board.keys("enter");
-    assert!(!board.has_role_name("button", "main"));
+    board.keys("tab");
+    board.type_text("next");
+    let view = board.view.clone();
+    let texts = board
+        .cx
+        .update(|_, cx| view.read(cx).create_task_field_texts(cx));
+    assert_eq!(texts.map(|texts| texts[1].clone()).as_deref(), Some("next"));
+    assert!(!board.has_role_name("button", "develop"));
 }
 
 /// `kanvibe` 프로젝트에서 베이스 브랜치 칸을 비우고 검색어를 넣는다
@@ -5790,13 +5846,16 @@ fn release_waits_until_the_window_can_present_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn tab_does_not_change_the_release_dialog_selection(cx: &mut TestAppContext) {
+fn tab_focus_stays_inside_the_release_dialog(cx: &mut TestAppContext) {
     let (mut board, _dir) = release_board(cx, None);
     let focused =
         |board: &mut Board| board.shell_read(|shell, _| shell.release_focused_control_label());
-    assert_eq!(focused(&mut board), None);
-    board.keys("tab shift-tab");
-    assert_eq!(focused(&mut board), None);
+    board.keys("tab tab tab");
+    assert_eq!(focused(&mut board), Some("viewRelease"));
+    board.keys("tab");
+    assert_eq!(focused(&mut board), Some("dontShowVersionAgain"));
+    board.keys("shift-tab");
+    assert_eq!(focused(&mut board), Some("viewRelease"));
     assert_eq!(release_version(&mut board).as_deref(), Some("9.9.0"));
 }
 
