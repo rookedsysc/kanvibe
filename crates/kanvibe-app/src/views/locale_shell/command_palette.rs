@@ -10,10 +10,14 @@ use kanvibe_domain::i18n::{Locale, Translator};
 use kanvibe_domain::task::{TASK_STATUS_ORDER, TaskStatus};
 
 use super::LocaleShell;
-use crate::components::{TailwindText, box_shadows, fade};
+use crate::components::list_popup::{
+    ENTER_KEY_SYMBOL, popup_close_button, popup_header, popup_list_padding, popup_search_field,
+    selectable_row, selected_row_key, shortcut_hint_footer,
+};
+use crate::components::{TailwindText, box_shadows};
 use crate::fonts::MONO_FAMILY;
 use crate::qa::targets::{qa_button_layer, qa_text_layer};
-use crate::theme::{ShadowLayer, ThemeTokens, spacing, text_scale};
+use crate::theme::{ThemeTokens, spacing, text_scale};
 use crate::views::board::BoardViewMode;
 use crate::views::board::text_field::TextFieldEvent;
 
@@ -21,27 +25,14 @@ use crate::views::board::text_field::TextFieldEvent;
 pub(crate) const GLOBAL_DIALOG_LAYER_PRIORITY: usize = 500;
 /// `pt-24`
 const DIALOG_TOP_OFFSET: f32 = 96.0;
-/// `max-w-md`
-const PALETTE_WIDTH: f32 = 448.0;
+/// 팔레트·빠른 검색 패널 폭
+pub(super) const LIST_DIALOG_WIDTH: f32 = 560.0;
 /// `max-h-[420px]`
 pub(super) const RESULT_LIST_MAX_HEIGHT: f32 = 420.0;
-/// `rounded-2xl`
-const DIALOG_RADIUS: f32 = 16.0;
-
-/// `shadow-2xl`(Tailwind 기본 `0 25px 50px -12px rgb(0 0 0 / 0.25)`)
-pub(crate) fn shadow_2xl() -> [ShadowLayer; 1] {
-    [ShadowLayer {
-        offset_y: 25.0,
-        blur: 50.0,
-        spread: -12.0,
-        color: Rgba {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            a: 0.25,
-        },
-    }]
-}
+/// 작업 정렬 대화상자와 같은 모서리
+const DIALOG_RADIUS: f32 = 11.0;
+/// 명령 이름 열의 폭. 설명이 모두 같은 자리에서 시작한다
+const COMMAND_LABEL_WIDTH: f32 = 120.0;
 
 /// 팔레트 명령
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -307,33 +298,33 @@ impl LocaleShell {
                 .map(|(index, item)| palette_row(theme, item, index, index == selected, cx))
                 .collect()
         };
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(spacing(2.0))
-            .border_b_1()
-            .border_color(theme.border.default)
-            .px(spacing(4.0))
-            .py(spacing(3.0))
-            .text_scale(text_scale::SM)
-            .child(
-                div()
-                    .flex_none()
-                    .css_weight(500)
-                    .text_color(theme.text.muted)
-                    .child(">"),
-            )
-            .child(div().flex_1().min_w_0().child(self.palette_field.clone()));
-        let panel = global_dialog_panel(theme, PALETTE_WIDTH)
+        let close_label = Translator::new(self.locale, "common").translate("close");
+        let close_button = popup_close_button(
+            theme,
+            "command-palette-close",
+            &close_label,
+            cx.listener(|this, _, window, cx| this.close_command_palette(window, cx)),
+        );
+        let header = popup_header(
+            theme,
+            labels.translate("title"),
+            None,
+            Vec::new(),
+            close_button,
+        );
+        let panel = global_dialog_panel(theme, LIST_DIALOG_WIDTH)
             .child(header)
+            .child(popup_search_field(theme, self.palette_field.clone(), false))
             .child(
-                div()
-                    .id("command-palette-results")
-                    .max_h(px(RESULT_LIST_MAX_HEIGHT))
-                    .overflow_y_scroll()
-                    .children(rows),
+                popup_list_padding(
+                    div()
+                        .id("command-palette-results")
+                        .max_h(px(RESULT_LIST_MAX_HEIGHT))
+                        .overflow_y_scroll(),
+                )
+                .children(rows),
             )
-            .child(dialog_footer(theme, labels.translate("hint")));
+            .child(shortcut_hint_footer(theme, &labels.translate("hint")));
         let close = cx.listener(|this, _, window, cx| this.close_command_palette(window, cx));
         Some(global_dialog_layer(
             theme,
@@ -364,20 +355,22 @@ fn palette_row(
     cx: &mut Context<LocaleShell>,
 ) -> AnyElement {
     let item_for_click = item.clone();
-    let hover_background = theme.background.page;
+    let description_color = if is_selected {
+        theme.text.primary
+    } else {
+        theme.text.secondary
+    };
     let row = div()
         .id(("command-palette-item", index))
-        .relative()
         .flex()
         .w_full()
         .items_center()
-        .gap(spacing(3.0))
-        .px(spacing(4.0))
-        .py(px(10.0))
+        .gap(px(10.0))
         .text_scale(text_scale::SM)
         .child(
             div()
                 .flex_none()
+                .w(px(COMMAND_LABEL_WIDTH))
                 .font_family(MONO_FAMILY)
                 .text_scale(text_scale::XS)
                 .css_weight(600)
@@ -389,10 +382,11 @@ fn palette_row(
                 .relative()
                 .min_w_0()
                 .truncate()
-                .text_color(theme.text.muted)
+                .text_color(description_color)
                 .child(item.description.clone())
                 .child(qa_text_layer("note", &item.description)),
         )
+        .child(selected_row_key(theme, ENTER_KEY_SYMBOL, is_selected))
         .child(qa_button_layer(
             &format!("{} {}", item.label, item.description),
             &item.label,
@@ -408,11 +402,7 @@ fn palette_row(
         .on_click(cx.listener(move |this, _, window, cx| {
             this.run_palette_command(&item_for_click, window, cx)
         }));
-    let row = if is_selected {
-        row.bg(fade(theme.brand.primary, 0.1))
-    } else {
-        row.hover(move |style| style.bg(hover_background))
-    };
+    let row = selectable_row(theme, row, is_selected);
     if item.is_disabled {
         row.opacity(0.6).into_any_element()
     } else {
@@ -420,7 +410,7 @@ fn palette_row(
     }
 }
 
-/// `relative w-full overflow-hidden rounded-2xl border bg-bg-surface shadow-2xl`
+/// 목록 대화상자 패널: 작업 정렬 대화상자와 같은 모서리·테두리·그림자
 pub(crate) fn global_dialog_panel(theme: &ThemeTokens, max_width: f32) -> gpui_kit::Div {
     div()
         .occlude()
@@ -432,19 +422,7 @@ pub(crate) fn global_dialog_panel(theme: &ThemeTokens, max_width: f32) -> gpui_k
         .border_1()
         .border_color(theme.border.default)
         .bg(theme.background.surface)
-        .shadow(box_shadows(&shadow_2xl()))
-}
-
-/// `border-t px-4 py-2 text-xs text-text-muted` 안내 줄
-pub(crate) fn dialog_footer(theme: &ThemeTokens, hint: String) -> impl IntoElement {
-    div()
-        .border_t_1()
-        .border_color(theme.border.default)
-        .px(spacing(4.0))
-        .py(spacing(2.0))
-        .text_scale(text_scale::XS)
-        .text_color(theme.text.muted)
-        .child(hint)
+        .shadow(box_shadows(&theme.shadow.lg))
 }
 
 /// `fixed inset-0 z-[500] flex items-start justify-center bg-black/45 px-4 pt-24`. 바탕을 누르면 닫는다

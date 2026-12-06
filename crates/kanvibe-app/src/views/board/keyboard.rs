@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::{
     AnyElement, Context, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, point, px,
+    Pixels, StatefulInteractiveElement, Styled, Window, div, point, px,
 };
 use kanvibe_domain::i18n::Translator;
 
@@ -29,6 +29,8 @@ pub const BOARD_KEY_CONTEXT: &str = "BoardRoute";
 const DELETE_SEQUENCE_TIMEOUT: Duration = Duration::from_millis(1_000);
 /// Shift+F10 메뉴는 카드 왼쪽 위에서 이만큼 안쪽에 뜬다
 const KEYBOARD_MENU_OFFSET: f32 = 12.0;
+/// 화면 밖 카드로 굴릴 때 카드 둘레에 남기는 여백
+const SCROLL_INTO_VIEW_MARGIN: f32 = 12.0;
 
 /// 카드 포커스 이동 방향
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,7 +202,7 @@ impl BoardView {
     ) {
         if !self.has_shortcut_blocker(cx) {
             self.notification_center
-                .update(cx, |center, cx| center.toggle_by_keyboard(window, cx));
+                .update(cx, |center, cx| center.toggle(window, cx));
         }
     }
 
@@ -422,6 +424,7 @@ impl BoardView {
         if let Some((column, row)) = target {
             let task_id = columns[column][row].clone();
             self.card_focus_handle(&task_id, cx).focus(window, cx);
+            self.scroll_card_into_view(&task_id);
             cx.notify();
         }
     }
@@ -455,7 +458,7 @@ impl BoardView {
     }
 
     /// Enter는 다음, Shift+Enter는 이전 일치로 간다. 일치한 카드로 화면을 옮기고 포커스한다
-    fn run_find(&mut self, is_backwards: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn run_find(&mut self, is_backwards: bool, cx: &mut Context<Self>) {
         let query = self.find_field.read(cx).text().to_string();
         if query.trim().is_empty() {
             return;
@@ -477,27 +480,36 @@ impl BoardView {
         self.find_bar.has_match = Some(true);
         self.find_bar.current_match = Some(next);
         let found = matches[next].clone();
-        self.scroll_card_into_view(&found.task_id, window);
+        self.scroll_card_into_view(&found.task_id);
         self.find_match = Some(found);
         cx.notify();
     }
 
-    /// 일치한 카드가 화면 밖이면 페이지를 굴려 보이게 한다(TS `window.find`의 스크롤)
-    fn scroll_card_into_view(&mut self, task_id: &str, window: &Window) {
-        let Some(bounds) = self.card_bounds.borrow().get(task_id).copied() else {
+    /// 카드가 화면 밖이면 페이지는 위아래로, 칸반 열은 옆으로 굴려 여백까지 보이게 한다.
+    /// 카드 위치는 직전 프레임에 그린 자리다(포커스 표시만 바뀌므로 자리는 그대로다)
+    fn scroll_card_into_view(&mut self, task_id: &str) {
+        let Some(card) = self.card_bounds.borrow().get(task_id).copied() else {
             return;
         };
-        let viewport_height = window.viewport_size().height;
-        let offset = self.page_scroll.offset();
-        let shift = if bounds.bottom() > viewport_height {
-            bounds.bottom() - viewport_height
-        } else if bounds.top() < px(0.0) {
-            bounds.top()
-        } else {
-            return;
-        };
-        self.page_scroll
-            .set_offset(point(offset.x, offset.y - shift));
+        let page = self.page_scroll.bounds();
+        let page_offset = self.page_scroll.offset();
+        let top = offset_revealing(
+            (card.top(), card.bottom()),
+            (page.top(), page.bottom()),
+            page_offset.y,
+            self.page_scroll.max_offset().y,
+        );
+        self.page_scroll.set_offset(point(page_offset.x, top));
+        let columns = self.columns_scroll.bounds();
+        let columns_offset = self.columns_scroll.offset();
+        let left = offset_revealing(
+            (card.left(), card.right()),
+            (columns.left(), columns.right()),
+            columns_offset.x,
+            self.columns_scroll.max_offset().x,
+        );
+        self.columns_scroll
+            .set_offset(point(left, columns_offset.y));
     }
 
     /// 찾기 바가 고른 일치 구간
@@ -518,9 +530,7 @@ impl BoardView {
                 self.find_match = None;
                 cx.notify();
             }
-            TextFieldEvent::Submitted { is_shift_pressed } => {
-                self.run_find(*is_shift_pressed, window, cx)
-            }
+            TextFieldEvent::Submitted { is_shift_pressed } => self.run_find(*is_shift_pressed, cx),
             TextFieldEvent::Escaped => self.close_find_bar(window, cx),
             TextFieldEvent::NavigationKey(_) => {}
         }
@@ -596,13 +606,13 @@ impl BoardView {
                             .child(self.find_field.clone()),
                     )
                     .child(
-                        button("find-previous", labels.translate("previous")).on_click(
-                            cx.listener(|this, _, window, cx| this.run_find(true, window, cx)),
-                        ),
+                        button("find-previous", labels.translate("previous"))
+                            .on_click(cx.listener(|this, _, _, cx| this.run_find(true, cx))),
                     )
-                    .child(button("find-next", labels.translate("next")).on_click(
-                        cx.listener(|this, _, window, cx| this.run_find(false, window, cx)),
-                    ))
+                    .child(
+                        button("find-next", labels.translate("next"))
+                            .on_click(cx.listener(|this, _, _, cx| this.run_find(false, cx))),
+                    )
                     .child(button("find-close", close_label).on_click(
                         cx.listener(|this, _, window, cx| this.close_find_bar(window, cx)),
                     )),
@@ -610,6 +620,28 @@ impl BoardView {
             .children(no_match);
         Some(bar.into_any_element())
     }
+}
+
+/// 한 축에서 카드(`item`)를 보이는 칸(`view`) 안으로 들이는 스크롤 위치. 둘 다 창 좌표의 (시작, 끝)이고,
+/// `offset`은 GPUI 스크롤 위치(0에서 `-max_offset`까지 음수)다. 이미 여백까지 보이면 그대로 둔다.
+/// 카드가 칸보다 크면 카드의 시작을 맞춘다
+fn offset_revealing(
+    item: (Pixels, Pixels),
+    view: (Pixels, Pixels),
+    offset: Pixels,
+    max_offset: Pixels,
+) -> Pixels {
+    let margin = px(SCROLL_INTO_VIEW_MARGIN);
+    let (item_start, item_end) = (item.0 - margin, item.1 + margin);
+    let (view_start, view_end) = view;
+    let overflow = if item_start < view_start || item_end - item_start > view_end - view_start {
+        item_start - view_start
+    } else if item_end > view_end {
+        item_end - view_end
+    } else {
+        return offset;
+    };
+    px(f32::from(offset - overflow).clamp(-f32::from(max_offset), 0.0))
 }
 
 fn position_of(columns: &[Vec<String>], task_id: &str) -> Option<(usize, usize)> {
@@ -684,6 +716,48 @@ mod tests {
             Some((2, 0))
         );
         assert_eq!(next_focus_position(&columns, 3, 0, FocusMove::Right), None);
+    }
+
+    /// 보이는 칸이 100..500이고 이미 200만큼 내려와 있다(최대 1000)
+    fn reveal(item: (f32, f32)) -> f32 {
+        f32::from(offset_revealing(
+            (px(item.0), px(item.1)),
+            (px(100.0), px(500.0)),
+            px(-200.0),
+            px(1000.0),
+        ))
+    }
+
+    #[test]
+    fn a_card_below_the_view_scrolls_up_until_its_margin_shows() {
+        assert_eq!(reveal((560.0, 640.0)), -352.0);
+    }
+
+    #[test]
+    fn a_card_above_the_view_scrolls_down_until_its_margin_shows() {
+        assert_eq!(reveal((40.0, 120.0)), -128.0);
+    }
+
+    #[test]
+    fn a_card_already_inside_with_its_margin_does_not_scroll() {
+        assert_eq!(reveal((112.0, 488.0)), -200.0);
+        assert_eq!(reveal((300.0, 380.0)), -200.0);
+    }
+
+    #[test]
+    fn a_card_inside_but_without_its_margin_scrolls_by_the_missing_part() {
+        assert_eq!(reveal((420.0, 495.0)), -207.0);
+    }
+
+    #[test]
+    fn a_card_taller_than_the_view_aligns_its_start() {
+        assert_eq!(reveal((300.0, 800.0)), -388.0);
+    }
+
+    #[test]
+    fn scrolling_stops_at_both_ends_of_the_content() {
+        assert_eq!(reveal((1400.0, 1480.0)), -1000.0);
+        assert_eq!(reveal((-400.0, -320.0)), 0.0);
     }
 
     #[test]

@@ -260,8 +260,9 @@ pub struct ShadowTokens {
     pub sm: [ShadowLayer; 1],
     pub md: [ShadowLayer; 1],
     pub lg: [ShadowLayer; 1],
-    /// 키보드로 포커스한 칸반 카드의 링과 번짐(`--shadow-kanban-task-focus`)
-    pub kanban_task_focus: [ShadowLayer; 3],
+    /// 키보드 포커스의 바깥 층: 1px 링, 5px 반투명 띠, 아래로 번지는 빛.
+    /// 칸반 카드는 세 층을 그대로 쓰고(1px brand 테두리와 겹쳐 2px 링이 된다), `components::focus_ring`은 2px 링에 띠와 빛을 붙인다
+    pub keyboard_focus: [ShadowLayer; 3],
 }
 
 /// 모든 의미 기반 색 토큰. 화면 코드는 hex 값 대신 이 구조체의 이름을 쓴다.
@@ -478,8 +479,8 @@ fn dark_shadows() -> ShadowTokens {
         sm: [shadow(1.0, 2.0, 0.0, rgba_css(0, 0, 0, 0.24))],
         md: [shadow(12.0, 30.0, 0.0, rgba_css(0, 0, 0, 0.26))],
         lg: [shadow(22.0, 60.0, 0.0, rgba_css(0, 0, 0, 0.34))],
-        kanban_task_focus: [
-            shadow(0.0, 0.0, 1.0, rgba_css(0, 100, 255, 0.95)),
+        keyboard_focus: [
+            shadow(0.0, 0.0, 1.0, POINT_BLUE),
             shadow(0.0, 0.0, 5.0, rgba_css(0, 100, 255, 0.38)),
             shadow(16.0, 36.0, 0.0, rgba_css(0, 100, 255, 0.38)),
         ],
@@ -493,7 +494,7 @@ fn light_shadows() -> ShadowTokens {
         sm: [shadow(1.0, 2.0, 0.0, rgba_css(17, 24, 39, 0.06))],
         md: [shadow(12.0, 28.0, 0.0, rgba_css(17, 24, 39, 0.08))],
         lg: [shadow(22.0, 60.0, 0.0, rgba_css(17, 24, 39, 0.14))],
-        kanban_task_focus: [
+        keyboard_focus: [
             shadow(0.0, 0.0, 1.0, POINT_BLUE),
             shadow(0.0, 0.0, 5.0, rgba_css(0, 100, 255, 0.18)),
             shadow(12.0, 28.0, 0.0, rgba_css(0, 100, 255, 0.22)),
@@ -663,15 +664,24 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_focused_kanban_cards_get_a_high_contrast_brand_glow() {
-        let dark = ThemeTokens::for_mode(ThemeMode::Dark);
-        let light = ThemeTokens::for_mode(ThemeMode::Light);
+    fn keyboard_focused_kanban_cards_get_a_solid_brand_ring_a_band_and_a_glow_below() {
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            let theme = ThemeTokens::for_mode(mode);
+            let [ring, band, glow] = theme.shadow.keyboard_focus;
 
-        assert_eq!(
-            dark.shadow.kanban_task_focus[1].color,
-            rgba_css(0, 100, 255, 0.38)
-        );
-        assert_eq!(light.shadow.kanban_task_focus[0].color, light.border.brand);
+            assert_eq!(ring.color, theme.brand.primary);
+            assert_eq!((ring.offset_y, ring.blur, ring.spread), (0.0, 0.0, 1.0));
+            assert_eq!((band.offset_y, band.blur, band.spread), (0.0, 0.0, 5.0));
+            assert!(glow.offset_y > 0.0 && glow.blur > 0.0);
+            for translucent in [band, glow] {
+                let opaque_brand = Rgba {
+                    a: 1.0,
+                    ..translucent.color
+                };
+                assert_eq!(opaque_brand, theme.brand.primary);
+                assert!(translucent.color.a < 0.5);
+            }
+        }
     }
 
     #[test]

@@ -22,6 +22,8 @@ pub enum BoardIcon {
     /// 선택 상자 펼침 표시, 닫기
     ChevronDown,
     Close,
+    /// 목록 팝업 검색칸 앞의 돋보기
+    Search,
     /// `BoardSortPicker` 방향 표시
     ArrowUp,
     ArrowDown,
@@ -50,6 +52,9 @@ impl BoardIcon {
             }
             Self::Close => {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>"#
+            }
+            Self::Search => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>"#
             }
             Self::ArrowUp => {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>"#
