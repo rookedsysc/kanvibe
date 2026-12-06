@@ -241,6 +241,7 @@ impl NotificationStore {
             created_at: iso_timestamp(now),
             dedupe_key: dedupe_key.clone(),
             action: Some(payload.action.clone()),
+            pane_id: payload.pane_id.clone(),
         };
         let mut next = vec![notification.clone()];
         next.extend(notifications);

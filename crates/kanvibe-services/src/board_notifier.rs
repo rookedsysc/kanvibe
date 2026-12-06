@@ -21,6 +21,12 @@ pub struct TaskStatusChangedPayload {
     pub description: Option<String>,
     pub new_status: String,
     pub task_id: String,
+    /// 상태를 알린 hook의 멀티플렉서 pane. 알림을 누르면 이 pane으로 간다. hook이 아닌 변경이나 옛 hook에는 없다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane_id: Option<String>,
+    /// 상태를 알린 에이전트의 마지막 답변(맨 앞부터 4KiB). 답변을 주지 않는 hook과 hook이 아닌 변경에는 없다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_assistant_message: Option<String>,
 }
 
 /// hook이 가리킨 task를 찾지 못했다. 이유는 TS처럼 `task-not-found` 하나뿐이다
@@ -287,6 +293,8 @@ mod tests {
 
     fn status_changed_payload(description: Option<&str>) -> TaskStatusChangedPayload {
         TaskStatusChangedPayload {
+            pane_id: None,
+            last_assistant_message: None,
             project_name: "kanvibe".into(),
             branch_name: "feat/test".into(),
             task_title: "테스트 작업".into(),

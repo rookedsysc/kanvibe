@@ -11,6 +11,7 @@ use super::shell_script::{
     build_shell_task_id_resolver, get_shell_task_id_binding_status,
     has_shell_kanvibe_bounded_notify_timeout, has_shell_kanvibe_parallel_target_fanout,
     has_shell_kanvibe_status_json_persistence, has_shell_kanvibe_target_fanout,
+    has_shell_kanvibe_terminal_pane_metadata,
 };
 use super::target_registration::verify_hook_target_registration;
 use crate::exec::ExecGitOptions;
@@ -42,6 +43,7 @@ pub struct ShellHookScriptsStatus {
     pub has_target_fanout: bool,
     pub has_bounded_notify_timeout: bool,
     pub has_parallel_target_fanout: bool,
+    pub has_terminal_pane_metadata: bool,
     pub has_expected_hook_server_url: bool,
     pub has_reachable_hook_server: bool,
     pub bound_task_id: Option<String>,
@@ -233,6 +235,7 @@ fn build_shell_hook_scripts_status(
         has_target_fanout: all_scripts(has_shell_kanvibe_target_fanout),
         has_bounded_notify_timeout: all_scripts(has_shell_kanvibe_bounded_notify_timeout),
         has_parallel_target_fanout: all_scripts(has_shell_kanvibe_parallel_target_fanout),
+        has_terminal_pane_metadata: all_scripts(has_shell_kanvibe_terminal_pane_metadata),
         has_expected_hook_server_url: validation.has_expected_hook_server_url,
         has_reachable_hook_server: validation.has_reachable_hook_server,
         bound_task_id: binding.bound_task_id,
@@ -260,4 +263,5 @@ pub fn is_shell_hook_provider_installed(
         && status.has_target_fanout
         && status.has_bounded_notify_timeout
         && status.has_parallel_target_fanout
+        && status.has_terminal_pane_metadata
 }

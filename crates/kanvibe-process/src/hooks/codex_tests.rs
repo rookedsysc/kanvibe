@@ -372,6 +372,7 @@ fn detects_the_installed_status_exactly() {
                 has_bounded_notify_timeout: true,
                 has_target_fanout: true,
                 has_parallel_target_fanout: true,
+                has_terminal_pane_metadata: true,
                 has_expected_hook_server_url: true,
                 has_reachable_hook_server: true,
                 bound_task_id: Some("task-1".into()),

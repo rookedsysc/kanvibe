@@ -2696,6 +2696,7 @@ fn notification_changes_recount_unread_badges(cx: &mut TestAppContext) {
         runtime
             .notification_store()
             .create_notification(&kanvibe_domain::notifications::DesktopNotificationPayload {
+                pane_id: None,
                 title: "루트 작업".into(),
                 body: "Review 상태로 바뀌었습니다".into(),
                 task_id: Some(target.id.clone()),
@@ -3393,6 +3394,7 @@ fn space_on_a_read_notification_does_not_save_again(cx: &mut TestAppContext) {
         let created = runtime
             .notification_store()
             .create_notification(&kanvibe_domain::notifications::DesktopNotificationPayload {
+                pane_id: None,
                 title: "읽은 알림".into(),
                 body: "이미 읽음".into(),
                 task_id: None,

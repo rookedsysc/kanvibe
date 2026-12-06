@@ -615,6 +615,7 @@
     "recentActivity": "Recent activity",
     "paneRouteUnavailable": "The requested terminal window or pane is unavailable.",
     "paneRouteRetry": "Could not open the requested terminal. Try again.",
+    "notificationPaneUnavailable": "The pane that sent this notification is gone, so the task terminal was opened.",
     "findPullRequest": "Find pull request",
     "memo": "Memo",
     "memoTooLong": "Enter up to 16,000 characters without NUL.",

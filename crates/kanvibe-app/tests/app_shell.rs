@@ -432,6 +432,7 @@ fn os_notification_click_reuses_the_open_task_window(cx: &mut TestAppContext) {
         tag: TaskNotificationTarget {
             task_id: task_id.to_string(),
             locale: Locale::Ko,
+            pane_id: None,
         }
         .to_tag()
         .into(),
@@ -451,6 +452,41 @@ fn os_notification_click_reuses_the_open_task_window(cx: &mut TestAppContext) {
     assert_eq!(
         cx.update(|cx| handle_system_notification_response(&foreign, cx)),
         None
+    );
+}
+
+#[gpui::test]
+fn os_notification_click_with_a_pane_opens_that_pane_in_the_task_window(cx: &mut TestAppContext) {
+    init_app(cx, None);
+    let board = open_app_window(cx, "/ko");
+    let task_window = open_app_window(cx, "/ko/task/task-7");
+    let click = |task_id: &str| SystemNotificationResponse {
+        tag: TaskNotificationTarget {
+            task_id: task_id.to_string(),
+            locale: Locale::Ko,
+            pane_id: Some("w1:p2".into()),
+        }
+        .to_tag()
+        .into(),
+        action_id: None,
+    };
+
+    let focused = cx.update(|cx| handle_system_notification_response(&click("task-7"), cx));
+
+    assert_eq!(focused, Some(TaskNavigationOutcome::FocusedExistingWindow));
+    assert_eq!(current_path(board, cx), "/ko");
+    assert_eq!(
+        current_path(task_window, cx),
+        "/ko/task/task-7?paneId=w1%3Ap2&fallback=task"
+    );
+
+    // 첫 클릭으로 포커스를 받은 작업 창이 다른 작업의 알림에서도 pane 경로로 이동한다
+    let moved = cx.update(|cx| handle_system_notification_response(&click("task-8"), cx));
+
+    assert_eq!(moved, Some(TaskNavigationOutcome::NavigatedInWindow));
+    assert_eq!(
+        current_path(task_window, cx),
+        "/ko/task/task-8?paneId=w1%3Ap2&fallback=task"
     );
 }
 

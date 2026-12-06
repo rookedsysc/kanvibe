@@ -114,6 +114,23 @@ fn build_agent_session_metadata(provider: Option<ShellHookAgentProvider>) -> Str
     .join("\n")
 }
 
+/// hook을 띄운 멀티플렉서 pane ID를 `paneId`로 실어 보내는 조각. 알림을 누르면 이 pane으로 간다.
+/// pane ID 모양은 task 상세 레이아웃의 pane ID와 같아야 한다(tmux `%3`, zellij `terminal_5`, herdr `w1:p2`).
+/// JSON 문자열을 깨뜨릴 문자가 하나라도 있으면 보내지 않고, 받는 쪽은 필드가 없으면 task로만 이동한다
+const TERMINAL_PANE_METADATA: &str = r#"KANVIBE_PANE_JSON=
+KANVIBE_PANE_ID="${TMUX_PANE:-}"
+if [ -z "${KANVIBE_PANE_ID}" ] && [ -n "${ZELLIJ_PANE_ID:-}" ]; then
+  KANVIBE_PANE_ID="terminal_${ZELLIJ_PANE_ID}"
+fi
+if [ -z "${KANVIBE_PANE_ID}" ]; then
+  KANVIBE_PANE_ID="${HERDR_PANE_ID:-}"
+fi
+case "${KANVIBE_PANE_ID}" in
+  ""|*[!A-Za-z0-9%_.:-]*) ;;
+  *) KANVIBE_PANE_JSON=",\"paneId\":\"${KANVIBE_PANE_ID}\"" ;;
+esac
+"#;
+
 /// hook이 상태를 status.json에 기록하고 targets.json의 모든 client에 병렬로 통보하는 shell 조각.
 /// 프로젝트 색상은 project.json에 따로 있으므로 이 경로에서는 건드리지 않는다.
 pub fn build_shell_kanvibe_status_updater(
@@ -125,6 +142,7 @@ pub fn build_shell_kanvibe_status_updater(
         format!("KANVIBE_STATUS=\"{status}\"\n"),
         build_agent_session_metadata(provider),
         "\n".to_string(),
+        TERMINAL_PANE_METADATA.to_string(),
         STATUS_UPDATER_STATE_SECTION.to_string(),
         build_shell_hook_socket_resolver(),
         "\n".to_string(),
@@ -181,6 +199,11 @@ pub fn has_shell_kanvibe_parallel_target_fanout(content: &str) -> bool {
     has_shell_kanvibe_target_fanout(content)
         && content.contains("> /dev/null 2>&1 &")
         && PARALLEL_WAIT_PATTERN.is_match(content)
+}
+
+/// 알림이 pane으로 돌아올 수 있도록 hook이 pane ID를 보내는지 확인한다. 옛 hook은 이 검사로 다시 설치된다
+pub fn has_shell_kanvibe_terminal_pane_metadata(content: &str) -> bool {
+    content.contains(TERMINAL_PANE_METADATA) && content.contains("${KANVIBE_PANE_JSON}}")
 }
 
 /// 모든 hook script가 같은 fallback task id를 고정하고 payload에서 사용하는지 확인한다.
@@ -277,7 +300,7 @@ kanvibe_post_status() {
   printf 'Authorization: Bearer %s
 ' "${KANVIBE_TARGET_TOKEN}" | curl -fsS --max-time 3 -X POST "$@" --url "${KANVIBE_TARGET_URL%/}/api/hooks/status"     -H @-     -H "x-kanvibe-client-id: ${KANVIBE_TARGET_CLIENT_ID}"     -H "Content-Type: application/json"     -d "{\"taskId\": \"${KANVIBE_TARGET_TASK_ID}\", \"status\": \""##;
 
-const STATUS_UPDATER_POST_TAIL: &str = r##"\"${KANVIBE_AGENT_SESSION_JSON}}"
+const STATUS_UPDATER_POST_TAIL: &str = r##"\"${KANVIBE_AGENT_SESSION_JSON}${KANVIBE_PANE_JSON}}"
 }
 
 printf '%s

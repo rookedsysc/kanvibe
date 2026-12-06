@@ -43,7 +43,7 @@ use crate::views::locale_shell::sync_review::{BackgroundSyncReviewStore, sync_re
 use crate::window_open::{
     resolve_navigation_target_window, should_keep_current_route_for_notification_activation,
 };
-use crate::windows::{TaskNavigationRequest, WindowRegistry, navigate_to_task_detail};
+use crate::windows::{TaskNavigationRequest, WindowRegistry, navigate_to_notified_task};
 
 /// 데스크톱 알림 대화상자의 폭.
 const PANEL_WIDTH: f32 = 470.0;
@@ -368,7 +368,13 @@ impl NotificationCenterButton {
                 origin_window: Some(window_handle.window_id()),
                 should_open_new_window,
             };
-            navigate_to_task_detail(task_id, locale, request, cx);
+            navigate_to_notified_task(
+                task_id,
+                notification.pane_id.as_deref(),
+                locale,
+                request,
+                cx,
+            );
             return;
         }
         let open_windows = open_window_paths(cx);
@@ -1270,6 +1276,7 @@ mod tests {
 
     fn notification(id: &str, created_at: &str, is_read: bool) -> AppNotification {
         AppNotification {
+            pane_id: None,
             id: id.into(),
             title: id.into(),
             body: String::new(),

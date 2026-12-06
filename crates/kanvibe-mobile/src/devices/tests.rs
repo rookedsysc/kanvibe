@@ -426,6 +426,8 @@ fn late_410_does_not_remove_a_token_rotated_in_between() {
     notifications.start();
 
     board.broadcast_task_status_changed(TaskStatusChangedPayload {
+        pane_id: None,
+        last_assistant_message: None,
         project_name: "kanvibe".to_string(),
         branch_name: "feat/mobile".to_string(),
         task_title: "모바일 구현".to_string(),

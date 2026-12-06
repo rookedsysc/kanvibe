@@ -24,6 +24,8 @@ pub struct MobileNotification {
     pub created_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pane_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -53,6 +55,7 @@ fn to_mobile_notification(notification: AppNotification) -> MobileNotification {
         is_read: notification.is_read,
         created_at: notification.created_at,
         action_type,
+        pane_id: notification.pane_id,
     }
 }
 

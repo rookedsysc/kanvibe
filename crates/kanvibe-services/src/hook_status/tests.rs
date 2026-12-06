@@ -17,6 +17,8 @@ use crate::test_support::{
 #[derive(Default)]
 struct RecordingBindings {
     recorded: Mutex<Vec<(PaneChatBindingTarget, Value)>>,
+    /// 실제 기록기가 에이전트 조상 프로세스를 찾아 pane 소유를 증명했는지
+    is_pane_owner_proven: std::sync::atomic::AtomicBool,
 }
 
 impl PaneChatSessionBindingRecorder for RecordingBindings {
@@ -24,11 +26,13 @@ impl PaneChatSessionBindingRecorder for RecordingBindings {
         &self,
         target: &PaneChatBindingTarget,
         agent_session: &Value,
-    ) {
+    ) -> bool {
         self.recorded
             .lock()
             .unwrap()
             .push((target.clone(), agent_session.clone()));
+        self.is_pane_owner_proven
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
@@ -87,6 +91,8 @@ impl Fixture {
         hosts: Option<&[&str]>,
     ) -> Result<HookStatusUpdated, HookStatusRejection> {
         let input = HookStatusInput {
+            pane_id: None,
+            last_assistant_message: None,
             task_id: task_id.into(),
             status: status.into(),
             agent_session,
@@ -98,6 +104,46 @@ impl Fixture {
             Some(&self.authorization(task_id)),
             source_hosts.as_ref(),
         )
+    }
+
+    /// hook이 `paneId`와 선택 `agentSession`을 함께 보냈을 때 보드에 알린 pane
+    fn announced_pane(&self, pane_id: &str, agent_session: Option<Value>) -> Option<String> {
+        let task = self
+            .database
+            .insert_task(new_task("task", TaskStatus::Progress));
+        let input = HookStatusInput {
+            last_assistant_message: None,
+            task_id: task.id.clone(),
+            status: "review".into(),
+            agent_session,
+            pane_id: Some(pane_id.into()),
+        };
+        self.service
+            .update_hook_task_status(&input, Some(&self.authorization(&task.id)), None)
+            .unwrap();
+        self.status_changes().pop().unwrap().pane_id
+    }
+
+    /// hook이 본문의 `lastAssistantMessage`나 `agentSession`의 hook 입력으로 보낸 답변 중 보드에 알린 것
+    fn announced_last_assistant_message(
+        &self,
+        sent_message: Option<&str>,
+        agent_session: Option<Value>,
+    ) -> Option<String> {
+        let task = self
+            .database
+            .insert_task(new_task("task", TaskStatus::Progress));
+        let input = HookStatusInput {
+            task_id: task.id.clone(),
+            status: "review".into(),
+            agent_session,
+            pane_id: None,
+            last_assistant_message: sent_message.map(str::to_string),
+        };
+        self.service
+            .update_hook_task_status(&input, Some(&self.authorization(&task.id)), None)
+            .unwrap();
+        self.status_changes().pop().unwrap().last_assistant_message
     }
 
     fn stored_status(&self, task_id: &str) -> TaskStatus {
@@ -157,6 +203,8 @@ fn rejects_missing_foreign_or_malformed_tokens_without_touching_the_task() {
         .trim_start_matches("Bearer ")
         .to_string();
     let input = HookStatusInput {
+        pane_id: None,
+        last_assistant_message: None,
         task_id: task.id.clone(),
         status: "review".into(),
         agent_session: None,
@@ -208,6 +256,8 @@ fn changes_the_task_status_by_id() {
     assert_eq!(
         fixture.status_changes(),
         [TaskStatusChangedPayload {
+            pane_id: None,
+            last_assistant_message: None,
             project_name: "kanvibe".into(),
             branch_name: "fix-electron-notification".into(),
             task_title: "Fix notification".into(),
@@ -355,6 +405,8 @@ fn a_failed_state_file_write_still_answers_and_broadcasts() {
 fn rejects_a_missing_task_id_with_400() {
     let fixture = fixture();
     let input = HookStatusInput {
+        pane_id: None,
+        last_assistant_message: None,
         task_id: String::new(),
         status: "review".into(),
         agent_session: None,
@@ -479,4 +531,125 @@ fn a_missing_task_is_reported_to_the_board() {
             }
         )]
     );
+}
+
+#[test]
+fn hook_pane_reaches_the_status_change_unless_an_unproven_codex_sent_it() {
+    let session = |provider: &str| Some(json!({ "provider": provider, "hookPid": 300 }));
+
+    let fixture = fixture();
+    assert_eq!(fixture.announced_pane("%3", None).as_deref(), Some("%3"));
+    assert_eq!(
+        fixture
+            .announced_pane("w1:p2", session("claude"))
+            .as_deref(),
+        Some("w1:p2")
+    );
+    // 공유 app-server의 hook은 처음 연결한 TUI의 환경을 물려받으므로 pane을 버린다
+    assert_eq!(fixture.announced_pane("%4", session("codex")), None);
+
+    fixture
+        .bindings
+        .is_pane_owner_proven
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        fixture
+            .announced_pane("terminal_5", session("codex"))
+            .as_deref(),
+        Some("terminal_5")
+    );
+}
+
+#[test]
+fn hook_panes_outside_the_multiplexer_id_shape_are_dropped() {
+    let fixture = fixture();
+
+    assert_eq!(fixture.announced_pane("%3\"><", None), None);
+    assert_eq!(fixture.announced_pane(&"p".repeat(65), None), None);
+    assert_eq!(fixture.announced_pane("", None), None);
+}
+
+/// 셸 hook이 보내는 모양 그대로, CLI가 준 hook 입력을 base64로 실은 `agentSession`
+fn shell_hook_agent_session(provider: &str, hook_input: &str) -> Value {
+    use base64::Engine;
+    json!({
+        "provider": provider,
+        "hookPid": 4242,
+        "payloadBase64": base64::engine::general_purpose::STANDARD.encode(hook_input),
+    })
+}
+
+#[test]
+fn review_notification_carries_the_last_answer_of_every_supported_cli() {
+    let fixture = fixture();
+    let stop_input = json!({ "session_id": "s-1", "hook_event_name": "Stop", "last_assistant_message": "작업을 마쳤습니다." }).to_string();
+    let gemini_input = json!({ "session_id": "s-1", "hook_event_name": "AfterAgent", "prompt": "질문", "prompt_response": "Gemini 답변" }).to_string();
+
+    let claude = fixture.announced_last_assistant_message(
+        None,
+        Some(shell_hook_agent_session("claude", &stop_input)),
+    );
+    let codex = fixture.announced_last_assistant_message(
+        None,
+        Some(shell_hook_agent_session("codex", &stop_input)),
+    );
+    let gemini = fixture.announced_last_assistant_message(
+        None,
+        Some(shell_hook_agent_session("gemini", &gemini_input)),
+    );
+    let open_code = fixture.announced_last_assistant_message(Some("OpenCode 답변"), None);
+
+    assert_eq!(claude.as_deref(), Some("작업을 마쳤습니다."));
+    assert_eq!(codex.as_deref(), Some("작업을 마쳤습니다."));
+    assert_eq!(gemini.as_deref(), Some("Gemini 답변"));
+    assert_eq!(open_code.as_deref(), Some("OpenCode 답변"));
+}
+
+#[test]
+fn last_answer_keeps_only_its_first_4kib_without_splitting_a_character() {
+    let fixture = fixture();
+    // 한글 한 글자는 UTF-8로 3바이트라 4096바이트 경계가 글자 가운데에 걸린다
+    let long_answer = format!("\n  {}끝", "가".repeat(2000));
+
+    let announced = fixture
+        .announced_last_assistant_message(Some(&long_answer), None)
+        .unwrap();
+
+    assert_eq!(announced, "가".repeat(1365));
+    assert!(announced.len() <= 4096);
+}
+
+#[test]
+fn hooks_without_a_readable_last_answer_still_notify_without_one() {
+    let fixture = fixture();
+    let codex_null =
+        json!({ "hook_event_name": "Stop", "last_assistant_message": null }).to_string();
+    let prompt_submit =
+        json!({ "hook_event_name": "UserPromptSubmit", "prompt": "질문" }).to_string();
+    // 64KiB를 넘어 셸 hook이 잘라 보낸 입력은 JSON으로 읽히지 않는다
+    let cut_input = r#"{"hook_event_name":"Stop","last_assistant_message":"잘린"#;
+    let stop_input = json!({ "last_assistant_message": "답변" }).to_string();
+
+    let answers = [
+        fixture.announced_last_assistant_message(
+            None,
+            Some(shell_hook_agent_session("codex", &codex_null)),
+        ),
+        fixture.announced_last_assistant_message(
+            None,
+            Some(shell_hook_agent_session("claude", &prompt_submit)),
+        ),
+        fixture.announced_last_assistant_message(
+            None,
+            Some(shell_hook_agent_session("claude", cut_input)),
+        ),
+        fixture.announced_last_assistant_message(
+            None,
+            Some(shell_hook_agent_session("unknown", &stop_input)),
+        ),
+        fixture.announced_last_assistant_message(Some("  \n "), None),
+        fixture.announced_last_assistant_message(None, None),
+    ];
+
+    assert_eq!(answers, [None, None, None, None, None, None]);
 }

@@ -615,6 +615,7 @@
     "recentActivity": "최근 활동",
     "paneRouteUnavailable": "요청한 터미널 창 또는 pane을 찾지 못했습니다.",
     "paneRouteRetry": "요청한 터미널을 열지 못했습니다. 다시 시도해 주세요.",
+    "notificationPaneUnavailable": "알림을 보낸 pane을 찾지 못해 작업 터미널을 열었습니다.",
     "findPullRequest": "PR 찾기",
     "memo": "메모",
     "memoTooLong": "NUL 문자 없이 16,000자 이내로 입력하세요.",

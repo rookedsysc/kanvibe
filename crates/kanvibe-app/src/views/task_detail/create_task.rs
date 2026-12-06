@@ -126,7 +126,7 @@ impl TaskDetailView {
         }
     }
 
-    fn show_action_status(
+    pub(super) fn show_action_status(
         &self,
         kind: ToastKind,
         message: String,
