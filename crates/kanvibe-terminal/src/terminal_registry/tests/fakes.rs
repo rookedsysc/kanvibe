@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use kanvibe_ai::codex_app_server::{ForwardedUnixSocket, UnixSocketForwarder};
+use kanvibe_ai::{AiError, AiResult};
 use kanvibe_domain::task::SessionType;
 use kanvibe_process::shell_environment::ShellPlatform;
 use kanvibe_process::ssh_config::SshHostConfig;
@@ -620,6 +622,62 @@ impl RemoteHostConnections for FakeRemoteHosts {
     }
 }
 
+/// daemon 없는 원격의 ssh `-L` 터널 대신. 연 터널의 (호스트, 원격 소켓)을 남기고 버려진 터널 수를 센다
+#[derive(Default)]
+pub struct FakeSocketForwarder {
+    pub forwarded: Mutex<Vec<(String, String)>>,
+    pub failure: Mutex<Option<String>>,
+    pub closed_count: Arc<AtomicUsize>,
+}
+
+/// 가짜 터널이 로컬에 연 소켓 경로
+pub const FORWARDED_SOCKET_PATH: &str = "/tmp/kvc-fake/api";
+
+impl FakeSocketForwarder {
+    pub fn forwarded(&self) -> Vec<(String, String)> {
+        self.forwarded.lock().unwrap().clone()
+    }
+
+    pub fn closed_count(&self) -> usize {
+        self.closed_count.load(Ordering::SeqCst)
+    }
+}
+
+impl UnixSocketForwarder for FakeSocketForwarder {
+    fn forward(
+        &self,
+        ssh_host: &str,
+        remote_socket_path: &str,
+    ) -> AiResult<Box<dyn ForwardedUnixSocket>> {
+        if let Some(failure) = self.failure.lock().unwrap().clone() {
+            return Err(AiError::message(failure));
+        }
+        self.forwarded
+            .lock()
+            .unwrap()
+            .push((ssh_host.to_string(), remote_socket_path.to_string()));
+        Ok(Box::new(FakeForwardedSocket {
+            closed_count: Arc::clone(&self.closed_count),
+        }))
+    }
+}
+
+struct FakeForwardedSocket {
+    closed_count: Arc<AtomicUsize>,
+}
+
+impl ForwardedUnixSocket for FakeForwardedSocket {
+    fn local_path(&self) -> &str {
+        FORWARDED_SOCKET_PATH
+    }
+}
+
+impl Drop for FakeForwardedSocket {
+    fn drop(&mut self) {
+        self.closed_count.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
 #[derive(Default)]
 pub struct FakeEvents {
     pub handoff_required: Mutex<Vec<(String, String)>>,
@@ -660,6 +718,7 @@ pub struct Harness {
     pub herdr: Arc<FakeHerdr>,
     pub relays: Arc<FakeRelayFactory>,
     pub remote_hosts: Arc<FakeRemoteHosts>,
+    pub socket_forwarder: Arc<FakeSocketForwarder>,
     pub events: Arc<FakeEvents>,
     pub environment: Arc<TerminalHostEnvironment>,
     pub temp_directory: tempfile::TempDir,
@@ -706,6 +765,7 @@ impl Harness {
         let herdr = Arc::new(FakeHerdr::default());
         let relays = Arc::new(FakeRelayFactory::default());
         let remote_hosts = Arc::new(FakeRemoteHosts::default());
+        let socket_forwarder = Arc::new(FakeSocketForwarder::default());
         let events = Arc::new(FakeEvents::default());
         let registry = TerminalRegistry::new(TerminalRegistryDependencies {
             runner: runner.clone(),
@@ -714,6 +774,7 @@ impl Harness {
             herdr: herdr.clone(),
             herdr_relays: relays.clone(),
             remote_hosts: remote_hosts.clone(),
+            socket_forwarder: socket_forwarder.clone(),
             events: events.clone(),
         });
         Self {
@@ -723,6 +784,7 @@ impl Harness {
             herdr,
             relays,
             remote_hosts,
+            socket_forwarder,
             events,
             environment,
             temp_directory,
