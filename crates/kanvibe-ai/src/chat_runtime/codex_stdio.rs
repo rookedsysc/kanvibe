@@ -15,8 +15,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::{
-    ApprovalDecision, ChatApproval, ChatChangeSignal, ChatProcessIo, ChatRunError, ChatRunState,
-    preview_message, received_timestamp,
+    ApprovalDecision, ChatApproval, ChatChangeSignal, ChatEngine, ChatProcessIo, ChatRunError,
+    ChatRunState, ConversationSignal, preview_message, received_timestamp,
 };
 use crate::pane_chat::claude_prompt::PaneChatPromptKind;
 use crate::providers::AiSessionProvider;
@@ -29,9 +29,6 @@ use crate::types::{
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// JSON-RPC "method not found". 이 엔진이 답하지 못하는 서버 요청에 돌려준다
 const METHOD_NOT_FOUND: i64 = -32601;
-
-/// 대화 ID가 정해지거나 바뀌었을 때 부르는 알림. 앱은 이 값을 채팅 탭 행에 저장한다
-pub type ConversationSignal = Arc<dyn Fn(&str) + Send + Sync>;
 
 type PendingReplies = HashMap<u64, mpsc::Sender<Result<Value, ChatRunError>>>;
 
@@ -95,13 +92,15 @@ impl CodexStdioEngine {
         thread::spawn(move || reader_shared.read_messages(BufReader::new(stdout)));
         Self { shared }
     }
+}
 
-    pub fn state(&self) -> ChatRunState {
+impl ChatEngine for CodexStdioEngine {
+    fn state(&self) -> ChatRunState {
         self.shared.session().run.clone()
     }
 
     /// 메시지 하나를 보낸다. 서버가 turn을 받아들이면 돌아오고, 응답은 알림으로 이어서 쌓인다
-    pub fn send(&self, text: &str) -> Result<(), ChatRunError> {
+    fn send(&self, text: &str) -> Result<(), ChatRunError> {
         self.shared.begin_turn(text)?;
         let result = self.shared.start_turn(text);
         if let Err(error) = &result {
@@ -111,7 +110,7 @@ impl CodexStdioEngine {
     }
 
     /// 진행 중인 turn을 멈춘다. 멈출 turn이 없으면 아무것도 하지 않는다
-    pub fn interrupt(&self) -> Result<(), ChatRunError> {
+    fn interrupt(&self) -> Result<(), ChatRunError> {
         let (thread_id, turn_id) = {
             let session = self.shared.session();
             match (session.thread_id.clone(), session.turn_id.clone()) {
@@ -126,7 +125,7 @@ impl CodexStdioEngine {
         Ok(())
     }
 
-    pub fn answer_approval(
+    fn answer_approval(
         &self,
         approval_id: &str,
         decision: ApprovalDecision,

@@ -20,6 +20,22 @@ pub struct ChatProcessIo {
     pub stdout: Box<dyn Read + Send>,
 }
 
+/// 채팅 탭 하나를 맡는 CLI 엔진. 앱은 제공자와 상관없이 이 동작만 부른다
+pub trait ChatEngine: Send + Sync {
+    fn state(&self) -> ChatRunState;
+    /// 메시지 하나를 보낸다. CLI가 받아들이면 돌아오고, 응답은 상태 알림으로 이어서 쌓인다
+    fn send(&self, text: &str) -> Result<(), ChatRunError>;
+    fn interrupt(&self) -> Result<(), ChatRunError>;
+    fn answer_approval(
+        &self,
+        approval_id: &str,
+        decision: ApprovalDecision,
+    ) -> Result<(), ChatRunError>;
+}
+
+/// 대화 ID가 정해지거나 바뀌었을 때 부르는 알림. 앱은 이 값을 채팅 탭 행에 저장한다
+pub type ConversationSignal = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// 상태가 바뀔 때마다 부르는 알림. 엔진의 읽기 스레드에서 불린다
 pub type ChatChangeSignal = Arc<dyn Fn() + Send + Sync>;
 

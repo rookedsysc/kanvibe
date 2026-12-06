@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::CodexStdioEngine;
-use crate::chat_runtime::{ApprovalDecision, ChatProcessIo, ChatRunState};
+use crate::chat_runtime::{ApprovalDecision, ChatEngine, ChatProcessIo, ChatRunState};
 use crate::types::{AiMessageRole, ToolActivityKind, ToolStatus};
 
 /// 엔진 반대편에서 `codex app-server`처럼 줄 단위 JSON-RPC를 읽고 쓴다
