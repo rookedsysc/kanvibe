@@ -439,6 +439,8 @@
     "keyboardSection": "Keyboard",
     "vimModeEnabled": "Vim-style board controls",
     "vimModeEnabledDescription": "Enable h/j/k/l focus movement, n for a new task, dd delete, and :move status commands on the board. Arrow keys stay available when this is off.",
+    "codexShimEnabled": "Connect Codex chats automatically",
+    "codexShimEnabledDescription": "In newly opened terminals, codex runs through a KanVibe wrapper so pane chat follows the conversation without \"Show conversation ID\". Runs with permission options start without the shared daemon. Terminals that are already open keep the old behavior.",
     "aiAccountsLink": "AI accounts",
     "shortcutsLink": "Keyboard shortcuts",
     "shortcuts": {

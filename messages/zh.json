@@ -438,6 +438,8 @@
     "keyboardSection": "键盘",
     "vimModeEnabled": "Vim 风格看板控制",
     "vimModeEnabledDescription": "在看板中启用 h/j/k/l 焦点移动、n 新建任务、dd 删除和 :move status 命令。关闭后仍可使用方向键移动。",
+    "codexShimEnabled": "自动连接 Codex 对话",
+    "codexShimEnabledDescription": "在新打开的终端中运行 codex 时会经过 KanVibe 包装器，聊天视图无需“显示对话 ID”即可接上该对话。带权限选项的运行不使用共享守护进程。已打开的终端不受影响。",
     "aiAccountsLink": "AI 账号",
     "shortcutsLink": "快捷键设置",
     "shortcuts": {
