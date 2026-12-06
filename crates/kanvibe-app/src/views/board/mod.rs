@@ -210,11 +210,6 @@ pub struct BoardView {
     workspace_search: Entity<BoardTextField>,
     workspace_scroll: ScrollHandle,
     workspace_list_focus: FocusHandle,
-    /// 워크스페이스 목록 포커스 단축키(`Mod+Alt` 단독) 판정과 직전 수식키 상태
-    workspace_focus_tracker:
-        Option<kanvibe_domain::shortcuts::workspace_focus::WorkspaceListFocusTracker>,
-    workspace_modifiers: gpui_kit::Modifiers,
-    workspace_detail: Option<(String, Entity<crate::views::task_detail::TaskDetailView>)>,
     is_registry_open: bool,
     is_project_manager: bool,
     registry_search: Entity<BoardTextField>,
@@ -342,9 +337,6 @@ impl BoardView {
             workspace_search,
             workspace_scroll: ScrollHandle::new(),
             workspace_list_focus: cx.focus_handle(),
-            workspace_focus_tracker: None,
-            workspace_modifiers: gpui_kit::Modifiers::default(),
-            workspace_detail: None,
             is_registry_open: false,
             is_project_manager: false,
             registry_search,
@@ -698,12 +690,6 @@ impl BoardView {
     pub(crate) fn refresh_visible_data(&mut self, cx: &mut Context<Self>) {
         self.refresh(cx);
         self.load_header_usage(None, false, cx);
-        if self.view_mode == BoardViewMode::Workspace
-            && self.route_content.is_none()
-            && let Some((_, detail)) = &self.workspace_detail
-        {
-            detail.update(cx, |detail, cx| detail.refresh(cx));
-        }
     }
 
     fn retry_load(&mut self, cx: &mut Context<Self>) {
@@ -716,7 +702,7 @@ impl BoardView {
     /// 화면을 덮는 층의 크기. 칸반은 페이지 스크롤바 홈을 덮지 않는다(Chromium의 `fixed inset-0`이 스크롤바를 빼는 것과 같다)
     pub(crate) fn overlay_viewport(&self, window: &Window) -> gpui_kit::Size<Pixels> {
         let viewport = window.viewport_size();
-        if self.view_mode == BoardViewMode::Workspace || self.board.is_none() {
+        if self.board.is_none() {
             return viewport;
         }
         gpui_kit::size(
@@ -877,10 +863,6 @@ impl Render for BoardView {
         }
         let theme = *cx.global::<ThemeTokens>();
         let viewport = window.viewport_size();
-        let is_workspace = self.view_mode == BoardViewMode::Workspace;
-        if is_workspace {
-            self.column_reflows.clear();
-        }
         let content: AnyElement = if self.board.is_some() && self.is_project_manager {
             let manager = self.render_project_registry(&theme, window, cx);
             div()
@@ -888,8 +870,6 @@ impl Render for BoardView {
                 .children(manager)
                 .children(self.render_board_dialogs(&theme, window, cx))
                 .into_any_element()
-        } else if self.board.is_some() && is_workspace {
-            self.render_workspace(window, cx).into_any_element()
         } else if self.board.is_some() && self.view_mode == BoardViewMode::AgentSessions {
             self.render_agent_sessions(window, cx).into_any_element()
         } else if self.board.is_some() {
@@ -897,8 +877,6 @@ impl Render for BoardView {
         } else if let Some(reason) = self.load_status.failure_reason.clone() {
             self.render_initial_failure(&theme, reason, cx)
                 .into_any_element()
-        } else if is_workspace {
-            self.render_workspace_loading(&theme).into_any_element()
         } else {
             kanban::render_board_skeleton(
                 &theme,
@@ -928,27 +906,6 @@ impl Render for BoardView {
 }
 
 impl BoardView {
-    /// 워크스페이스는 스켈레톤 없이 빈 화면에서 지연 안내만 띄운다
-    fn render_workspace_loading(&self, theme: &ThemeTokens) -> impl IntoElement + use<> {
-        let notice = self.load_status.is_delayed.then(|| {
-            let text = Translator::new(self.locale(), "common").translate("loadDelayed");
-            div()
-                .relative()
-                .text_scale(text_scale::XS)
-                .text_color(theme.text.muted)
-                .child(text.clone())
-                .child(header::qa_text_layer("status", &text))
-        });
-        div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(theme.background.page)
-            .px(spacing(4.0))
-            .children(notice)
-    }
-
     fn render_initial_failure(
         &self,
         theme: &ThemeTokens,

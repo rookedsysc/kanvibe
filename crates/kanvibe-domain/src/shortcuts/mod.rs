@@ -4,7 +4,6 @@ pub mod bindings;
 pub mod bindings_cache;
 pub mod key_event;
 pub mod notation;
-pub mod workspace_focus;
 
 use crate::task_detail_dock::TASK_DETAIL_DOCK_ITEM_IDS;
 
@@ -12,8 +11,6 @@ use crate::task_detail_dock::TASK_DETAIL_DOCK_ITEM_IDS;
 pub mod defaults {
     pub const TOGGLE_TASK_LIST: &str = "Mod+L";
     pub const TASK_SEARCH: &str = "Mod+Shift+O";
-    /// 다른 키 없이 눌렀다 떼면 워크스페이스 목록으로 이동한다
-    pub const WORKSPACE_TASK_LIST_FOCUS: &str = "Mod+Alt";
     pub const BOARD_NOTIFICATION: &str = "Mod+Shift+I";
     pub const BOARD_PROJECT_FILTER: &str = "Mod+Shift+F";
     pub const BOARD_DESKTOP_FILTER: &str = "Mod+Shift+D";

@@ -589,25 +589,6 @@ fn unreadable_view_mode_falls_back_to_the_kanban(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn returning_home_from_the_workspace_shows_kanban(cx: &mut TestAppContext) {
-    let dir = temp_dir();
-    init_app(cx, dir.path().to_path_buf(), true);
-    let mut board = open_board(cx, WORKSPACE_PATH);
-    assert_eq!(
-        board.view.read_with(&board.cx, |v, _| v.view_mode()),
-        BoardViewMode::Workspace
-    );
-
-    board.return_to_board_via("/ko/pane-layout");
-
-    let view = board.view.clone();
-    assert_eq!(
-        board.cx.update(|_, cx| view.read(cx).view_mode()),
-        BoardViewMode::Kanban
-    );
-}
-
-#[gpui::test]
 fn a_hanging_view_mode_read_does_not_hold_the_board(cx: &mut TestAppContext) {
     let dir = temp_dir();
     let database = init_app(cx, dir.path().to_path_buf(), true);
@@ -1681,13 +1662,14 @@ fn detail_shortcuts_toggle_the_list_and_open_the_project_picker(cx: &mut TestApp
     assert!(board.has_role_name("searchbox", &search));
     board.keys("cmd-l");
     assert!(!board.has_role_name("searchbox", &search));
+    // 접힌 목록에는 필터 버튼이 없으므로 프로젝트 필터 단축키가 목록을 펼치고 고르기 창을 연다
     board.keys("cmd-shift-f");
+    assert!(board.has_role_name("searchbox", &search));
     assert!(board.has_role_name("option", "remote-app"));
     board.click(role_name("option", "remote-app"));
     board.keys("escape");
     assert!(!board.has_role_name("option", "remote-app"));
     assert_eq!(board.current_path(), path);
-    board.keys("cmd-l");
     assert!(board.has_role_name("searchbox", &search));
     assert!(!board.has_role_name("link", "원격 작업"));
 }
@@ -2063,107 +2045,17 @@ fn a_hanging_sort_save_does_not_hold_the_sort_change(cx: &mut TestAppContext) {
     assert!(stored.is_none());
 }
 
-// ───────────── 워크스페이스 ─────────────
+// ───────────── 작업 상세 목록 ─────────────
 
-const WORKSPACE_PATH: &str = "/ko/?view=workspace";
-
-fn workspace_board(cx: &mut TestAppContext) -> (Board, Arc<Database>, Vec<KanbanTask>) {
-    let dir = temp_dir();
-    let database = init_app(cx, dir.path().to_path_buf(), true);
-    let demo = project(&database, "demo", None);
-    let without_session = task(&database, "세션 없는 작업", TaskStatus::Todo, |task| {
-        task.project_id = Some(demo.id.clone())
-    });
-    let with_session = task(
-        &database,
-        "세션 있는 작업",
-        TaskStatus::Progress,
-        |task| {
-            task.project_id = Some(demo.id.clone());
-            task.session_type = Some(SessionType::Tmux);
-            task.session_name = Some("demo-session".into());
-        },
-    );
-    std::mem::forget(dir);
-    let board = open_board(cx, WORKSPACE_PATH);
-    (board, database, vec![without_session, with_session])
+/// 보드에서 그 작업을 눌러 작업 상세로 들어간다. 상세 왼쪽에 작업 목록이 열린다
+fn open_detail_list(cx: &mut TestAppContext, task_title: &str) -> Board {
+    let mut board = open_board(cx, "/ko");
+    board.click(role_name("link", task_title));
+    board
 }
 
-#[gpui::test]
-fn workspace_starts_on_the_first_task_with_a_session(cx: &mut TestAppContext) {
-    let (mut board, _database, _tasks) = workspace_board(cx);
-    assert!(board.has_role_name("current", "세션 있는 작업"));
-}
-
-#[gpui::test]
-fn list_rail_folds_and_reopens_without_losing_the_selected_task(cx: &mut TestAppContext) {
-    let (mut board, _database, tasks) = workspace_board(cx);
-    let selected = tasks[1].id.clone();
-    let rail = "작업 목록 접기 또는 펼치기";
-    let search = "제목, 브랜치, 프로젝트 검색";
-    assert!(board.has_role_name("searchbox", search));
-    board.click(role_name("button", rail));
-    assert!(!board.has_role_name("searchbox", search));
-    assert!(!board.has_role_name("button", "사이드바 열기/닫기"));
-    assert!(board.has_role_name("button", rail));
-    board.click(role_name("button", rail));
-    assert!(board.has_role_name("searchbox", search));
-    assert_eq!(selected_workspace_task(&mut board), Some(selected));
-}
-
-#[gpui::test]
-fn workspace_shows_the_shared_terminal_view_for_a_task_with_a_session(cx: &mut TestAppContext) {
-    let (mut board, _database, _tasks) = workspace_board(cx);
-    board.add_fault("kanban.connectTerminalSession", FaultMode::Hang, None, None);
-    board.cx.update(|_, cx| {
-        let faults = cx.global::<AppServices>().faults().expect("qa faults");
-        faults.clear("kanvibe:terminal-open");
-    });
-    board.add_fault("kanvibe:terminal-open", FaultMode::Hang, None, None);
-
-    board.click_text("세션 없는 작업");
-    board.click_text("세션 있는 작업");
-
-    assert!(board.has_role_name("status", "터미널에 연결하고 있습니다…"));
-}
-
-#[gpui::test]
-fn workspace_shows_a_requested_done_task_beyond_the_first_page(cx: &mut TestAppContext) {
-    let dir = temp_dir();
-    let database = init_app(cx, dir.path().to_path_buf(), true);
-    let old_done = task(&database, "오래된 완료 작업", TaskStatus::Done, |_| {});
-    database
-        .connection()
-        .execute(
-            "UPDATE kanban_tasks SET updated_at = '2020-01-01 00:00:00' WHERE id = ?1",
-            [old_done.id.as_str()],
-        )
-        .unwrap();
-    for index in 0..21 {
-        task(
-            &database,
-            &format!("최근 완료 {index}"),
-            TaskStatus::Done,
-            |_| {},
-        );
-    }
-    std::mem::forget(dir);
-
-    let mut board = open_board(cx, &format!("{WORKSPACE_PATH}&taskId={}", old_done.id));
-
-    assert!(board.has_role_name("current", "오래된 완료 작업"));
-}
-
-fn terminal_session_workspace(cx: &mut TestAppContext, list_faults: Vec<ServiceFault>) -> Board {
-    open_terminal_session_workspace(cx, Vec::new(), list_faults)
-}
-
-/// `open_faults`가 있으면 `init_app`이 건 기본 터미널 연결 응답을 지우고 그것으로 바꾼다
-fn open_terminal_session_workspace(
-    cx: &mut TestAppContext,
-    open_faults: Vec<ServiceFault>,
-    list_faults: Vec<ServiceFault>,
-) -> Board {
+/// terminal 세션이 붙은 작업의 상세. `list_faults`는 상세를 열기 전에 건다
+fn terminal_session_detail(cx: &mut TestAppContext, list_faults: Vec<ServiceFault>) -> Board {
     let dir = temp_dir();
     let database = init_app(cx, dir.path().to_path_buf(), true);
     let demo = project(&database, "demo", None);
@@ -2178,16 +2070,10 @@ fn open_terminal_session_workspace(
         },
     );
     std::mem::forget(dir);
-    if !open_faults.is_empty() {
-        cx.update(|cx| {
-            let faults = cx.global::<AppServices>().faults().expect("qa faults");
-            faults.clear("kanvibe:terminal-open");
-        });
-    }
-    for fault in open_faults.into_iter().chain(list_faults) {
+    for fault in list_faults {
         add_fault_before_open(cx, fault);
     }
-    open_board(cx, WORKSPACE_PATH)
+    open_detail_list(cx, "터미널 세션 작업")
 }
 
 #[gpui::test]
@@ -2203,7 +2089,7 @@ fn a_terminal_session_without_tabs_offers_a_new_tab_in_the_workspace(cx: &mut Te
         "terminalTabs.listTerminalTabs",
         serde_json::json!({ "ok": true, "tabs": [] }),
     );
-    let mut board = terminal_session_workspace(cx, vec![tabs_after_create, no_tabs]);
+    let mut board = terminal_session_detail(cx, vec![tabs_after_create, no_tabs]);
     assert!(board.has_role_name("button", "새 탭"));
 
     board.click(role_name("button", "새 탭"));
@@ -2234,22 +2120,12 @@ fn tab_list(entries: &[(&str, bool)]) -> serde_json::Value {
     serde_json::json!({"ok": true, "tabs": tabs})
 }
 
-/// 탭 목록 응답을 바꾼다. 먼저 건 고장이 이기므로 지우고 다시 건다
-fn replace_tab_list(board: &mut Board, entries: &[(&str, bool)]) {
-    board.cx.update(|_, cx| {
-        let faults = cx.global::<AppServices>().faults().expect("qa faults");
-        faults.clear("terminalTabs.listTerminalTabs");
-    });
-    board.add_result_fault("terminalTabs.listTerminalTabs", tab_list(entries), None);
-    board.draw();
-}
-
 fn two_tab_workspace(cx: &mut TestAppContext) -> Board {
     let list = result_fault(
         "terminalTabs.listTerminalTabs",
         tab_list(&[("t1", false), ("t2", true)]),
     );
-    terminal_session_workspace(cx, vec![list])
+    terminal_session_detail(cx, vec![list])
 }
 
 #[gpui::test]
@@ -2260,48 +2136,6 @@ fn a_terminal_session_task_shows_its_tab_bar_in_the_workspace_header(cx: &mut Te
     assert!(board.has_role_name("tab", "t2"));
     assert!(board.find(loader_new_tab_button()).is_none());
     assert!(board.has_role_name("button", "새 탭"));
-}
-
-#[gpui::test]
-fn picking_a_workspace_tab_switches_the_terminal_and_reuses_the_hidden_one(
-    cx: &mut TestAppContext,
-) {
-    // 첫 터미널 연결만 바로 끝나고 두 번째부터 멈춘다. 새 탭으로 바꾸면 연결 중이 보이고,
-    // 숨겨 둔 첫 탭 터미널로 돌아가면 새 연결 없이 그 연결을 다시 쓴다
-    let open_faults = vec![
-        ServiceFault {
-            after_calls: Some(1),
-            mode: FaultMode::Hang,
-            value: None,
-            ..result_fault("kanvibe:terminal-open", serde_json::Value::Null)
-        },
-        result_fault("kanvibe:terminal-open", serde_json::json!({ "ok": true })),
-    ];
-    let list = result_fault(
-        "terminalTabs.listTerminalTabs",
-        tab_list(&[("t1", false), ("t2", true)]),
-    );
-    let mut board = open_terminal_session_workspace(cx, open_faults, vec![list]);
-    board.add_result_fault(
-        "terminalTabs.selectTerminalTab",
-        serde_json::json!({"ok": true}),
-        None,
-    );
-    assert!(!board.has_role_name("status", "터미널에 연결하고 있습니다…"));
-
-    replace_tab_list(&mut board, &[("t1", true), ("t2", false)]);
-    board.click(role_name("tab", "t1"));
-    assert!(
-        board.has_role_name("status", "터미널에 연결하고 있습니다…"),
-        "t1 opens its own terminal"
-    );
-
-    replace_tab_list(&mut board, &[("t1", false), ("t2", true)]);
-    board.click(role_name("tab", "t2"));
-    assert!(
-        !board.has_role_name("status", "터미널에 연결하고 있습니다…"),
-        "t2 reuses its first connection"
-    );
 }
 
 #[gpui::test]
@@ -2423,90 +2257,12 @@ fn dropping_a_workspace_tab_moves_it_to_that_index(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn closing_a_workspace_tab_asks_with_its_processes_and_keeps_the_board_open(
-    cx: &mut TestAppContext,
-) {
-    let mut board = two_tab_workspace(cx);
-    board.add_result_fault(
-        "terminalTabs.getTerminalTabCloseInfo",
-        serde_json::json!({"ok": true, "shouldCloseWindow": false, "processNames": ["claude", "node"]}),
-        None,
-    );
-    // 마지막 탭을 닫았다는 응답이어도 워크스페이스는 보드 창을 닫지 않는다(TS는 `shouldCloseWindow`를 쓰지 않았다)
-    board.add_result_fault(
-        "terminalTabs.closeTerminalTab",
-        serde_json::json!({"ok": true, "shouldCloseWindow": true}),
-        None,
-    );
-    board
-        .cx
-        .update(|_, cx| cx.remove_global::<kanvibe_app::qa::QaRuntime>());
-    let tab = board.find(role_name("tab", "t1")).unwrap();
-    board
-        .cx
-        .simulate_mouse_move(tab.center(), None, Modifiers::default());
-    board.draw();
-
-    board.click(role_name("button", "t1 탭 닫기"));
-    let message = board
-        .cx
-        .pending_prompt()
-        .map(|(message, _)| message)
-        .expect("close confirmation");
-    assert!(message.contains("claude, node"), "{message}");
-
-    replace_tab_list(&mut board, &[]);
-    board.cx.simulate_prompt_answer("OK");
-    board.draw();
-
-    assert!(board.find(loader_new_tab_button()).is_some());
-    assert!(!board.has_role_name("tab", "t1"));
-}
-
-#[gpui::test]
-fn picking_another_terminal_task_replaces_the_tab_bar(cx: &mut TestAppContext) {
-    let dir = temp_dir();
-    let database = init_app(cx, dir.path().to_path_buf(), true);
-    let demo = project(&database, "demo", None);
-    let terminal_task = |title: &str, status: TaskStatus| {
-        task(&database, title, status, |task| {
-            task.project_id = Some(demo.id.clone());
-            task.session_type = Some(SessionType::Terminal);
-            task.session_name = Some(format!("{title}-terminal"));
-        })
-    };
-    let first = terminal_task("첫 터미널 작업", TaskStatus::Todo);
-    let second = terminal_task("둘째 터미널 작업", TaskStatus::Progress);
-    std::mem::forget(dir);
-    for (task_id, tab_id) in [(&first.id, "first-tab"), (&second.id, "second-tab")] {
-        add_fault_before_open(
-            cx,
-            ServiceFault {
-                argument_match: Some(task_id.clone()),
-                ..result_fault("terminalTabs.listTerminalTabs", tab_list(&[(tab_id, true)]))
-            },
-        );
-    }
-    let mut board = open_board(cx, WORKSPACE_PATH);
-    assert!(board.has_role_name("tab", "second-tab"));
-    assert!(!board.has_role_name("tab", "first-tab"));
-
-    board.click_text("첫 터미널 작업");
-    assert!(board.has_role_name("tab", "first-tab"));
-    assert!(!board.has_role_name("tab", "second-tab"));
-
-    board.click_text("둘째 터미널 작업");
-    assert!(board.has_role_name("tab", "second-tab"));
-    assert!(!board.has_role_name("tab", "first-tab"));
-}
-
-#[gpui::test]
 fn an_unreadable_workspace_tab_list_shows_the_reason_and_retries(cx: &mut TestAppContext) {
     let unreadable = result_fault(
         "terminalTabs.listTerminalTabs",
         serde_json::json!({ "ok": false, "tabs": [], "error": "session missing" }),
     );
-    let mut board = terminal_session_workspace(cx, vec![unreadable]);
+    let mut board = terminal_session_detail(cx, vec![unreadable]);
     assert!(board.find(text_contains("session missing")).is_some());
 
     board.cx.update(|_, cx| {
@@ -2522,130 +2278,6 @@ fn an_unreadable_workspace_tab_list_shows_the_reason_and_retries(cx: &mut TestAp
 
     assert!(board.find(text_contains("session missing")).is_none());
     assert!(board.has_role_name("button", "새 탭"));
-}
-
-#[gpui::test]
-fn picking_another_task_switches_the_terminal_pane(cx: &mut TestAppContext) {
-    let (mut board, _database, _tasks) = workspace_board(cx);
-    board.add_fault("kanban.connectTerminalSession", FaultMode::Hang, None, None);
-    board.click_text("세션 없는 작업");
-    assert!(board.has_role_name("current", "세션 없는 작업"));
-}
-
-#[gpui::test]
-fn picking_a_task_without_a_session_starts_connecting(cx: &mut TestAppContext) {
-    let (mut board, _database, _tasks) = workspace_board(cx);
-    board.add_fault("kanban.connectTerminalSession", FaultMode::Hang, None, None);
-    board.click_text("세션 없는 작업");
-    assert!(board.has_text("연결 중..."));
-}
-
-#[gpui::test]
-fn failed_workspace_load_shows_the_reason_and_retries(cx: &mut TestAppContext) {
-    let dir = temp_dir();
-    let database = init_app(cx, dir.path().to_path_buf(), true);
-    task(&database, "작업", TaskStatus::Todo, |_| {});
-    cx.update(|cx| {
-        cx.global::<AppServices>()
-            .faults()
-            .unwrap()
-            .add(ServiceFault {
-                target: "kanban.getTasksByStatus".into(),
-                mode: FaultMode::Fail,
-                message: Some("database is locked".into()),
-                ms: None,
-                value: None,
-                after_calls: None,
-                argument_match: None,
-            })
-    });
-    let mut board = open_board(cx, WORKSPACE_PATH);
-    assert!(board.find(text_contains("database is locked")).is_some());
-    board.cx.update(|_, cx| {
-        cx.global::<AppServices>()
-            .faults()
-            .unwrap()
-            .clear("kanban.getTasksByStatus")
-    });
-    board.click(role_name("button", "다시 시도"));
-    assert!(board.has_text("작업"));
-}
-
-#[gpui::test]
-fn slow_workspace_load_shows_the_delay_notice(cx: &mut TestAppContext) {
-    let dir = temp_dir();
-    init_app(cx, dir.path().to_path_buf(), true);
-    cx.update(|cx| {
-        cx.global::<AppServices>()
-            .faults()
-            .unwrap()
-            .add(ServiceFault {
-                target: "kanban.getTasksByStatus".into(),
-                mode: FaultMode::Hang,
-                message: None,
-                ms: None,
-                value: None,
-                after_calls: None,
-                argument_match: None,
-            })
-    });
-    let mut board = open_board(cx, WORKSPACE_PATH);
-    board.cx.executor().advance_clock(Duration::from_secs(6));
-    board.draw();
-    assert!(board.has_text("조회가 지연되고 있습니다. 계속 기다리는 중…"));
-}
-
-#[gpui::test]
-fn failed_workspace_refresh_keeps_the_list_and_shows_a_banner(cx: &mut TestAppContext) {
-    let (mut board, _database, _tasks) = workspace_board(cx);
-    board.add_fault(
-        "kanban.getTasksByStatus",
-        FaultMode::Fail,
-        Some("database is locked"),
-        None,
-    );
-    let view = board.view.clone();
-    board
-        .cx
-        .update(|_, cx| view.update(cx, |view, cx| view.refresh(cx)));
-    board.draw();
-    assert!(board.has_text("세션 있는 작업"));
-    assert!(
-        board
-            .find(text_contains("최신 데이터를 불러오지 못해"))
-            .is_some()
-    );
-}
-
-#[gpui::test]
-fn task_id_query_selects_that_task(cx: &mut TestAppContext) {
-    let dir = temp_dir();
-    let database = init_app(cx, dir.path().to_path_buf(), true);
-    let wanted = task(&database, "요청한 작업", TaskStatus::Todo, |_| {});
-    task(&database, "세션 작업", TaskStatus::Todo, |task| {
-        task.session_type = Some(SessionType::Tmux);
-        task.session_name = Some("s".into());
-    });
-    let mut board = open_board(cx, &format!("{WORKSPACE_PATH}&taskId={}", wanted.id));
-    assert!(board.has_role_name("current", "요청한 작업"));
-}
-
-#[gpui::test]
-fn clicking_a_list_task_selects_and_marks_it_current(cx: &mut TestAppContext) {
-    let (mut board, _database, _tasks) = workspace_board(cx);
-    board.add_fault("kanban.connectTerminalSession", FaultMode::Hang, None, None);
-    board.click_text("세션 없는 작업");
-    assert!(board.has_role_name("current", "세션 없는 작업"));
-    assert!(!board.has_role_name("current", "세션 있는 작업"));
-}
-
-#[gpui::test]
-fn list_enter_focuses_the_terminal_instead_of_opening_the_detail(cx: &mut TestAppContext) {
-    let (mut board, _database, _tasks) = workspace_board(cx);
-    board.click_text("세션 있는 작업");
-    board.keys("enter");
-    assert!(board.has_role_name("current", "세션 있는 작업"));
-    assert!(board.has_text("세션 있는 작업"));
 }
 
 // ───────────── 새 작업·분기 모달 ─────────────
@@ -3250,25 +2882,6 @@ fn palette_without_matches_shows_the_empty_message(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn arrow_down_then_enter_runs_the_second_row(cx: &mut TestAppContext) {
-    let (mut board, _database, _tasks) = workspace_board(cx);
-    board.dispatch(OpenCommandPalette);
-    board.keys("down enter");
-    assert_eq!(board.current_path(), "/ko");
-    assert!(!board.shell_read(|shell, _| shell.is_command_palette_open()));
-}
-
-#[gpui::test]
-fn view_command_navigates_to_the_workspace(cx: &mut TestAppContext) {
-    let (mut board, _database, _dir) = seeded_board(cx, true);
-    board.dispatch(OpenCommandPalette);
-    board.type_text("view workspace");
-    board.keys("enter");
-    assert_eq!(board.current_path(), WORKSPACE_PATH);
-    assert!(board.has_role_name("searchbox", "제목, 브랜치, 프로젝트 검색"));
-}
-
-#[gpui::test]
 fn open_palette_blocks_other_board_shortcuts(cx: &mut TestAppContext) {
     let (mut board, _database, _dir) = seeded_board(cx, true);
     board.dispatch(OpenCommandPalette);
@@ -3380,27 +2993,6 @@ fn quick_search_load_failure_shows_reason_and_retry(cx: &mut TestAppContext) {
     });
     board.click(role_name("button", "다시 시도"));
     assert!(board.has_role_name("button", "feat/inherit"));
-}
-
-#[gpui::test]
-fn workspace_quick_search_selects_the_task_in_place(cx: &mut TestAppContext) {
-    let dir = temp_dir();
-    let database = init_app(cx, dir.path().to_path_buf(), true);
-    let target = task(&database, "찾을 작업", TaskStatus::Todo, |task| {
-        task.branch_name = Some("feat/find-me".into());
-    });
-    task(&database, "다른 작업", TaskStatus::Todo, |_| {});
-    let mut board = open_board(cx, WORKSPACE_PATH);
-    board.dispatch(OpenTaskSearch);
-    board.type_text("find-me");
-    board.keys("enter");
-    assert!(!board.has_text("태스크 빠른 검색"));
-    assert_eq!(
-        board
-            .view
-            .read_with(&board.cx, |view, _| view.selected_workspace_task_id()),
-        Some(target.id)
-    );
 }
 
 #[gpui::test]
@@ -5589,105 +5181,7 @@ fn single_select_trigger_takes_keyboard_focus(cx: &mut TestAppContext) {
     assert!(board.has_role_name("option", "project-01"));
 }
 
-// ───────────── WorkspaceTaskList 목록 포커스·선택 요청·프로젝트 표식 ─────────────
-
-/// 로그인·결제 두 작업이 있는 워크스페이스. 로그인을 고른 채 연다
-fn login_billing_workspace(cx: &mut TestAppContext) -> (Board, KanbanTask, KanbanTask) {
-    let dir = temp_dir();
-    let database = init_app(cx, dir.path().to_path_buf(), true);
-    std::mem::forget(dir);
-    let login = task(&database, "Login page", TaskStatus::Todo, |_| {});
-    let billing = task(&database, "Billing export", TaskStatus::Todo, |_| {});
-    let board = open_board(cx, &format!("{WORKSPACE_PATH}&taskId={}", login.id));
-    (board, login, billing)
-}
-
-fn selected_workspace_task(board: &mut Board) -> Option<String> {
-    board
-        .view
-        .read_with(&board.cx, |view, _| view.selected_workspace_task_id())
-}
-
-/// `Ctrl+Alt`을 눌렀다가 Alt, Ctrl 순서로 뗀다(Linux의 `Mod+Alt` 단독 입력)
-fn release_mod_alt(board: &mut Board) {
-    let ctrl = Modifiers {
-        control: true,
-        ..Modifiers::default()
-    };
-    let ctrl_alt = Modifiers {
-        control: true,
-        alt: true,
-        ..Modifiers::default()
-    };
-    for modifiers in [ctrl, ctrl_alt, ctrl, Modifiers::default()] {
-        board.cx.simulate_modifiers_change(modifiers);
-    }
-    board.draw();
-}
-
-fn click_workspace_search(board: &mut Board) {
-    let search = board
-        .find(TargetQuery::Described(DescribedTarget {
-            role: Some("textbox".into()),
-            ..DescribedTarget::default()
-        }))
-        .expect("workspace search");
-    board
-        .cx
-        .simulate_click(search.center(), Modifiers::default());
-    board.draw();
-}
-
-#[gpui::test]
-fn mod_alt_release_focuses_the_selected_list_card(cx: &mut TestAppContext) {
-    let (mut board, login, billing) = login_billing_workspace(cx);
-    click_workspace_search(&mut board);
-    release_mod_alt(&mut board);
-    assert_eq!(selected_workspace_task(&mut board), Some(login.id));
-    // 목록에 포커스가 있으면 ↓가 다음 작업을 고른다
-    board.keys("down");
-    assert_eq!(selected_workspace_task(&mut board), Some(billing.id));
-}
-
-#[gpui::test]
-fn hidden_selection_makes_the_focus_shortcut_select_the_first_listed_task(cx: &mut TestAppContext) {
-    let (mut board, _login, billing) = login_billing_workspace(cx);
-    click_workspace_search(&mut board);
-    board.type_text("Billing");
-    assert!(!board.has_role_name("current", "Login page"));
-    release_mod_alt(&mut board);
-    assert_eq!(selected_workspace_task(&mut board), Some(billing.id));
-}
-
-#[gpui::test]
-fn searching_the_same_task_again_shows_the_hidden_selection(cx: &mut TestAppContext) {
-    let (mut board, _login, _billing) = login_billing_workspace(cx);
-    click_workspace_search(&mut board);
-    board.type_text("Billing");
-    assert!(!board.has_role_name("current", "Login page"));
-    board.dispatch(OpenTaskSearch);
-    board.type_text("Login");
-    board.keys("enter");
-    assert!(board.has_role_name("current", "Login page"));
-}
-
-#[gpui::test]
-fn list_focus_requests_are_ignored_while_capturing_shortcuts(cx: &mut TestAppContext) {
-    let (mut board, login, _billing) = login_billing_workspace(cx);
-    click_workspace_search(&mut board);
-    board.cx.update(|window, cx| {
-        kanvibe_app::shortcuts::begin_shortcut_capture(window.window_handle().window_id(), cx)
-    });
-    release_mod_alt(&mut board);
-    board.keys("down");
-    assert_eq!(selected_workspace_task(&mut board), Some(login.id.clone()));
-    board.cx.update(|window, cx| {
-        kanvibe_app::shortcuts::end_shortcut_capture(window.window_handle().window_id(), cx)
-    });
-    release_mod_alt(&mut board);
-    board.keys("down");
-    assert_ne!(selected_workspace_task(&mut board), Some(login.id));
-}
+// ───────────── 작업 상세 목록의 프로젝트 표식 ─────────────
 
 #[gpui::test]
 fn projects_without_color_or_icon_show_the_initial_marker(cx: &mut TestAppContext) {
@@ -5698,7 +5192,7 @@ fn projects_without_color_or_icon_show_the_initial_marker(cx: &mut TestAppContex
     task(&database, "Login page", TaskStatus::Todo, |task| {
         task.project_id = Some(api.id.clone())
     });
-    let mut board = open_board(cx, WORKSPACE_PATH);
+    let mut board = open_detail_list(cx, "Login page");
     assert!(
         board
             .find(test_id_text("project-initial-icon", "A"))
@@ -5740,15 +5234,15 @@ fn worktree_project_cards_use_the_main_project_name_and_icon(cx: &mut TestAppCon
     task(&database, "Worktree task", TaskStatus::Todo, |task| {
         task.project_id = Some(worktree.id.clone())
     });
-    let mut board = open_board(cx, WORKSPACE_PATH);
+    let mut board = open_detail_list(cx, "Worktree task");
     assert!(board.has_role_name("text", "api"));
     assert!(!board.has_role_name("text", "api-worktree"));
     assert!(board.has_role_name("img", "api icon"));
 }
 
-// ───────────── TaskWorkspaceRoute 완료 작업 더 보기 ─────────────
+// ───────────── 작업 상세 목록의 완료 작업 더 보기 ─────────────
 
-/// 완료 작업 60개가 있는 워크스페이스
+/// 완료 작업 60개가 있는 작업 상세 목록
 fn many_done_workspace(cx: &mut TestAppContext) -> Board {
     let dir = temp_dir();
     let database = init_app(cx, dir.path().to_path_buf(), true);
@@ -5761,7 +5255,7 @@ fn many_done_workspace(cx: &mut TestAppContext) -> Board {
             |_| {},
         );
     }
-    open_board(cx, WORKSPACE_PATH)
+    open_detail_list(cx, "Completed 00")
 }
 
 fn listed_done_count(board: &mut Board) -> usize {
@@ -5845,21 +5339,6 @@ fn failed_load_more_shows_the_reason_and_retry_requests_the_same_page(cx: &mut T
     assert!(board.find(text_contains("db locked")).is_none());
     assert!(board.find(text_contains("wrong page")).is_none());
     assert_eq!(listed_done_count(&mut board), 40);
-}
-
-#[gpui::test]
-fn workspace_search_selection_stays_on_the_workspace_route(cx: &mut TestAppContext) {
-    let dir = temp_dir();
-    let database = init_app(cx, dir.path().to_path_buf(), true);
-    task(&database, "Billing export", TaskStatus::Review, |task| {
-        task.branch_name = Some("feat/billing".into());
-    });
-    let mut board = open_board(cx, WORKSPACE_PATH);
-    board.dispatch(OpenTaskSearch);
-    board.type_text("billing");
-    board.keys("enter");
-    assert_eq!(board.current_path(), WORKSPACE_PATH);
-    assert!(board.has_role_name("current", "Billing export"));
 }
 
 // ───────────── Board 머리·dd·돌아온 포커스·검토 활성화 ─────────────
@@ -6603,7 +6082,11 @@ fn pressing_the_open_filter_trigger_again_dismisses_its_panel(cx: &mut TestAppCo
 
 #[gpui::test]
 fn pressing_the_open_status_filter_again_dismisses_its_options(cx: &mut TestAppContext) {
-    let (mut board, _database, _tasks) = workspace_board(cx);
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    std::mem::forget(dir);
+    task(&database, "Status filter task", TaskStatus::Todo, |_| {});
+    let mut board = open_detail_list(cx, "Status filter task");
     let trigger = role_name("button", "작업 상태");
     let point = board.find(trigger).unwrap().center();
     for expected in [true, false, true, false] {

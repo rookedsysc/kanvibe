@@ -22,7 +22,7 @@ use crate::qa::targets::{qa_button_layer, qa_text_layer};
 use crate::services::AppServices;
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 use crate::views::board::inline_load_error;
-use crate::views::board::services::{BoardViewMode, board_services};
+use crate::views::board::services::board_services;
 use crate::views::board::text_field::TextFieldEvent;
 use crate::windows::{TaskNavigationRequest, navigate_to_task_detail};
 
@@ -299,7 +299,7 @@ impl LocaleShell {
         cx.notify();
     }
 
-    /// 워크스페이스에서는 그 작업을 고르고, 칸반에서는 작업 상세로 간다
+    /// 고른 작업의 상세로 간다
     fn open_quick_search_task(
         &mut self,
         task_id: &str,
@@ -307,16 +307,6 @@ impl LocaleShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let workspace_board = self
-            .board()
-            .filter(|board| board.read(cx).view_mode() == BoardViewMode::Workspace);
-        if let Some(board) = workspace_board.filter(|_| !should_open_new_window) {
-            board.update(cx, |board, cx| {
-                board.request_workspace_selection(task_id, cx)
-            });
-            self.close_quick_search(window, cx);
-            return;
-        }
         let request = TaskNavigationRequest {
             origin_window: Some(window.window_handle().window_id()),
             should_open_new_window,

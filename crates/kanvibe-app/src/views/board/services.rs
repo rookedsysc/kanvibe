@@ -81,7 +81,6 @@ pub const SAVE_NOTIFICATION_UNREAD_ONLY_SERVICE: &str =
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BoardViewMode {
     Kanban,
-    Workspace,
     AgentSessions,
 }
 
@@ -89,14 +88,12 @@ impl BoardViewMode {
     pub fn href(self) -> &'static str {
         match self {
             Self::Kanban => "/",
-            Self::Workspace => "/?view=workspace",
             Self::AgentSessions => "/?view=sessions",
         }
     }
 
     pub fn parse(value: Option<&str>) -> Self {
         match value {
-            Some("workspace") => Self::Workspace,
             Some("sessions") => Self::AgentSessions,
             _ => Self::Kanban,
         }

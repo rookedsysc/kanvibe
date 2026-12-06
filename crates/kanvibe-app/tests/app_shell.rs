@@ -467,10 +467,10 @@ fn locale_shell_state<T>(
 }
 
 #[gpui::test]
-fn list_search_restores_the_same_board_and_focus(cx: &mut TestAppContext) {
+fn board_search_restores_the_same_board_and_focus(cx: &mut TestAppContext) {
     let data_dir = tempfile::tempdir().unwrap();
     init_app(cx, Some(data_dir.path().to_owned()));
-    let window = open_app_window(cx, "/ko/?view=workspace");
+    let window = open_app_window(cx, "/ko/");
     let board = window
         .read_with(cx, |app, _| {
             app.screen().clone().downcast::<BoardView>().unwrap()
@@ -491,10 +491,6 @@ fn list_search_restores_the_same_board_and_focus(cx: &mut TestAppContext) {
     window
         .update(cx, |app, win, cx| {
             assert_eq!(app.screen().entity_id(), board.entity_id());
-            assert_eq!(
-                board.read(cx).view_mode(),
-                kanvibe_app::views::board::BoardViewMode::Workspace
-            );
             assert_eq!(win.focused(cx), Some(before));
         })
         .unwrap();

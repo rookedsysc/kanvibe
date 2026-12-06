@@ -40,17 +40,12 @@ impl BoardView {
             self.screen.route.route,
             crate::routes::AppRoute::TaskDetail { .. }
         );
-        let wide_list = !self.is_project_manager
-            && matches!(self.screen.route.route, crate::routes::AppRoute::Board)
-            && self.view_mode == BoardViewMode::Workspace
-            && window.viewport_size().width >= px(super::workspace::LIST_SPLIT_WIDTH);
         let selected =
             if let crate::routes::AppRoute::TaskDetail { task_id } = &self.screen.route.route {
                 Some(task_id.clone())
             } else {
                 match self.view_mode {
                     BoardViewMode::Kanban => self.focused_card(window),
-                    BoardViewMode::Workspace => self.workspace.selected_task_id.clone(),
                     BoardViewMode::AgentSessions => None,
                 }
             };
@@ -61,37 +56,9 @@ impl BoardView {
         let context_icon = task.and_then(|task| {
             let id = task.project_id.as_ref()?;
             let display = self.board.as_ref()?.catalog.displays.get(id)?;
-            Some(if wide_list {
-                div()
-                    .min_w_0()
-                    .max_w(px(185.))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .pl(px(4.))
-                    .pr(px(6.))
-                    .py(px(2.))
-                    .border_1()
-                    .border_color(theme.border.default)
-                    .rounded(px(5.))
-                    .bg(if dark {
-                        gpui_kit::rgb(0x1b1c20)
-                    } else {
-                        theme.background.surface
-                    })
-                    .text_size(px(11.))
-                    .line_height(px(16.))
-                    .child(super::task_card::project_marker(display, 14.))
-                    .child(div().min_w_0().truncate().child(display.name.clone()))
-                    .into_any_element()
-            } else {
-                super::task_card::project_marker(display, 16.)
-            })
+            Some(super::task_card::project_marker(display, 16.))
         });
         let context_label = task.map(|task| {
-            if wide_list {
-                return task.title.clone();
-            }
             let project = task
                 .project_id
                 .as_ref()
@@ -183,7 +150,6 @@ impl BoardView {
         let sessions = self.route_content.is_none()
             && !self.is_project_manager
             && self.view_mode == BoardViewMode::AgentSessions;
-        let rail_hidden = self.workspace.rail_folded && (is_detail || wide_list);
         let header = header
             .child(
                 div()
@@ -191,9 +157,9 @@ impl BoardView {
                     .min_w_0()
                     .flex()
                     .items_center()
-                    .gap(px(if wide_list { 12. } else { 8. }))
+                    .gap(px(8.))
                     .children(return_control)
-                    .children((wide_list || is_detail).then(|| {
+                    .children(is_detail.then(|| {
                         let action = shell.translate(if self.workspace.rail_folded {
                             "showList"
                         } else {
@@ -268,8 +234,6 @@ impl BoardView {
             )
             .child(self.render_new_task_button(&theme, &labels, compact, cx))
             .child(self.render_settings_button(&theme, &labels, cx));
-        let tools =
-            rail_hidden.then(|| self.render_filter_toolbar(&theme, &labels, width < 550., cx));
         div()
             .size_full()
             .flex()
@@ -278,17 +242,6 @@ impl BoardView {
             .text_color(theme.text.primary)
             .bg(theme.background.page)
             .child(header)
-            .children(tools.map(|tools| {
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .px(px(12.))
-                    .py(px(5.))
-                    .border_b_1()
-                    .border_color(theme.border.default)
-                    .child(tools)
-            }))
             .child(div().relative().flex_1().min_w_0().min_h_0().child(content))
             .into_any_element()
     }

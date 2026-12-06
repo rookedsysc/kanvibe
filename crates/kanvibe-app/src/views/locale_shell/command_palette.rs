@@ -95,12 +95,6 @@ pub fn palette_items(
         is_disabled: false,
     });
     items.push(PaletteItem {
-        command: PaletteCommand::View(BoardViewMode::Workspace),
-        label: "view workspace".into(),
-        description: labels.translate("viewWorkspaceLabel"),
-        is_disabled: false,
-    });
-    items.push(PaletteItem {
         command: PaletteCommand::Settings,
         label: "settings".into(),
         description: Translator::new(locale, "settings").translate("title"),
@@ -508,12 +502,9 @@ mod tests {
     fn move_commands_appear_only_with_a_focused_card() {
         let without = palette_items(Locale::Ko, false, &[]);
         let labels: Vec<&str> = without.iter().map(|item| item.label.as_str()).collect();
-        assert_eq!(
-            labels,
-            ["sync", "view kanban", "view workspace", "settings"]
-        );
+        assert_eq!(labels, ["sync", "view kanban", "settings"]);
         let with = palette_items(Locale::Ko, false, &TASK_STATUS_ORDER);
-        assert_eq!(with.len(), 9);
+        assert_eq!(with.len(), 8);
         assert_eq!(with[1].label, "move todo");
         assert_eq!(with[1].description, "Todo 상태로 이동");
     }
