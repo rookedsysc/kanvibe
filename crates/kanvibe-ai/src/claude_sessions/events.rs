@@ -10,7 +10,8 @@ use crate::message_attachments::{
 };
 use crate::message_files::summarize_claude_tool_use;
 use crate::message_text::extract_plain_text;
-use crate::types::{AiMessageAttachment, AiMessageFile, AiMessageRole, ToolStatus};
+use crate::tool_activity::describe_claude_tool_use;
+use crate::types::{AiMessageAttachment, AiMessageFile, AiMessageRole, ToolActivity, ToolStatus};
 
 /// 이벤트의 `message.content`. 없으면 `null`로 본다
 pub(super) fn message_content(event: &Value) -> &Value {
@@ -171,6 +172,7 @@ pub(super) struct ClaudeEventMessage {
     pub tool_status: Option<ToolStatus>,
     pub call_id: Option<String>,
     pub files: Vec<AiMessageFile>,
+    pub activity: Option<ToolActivity>,
 }
 
 impl ClaudeEventMessage {
@@ -183,6 +185,7 @@ impl ClaudeEventMessage {
             tool_status: None,
             call_id: None,
             files: Vec::new(),
+            activity: None,
         }
     }
 }
@@ -259,6 +262,10 @@ pub(super) fn extract_claude_event_messages(
                     .filter(|id| !id.trim().is_empty())
                     .map(str::to_owned),
                 files: tool_call.files,
+                activity: Some(describe_claude_tool_use(
+                    string_field(part, "name").unwrap_or_default(),
+                    part.get("input").unwrap_or(&Value::Null),
+                )),
             });
         }
     }

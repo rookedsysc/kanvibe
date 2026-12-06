@@ -8,8 +8,8 @@
 use std::collections::HashSet;
 
 use gpui_kit::{
-    Action, App, Global, KeyContext, Keystroke, KeystrokeEvent, Subscription, Window, WindowId,
-    actions,
+    Action, App, Global, KeyBinding, KeyContext, Keystroke, KeystrokeEvent, NoAction, Subscription,
+    Window, WindowId, actions,
 };
 use kanvibe_domain::platform::ShortcutPlatform;
 use kanvibe_domain::shortcuts::bindings::{
@@ -110,6 +110,17 @@ const TEXT_ENTRY_KEY_CONTEXTS: [&str; 5] = [
     DIFF_FILE_EDITOR_KEY_CONTEXT,
     FIND_WIDGET_KEY_CONTEXT,
     TERMINAL_KEY_CONTEXT,
+];
+/// 릴리스 알림 대화상자가 거는 키 컨텍스트
+pub const RELEASE_DIALOG_KEY_CONTEXT: &str = "ReleaseDialog";
+/// 자기 `on_key_down`에서 Tab·Shift+Tab을 처리하는 키 컨텍스트(입력칸 사이 이동, 들여쓰기, 대화상자 안 순환).
+/// gpui-base `Root`는 `tab`을 창 전체 포커스 순회 action으로 묶어 두고 GPUI는 키 바인딩 action을 `on_key_down`보다 먼저
+/// 실행하므로, 이 컨텍스트 안에서는 그 바인딩을 꺼서 포커스된 대화상자·입력칸이 Tab을 받게 한다
+const TAB_HANDLING_KEY_CONTEXTS: [&str; 4] = [
+    BOARD_TEXT_FIELD_KEY_CONTEXT,
+    DIFF_FILE_EDITOR_KEY_CONTEXT,
+    FIND_WIDGET_KEY_CONTEXT,
+    RELEASE_DIALOG_KEY_CONTEXT,
 ];
 
 /// 앱 전역 단축키 상태(AppSettings가 원천). 모든 창이 이 한 벌을 읽으므로 재배정은 열린 창 전부에 함께 적용된다
@@ -316,7 +327,16 @@ fn is_terminal_prefix_event(
 
 /// 앱 전역 키 가로채기를 건다. 반환값을 앱 수명 동안 붙잡아 두어야 한다
 pub fn install_shortcut_dispatch(cx: &mut App) -> Subscription {
+    leave_tab_to_tab_handling_contexts(cx);
     cx.intercept_keystrokes(handle_intercepted_keystroke)
+}
+
+/// Tab을 직접 처리하는 컨텍스트에서 `Root`의 Tab 순회 바인딩을 끈다(GPUI `NoAction`은 더 얕은 컨텍스트의 같은 키 바인딩을 가린다)
+fn leave_tab_to_tab_handling_contexts(cx: &mut App) {
+    let bindings = TAB_HANDLING_KEY_CONTEXTS.iter().flat_map(|context| {
+        ["tab", "shift-tab"].map(|key| KeyBinding::new(key, NoAction, Some(context)))
+    });
+    cx.bind_keys(bindings);
 }
 
 #[derive(Clone, Copy)]
@@ -418,14 +438,16 @@ fn match_macos_korean_shift_command(
 
 fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
     let key_event = shortcut_event_from_keystroke(&event.keystroke);
+    // Tab은 앱 단축키가 아니라 포커스를 가진 쪽의 입력이다. 터미널이 받을 수 있을 때만 터미널로 보내고,
+    // 그 밖에는 막지 않아 `TAB_HANDLING_KEY_CONTEXTS`의 대화상자·입력칸이나 `Root`의 포커스 순회가 처리하게 한다
     if is_terminal_tab_input(&key_event) {
         let tab = SendTerminalTab {
             keystroke: event.keystroke.clone(),
         };
         if window.is_action_available(&tab, cx) {
             window.dispatch_action(Box::new(tab), cx);
+            cx.stop_propagation();
         }
-        cx.stop_propagation();
         return;
     }
     if cx.try_global::<ShortcutState>().is_some_and(|state| {

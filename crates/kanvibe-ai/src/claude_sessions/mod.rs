@@ -324,6 +324,26 @@ fn find_project_files(context: &AiSessionReaderContext) -> AiResult<Vec<String>>
     Ok(all_files)
 }
 
+/// 작업 폴더의 Claude 기록 중 그 대화의 파일(`<대화 ID>.jsonl`)만 이름으로 찾는다. 다른 대화 파일은 열지 않는다
+pub fn find_claude_session_file(
+    context: &AiSessionReaderContext,
+    session_id: &str,
+) -> AiResult<Option<String>> {
+    // 대화 ID가 경로 구분자를 품으면 프로젝트 폴더 밖을 가리킬 수 있어 찾지 않는다
+    if session_id.is_empty() || session_id.contains(['/', '\\']) || session_id == ".." {
+        return Ok(None);
+    }
+    let projects_directory = claude_projects_directory(context)?;
+    let file_name = format!("{session_id}.jsonl");
+    for directory_path in candidate_project_directories(context, &projects_directory) {
+        let file_path = node_path::join(&[&directory_path, &file_name]);
+        if context.host.path_exists(&file_path)? {
+            return Ok(Some(file_path));
+        }
+    }
+    Ok(None)
+}
+
 fn push_unique(target: &mut Vec<String>, values: Vec<String>) {
     for value in values {
         if !target.contains(&value) {

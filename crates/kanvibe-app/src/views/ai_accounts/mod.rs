@@ -677,11 +677,11 @@ impl AiAccountsView {
                         }),
                         {
                             let navigator = self.screen.navigator.clone();
-                            move |_, _, cx| {
+                            move |_, window, cx| {
                                 if selected_provider.is_some() {
                                     navigator.navigate("/ai-accounts", cx);
                                 } else {
-                                    navigator.open_settings_category("general", cx);
+                                    navigator.open_settings_category("general", window, cx);
                                 }
                             }
                         },

@@ -86,7 +86,9 @@ impl Render for TerminalTabsController {
         for (index, tab) in tabs.tabs.iter().enumerate() {
             bar = bar.child(self.render_tab(&theme, tabs, tab, index, cx));
         }
-        let mut bar = bar.child(render_new_tab_button(&theme, tabs, &self.translator, cx));
+        let mut bar = bar
+            .children(self.trailing_tabs.clone())
+            .child(render_new_tab_button(&theme, tabs, &self.translator, cx));
         if tabs.tabs.len() > 1
             && let Some(active) = tabs.active_tab()
         {
@@ -119,7 +121,8 @@ impl TerminalTabsController {
             None => tab.name.clone(),
         };
         let tab_id = tab.id.clone();
-        let is_active = tab.is_active;
+        let is_tab_active = tab.is_active;
+        let is_active = is_tab_active && !self.is_selection_elsewhere;
         let ring = focus_ring(theme);
         let mut element = div()
             .id(SharedString::from(format!("terminal-tab-{}", tab.id)))
@@ -193,8 +196,13 @@ impl TerminalTabsController {
                 cx.listener(move |tabs, event: &gpui_kit::ClickEvent, window, cx| {
                     if event.click_count() >= 2 {
                         tabs.begin_rename(&tab_id, window, cx);
-                    } else if !is_active {
+                        return;
+                    }
+                    if !is_tab_active {
                         tabs.run_command(TabCommand::Select(tab_id.clone()), cx);
+                    }
+                    if tabs.is_selection_elsewhere {
+                        cx.emit(TerminalTabsEvent::TerminalReselected);
                     }
                 }),
             )
