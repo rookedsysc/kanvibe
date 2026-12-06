@@ -9,9 +9,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use kanvibe_ai::chat_runtime::claude_stream::{ClaudeStreamEngine, claude_launch_arguments};
 use kanvibe_ai::chat_runtime::codex_stdio::CodexStdioEngine;
+use kanvibe_ai::chat_runtime::history::read_conversation_history;
 use kanvibe_ai::chat_runtime::{
     ApprovalDecision, ChatEngine, ChatProcessIo, ChatRunState, ConversationSignal,
 };
+use kanvibe_ai::host::SessionHost;
+use kanvibe_ai::types::{AggregatedAiMessage, AiSessionReaderContext};
 use kanvibe_db::Database;
 use kanvibe_db::app_settings_service::AppSettingsService;
 use kanvibe_db::repositories::{chat_tabs, projects, tasks};
@@ -34,6 +37,11 @@ pub struct SpawnedChat {
 pub type ChatSpawner =
     Arc<dyn Fn(ChatProvider, &Path, Option<&str>) -> std::io::Result<SpawnedChat> + Send + Sync>;
 
+/// 제공자·작업 폴더·대화 ID로 그 대화의 이전 메시지를 오래된 것부터 읽는다
+pub type ChatHistoryReader = Arc<
+    dyn Fn(ChatProvider, &Path, &str) -> Result<Vec<AggregatedAiMessage>, String> + Send + Sync,
+>;
+
 #[derive(Clone)]
 pub struct ChatTabRegistry {
     inner: Arc<RegistryInner>,
@@ -44,7 +52,10 @@ impl gpui_kit::Global for ChatTabRegistry {}
 struct RegistryInner {
     database: Arc<Database>,
     spawner: ChatSpawner,
+    history_reader: ChatHistoryReader,
     sessions: Mutex<HashMap<String, Arc<ChatTabSession>>>,
+    /// 다시 연 탭에서 읽어 둔 이전 대화. 탭마다 한 번만 읽는다
+    histories: Mutex<HashMap<String, Arc<Vec<AggregatedAiMessage>>>>,
     listeners: Mutex<Vec<ChangeListener>>,
     next_listener_id: AtomicU64,
     /// 보드에서 New chat으로 만든 탭. 그 작업 상세가 열리며 이 탭을 고른다
@@ -111,12 +122,18 @@ impl From<kanvibe_db::error::DatabaseError> for ChatTabError {
 }
 
 impl ChatTabRegistry {
-    pub fn new(database: Arc<Database>, spawner: ChatSpawner) -> Self {
+    pub fn new(
+        database: Arc<Database>,
+        spawner: ChatSpawner,
+        history_reader: ChatHistoryReader,
+    ) -> Self {
         Self {
             inner: Arc::new(RegistryInner {
                 database,
                 spawner,
+                history_reader,
                 sessions: Mutex::new(HashMap::new()),
+                histories: Mutex::new(HashMap::new()),
                 listeners: Mutex::new(Vec::new()),
                 next_listener_id: AtomicU64::new(1),
                 pending_selections: Mutex::new(HashMap::new()),
@@ -124,12 +141,23 @@ impl ChatTabRegistry {
         }
     }
 
-    /// 실제 CLI를 띄우는 레지스트리. 환경은 `create_local_shell_environment()`로 좁힌 값만 넘긴다
-    pub fn with_local_processes(database: Arc<Database>, environment: ShellEnvironment) -> Self {
+    /// 실제 CLI를 띄우는 레지스트리. 환경은 `create_local_shell_environment()`로 좁힌 값만 넘긴다.
+    /// 다시 연 탭의 이전 대화는 이 기기의 CLI 기록 파일에서 읽는다
+    pub fn with_local_processes(
+        database: Arc<Database>,
+        environment: ShellEnvironment,
+        session_host: SessionHost,
+    ) -> Self {
         let spawner: ChatSpawner = Arc::new(move |provider, cwd, resume_conversation_id| {
             spawn_local_chat(provider, cwd, resume_conversation_id, &environment)
         });
-        Self::new(database, spawner)
+        let history_reader: ChatHistoryReader = Arc::new(move |provider, cwd, conversation_id| {
+            let task_directory = cwd.to_string_lossy();
+            let context = AiSessionReaderContext::new(session_host.clone(), Some(&task_directory));
+            read_conversation_history(&context, provider, conversation_id)
+                .map_err(|error| error.to_string())
+        });
+        Self::new(database, spawner, history_reader)
     }
 
     /// 작업의 탭 줄 맨 뒤에 새 채팅 탭을 만든다. 제공자는 마지막으로 쓴 CLI다
@@ -168,6 +196,7 @@ impl ChatTabRegistry {
     pub fn close_tab(&self, tab_id: &str) -> Result<(), ChatTabError> {
         let session = lock(&self.inner.sessions).remove(tab_id);
         drop(session);
+        lock(&self.inner.histories).remove(tab_id);
         let connection = self.inner.database.connection();
         chat_tabs::delete_chat_tab(&connection, tab_id)?;
         Ok(())
@@ -179,17 +208,28 @@ impl ChatTabRegistry {
             .is_some_and(|session| session.engine.state().is_working)
     }
 
-    /// 탭과 지금의 대화 상태. 아직 엔진을 띄우지 않은 탭은 빈 대화다
+    /// 탭과 지금의 대화 상태. 다시 연 탭은 읽어 둔 이전 대화가 엔진의 메시지 앞에 온다.
+    /// 기록 파일은 읽지 않아 화면 스레드에서 불러도 된다. 읽기는 `restore_history`가 한다
     pub fn tab_state(&self, tab_id: &str) -> Result<(ChatTab, ChatRunState), ChatTabError> {
         let tab = self.require_tab(tab_id)?;
-        let state = match self.session(tab_id) {
+        let mut state = match self.session(tab_id) {
             Some(session) => session.engine.state(),
             None => ChatRunState {
                 conversation_id: tab.conversation_id.clone(),
                 ..ChatRunState::default()
             },
         };
+        let history = lock(&self.inner.histories).get(tab_id).cloned();
+        if let Some(history) = history.filter(|history| !history.is_empty()) {
+            state.messages = history.iter().cloned().chain(state.messages).collect();
+        }
         Ok((tab, state))
+    }
+
+    /// 앱을 다시 켜 연 탭이면 이전 대화를 CLI 기록 파일에서 한 번 읽어 둔다
+    pub fn restore_history(&self, tab_id: &str) -> Result<(), ChatTabError> {
+        let tab = self.require_tab(tab_id)?;
+        self.restore_history_of(&tab)
     }
 
     /// 메시지를 보낸다. 첫 전송이면 CLI를 띄우고, 제목·마지막 제공자를 저장한다
@@ -283,10 +323,31 @@ impl ChatTabRegistry {
         lock(&self.inner.sessions).get(tab_id).cloned()
     }
 
+    /// 이번 실행에서 엔진을 띄운 탭은 엔진이 대화를 이미 갖고 있어 다시 읽지 않는다.
+    /// 기록을 읽지 못하면 새 메시지만 보이고, 실패한 읽기를 되풀이하지 않는다
+    fn restore_history_of(&self, tab: &ChatTab) -> Result<(), ChatTabError> {
+        let Some(conversation_id) = tab.conversation_id.as_deref() else {
+            return Ok(());
+        };
+        if lock(&self.inner.histories).contains_key(&tab.id) || self.session(&tab.id).is_some() {
+            return Ok(());
+        }
+        let cwd = self.task_directory(&tab.task_id)?;
+        let messages = (self.inner.history_reader)(tab.provider, &cwd, conversation_id)
+            .unwrap_or_else(|error| {
+                eprintln!("[채팅] 이전 대화를 읽지 못했습니다: {error}");
+                Vec::new()
+            });
+        lock(&self.inner.histories).insert(tab.id.clone(), Arc::new(messages));
+        Ok(())
+    }
+
     fn ensure_session(&self, tab: &ChatTab) -> Result<Arc<ChatTabSession>, ChatTabError> {
         if let Some(session) = self.session(&tab.id) {
             return Ok(session);
         }
+        // 화면이 기록을 읽기 전에 보내도 이전 대화가 새 메시지 앞에 남도록 엔진보다 먼저 읽는다
+        self.restore_history_of(tab)?;
         let cwd = self.task_directory(&tab.task_id)?;
         let resume_conversation_id = tab.conversation_id.as_deref();
         let spawned =
