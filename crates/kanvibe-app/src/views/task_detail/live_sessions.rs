@@ -222,10 +222,10 @@ impl TaskDetailView {
                      window,
                      cx| {
                         if this.task_id == event.task_id {
-                            this.pane_route = super::pane_route::PaneRoute::Requested {
-                                window: Some(event.window_id.clone()),
-                                pane: Some(event.pane_id.clone()),
-                            };
+                            this.pane_route = super::pane_route::PaneRoute::session_pane(
+                                &event.window_id,
+                                &event.pane_id,
+                            );
                             this.activate_terminal_tab(window, cx);
                             this.resolve_pane_route(cx);
                         }

@@ -1048,6 +1048,7 @@ mod tests {
 
     fn review_notification(id: &str, merged_task_ids: &[&str]) -> AppNotification {
         AppNotification {
+            pane_id: None,
             id: id.into(),
             title: "백그라운드 sync 검토".into(),
             body: String::new(),

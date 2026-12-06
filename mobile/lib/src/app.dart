@@ -119,6 +119,8 @@ class _KanvibeMobileAppState extends ConsumerState<KanvibeMobileApp>
                 ),
                 task: destination.task,
                 returnToList: true,
+                initialPaneId: notification.paneId,
+                shouldOpenTaskWhenPaneMissing: true,
               ),
             ),
           ),

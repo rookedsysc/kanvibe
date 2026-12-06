@@ -1,5 +1,17 @@
 KANVIBE_STATUS="done"
 KANVIBE_AGENT_SESSION_JSON=
+KANVIBE_PANE_JSON=
+KANVIBE_PANE_ID="${TMUX_PANE:-}"
+if [ -z "${KANVIBE_PANE_ID}" ] && [ -n "${ZELLIJ_PANE_ID:-}" ]; then
+  KANVIBE_PANE_ID="terminal_${ZELLIJ_PANE_ID}"
+fi
+if [ -z "${KANVIBE_PANE_ID}" ]; then
+  KANVIBE_PANE_ID="${HERDR_PANE_ID:-}"
+fi
+case "${KANVIBE_PANE_ID}" in
+  ""|*[!A-Za-z0-9%_.:-]*) ;;
+  *) KANVIBE_PANE_JSON=",\"paneId\":\"${KANVIBE_PANE_ID}\"" ;;
+esac
 KANVIBE_REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || (cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd))"
 KANVIBE_STATE_DIR="${KANVIBE_REPO_ROOT}/.kanvibe"
 KANVIBE_TASK_STATE_FILE="${KANVIBE_STATE_DIR}/status.json"
@@ -90,7 +102,7 @@ kanvibe_hook_uses_local_http() {
 # 토큰은 명령줄 대신 표준 입력으로 curl에 넘겨 ps에 드러나지 않게 한다
 kanvibe_post_status() {
   printf 'Authorization: Bearer %s
-' "${KANVIBE_TARGET_TOKEN}" | curl -fsS --max-time 3 -X POST "$@" --url "${KANVIBE_TARGET_URL%/}/api/hooks/status"     -H @-     -H "x-kanvibe-client-id: ${KANVIBE_TARGET_CLIENT_ID}"     -H "Content-Type: application/json"     -d "{\"taskId\": \"${KANVIBE_TARGET_TASK_ID}\", \"status\": \"done\"${KANVIBE_AGENT_SESSION_JSON}}"
+' "${KANVIBE_TARGET_TOKEN}" | curl -fsS --max-time 3 -X POST "$@" --url "${KANVIBE_TARGET_URL%/}/api/hooks/status"     -H @-     -H "x-kanvibe-client-id: ${KANVIBE_TARGET_CLIENT_ID}"     -H "Content-Type: application/json"     -d "{\"taskId\": \"${KANVIBE_TARGET_TASK_ID}\", \"status\": \"done\"${KANVIBE_AGENT_SESSION_JSON}${KANVIBE_PANE_JSON}}"
 }
 
 printf '%s

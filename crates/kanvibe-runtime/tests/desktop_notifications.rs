@@ -75,6 +75,8 @@ fn status_changed(
     task_id: &str,
 ) -> BoardEvent {
     BoardEvent::TaskStatusChanged(TaskStatusChangedPayload {
+        pane_id: None,
+        last_assistant_message: None,
         project_name: "kanvibe".into(),
         branch_name: branch_name.into(),
         task_title: task_title.into(),

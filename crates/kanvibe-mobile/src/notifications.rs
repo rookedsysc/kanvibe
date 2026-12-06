@@ -71,6 +71,9 @@ pub struct TaskStatusChangedEvent {
     pub status: String,
     pub created_at: String,
     pub should_notify: bool,
+    /// 상태를 알린 hook의 멀티플렉서 pane. 누르면 task 상세가 이 pane을 연다
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pane_id: Option<String>,
 }
 
 /// 운영 경고. 비밀값이 섞일 수 있는 원래 오류 문장은 싣지 않는다
@@ -280,6 +283,8 @@ impl DeliveryContext {
             new_status: payload.new_status.clone(),
             task_id: payload.task_id.clone(),
             locale: "ko".to_string(),
+            pane_id: payload.pane_id.clone(),
+            last_assistant_message: payload.last_assistant_message.clone(),
         });
         let mut event = TaskStatusChangedEvent {
             event_id: uuid::Uuid::new_v4().to_string(),
@@ -289,6 +294,7 @@ impl DeliveryContext {
             status: payload.new_status.clone(),
             created_at: self.now_iso(),
             should_notify: false,
+            pane_id: payload.pane_id.clone(),
         };
         match self.should_notify_status(&payload.new_status) {
             Ok(should_notify) => event.should_notify = should_notify,

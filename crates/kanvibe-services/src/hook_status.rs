@@ -18,6 +18,7 @@ use kanvibe_process::task_state_service::TaskStateService;
 use serde::Serialize;
 use serde_json::Value;
 
+use self::last_assistant_message::read_last_assistant_message;
 use crate::board_notifier::{
     BoardNotifier, HookStatusTargetMissingPayload, HookStatusTargetMissingReason,
     TaskStatusChangedPayload,
@@ -27,12 +28,18 @@ use kanvibe_process::request_scope::{is_task_reachable_from_tunnel, parse_bearer
 const HOOK_AUTHENTICATION_FAILURE: &str =
     "hook 인증에 실패했습니다. KanVibe에서 이 task에 접속하면 hooks가 다시 설치됩니다.";
 
-/// hook이 보낸 본문(`taskId`, `status`, 선택 `agentSession`)
+mod last_assistant_message;
+
+/// hook이 보낸 본문(`taskId`, `status`, 선택 `agentSession`·`paneId`·`lastAssistantMessage`)
 #[derive(Debug, Clone, PartialEq)]
 pub struct HookStatusInput {
     pub task_id: String,
     pub status: String,
     pub agent_session: Option<Value>,
+    /// hook을 띄운 멀티플렉서 pane. 옛 hook은 보내지 않는다
+    pub pane_id: Option<String>,
+    /// OpenCode 플러그인이 보낸 마지막 답변. 셸 hook은 `agent_session`의 hook 입력에 담아 보낸다
+    pub last_assistant_message: Option<String>,
 }
 
 /// 성공 응답의 `data`
@@ -72,13 +79,14 @@ pub struct PaneChatBindingTarget {
     pub ssh_host: Option<String>,
 }
 
-/// TS `recordPaneChatSessionBinding`. 실패해도 상태 변경은 계속되어야 하므로 결과를 돌려주지 않는다
+/// TS `recordPaneChatSessionBinding`. 실패해도 상태 변경은 계속되어야 하므로 오류를 돌려주지 않는다.
+/// 공유 서버가 아닌 에이전트 프로세스가 hook을 띄웠음을 증명해 바인딩을 저장했을 때만 `true`다
 pub trait PaneChatSessionBindingRecorder: Send + Sync {
     fn record_pane_chat_session_binding(
         &self,
         target: &PaneChatBindingTarget,
         agent_session: &Value,
-    );
+    ) -> bool;
 }
 
 /// kanvibe-ai 바인딩 표에 로컬 홈 기준 호스트 문맥을 붙여 넘긴다
@@ -92,7 +100,7 @@ impl PaneChatSessionBindingRecorder for AiPaneChatSessionBindingRecorder {
         &self,
         target: &PaneChatBindingTarget,
         agent_session: &Value,
-    ) {
+    ) -> bool {
         let host = self.local_host.with_ssh_host(target.ssh_host.as_deref());
         let mut reader = AiSessionReaderContext::new(host, target.worktree_path.as_deref());
         reader.repo_path = target.repo_path.clone();
@@ -101,7 +109,7 @@ impl PaneChatSessionBindingRecorder for AiPaneChatSessionBindingRecorder {
             reader,
         };
         self.bindings
-            .record_pane_chat_session_binding(&context, agent_session);
+            .record_pane_chat_session_binding(&context, agent_session)
     }
 }
 
@@ -136,6 +144,26 @@ fn is_truthy(value: &Value) -> bool {
 
 fn non_empty(value: Option<&String>) -> Option<&String> {
     value.filter(|text| !text.is_empty())
+}
+
+/// pane ID는 알림 링크와 모바일 푸시(FCM 4 KiB 한도)에 실리므로 hook이 보내는 모양과 길이만 받는다
+const MAX_TERMINAL_PANE_ID_LENGTH: usize = 64;
+
+fn is_terminal_pane_id(pane_id: &str) -> bool {
+    !pane_id.is_empty()
+        && pane_id.len() <= MAX_TERMINAL_PANE_ID_LENGTH
+        && pane_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"%_.:-".contains(&byte))
+}
+
+/// Codex가 공유 app-server에 붙으면 hook은 처음 연결한 TUI의 환경을 물려받아 `paneId`가 다른 pane을 가리킬 수 있다.
+/// 그래서 Codex hook의 pane은 대화 바인딩이 Codex 프로세스의 소유를 증명했을 때만 믿는다
+fn is_codex_agent_session(agent_session: Option<&Value>) -> bool {
+    agent_session
+        .and_then(|session| session.get("provider"))
+        .and_then(Value::as_str)
+        == Some("codex")
 }
 
 fn task_not_found(task_id: &str) -> HookStatusRejection {
@@ -185,7 +213,15 @@ impl HookStatusService {
         if !is_task_reachable_from_tunnel(&task, project.as_ref(), source_ssh_hosts) {
             return Err(task_not_found(&input.task_id));
         }
-        self.record_agent_session(input, &task, project.as_ref(), source_ssh_hosts);
+        let is_pane_owner_proven =
+            self.record_agent_session(input, &task, project.as_ref(), source_ssh_hosts);
+        let pane_id = input
+            .pane_id
+            .clone()
+            .filter(|pane_id| is_terminal_pane_id(pane_id))
+            .filter(|_| {
+                is_pane_owner_proven || !is_codex_agent_session(input.agent_session.as_ref())
+            });
         // 같은 상태를 다시 알리는 hook은 DB에 쓰지 않는다. 쓰면 수정 시각이 올라 보드 정렬 순서가 바뀐다
         if task.status != status {
             task.status = status;
@@ -193,7 +229,11 @@ impl HookStatusService {
                 .map_err(|error| HookStatusRejection::new(error.to_string(), 500))?;
         }
         self.task_state.persist_task_state_for_task(&task);
-        Ok(self.announce_status_change(&task, project.as_ref()))
+        let last_assistant_message = read_last_assistant_message(
+            input.last_assistant_message.as_deref(),
+            input.agent_session.as_ref(),
+        );
+        Ok(self.announce_status_change(&task, project.as_ref(), pane_id, last_assistant_message))
     }
 
     fn is_authorized_hook_request(
@@ -233,20 +273,20 @@ impl HookStatusService {
             });
     }
 
-    /// 로컬 task이거나 그 호스트의 터널로 들어온 요청일 때만 대화 정보를 묶는다
+    /// 로컬 task이거나 그 호스트의 터널로 들어온 요청일 때만 대화 정보를 묶는다. 묶어서 pane 소유가 증명되면 `true`다
     fn record_agent_session(
         &self,
         input: &HookStatusInput,
         task: &KanbanTask,
         project: Option<&Project>,
         source_ssh_hosts: Option<&HashSet<String>>,
-    ) {
+    ) -> bool {
         let Some(agent_session) = input
             .agent_session
             .as_ref()
             .filter(|value| is_truthy(value))
         else {
-            return;
+            return false;
         };
         let ssh_host = non_empty(task.ssh_host.as_ref())
             .or_else(|| non_empty(project.and_then(|project| project.ssh_host.as_ref())))
@@ -256,7 +296,7 @@ impl HookStatusService {
             Some(host) => source_ssh_hosts.is_some_and(|hosts| hosts.contains(host)),
         };
         if !is_from_task_host {
-            return;
+            return false;
         }
         let repo_path = project.map(|project| project.repo_path.clone());
         let target = PaneChatBindingTarget {
@@ -268,13 +308,15 @@ impl HookStatusService {
             ssh_host,
         };
         self.pane_chat_bindings
-            .record_pane_chat_session_binding(&target, agent_session);
+            .record_pane_chat_session_binding(&target, agent_session)
     }
 
     fn announce_status_change(
         &self,
         task: &KanbanTask,
         project: Option<&Project>,
+        pane_id: Option<String>,
+        last_assistant_message: Option<String>,
     ) -> HookStatusUpdated {
         let project_name = non_empty(project.map(|project| &project.name))
             .or_else(|| non_empty(task.project_id.as_ref()))
@@ -289,6 +331,8 @@ impl HookStatusService {
                 description: task.description.clone(),
                 new_status: task.status.as_str().to_string(),
                 task_id: task.id.clone(),
+                pane_id,
+                last_assistant_message,
             });
         HookStatusUpdated {
             id: task.id.clone(),

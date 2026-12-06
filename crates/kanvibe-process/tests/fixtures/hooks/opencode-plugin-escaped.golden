@@ -7,7 +7,7 @@ import { fileURLToPath } from "url";
 /**
  * KanVibe OpenCode Plugin
  * message.updated(user) → progress, question.asked → pending,
- * question.replied → progress, session.idle → review, session.deleted → done 상태 변경
+ * question.replied → progress, session.idle → review(마지막 답변 포함), session.deleted → done 상태 변경
  */
 export const KanvibePlugin: Plugin = async ({ client }) => {
   const KANVIBE_URL = "http://10.0.0.5:19736";
@@ -134,7 +134,43 @@ export const KanvibePlugin: Plugin = async ({ client }) => {
     }
   }
 
-  async function sendKanvibeStatus(target: KanvibeTarget, status: string, unix?: string): Promise<void> {
+  /** 알림을 누르면 돌아올 멀티플렉서 pane. 셸 hook과 같은 순서로 고르고, JSON 밖 문자가 있으면 보내지 않는다 */
+  function readKanvibeTerminalPaneId(): string | undefined {
+    const zellijPaneId = process.env.ZELLIJ_PANE_ID ? "terminal_" + process.env.ZELLIJ_PANE_ID : "";
+    const paneId = process.env.TMUX_PANE || zellijPaneId || process.env.HERDR_PANE_ID || "";
+    return /^[A-Za-z0-9%_.:-]+$/.test(paneId) ? paneId : undefined;
+  }
+
+  const KANVIBE_TERMINAL_PANE_ID = readKanvibeTerminalPaneId();
+
+  /** 서버가 맨 앞부터 4KiB로 자른다. 4096글자는 4KiB 이상이라 서버가 자를 만큼은 남는다 */
+  const KANVIBE_LAST_ASSISTANT_MESSAGE_MAX_CHARACTERS = 4096;
+
+  /** 알림에 붙일 세션의 마지막 답변. 못 읽으면 답변 없이 알린다 */
+  async function readKanvibeLastAssistantMessage(sessionID: string | undefined): Promise<string | undefined> {
+    if (!sessionID) return undefined;
+    try {
+      const result = await client.session.messages({ path: { id: sessionID } });
+      const messages = Array.isArray(result.data) ? result.data : [];
+      const lastAssistantMessage = [...messages].reverse().find((message: any) => message?.info?.role === "assistant");
+      const text = (lastAssistantMessage?.parts ?? [])
+        .filter((part: any) => part?.type === "text" && typeof part.text === "string" && !part.synthetic && !part.ignored)
+        .map((part: any) => part.text)
+        .join("\n")
+        .trim();
+      // 코드 포인트 단위로 잘라 서로게이트 쌍이 갈라진 JSON을 보내지 않는다
+      return text ? Array.from(text).slice(0, KANVIBE_LAST_ASSISTANT_MESSAGE_MAX_CHARACTERS).join("") : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function sendKanvibeStatus(
+    target: KanvibeTarget,
+    status: string,
+    lastAssistantMessage: string | undefined,
+    unix?: string,
+  ): Promise<void> {
     const response = await fetch(target.url + "/api/hooks/status", {
       method: "POST",
       redirect: "error",
@@ -143,7 +179,7 @@ export const KanvibePlugin: Plugin = async ({ client }) => {
         ...(target.token ? { Authorization: "Bearer " + target.token } : {}),
         ...(unix ? { "x-kanvibe-client-id": target.clientId ?? "" } : {}),
       },
-      body: JSON.stringify({ taskId: target.taskId, status }),
+      body: JSON.stringify({ taskId: target.taskId, status, paneId: KANVIBE_TERMINAL_PANE_ID, lastAssistantMessage }),
       signal: AbortSignal.timeout(KANVIBE_NOTIFY_TIMEOUT_MS),
       ...(unix ? { unix } : {}),
     } as RequestInit);
@@ -151,23 +187,23 @@ export const KanvibePlugin: Plugin = async ({ client }) => {
   }
 
   /** Bun의 unix 옵션으로 연결하며, 로컬 loopback 등록만 TCP를 허용한다. */
-  async function postKanvibeStatus(target: KanvibeTarget, status: string): Promise<void> {
+  async function postKanvibeStatus(target: KanvibeTarget, status: string, lastAssistantMessage?: string): Promise<void> {
     try {
       if ((target.transport === undefined || target.transport === "local") && KANVIBE_LOOPBACK_URL.test(target.url)) {
-        await sendKanvibeStatus(target, status);
+        await sendKanvibeStatus(target, status, lastAssistantMessage);
         return;
       }
       const socketPath = findKanvibeHookSocket(target.clientId, target.remoteHostNamespace);
       if (!socketPath) throw new Error("KanVibe SSH tunnel socket unavailable");
-      await sendKanvibeStatus(target, status, socketPath);
+      await sendKanvibeStatus(target, status, lastAssistantMessage, socketPath);
     } catch {
       /* 훅 연결 실패가 OpenCode의 작업을 중단하지 않게 한다. */
     }
   }
 
   /** 등록된 모든 client에 병렬로 통보한다. 느린 client가 다른 client를 막지 않는다 */
-  async function fanoutKanvibeStatus(status: string): Promise<void> {
-    await Promise.all(readKanvibeTargets().map((target) => postKanvibeStatus(target, status)));
+  async function fanoutKanvibeStatus(status: string, lastAssistantMessage?: string): Promise<void> {
+    await Promise.all(readKanvibeTargets().map((target) => postKanvibeStatus(target, status, lastAssistantMessage)));
   }
 
   function getSessionID(source: any): string | undefined {
@@ -199,7 +235,11 @@ export const KanvibePlugin: Plugin = async ({ client }) => {
     return parts.join(":");
   }
 
-  async function updateStatus(source: any, status: string, options?: { dedupeMessage?: boolean }): Promise<void> {
+  async function updateStatus(
+    source: any,
+    status: string,
+    options?: { dedupeMessage?: boolean; lastAssistantMessage?: string },
+  ): Promise<void> {
     const sessionID = getSessionID(source);
 
     if (options?.dedupeMessage && sessionID) {
@@ -217,7 +257,7 @@ export const KanvibePlugin: Plugin = async ({ client }) => {
     }
 
     writeKanvibeTaskState(status);
-    await fanoutKanvibeStatus(status);
+    await fanoutKanvibeStatus(status, options?.lastAssistantMessage);
 
     if (sessionID) {
       lastStatusBySession.set(sessionID, status);
@@ -295,7 +335,9 @@ export const KanvibePlugin: Plugin = async ({ client }) => {
           return;
         }
 
-        await updateStatus(event.properties, "review");
+        await updateStatus(event.properties, "review", {
+          lastAssistantMessage: await readKanvibeLastAssistantMessage(getSessionID(event.properties)),
+        });
       }
       if (event.type === "session.deleted") {
         if (!(await isMainSession(event.properties))) {

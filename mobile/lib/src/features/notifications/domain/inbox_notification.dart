@@ -7,6 +7,7 @@ class InboxNotification {
     required this.isRead,
     required this.createdAt,
     this.actionType,
+    this.paneId,
   });
 
   final String id;
@@ -16,6 +17,9 @@ class InboxNotification {
   final bool isRead;
   final DateTime createdAt;
   final String? actionType;
+
+  /// 알림을 보낸 hook의 터미널 pane. 누르면 태스크와 함께 이 pane을 연다. 옛 데스크톱은 보내지 않는다
+  final String? paneId;
   bool get hasSyncReview => actionType == 'background-sync-review';
 
   InboxNotification asRead() => InboxNotification(
@@ -26,6 +30,7 @@ class InboxNotification {
     isRead: true,
     createdAt: createdAt,
     actionType: actionType,
+    paneId: paneId,
   );
 
   static InboxNotification? fromJson(Map<String, dynamic> json) {
@@ -56,6 +61,10 @@ class InboxNotification {
       actionType: json['actionType'] is String
           ? json['actionType'] as String
           : null,
+      paneId: _readPaneId(json['paneId']),
     );
   }
+
+  static String? _readPaneId(Object? paneId) =>
+      paneId is String && paneId.isNotEmpty ? paneId : null;
 }

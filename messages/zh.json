@@ -621,6 +621,7 @@
     "recentActivity": "近期活动",
     "paneRouteUnavailable": "无法找到请求的终端窗口或窗格。",
     "paneRouteRetry": "无法打开请求的终端。请重试。",
+    "notificationPaneUnavailable": "找不到发送此通知的窗格，已打开任务终端。",
     "findPullRequest": "查找拉取请求",
     "memo": "备注",
     "memoTooLong": "最多输入 16,000 个字符，不可包含 NUL。",

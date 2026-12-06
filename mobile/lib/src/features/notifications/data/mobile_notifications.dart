@@ -40,6 +40,7 @@ class MobileNotifications {
     'status',
     'createdAt',
     'connectionId',
+    'paneId',
   };
 
   String get platform =>

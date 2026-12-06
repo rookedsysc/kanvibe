@@ -1,7 +1,10 @@
 const appTranslations = <String, (String, String)>{
   "작업 세션": ("Task session", "任务会话"),
   "셸 {index}": ("Shell {index}", "Shell {index}"),
-  "에이전트 세션 {sessions}개 · 서브에이전트 {children}개": ("{sessions} agent sessions · {children} subagents", "智能体会话 {sessions} 个 · 子智能体 {children} 个"),
+  "에이전트 세션 {sessions}개 · 서브에이전트 {children}개": (
+    "{sessions} agent sessions · {children} subagents",
+    "智能体会话 {sessions} 个 · 子智能体 {children} 个",
+  ),
   "하위 세션": ("Child sessions", "子会话"),
   "하위 세션 {count}개": ("{count} child sessions", "{count} 个子会话"),
   "드래그로 이동": ("Drag to pan", "拖动以平移"),
@@ -821,6 +824,10 @@ const appTranslations = <String, (String, String)>{
   "프로젝트 작업": ("Project tasks", "项目任务"),
   "해당 브랜치의 태스크가 없습니다.": ("No tasks for this branch.", "此分支没有任务。"),
   "해당 터미널 탭을 찾지 못했습니다.": ("Could not find this terminal tab.", "未找到此终端标签页。"),
+  "알림을 보낸 pane을 찾지 못해 작업 터미널을 열었습니다.": (
+    "The pane that sent this notification is gone, so the task terminal was opened.",
+    "找不到发送此通知的窗格，已打开任务终端。",
+  ),
   "현재": ("Current", "当前"),
   "현재 보드에서 찾기": ("Find in current board", "在当前看板中查找"),
   "현재 파일 내용": ("Current file contents", "当前文件内容"),

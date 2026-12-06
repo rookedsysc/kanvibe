@@ -92,6 +92,10 @@ fn script_checks(scripts: &ShellHookScriptsStatus) -> Vec<HookStatusCheck> {
             Some(scripts.has_parallel_target_fanout),
         ),
         (
+            "hasTerminalPaneMetadata",
+            Some(scripts.has_terminal_pane_metadata),
+        ),
+        (
             "hasExpectedHookServerUrl",
             Some(scripts.has_expected_hook_server_url),
         ),
@@ -136,6 +140,14 @@ fn open_code_checks(status: &OpenCodeHooksStatus) -> Vec<HookStatusCheck> {
         (
             "hasParallelTargetFanout",
             Some(status.has_parallel_target_fanout),
+        ),
+        (
+            "hasTerminalPaneMetadata",
+            Some(status.has_terminal_pane_metadata),
+        ),
+        (
+            "hasLastAssistantMessage",
+            Some(status.has_last_assistant_message),
         ),
         ("hasMainSessionGuard", Some(status.has_main_session_guard)),
         (

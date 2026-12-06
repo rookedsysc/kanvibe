@@ -167,6 +167,24 @@ fn inbox_lists_newest_first_and_exposes_only_the_action_type() {
 }
 
 #[test]
+fn inbox_passes_the_pane_that_sent_a_notification_and_omits_it_otherwise() {
+    let fixture = fixture();
+    let from_pane = with_fields(
+        &stored_notification(),
+        json!({ "id": "from-pane", "paneId": "w1:p2", "createdAt": "2026-11-02T00:00:00.000Z" }),
+    );
+    fixture.set_app_setting(
+        "app_notifications",
+        &json!([from_pane, stored_notification()]).to_string(),
+    );
+
+    let notifications = to_json(fixture.bridge.get_mobile_notifications().unwrap());
+
+    assert_eq!(notifications[0]["paneId"], "w1:p2");
+    assert!(notifications[1].get("paneId").is_none());
+}
+
+#[test]
 fn inbox_is_empty_without_stored_notifications() {
     assert!(
         fixture()
@@ -307,6 +325,7 @@ fn change_listener_sees_completed_saves_until_unsubscribed() {
             );
         }));
     let payload = |title: &str| DesktopNotificationPayload {
+        pane_id: None,
         title: title.to_string(),
         body: "본문".to_string(),
         task_id: None,
