@@ -880,6 +880,32 @@
           "too-large": "1MB보다 큰 파일은 미리 볼 수 없습니다.",
           "unreadable": "파일을 읽지 못했습니다."
         }
+      },
+      "toolCallGroup": {
+        "thought": "생각",
+        "editedFiles": {
+          "one": "파일 {count}개 수정",
+          "other": "파일 {count}개 수정"
+        },
+        "commands": {
+          "one": "명령 {count}개 실행",
+          "other": "명령 {count}개 실행"
+        },
+        "readFiles": {
+          "one": "파일 {count}개 읽음",
+          "other": "파일 {count}개 읽음"
+        },
+        "searches": {
+          "one": "검색 {count}번",
+          "other": "검색 {count}번"
+        },
+        "otherTools": {
+          "one": "다른 도구 {count}개 사용",
+          "other": "다른 도구 {count}개 사용"
+        },
+        "joinTwo": "{first}, {second}",
+        "joinMany": "{rest}, {last}",
+        "separator": ", "
       }
     },
     "priority": "우선순위",

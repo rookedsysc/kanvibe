@@ -880,6 +880,32 @@
           "too-large": "The file is larger than 1 MB, so it cannot be previewed.",
           "unreadable": "Could not read the file."
         }
+      },
+      "toolCallGroup": {
+        "thought": "Thought",
+        "editedFiles": {
+          "one": "edited {count} file",
+          "other": "edited {count} files"
+        },
+        "commands": {
+          "one": "ran {count} command",
+          "other": "ran {count} commands"
+        },
+        "readFiles": {
+          "one": "read {count} file",
+          "other": "read {count} files"
+        },
+        "searches": {
+          "one": "searched {count} time",
+          "other": "searched {count} times"
+        },
+        "otherTools": {
+          "one": "used {count} other tool",
+          "other": "used {count} other tools"
+        },
+        "joinTwo": "{first} and {second}",
+        "joinMany": "{rest}, and {last}",
+        "separator": ", "
       }
     },
     "priority": "Priority",

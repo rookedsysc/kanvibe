@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 
+use kanvibe_ai::tool_activity::{TranscriptSegment, group_tool_runs};
 use kanvibe_ai::types::AggregatedAiMessage;
 
 use super::super::chat_history::transcript_rows;
@@ -16,7 +17,8 @@ pub(super) struct VisibleTranscriptInputs {
 }
 
 /// 대화 줄 하나. 열쇠는 이전 페이지가 붙어도 같은 메시지면 같다
-pub(super) struct VisibleTranscriptRow {
+#[derive(Debug, Clone, PartialEq)]
+pub struct VisibleTranscriptRow {
     pub key: String,
     pub message: Rc<AggregatedAiMessage>,
 }
@@ -24,6 +26,8 @@ pub(super) struct VisibleTranscriptRow {
 /// 보일 대화. 최신순이다
 pub(super) struct VisibleTranscript {
     pub newest_first: Vec<VisibleTranscriptRow>,
+    /// 위에서부터 읽은 메시지와 도구 묶음. 인덱스는 오래된 것부터 센 자리다
+    pub chronological_segments: Vec<TranscriptSegment>,
 }
 
 impl VisibleTranscript {
@@ -37,6 +41,9 @@ impl VisibleTranscript {
                 .map(|row| row.key)
                 .collect();
         newest_first_keys.reverse();
+        let chronological_messages: Vec<&AggregatedAiMessage> =
+            newest_first_messages.iter().rev().collect();
+        let chronological_segments = group_tool_runs(&chronological_messages);
         let newest_first = newest_first_messages
             .into_iter()
             .zip(newest_first_keys)
@@ -45,7 +52,15 @@ impl VisibleTranscript {
                 message: Rc::new(message),
             })
             .collect();
-        Self { newest_first }
+        Self {
+            newest_first,
+            chronological_segments,
+        }
+    }
+
+    /// 오래된 것부터 센 `index`번째 줄
+    pub(super) fn chronological_row(&self, index: usize) -> &VisibleTranscriptRow {
+        &self.newest_first[self.newest_first.len() - 1 - index]
     }
 }
 

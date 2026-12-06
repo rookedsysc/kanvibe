@@ -249,6 +249,7 @@ fn read_transcript_event(
         if let Some(mut preview) = preview {
             preview.tool_status = message.tool_status;
             preview.tool_call = message.call_id.map(|id| (AiSessionProvider::Codex, id));
+            preview.tool_activity = message.activity;
             record_transcript_message(
                 &mut transcript.messages,
                 &mut transcript.pending_tools,

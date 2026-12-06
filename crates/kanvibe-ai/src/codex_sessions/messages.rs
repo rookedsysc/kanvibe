@@ -11,7 +11,8 @@ use crate::message_attachments::extract_message_attachments;
 use crate::message_files::summarize_codex_custom_tool_call;
 use crate::message_text::extract_plain_text;
 use crate::record_fields::{first_present, first_present_or_null, string_field};
-use crate::types::{AiMessageAttachment, AiMessageFile, AiMessageRole};
+use crate::tool_activity::{describe_codex_custom_tool_call, describe_codex_function_call};
+use crate::types::{AiMessageAttachment, AiMessageFile, AiMessageRole, ToolActivity};
 
 /// 이벤트에서 뽑은 메시지 하나. 미리보기를 만들기 전의 원문이다
 #[derive(Debug, Clone, PartialEq)]
@@ -23,6 +24,7 @@ pub(crate) struct CodexEventMessage {
     pub tool_status: Option<crate::types::ToolStatus>,
     pub call_id: Option<String>,
     pub files: Vec<AiMessageFile>,
+    pub activity: Option<ToolActivity>,
 }
 
 impl CodexEventMessage {
@@ -35,6 +37,7 @@ impl CodexEventMessage {
             tool_status: None,
             call_id: None,
             files: Vec::new(),
+            activity: None,
         }
     }
 }
@@ -178,6 +181,11 @@ fn extract_codex_payload_messages(payload: &Value, source_ref: &str) -> Vec<Code
         Some("custom_tool_call") => {
             let tool_call = summarize_codex_custom_tool_call(payload);
             let mut message = CodexEventMessage::new(AiMessageRole::Tool, tool_call.summary);
+            message.activity = Some(describe_codex_custom_tool_call(
+                &tool_call.tool_name,
+                payload.get("input").unwrap_or(&Value::Null),
+                &tool_call.files,
+            ));
             message.tool_name = Some(tool_call.tool_name);
             message.files = tool_call.files;
             vec![message]
@@ -223,16 +231,15 @@ fn function_call_message(payload: &Value) -> CodexEventMessage {
         .or_else(|| string_field(payload, "call_id"))
         .unwrap_or("tool")
         .to_string();
-    let argument_text = extract_plain_text(first_present_or_null(
-        payload,
-        &["arguments", "args", "input"],
-    ));
+    let arguments = first_present_or_null(payload, &["arguments", "args", "input"]);
+    let argument_text = extract_plain_text(arguments);
     let text = if argument_text.is_empty() {
         format!("{name} called")
     } else {
         format!("{name}: {argument_text}")
     };
     let mut message = CodexEventMessage::new(AiMessageRole::Tool, text);
+    message.activity = Some(describe_codex_function_call(&name, arguments));
     message.tool_name = Some(name);
     message
 }
