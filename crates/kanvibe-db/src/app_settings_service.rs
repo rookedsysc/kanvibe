@@ -4,6 +4,7 @@
 use kanvibe_domain::board_sort::{
     BoardSortPreference, parse_board_sort_preference, serialize_board_sort_preference,
 };
+use kanvibe_domain::chat_tabs::ChatProvider;
 use kanvibe_domain::platform::ShortcutPlatform;
 use kanvibe_domain::shortcuts::bindings::{
     ShortcutBindings, ShortcutCommandId, ShortcutOverrides, parse_shortcut_overrides,
@@ -37,6 +38,7 @@ mod keys {
     pub const VIM_MODE_ENABLED: &str = "vim_mode_enabled";
     pub const BOARD_SORT_PREFERENCE: &str = "board_sort_preference";
     pub const CODEX_SHIM_ENABLED: &str = "codex_shim_enabled";
+    pub const LAST_CHAT_PROVIDER: &str = "last_chat_provider";
 }
 
 /// 사용자가 직접 옮기는 todo/done을 뺀 기본 알림 대상 상태
@@ -329,6 +331,19 @@ impl AppSettingsService<'_> {
 
     pub fn set_codex_shim_enabled(&self, is_enabled: bool) -> DatabaseResult<()> {
         self.set_app_setting(keys::CODEX_SHIM_ENABLED, &is_enabled.to_string())
+    }
+
+    /// New chat 초안이 처음 고를 CLI. 마지막으로 대화를 시작한 CLI이고, 없거나 모르는 값이면 Claude다
+    pub fn get_last_chat_provider(&self) -> DatabaseResult<ChatProvider> {
+        let stored_value = self.get_app_setting(keys::LAST_CHAT_PROVIDER)?;
+        Ok(stored_value
+            .as_deref()
+            .and_then(ChatProvider::parse)
+            .unwrap_or(ChatProvider::Claude))
+    }
+
+    pub fn set_last_chat_provider(&self, provider: ChatProvider) -> DatabaseResult<()> {
+        self.set_app_setting(keys::LAST_CHAT_PROVIDER, provider.as_str())
     }
 
     pub fn get_board_sort_preference(&self) -> DatabaseResult<BoardSortPreference> {
