@@ -74,15 +74,31 @@ pub fn fade(color: Rgba, opacity: f32) -> Rgba {
     }
 }
 
-/// `focus-visible:outline-2 focus-visible:outline-brand-primary`. GPUI에는 outline이 없어 테두리 바깥 2px 그림자로 그린다
+/// 불투명한 `base` 위에 `tint`를 `amount`만큼 섞은 불투명 색(CSS `color-mix(in srgb, …)`)
+pub fn tint(base: Rgba, tint: Rgba, amount: f32) -> Rgba {
+    let mix = |from: f32, to: f32| from + (to - from) * amount;
+    Rgba {
+        r: mix(base.r, tint.r),
+        g: mix(base.g, tint.g),
+        b: mix(base.b, tint.b),
+        a: base.a,
+    }
+}
+
+/// 키보드 포커스 링. GPUI에는 outline이 없어 테두리 바깥 2px brand 그림자로 링을 그리고,
+/// 그 바깥에 칸반 카드 포커스와 같은 반투명 띠와 아래로 번지는 빛을 겹친다
 pub fn focus_ring(theme: &ThemeTokens) -> Vec<BoxShadow> {
-    vec![BoxShadow {
+    let [_, band, glow] = theme.shadow.keyboard_focus;
+    let ring = BoxShadow {
         color: theme.brand.primary.into(),
         offset: point(px(0.0), px(0.0)),
         blur_radius: px(0.0),
         spread_radius: px(2.0),
         inset: false,
-    }]
+    };
+    let mut shadows = vec![ring];
+    shadows.extend(box_shadows(&[band, glow]));
+    shadows
 }
 
 /// `disabled:opacity-50`
@@ -115,3 +131,24 @@ pub trait FocusRing: Styled + Sized {
 }
 
 impl<E: Styled> FocusRing for E {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::ThemeMode;
+
+    #[test]
+    fn keyboard_focus_ring_adds_the_kanban_card_band_and_glow_outside_a_2px_brand_ring() {
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            let theme = ThemeTokens::for_mode(mode);
+            let [_, band, glow] = theme.shadow.keyboard_focus;
+            let shadows = focus_ring(&theme);
+
+            assert_eq!(shadows.len(), 3);
+            assert_eq!(shadows[0].color, theme.brand.primary.into());
+            assert_eq!(shadows[0].spread_radius, px(2.0));
+            assert_eq!(shadows[0].blur_radius, px(0.0));
+            assert_eq!(shadows[1..], box_shadows(&[band, glow])[..]);
+        }
+    }
+}

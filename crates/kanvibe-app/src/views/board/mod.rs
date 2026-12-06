@@ -198,6 +198,8 @@ pub struct BoardView {
     card_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     board_focus: FocusHandle,
     page_scroll: ScrollHandle,
+    /// 칸반 열들의 가로 스크롤. 포커스 카드가 화면 밖이면 옆으로 굴린다
+    columns_scroll: ScrollHandle,
     has_claimed_focus: bool,
     /// 작업 상세에서 돌아왔을 때 포커스를 줄 카드(TS `initialFocusTaskId`). 그 카드가 그려지면 한 번 준다
     initial_focus_task_id: Option<String>,
@@ -326,6 +328,7 @@ impl BoardView {
             card_bounds: Rc::default(),
             board_focus: cx.focus_handle(),
             page_scroll: ScrollHandle::new(),
+            columns_scroll: ScrollHandle::new(),
             has_claimed_focus: false,
             initial_focus_task_id: None,
             pending_delete_sequence: None,

@@ -365,6 +365,7 @@ impl super::BoardView {
                 div()
                     .id("kanban-columns")
                     .overflow_x_scroll()
+                    .track_scroll(&self.columns_scroll)
                     .flex()
                     .gap(px(9.))
                     .pb(spacing(2.))

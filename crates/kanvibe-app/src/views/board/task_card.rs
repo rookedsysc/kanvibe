@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, AppContext, Context, Div, Entity, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Rgba, StatefulInteractiveElement, Styled, Window, div, img, px, rgb,
+    ParentElement, Rgba, StatefulInteractiveElement, Styled, Window, canvas, div, img, px, rgb,
 };
 use kanvibe_domain::i18n::Translator;
 use kanvibe_domain::task::{KanbanTask, TaskPriority};
@@ -20,7 +20,7 @@ use super::count_up::CountUpNumber;
 use super::icons::{BoardIcon, board_icon};
 use super::keyboard::FindField;
 use super::task_filters::{ProjectDisplay, is_inherited_priority, resolve_effective_priority};
-use crate::components::{TailwindText, box_shadows, fade};
+use crate::components::{TailwindText, box_shadows, fade, tint};
 use crate::qa::targets::{
     QaTargetBehavior, QaTargetDescription, qa_target_layer, qa_target_layer_with,
 };
@@ -425,7 +425,24 @@ fn card_qa_target(task: &KanbanTask, focus_handle: gpui_kit::FocusHandle) -> imp
     )
 }
 
+/// 포커스 카드 배경에 섞는 brand 비율
+const FOCUSED_CARD_TINT: f32 = 0.08;
+
 impl BoardView {
+    /// 그린 카드의 창 좌표를 남기는 투명 층. 포커스 이동·찾기가 화면 밖 카드로 스크롤할 때 읽는다
+    fn card_bounds_recorder(&self, task_id: &str) -> impl IntoElement + use<> {
+        let card_bounds = self.card_bounds.clone();
+        let task_id = task_id.to_string();
+        canvas(
+            move |bounds, _, _| {
+                card_bounds.borrow_mut().insert(task_id, bounds);
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+    }
+
     pub(super) fn render_task_card(
         &mut self,
         theme: &ThemeTokens,
@@ -439,6 +456,11 @@ impl BoardView {
         let is_saving_move = matches!(input.move_state, Some(TaskMoveState::Saving));
         let focus_handle = self.card_focus_handle(&task.id, cx);
         let is_focused = focus_handle.is_focused(window);
+        let card_background = if theme.mode == crate::theme::ThemeMode::Dark {
+            rgb(0x1b1c20)
+        } else {
+            theme.background.surface
+        };
         let mut card = div()
             .id(gpui_kit::SharedString::from(format!(
                 "task-card-{}",
@@ -455,24 +477,25 @@ impl BoardView {
             } else {
                 theme.border.default
             })
-            .bg(if theme.mode == crate::theme::ThemeMode::Dark {
-                rgb(0x1b1c20)
-            } else {
-                theme.background.surface
-            })
+            .bg(card_background)
             .line_height(px(16.))
             .p(px(11.0))
             .flex()
             .flex_col()
             .gap(px(7.0))
             .cursor_pointer()
+            .child(self.card_bounds_recorder(&task.id))
             .children(self.task_card_content(theme, &input))
             .child(card_qa_target(task, focus_handle.clone()));
         if is_focused {
             card = card
-                .border_color(theme.border.brand)
-                .bg(fade(theme.background.surface, 0.9))
-                .shadow(box_shadows(&theme.shadow.kanban_task_focus));
+                .border_color(theme.brand.primary)
+                .bg(tint(
+                    card_background,
+                    theme.brand.primary,
+                    FOCUSED_CARD_TINT,
+                ))
+                .shadow(box_shadows(&theme.shadow.keyboard_focus));
         } else {
             let hover_background = fade(theme.background.surface, 0.7);
             card = card.hover(move |style| style.bg(hover_background));
