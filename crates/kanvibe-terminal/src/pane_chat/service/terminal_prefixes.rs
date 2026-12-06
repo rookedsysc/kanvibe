@@ -27,8 +27,11 @@ impl PaneChatService {
         if task_id.is_empty() {
             return Err(input_error("태스크 식별자가 올바르지 않습니다."));
         }
+        // 앱이 세션을 아직 만들기 전이면 tmux 서버도 없어 prefix를 읽을 수 없다. 빈 목록이 아니라 실패로 돌려 다시 읽게 한다
         let Some(surface) = self.surfaces.read_pane_chat_surface(task_id, None, false)? else {
-            return Ok(Vec::new());
+            return Err(PaneChatError::Other(
+                "작업 세션이 아직 없어 prefix를 읽을 수 없습니다.".to_string(),
+            ));
         };
         let task = &surface.task;
         let Some(session_type) = task.session_type else {

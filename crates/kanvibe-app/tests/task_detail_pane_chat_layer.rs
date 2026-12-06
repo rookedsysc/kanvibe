@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui_kit::{AppContext, Entity, Focusable, TestAppContext, VisualTestContext, gpui, px};
 use kanvibe_app::qa::targets::{DescribedTarget, QaTargetRegistry, TargetQuery};
+use kanvibe_app::views::task_detail::pane_chat::backend::PaneChatCallError;
 use kanvibe_app::views::task_detail::pane_chat::{PaneArea, PaneChatLayer, PaneChatLayerEvent};
 use serde_json::{Value, json};
 use task_detail_pane_chat_support::*;
@@ -20,6 +21,7 @@ const SNAPSHOT: &str = "paneChat.getPaneChatSnapshot";
 const FOCUS: &str = "paneChat.focusPaneChatTerminal";
 const MODES: &str = "paneChat.getPaneChatModes";
 const SET_MODE: &str = "paneChat.setPaneChatMode";
+const PREFIXES: &str = "paneChat.getPaneChatTerminalPrefixes";
 
 fn split(active: &str) -> Value {
     json!({ "activePaneId": active, "panes": [
@@ -1303,4 +1305,23 @@ fn prefix_follow_up_rereads_the_layout_and_returns_to_the_same_chat(cx: &mut Tes
     assert_eq!(changes.get(), 1);
     follow_active_pane(&layer, cx, &terminal);
     assert!(is_chat_input_focused(&layer, cx, "%1"));
+}
+
+#[gpui::test]
+fn terminal_prefixes_are_read_again_once_the_layout_shows_the_session(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(&saved_modes(), false);
+    backend.respond(PREFIXES, json!(["Ctrl+B"]));
+    backend.once(
+        PREFIXES,
+        Err(PaneChatCallError::new("세션을 아직 읽을 수 없습니다.")),
+    );
+    let (_layer, cx) = open_layer(cx, &backend, "task-1", true);
+    settle(cx);
+
+    advance_poll(cx);
+    assert_eq!(backend.calls(PREFIXES).len(), 2);
+    advance_poll(cx);
+    advance_poll(cx);
+    assert_eq!(backend.calls(PREFIXES).len(), 2);
 }

@@ -103,6 +103,13 @@ enum ModesStatus {
     Failed,
 }
 
+#[derive(PartialEq)]
+enum TerminalPrefixesStatus {
+    Loading,
+    Loaded,
+    Failed,
+}
+
 pub struct PaneChatLayerProps {
     pub client: PaneChatClient,
     pub task_id: String,
@@ -166,6 +173,8 @@ pub struct PaneChatLayer {
     should_follow_active_pane: bool,
     /// 채팅 입력란에서 터미널로 넘길 멀티플렉서 prefix 키. 작업마다 한 번 읽는다
     terminal_prefixes: Vec<String>,
+    /// 읽기에 실패했으면 세션이 보이는 다음 배치에서 다시 읽는다
+    terminal_prefixes_status: TerminalPrefixesStatus,
     is_reading: bool,
     needs_fresh_read: bool,
     /// 확인이 끝난 pane을 열 때 쓰는 창. 작업 상세가 처음 그릴 때 정해진다
@@ -222,6 +231,7 @@ impl PaneChatLayer {
             should_restore_focus: false,
             should_follow_active_pane: false,
             terminal_prefixes: Vec::new(),
+            terminal_prefixes_status: TerminalPrefixesStatus::Loading,
             is_reading: false,
             needs_fresh_read: false,
             window_handle: None,
@@ -427,12 +437,17 @@ impl PaneChatLayer {
 
     /// 읽지 못하면 prefix 없이 둔다. 채팅 입력란의 키는 모두 채팅에 남는다
     fn load_terminal_prefixes(&mut self, cx: &mut Context<Self>) {
+        self.terminal_prefixes_status = TerminalPrefixesStatus::Loading;
         let request = self.client.get_terminal_prefixes(&self.task_id, cx);
         self._terminal_prefixes = Some(cx.spawn(async move |this, cx| {
             let Ok(prefixes) = request.await else {
+                let _ = this.update(cx, |layer, _| {
+                    layer.terminal_prefixes_status = TerminalPrefixesStatus::Failed;
+                });
                 return;
             };
             let _ = this.update(cx, |layer, cx| {
+                layer.terminal_prefixes_status = TerminalPrefixesStatus::Loaded;
                 for (_, view) in &layer.views {
                     view.update(cx, |view, cx| {
                         view.set_terminal_prefixes(prefixes.clone(), cx)
@@ -568,6 +583,10 @@ impl PaneChatLayer {
         cx: &mut Context<Self>,
     ) {
         self.is_layout_failed = false;
+        // 배치를 읽었으면 세션이 있으므로, 세션이 생기기 전에 실패한 prefix 읽기를 다시 한다
+        if self.terminal_prefixes_status == TerminalPrefixesStatus::Failed {
+            self.load_terminal_prefixes(cx);
+        }
         if self
             .failed_terminal_pane
             .as_ref()

@@ -920,6 +920,19 @@ fn a_failed_terminal_prefix_read_is_retried_next_time() {
 }
 
 #[test]
+fn terminal_prefixes_of_a_session_that_is_not_running_yet_are_not_cached() {
+    let harness = Harness::new();
+    harness.surfaces.set(None);
+    assert!(
+        harness
+            .service
+            .get_pane_chat_terminal_prefixes(TASK)
+            .is_err()
+    );
+    assert_eq!(tmux_prefix_reads(&harness), 0);
+}
+
+#[test]
 fn invalid_layout_requests_are_rejected_and_unavailable_geometry_is_hidden() {
     let harness = Harness::new();
     assert_eq!(
