@@ -27,8 +27,8 @@ use kanvibe_domain::i18n::Translator;
 use crate::app_events::{RefreshScope, subscribe_to_refresh};
 use crate::services::ServiceResult;
 use crate::theme::{ThemePreference, ThemeTokens};
-use crate::views::ScreenContext;
 use crate::views::settings::controls::set_window_title_once;
+use crate::views::{ScreenContext, WindowNavigator};
 use bulk_session_type::BulkSessionTypeChangeSettings;
 use form::{SettingChange, SettingKey, SettingsForm, SettingsValues, format_sync_interval_minutes};
 use mobile_pairing::MobilePairingSettings;
@@ -74,6 +74,30 @@ pub struct SettingsView {
     _refresh_subscription: Option<Subscription>,
 }
 
+/// 본문 없이 다른 화면이나 창으로 이어지는 설정 범주면 링크 한 줄을 거치지 않고 그곳을 바로 열고 `true`를 돌려준다
+pub(crate) fn open_standalone_category(
+    navigator: &WindowNavigator,
+    category: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let href = match category {
+        "accounts" => "/ai-accounts",
+        "keyboard" => "/settings/shortcuts",
+        "layout" => "/pane-layout",
+        "connections" => "/?manageProjects=1",
+        "commands" => {
+            if let Some(shell) = navigator.locale_shell(cx) {
+                shell.update(cx, |shell, cx| shell.open_command_palette(window, cx));
+            }
+            return true;
+        }
+        _ => return false,
+    };
+    navigator.navigate(href, cx);
+    true
+}
+
 impl SettingsView {
     pub fn new(screen: ScreenContext, cx: &mut Context<Self>) -> Self {
         let sync = crate::views::locale_shell::background_sync::background_sync_store(cx);
@@ -107,6 +131,18 @@ impl SettingsView {
         };
         view.reload(cx);
         view
+    }
+
+    /// 범주 목록에서 고른 범주. 다른 화면이나 창으로 이어지는 범주는 그곳을 바로 연다
+    pub(crate) fn open_category(
+        &mut self,
+        id: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !open_standalone_category(&self.screen.navigator, id, window, cx) {
+            self.select_category(id, cx);
+        }
     }
 
     pub(crate) fn select_category(&mut self, id: &'static str, cx: &mut Context<Self>) {

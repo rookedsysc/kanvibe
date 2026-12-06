@@ -228,6 +228,123 @@ fn open_board_header_reloads_usage_after_provider_refresh(cx: &mut TestAppContex
     assert!(board.has_role_name("button", "Codex · 28%"));
 }
 
+/// 설정 화면처럼 7일 창만 받은 계정도 헤더가 값을 보인다. 이전 조회값을 이어 온 계정이 있어도 조회 실패가 아니다
+#[gpui::test]
+fn header_usage_falls_back_to_the_weekly_window_without_a_session_window(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().expect("data directory");
+    init_app(cx, data.path().to_path_buf(), true);
+    let weekly = |percent, model_name: Option<&str>| serde_json::json!({"kind": "weekly", "modelName": model_name, "usedPercent": percent});
+    let snapshot = serde_json::json!({
+        "fetchedAt": "2026-11-13T00:00:00Z",
+        "accounts": [{
+            "provider": "claude", "accountId": "carried", "label": "allenslibrary",
+            "status": "unavailable", "reason": "awaiting-cli-refresh",
+            "fetchedAt": "2026-11-12T00:00:00Z",
+            "windows": [weekly(62, None), weekly(27, Some("Fable"))]
+        }, {
+            "provider": "claude", "accountId": "fresh", "label": "Claude",
+            "status": "ok", "fetchedAt": "2026-11-13T00:00:00Z",
+            "windows": [weekly(82, None), weekly(95, Some("Fable"))]
+        }, {
+            "provider": "codex", "accountId": "default", "label": "Codex",
+            "status": "ok", "fetchedAt": "2026-11-13T00:00:00Z",
+            "windows": [weekly(99, None)]
+        }]
+    });
+    cx.update(|cx| {
+        let faults = cx.global::<AppServices>().faults().expect("qa faults");
+        faults.add(result_fault(
+            "aiAccounts.listAiAccounts",
+            serde_json::json!([{
+                "provider":"claude","accountId":"carried","cachedAccountId":"carried","accountRoot":"carried",
+                "label":"allenslibrary","isLoggedIn":true,"isRemovable":true
+            }, {
+                "provider":"claude","accountId":"fresh","cachedAccountId":"fresh","accountRoot":"fresh",
+                "label":"Claude","isLoggedIn":true,"isRemovable":false
+            }, {
+                "provider":"codex","accountId":"default","cachedAccountId":"default","accountRoot":"default",
+                "label":"Codex","isLoggedIn":true,"isRemovable":false
+            }]),
+        ));
+        faults.add(result_fault(
+            "aiUsage.getCachedAiUsageSnapshot",
+            serde_json::Value::Null,
+        ));
+        faults.add(result_fault("aiUsage.getAiUsageSnapshot", snapshot));
+    });
+    let mut board = open_board(cx, "/ko");
+    assert!(board.has_role_name("button", "Claude · 7일 82%"));
+    assert!(board.has_role_name("button", "Codex · 7일 99%"));
+}
+
+/// 다른 화면으로 이어지는 설정 범주(AI 계정·키보드·Pane 레이아웃·프로젝트 및 데스크톱)는 누르면 바로 그 화면이 열리고,
+/// 그 화면 옆 범주 목록에서 같은 범주를 다시 눌러도 그 화면에 머문다
+#[gpui::test]
+fn settings_categories_with_their_own_screen_open_it_in_one_click(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().expect("data directory");
+    init_app(cx, data.path().to_path_buf(), true);
+    for (category, screen_path, has_category_list) in [
+        ("AI 계정", "/ko/ai-accounts", true),
+        ("키보드", "/ko/settings/shortcuts", true),
+        ("Pane 레이아웃 설정", "/ko/pane-layout", true),
+        ("프로젝트 및 데스크톱", "/ko/?manageProjects=1", false),
+    ] {
+        let (app_window, visual) =
+            cx.add_window_view(|window, cx| AppWindow::new("/ko/settings", window, cx));
+        let current_path = |visual: &mut VisualTestContext| {
+            visual.update(|_, cx| app_window.read(cx).current_path().to_string())
+        };
+
+        click_settings_category(visual, category);
+        assert_eq!(current_path(visual), screen_path, "{category}");
+
+        if has_category_list {
+            click_settings_category(visual, category);
+            assert_eq!(current_path(visual), screen_path, "{category} 다시 누름");
+        }
+    }
+}
+
+/// 명령 범주는 명령 팔레트 행 하나뿐이라, 누르면 설정 화면 위에 팔레트를 바로 연다
+#[gpui::test]
+fn settings_commands_category_opens_the_command_palette_in_one_click(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().expect("data directory");
+    init_app(cx, data.path().to_path_buf(), true);
+    let (app_window, visual) =
+        cx.add_window_view(|window, cx| AppWindow::new("/ko/settings", window, cx));
+
+    click_settings_category(visual, "명령");
+
+    let (path, is_palette_open) = visual.update(|_, cx| {
+        let app_window = app_window.read(cx);
+        let is_open = app_window.locale_shell().read(cx).is_command_palette_open();
+        (app_window.current_path().to_string(), is_open)
+    });
+    assert_eq!(path, "/ko/settings");
+    assert!(is_palette_open);
+}
+
+/// 설정 범주 목록의 범주 버튼을 한 번 누른다. 누르기 전에 그려 QA 대상을 새로 모은다
+fn click_settings_category(visual: &mut VisualTestContext, category: &str) {
+    visual.run_until_parked();
+    visual.update(|window, cx| {
+        let window_id = window.window_handle().window_id();
+        cx.global_mut::<QaTargetRegistry>().begin_frame(window_id);
+        window.refresh();
+    });
+    visual.run_until_parked();
+    let bounds = visual
+        .update(|window, cx| {
+            cx.global::<QaTargetRegistry>().find(
+                window.window_handle().window_id(),
+                &role_name("button", category),
+            )
+        })
+        .unwrap_or_else(|| panic!("{category} 범주"));
+    visual.simulate_click(bounds.center(), Modifiers::default());
+    visual.run_until_parked();
+}
+
 impl Board {
     fn shell_read<T>(&mut self, read: impl FnOnce(&LocaleShell, &gpui_kit::App) -> T) -> T {
         let shell = self.shell.clone();
@@ -1217,6 +1334,25 @@ fn global_session_filters_share_the_sort_row_and_reclose_on_click(cx: &mut TestA
     assert!(board.has_role_name("dialog", "데스크톱 필터"));
     board.click(role_name("button", "데스크톱 필터"));
     assert!(!board.has_role_name("dialog", "데스크톱 필터"));
+}
+
+#[gpui::test]
+fn board_header_places_notifications_just_left_of_settings(cx: &mut TestAppContext) {
+    let (mut board, _database, _dir) = seeded_board(cx, false);
+    let mut left_of = |name: &str| {
+        board
+            .find(role_name("button", name))
+            .unwrap_or_else(|| panic!("{name} button not found"))
+            .origin
+            .x
+    };
+    let new_task = left_of("+ 새 작업");
+    let notifications = left_of("알림");
+    let settings = left_of("설정");
+    assert!(
+        new_task < notifications && notifications < settings,
+        "알림 버튼은 새 작업 버튼과 설정 버튼 사이에 있어야 한다: {new_task:?} {notifications:?} {settings:?}"
+    );
 }
 
 #[gpui::test]
@@ -6151,8 +6287,30 @@ fn pressing_the_open_status_filter_again_dismisses_its_options(cx: &mut TestAppC
     for expected in [true, false, true, false] {
         board.cx.simulate_click(point, Modifiers::default());
         board.draw();
-        assert_eq!(board.has_role_name("button", "모든 상태"), expected);
+        assert_eq!(board.has_role_name("checkbox", "모든 상태"), expected);
     }
+}
+
+#[gpui::test]
+fn checking_a_status_option_summarizes_the_choice_on_the_trigger(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    std::mem::forget(dir);
+    task(&database, "Status filter task", TaskStatus::Todo, |_| {});
+    let mut board = open_detail_list(cx, "Status filter task");
+    board.click(role_name("button", "작업 상태"));
+    board.click(role_name("checkbox", "진행 중"));
+    board.click(role_name("checkbox", "할 일"));
+
+    assert!(
+        board.has_role_name("checkbox", "모든 상태"),
+        "체크해도 옵션은 열린 채다"
+    );
+    assert!(
+        board
+            .find(TargetQuery::ExactText("진행 중 +1".into()))
+            .is_some()
+    );
 }
 
 #[gpui::test]

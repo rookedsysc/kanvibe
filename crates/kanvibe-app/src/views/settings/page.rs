@@ -12,8 +12,8 @@ use crate::text_baseline::{TextFamily, baseline_lift, chromium_text};
 use crate::theme::{ThemePreference, ThemeTokens, radius, spacing, text_scale};
 use crate::views::settings::controls::{
     SETTING_LABEL_HEIGHT, SWITCH_HEIGHT, baseline_text, centered_message, chromium_center_offset,
-    inline_load_error, keyed_id, make_pressable, native_checkbox, navigation_row, pressable,
-    scrollbar_color, section_heading, setting_label, toggle_switch,
+    inline_load_error, keyed_id, make_pressable, native_checkbox, pressable, scrollbar_color,
+    section_heading, setting_label, toggle_switch,
 };
 use crate::views::settings::form::{
     NOTIFICATION_STATUS_OPTIONS, SettingChange, SettingKey, toggle_notification_status,
@@ -97,7 +97,7 @@ pub fn render_settings_page(
         view.category,
         &theme,
         is_wide,
-        SettingsView::select_category,
+        SettingsView::open_category,
         cx,
     );
     let color = scrollbar_color(&theme);
@@ -232,7 +232,7 @@ pub(crate) fn render_category_nav<V: 'static>(
     selected: &'static str,
     theme: &ThemeTokens,
     is_wide: bool,
-    select: fn(&mut V, &'static str, &mut Context<V>),
+    select: fn(&mut V, &'static str, &mut Window, &mut Context<V>),
     cx: &mut Context<V>,
 ) -> Div {
     let aside = div()
@@ -260,7 +260,7 @@ pub(crate) fn render_category_nav<V: 'static>(
                 theme,
                 section_id,
                 settings.translate(label_key),
-                cx.listener(move |this, _, _, cx| select(this, section_id, cx)),
+                cx.listener(move |this, _, window, cx| select(this, section_id, window, cx)),
             )
             .into_any_element(),
         );
@@ -389,47 +389,6 @@ fn render_content(
         "mobile" => {
             section(theme).children(loaded(view).map(|loaded| loaded.mobile_pairing.clone()))
         }
-        "accounts" => section(theme).child(link_section(
-            view,
-            theme,
-            "settings-ai-accounts",
-            settings.translate("aiAccountsLink"),
-            "/ai-accounts",
-        )),
-        "layout" => section(theme).child(link_section(
-            view,
-            theme,
-            "settings-pane-layout",
-            settings.translate("paneLayoutLink"),
-            "/pane-layout",
-        )),
-        "keyboard" => section(theme).child(link_section(
-            view,
-            theme,
-            "settings-shortcuts",
-            settings.translate("shortcutsLink"),
-            "/settings/shortcuts",
-        )),
-        "connections" => section(theme).child(link_section(
-            view,
-            theme,
-            "settings-registry",
-            settings.translate("registryCategory"),
-            "/?manageProjects=1",
-        )),
-        "commands" => {
-            let navigator = view.screen.navigator.clone();
-            section(theme).child(navigation_row(
-                theme,
-                "settings-commands",
-                view.translator("commandPalette").translate("title"),
-                move |_, window, cx| {
-                    if let Some(shell) = navigator.locale_shell(cx) {
-                        shell.update(cx, |shell, cx| shell.open_command_palette(window, cx));
-                    }
-                },
-            ))
-        }
         _ => div()
             .child(settings_group(
                 theme,
@@ -514,23 +473,6 @@ fn render_header(theme: &ThemeTokens, title: String) -> impl IntoElement {
             .css_weight(600)
             .text_color(theme.text.primary),
     )
-}
-
-fn link_section(
-    view: &SettingsView,
-    theme: &ThemeTokens,
-    id: &'static str,
-    label: String,
-    href: &'static str,
-) -> impl IntoElement {
-    let navigator = view.screen.navigator.clone();
-    div()
-        .p(spacing(4.0))
-        .border_b_1()
-        .border_color(theme.border.default)
-        .child(navigation_row(theme, id, label, move |_, _, cx| {
-            navigator.navigate(href, cx)
-        }))
 }
 
 /// 저장 실패 줄(`renderSettingSaveFailure`, `mt-2`)

@@ -141,7 +141,7 @@
     "allStatusesLabel": "All statuses",
     "headerUsage": {
       "previous": "Last {value}",
-      "period": "5h usage",
+      "period": "Usage",
       "loading": "Loading",
       "disconnected": "Disconnected",
       "noLimit": "No 5h limit",
@@ -443,7 +443,6 @@
     "vimModeEnabled": "Vim-style board controls",
     "vimModeEnabledDescription": "Enable h/j/k/l focus movement, n for a new task, dd delete, and :move status commands on the board. Arrow keys stay available when this is off.",
     "aiAccountsLink": "AI accounts",
-    "shortcutsLink": "Keyboard shortcuts",
     "shortcuts": {
       "fixed": {
         "cardVertical": "Previous or next card in this column",

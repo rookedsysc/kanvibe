@@ -833,7 +833,9 @@ impl Render for BoardView {
                     category,
                     &theme,
                     wide,
-                    |this: &mut Self, id, cx| this.screen.navigator.open_settings_category(id, cx),
+                    |this: &mut Self, id, window, cx| {
+                        this.screen.navigator.open_settings_category(id, window, cx)
+                    },
                     cx,
                 );
                 let page = div().size_full().flex();
