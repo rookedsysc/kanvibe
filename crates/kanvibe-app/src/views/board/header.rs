@@ -313,7 +313,7 @@ pub(super) fn is_mac_titlebar_layout(cx: &App) -> bool {
         == kanvibe_domain::platform::ShortcutPlatform::Mac
 }
 
-fn chevron(theme: &ThemeTokens) -> impl IntoElement {
+pub(super) fn chevron(theme: &ThemeTokens) -> impl IntoElement {
     svg()
         .path(icon_paths::CHEVRON_DOWN_SMALL)
         .size(px(12.0))
