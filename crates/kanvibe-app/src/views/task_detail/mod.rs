@@ -8,6 +8,7 @@ mod auto_connect;
 mod call_graph;
 mod chat_history;
 mod chat_message;
+pub mod chat_tabs;
 mod chat_view;
 mod chrome;
 mod create_task;
@@ -155,6 +156,9 @@ pub struct TaskDetailView {
     /// 터미널 위 pane 채팅 층. 터미널 뷰와 함께 만들고 버린다
     pane_chat: Option<Entity<pane_chat::PaneChatLayer>>,
     _pane_chat_events: Option<gpui_kit::Subscription>,
+    /// New chat 채팅 탭. 고른 탭이 있으면 본문이 터미널 대신 그 채팅을 보인다
+    chat_tabs: Entity<chat_tabs::controller::ChatTabsController>,
+    _chat_tabs_events: gpui_kit::Subscription,
 }
 
 impl TaskDetailView {
@@ -188,6 +192,13 @@ impl TaskDetailView {
                 view.handle_terminal_tabs_event(*event, cx)
             }),
         ];
+        let chat_tabs = cx
+            .new(|cx| chat_tabs::controller::ChatTabsController::new(task_id.clone(), locale, cx));
+        let chat_tabs_events = cx.subscribe(&chat_tabs, |view, _, event, cx| {
+            view.handle_chat_tabs_event(*event, cx)
+        });
+        let chat_tab_strip = gpui_kit::AnyView::from(chat_tabs.clone());
+        terminal_tabs.update(cx, |tabs, _| tabs.set_trailing_tabs(chat_tab_strip));
         let mut view = Self {
             screen,
             task_id,
@@ -243,6 +254,8 @@ impl TaskDetailView {
             editors: editors::EditorState::default(),
             pane_chat: None,
             _pane_chat_events: None,
+            chat_tabs,
+            _chat_tabs_events: chat_tabs_events,
         };
         cx.observe(&view.session_sort, |_, _, cx| cx.notify())
             .detach();
@@ -439,8 +452,41 @@ impl TaskDetailView {
 
     /// 탭 목록을 새로 읽으면 터미널 뷰를 활성 탭에 맞추고, 이름 바꾸기가 끝나면 입력 포커스를 터미널로 돌리고,
     /// 마지막 탭을 닫으면 창을 닫는다
+    /// 채팅 탭을 고르면 터미널 탭의 선택 표시를 내리고, 터미널로 돌아오면 입력을 터미널로 돌린다
+    fn handle_chat_tabs_event(
+        &mut self,
+        event: chat_tabs::controller::ChatTabsEvent,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            chat_tabs::controller::ChatTabsEvent::SelectionChanged => {
+                let is_chat_selected = self.chat_tabs.read(cx).selected_tab().is_some();
+                self.terminal_tabs.update(cx, |tabs, cx| {
+                    tabs.set_selection_elsewhere(is_chat_selected, cx)
+                });
+                if !is_chat_selected {
+                    self.should_refocus_terminal = true;
+                }
+            }
+            chat_tabs::controller::ChatTabsEvent::OpenHistory => {
+                self.initial_dock = Some(DockCommand::ToggleHistory);
+            }
+        }
+        cx.notify();
+    }
+
+    /// 팔레트의 New chat. 이 작업의 탭 줄 끝에 채팅 탭을 만들어 고른다
+    pub fn open_new_chat_tab(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.chat_tabs
+            .update(cx, |chat_tabs, cx| chat_tabs.create_tab(cx));
+    }
+
     fn handle_terminal_tabs_event(&mut self, event: TerminalTabsEvent, cx: &mut Context<Self>) {
         match event {
+            TerminalTabsEvent::TerminalReselected => {
+                self.chat_tabs
+                    .update(cx, |chat_tabs, cx| chat_tabs.show_terminal(cx));
+            }
             TerminalTabsEvent::TabsRead => self.sync_terminal_tab_pane(cx),
             TerminalTabsEvent::RenameEnded => {
                 self.should_refocus_terminal = true;
@@ -923,10 +969,14 @@ impl TaskDetailView {
             return self.render_pending_pane(theme, cx);
         }
         self.sync_pane_chat_layer(window, cx);
+        self.chat_tabs
+            .update(cx, |chat_tabs, cx| chat_tabs.sync(window, cx));
         if self.layout.main_view == MainView::History {
             return self.render_history_main(theme, cx);
         }
-        if !snapshot.has_terminal() {
+        let chat_body = chat_tabs::render_chat_body(&self.chat_tabs, theme, cx);
+        let has_chat_tabs = !self.chat_tabs.read(cx).tabs().is_empty();
+        if !snapshot.has_terminal() && !has_chat_tabs {
             return match snapshot.task.project_id {
                 Some(_) => self.render_auto_connect(theme, cx),
                 None => load_states::render_no_terminal(theme, &self.translator).into_any_element(),
@@ -973,7 +1023,15 @@ impl TaskDetailView {
                     .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| {
                         let _ = entity.update(cx, |view, cx| view.close_panel(window, cx));
                     })
-                    .child(self.render_terminal_area(theme, cx)),
+                    .child(match chat_body {
+                        Some(chat_body) => chat_body,
+                        None if !snapshot.has_terminal() => match snapshot.task.project_id {
+                            Some(_) => self.render_auto_connect(theme, cx),
+                            None => load_states::render_no_terminal(theme, &self.translator)
+                                .into_any_element(),
+                        },
+                        None => self.render_terminal_area(theme, cx),
+                    }),
             )
             .into_any_element()
     }
@@ -988,22 +1046,27 @@ impl TaskDetailView {
         if !self.terminal_tabs.read(cx).state().tabs.is_empty() {
             return self.terminal_tabs.clone().into_any_element();
         }
+        // 터미널 탭이 없으면 세션 이름 뒤에 채팅 탭을 붙인다. 탭이 있으면 탭 바가 채팅 탭을 함께 그린다
         let name = snapshot
             .task
             .session_name
             .clone()
             .unwrap_or_else(|| self.translator.translate("terminal"));
         div()
+            .flex()
             .flex_1()
             .min_w_0()
+            .items_center()
             .child(
                 div()
+                    .min_w_0()
                     .truncate()
                     .text_scale(crate::theme::text_scale::XS)
                     .font(crate::fonts::mono_font(400))
                     .text_color(theme.terminal.text)
                     .child(name),
             )
+            .child(self.chat_tabs.clone())
             .into_any_element()
     }
 

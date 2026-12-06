@@ -470,7 +470,11 @@
       "graphKeys": "智能体会话固定按键 · 移动、预览与缩放",
       "apply": "保存",
       "defaultLabel": "默认值",
-      "contexts": {"global": "全局", "board": "看板", "taskDetail": "任务详情" },
+      "contexts": {
+        "global": "全局",
+        "board": "看板",
+        "taskDetail": "任务详情"
+      },
       "search": "搜索命令或快捷键",
       "reserved": "此组合键由系统保留",
       "title": "快捷键",
@@ -552,7 +556,9 @@
     "syncNoChanges": "同步完成：无变更",
     "syncBoardUpdated": "同步完成：已更新看板",
     "syncReviewNeeded": "同步完成：有需要确认的项目",
-    "syncFailed": "同步失败：{reason}"
+    "syncFailed": "同步失败：{reason}",
+    "newChatLabel": "新聊天 — 为此任务打开 Claude 或 Codex 对话",
+    "newChatNeedsTask": "新聊天 — 请打开任务或选择卡片"
   },
   "workspace": {
     "revealCurrentTask": "定位当前任务",
@@ -1035,5 +1041,18 @@
     "addFailed": "无法添加账户：{reason}",
     "removing": "正在删除…",
     "removeFailed": "无法删除账户：{reason}"
+  },
+  "chatTab": {
+    "allow": "允许",
+    "deny": "拒绝",
+    "newChat": "新聊天",
+    "close": "关闭聊天标签",
+    "closeWhileWorkingTitle": "正在生成回复",
+    "closeWhileWorkingBody": "关闭标签会停止当前回复。要关闭吗？",
+    "closeConfirm": "关闭",
+    "cancel": "取消",
+    "providerLabel": "CLI",
+    "providerLocked": "聊天开始后不能更换 CLI",
+    "providerUnavailable": "暂不支持"
   }
 }
