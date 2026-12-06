@@ -17,12 +17,12 @@ pub enum TaskDetailDockItemId {
 
 pub const TASK_DETAIL_DOCK_ITEM_IDS: [TaskDetailDockItemId; 8] = [
     TaskDetailDockItemId::Overview,
+    TaskDetailDockItemId::Status,
     TaskDetailDockItemId::Terminal,
     TaskDetailDockItemId::Chat,
     TaskDetailDockItemId::PullRequest,
     TaskDetailDockItemId::Changes,
     TaskDetailDockItemId::LiveSessions,
-    TaskDetailDockItemId::Status,
     TaskDetailDockItemId::Usage,
 ];
 
@@ -56,7 +56,7 @@ mod tests {
             .map(|item_id| resolve_task_detail_dock_label(|key| translator.translate(key), item_id))
             .collect();
 
-        assert_eq!(labels[3], "PR");
+        assert_eq!(labels[4], "PR");
         assert!(
             labels.iter().all(|label| !label.starts_with("taskDetail.")),
             "{labels:?}"

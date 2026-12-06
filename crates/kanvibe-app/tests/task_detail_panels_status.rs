@@ -15,7 +15,7 @@ use task_detail_panels_support::*;
 const UPDATE_STATUS: &str = "kanban.updateTaskStatus";
 const MOVING_TO_REVIEW: &str = "Review(으)로 옮기는 중…";
 
-/// Todo 작업을 열고 상태 패널(`Mod+2`)을 연다. 프로젝트가 없어 자동 연결도 hook 조회도 하지 않는다
+/// Todo 작업을 열고 상태 패널(`Mod+Alt+2`)을 연다. 프로젝트가 없어 자동 연결도 hook 조회도 하지 않는다
 fn open_status_panel(cx: &mut TestAppContext) -> (Detail, String) {
     let dir = temp_dir();
     let database = init_app(cx, dir.keep());
@@ -23,7 +23,7 @@ fn open_status_panel(cx: &mut TestAppContext) -> (Detail, String) {
         task.status = TaskStatus::Todo
     });
     let mut detail = open_detail(cx, &task.id);
-    detail.keys("ctrl-6");
+    detail.keys("ctrl-alt-2");
     (detail, task.id)
 }
 
@@ -103,7 +103,7 @@ fn open_branch_task_status_panel(cx: &mut TestAppContext) -> (Detail, String) {
         task.branch_name = Some("feat/done".into());
     });
     let mut detail = open_detail(cx, &task.id);
-    detail.keys("ctrl-6");
+    detail.keys("ctrl-alt-2");
     (detail, task.id)
 }
 

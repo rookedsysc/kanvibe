@@ -100,7 +100,7 @@ impl TerminalTabsState {
         Some(self.tabs[target].id.clone())
     }
 
-    /// `Mod+Alt+{n}`의 n-1 번째 탭
+    /// `Mod+{n}`의 n-1 번째 탭
     pub fn tab_id_at(&self, position: usize) -> Option<String> {
         self.tabs.get(position).map(|tab| tab.id.clone())
     }

@@ -481,8 +481,8 @@ mod tests {
     #[test]
     fn first_five_tabs_show_their_move_shortcut() {
         let state = shortcut_state(ShortcutPlatform::Linux);
-        assert_eq!(tab_shortcut_label(0, &state).as_deref(), Some("Ctrl+Alt+1"));
-        assert_eq!(tab_shortcut_label(4, &state).as_deref(), Some("Ctrl+Alt+5"));
+        assert_eq!(tab_shortcut_label(0, &state).as_deref(), Some("Ctrl+1"));
+        assert_eq!(tab_shortcut_label(4, &state).as_deref(), Some("Ctrl+5"));
     }
 
     #[test]

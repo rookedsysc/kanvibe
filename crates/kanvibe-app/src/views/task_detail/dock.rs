@@ -1,5 +1,5 @@
 //! 작업 탭과 보드 복귀 버튼을 한 줄에 표시한다.
-//! 툴팁의 단축키 표기는 dock 항목 순서에서 나온 `Mod+{n}`을 지금 단축키 설정으로 표시한 값이다.
+//! 툴팁의 단축키 표기는 dock 항목 순서에서 나온 `Mod+Alt+{n}`을 지금 단축키 설정으로 표시한 값이다.
 
 use gpui_kit::{
     AnyElement, App, ClickEvent, InteractiveElement, IntoElement, ParentElement, Rgba,

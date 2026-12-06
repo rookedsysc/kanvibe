@@ -40,13 +40,13 @@ const _: () = assert!(TASK_DETAIL_DOCK_SHORTCUT_INDEXES.len() == TASK_DETAIL_DOC
 
 pub const TERMINAL_TAB_SHORTCUT_INDEXES: [u8; 5] = [1, 2, 3, 4, 5];
 
-/// dock 항목 n번을 여는 기본 단축키
+/// dock 항목 n번을 여는 기본 단축키. `Mod+숫자`는 터미널 탭이 쓰므로 Alt를 더해 비켜 간다.
+/// macOS의 `Cmd+Shift+3~5`는 OS 스크린샷이 먼저 가져가 앱에 닿지 않으므로 Shift로는 비켜 갈 수 없다.
 pub fn task_detail_dock_shortcut(index: u8) -> String {
-    format!("Mod+{index}")
+    format!("Mod+Alt+{index}")
 }
 
-/// 터미널 탭 n번으로 가는 기본 단축키. `Mod+숫자`는 dock이 쓰므로 Alt를 더해 비켜 간다.
-/// macOS의 `Cmd+Shift+3~5`는 OS 스크린샷이 먼저 가져가 앱에 닿지 않으므로 Shift로는 비켜 갈 수 없다.
+/// 터미널 탭 n번으로 가는 기본 단축키
 pub fn terminal_tab_shortcut(index: u8) -> String {
-    format!("Mod+Alt+{index}")
+    format!("Mod+{index}")
 }

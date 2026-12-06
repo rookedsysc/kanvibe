@@ -610,7 +610,7 @@ impl TaskDetailView {
         }
     }
 
-    /// `Mod+{n}`. 범위 밖 번호는 아무것도 하지 않는다
+    /// `Mod+Alt+{n}`. 범위 밖 번호는 아무것도 하지 않는다
     fn activate_dock_position(
         &mut self,
         position: u8,

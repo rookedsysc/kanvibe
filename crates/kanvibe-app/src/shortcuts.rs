@@ -59,7 +59,7 @@ actions!(
     ]
 );
 
-/// 작업 상세 dock n번 항목 열기(`Mod+{n}`)
+/// 작업 상세 dock n번 항목 열기(`Mod+Alt+{n}`)
 #[derive(Debug, Clone, PartialEq, gpui_kit::Action)]
 #[action(namespace = kanvibe, no_json)]
 pub struct OpenTaskDetailDockItem {
