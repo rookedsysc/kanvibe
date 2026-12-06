@@ -1928,6 +1928,7 @@ fn detail_list_shows_a_new_notification_beside_the_task_title(cx: &mut TestAppCo
                 relative_path: Some(format!("/ko/task/{}", target.id)),
                 dedupe_key: None,
                 action: None,
+                pane_id: None,
             })
             .unwrap();
         kanvibe_app::notifications::reload_notification_center(cx);
