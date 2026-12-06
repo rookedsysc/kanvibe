@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 pub struct TerminalTab {
     /// 멀티플렉서가 부여한 안정 식별자(tmux window_id, zellij tab id) 또는 KanVibe가 만든 탭 식별자
     pub id: String,
-    /// 멀티플렉서의 원본 인덱스. 세션 종류마다 좌표계가 달라 표시 순서와 `Mod+Alt+{n}` 번호는 배열 위치를 쓴다
+    /// 멀티플렉서의 원본 인덱스. 세션 종류마다 좌표계가 달라 표시 순서와 `Mod+{n}` 번호는 배열 위치를 쓴다
     pub native_index: i64,
     pub name: String,
     pub is_active: bool,

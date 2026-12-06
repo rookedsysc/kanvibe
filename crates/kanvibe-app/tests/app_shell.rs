@@ -83,7 +83,7 @@ fn open_task_detail_probe(
 ) -> (Entity<TaskDetailProbe>, &mut VisualTestContext) {
     cx.update(|cx| {
         cx.bind_keys([KeyBinding::new(
-            "ctrl-1",
+            "ctrl-alt-1",
             SendKeysToShell,
             Some(TERMINAL_KEY_CONTEXT),
         )])
@@ -107,7 +107,7 @@ fn dock_shortcut_beats_a_focused_terminal_binding(cx: &mut TestAppContext) {
     init_app(cx, None);
     let (detail, cx) = open_task_detail_probe(cx);
 
-    cx.simulate_keystrokes("ctrl-1");
+    cx.simulate_keystrokes("ctrl-alt-1");
     cx.simulate_keystrokes("ctrl-a");
 
     detail.read_with(cx, |detail, cx| {
@@ -115,7 +115,7 @@ fn dock_shortcut_beats_a_focused_terminal_binding(cx: &mut TestAppContext) {
         let terminal = detail.terminal.read(cx);
         assert_eq!(
             terminal.shell_actions, 0,
-            "terminal binding must not see Mod+1"
+            "terminal binding must not see Mod+Alt+1"
         );
         assert_eq!(terminal.received_keys, vec![SharedString::from("ctrl-a")]);
     });
@@ -135,7 +135,7 @@ fn user_rebound_dock_shortcut_is_read_from_app_settings(cx: &mut TestAppContext)
     init_app(cx, Some(data_dir.path().to_path_buf()));
     let (detail, cx) = open_task_detail_probe(cx);
 
-    cx.simulate_keystrokes("ctrl-1");
+    cx.simulate_keystrokes("ctrl-alt-1");
     cx.simulate_keystrokes("ctrl-alt-9");
 
     detail.read_with(cx, |detail, cx| {

@@ -1,5 +1,5 @@
 //! 작업 상세의 패널·메인 화면 상태(TS `TaskDetailContent`의 `activePanel`·`mainView`·`defaultPanelDismissed`).
-//! dock 항목 목록과 `Mod+{n}` 번호도 여기서 만든다. 번호는 `TASK_DETAIL_DOCK_ITEM_IDS` 배열 순서에서만 나온다.
+//! dock 항목 목록과 `Mod+Alt+{n}` 번호도 여기서 만든다. 번호는 `TASK_DETAIL_DOCK_ITEM_IDS` 배열 순서에서만 나온다.
 
 use kanvibe_domain::task_detail_dock::{TASK_DETAIL_DOCK_ITEM_IDS, TaskDetailDockItemId};
 
@@ -39,7 +39,7 @@ pub struct DockEntry {
     pub href: Option<String>,
     /// 외부 명령(PR 조회·VS Code 실행)을 기다리는 중
     pub is_busy: bool,
-    /// `Mod+{n}`의 n. 배열 위치 + 1이다
+    /// `Mod+Alt+{n}`의 n. 배열 위치 + 1이다
     pub shortcut_position: u8,
 }
 
@@ -164,7 +164,7 @@ pub struct DockBusyState {
     pub is_opening_vscode: bool,
 }
 
-/// `Mod+{position}`이 가리키는 dock 항목. 범위 밖이면 `None`(TS `activateDockItem`이 false를 돌려 키를 흘려보낸다)
+/// `Mod+Alt+{position}`이 가리키는 dock 항목. 범위 밖이면 `None`(TS `activateDockItem`이 false를 돌려 키를 흘려보낸다)
 pub fn dock_entry_at(entries: &[DockEntry], position: u8) -> Option<&DockEntry> {
     let index = usize::from(position).checked_sub(1)?;
     entries.get(index)
@@ -198,30 +198,30 @@ mod tests {
     }
 
     #[test]
-    fn live_sessions_stay_on_slot_five_without_a_pull_request() {
+    fn live_sessions_stay_on_slot_six_without_a_pull_request() {
         let entries = loaded_layout(true).dock_entries(true, None, DockBusyState::default());
-        let entry = dock_entry_at(&entries, 5).unwrap();
+        let entry = dock_entry_at(&entries, 6).unwrap();
         assert_eq!(
             entry.command(),
             DockCommand::TogglePanel(DetailPanel::LiveSessions)
         );
         assert_eq!(
-            dock_entry_at(&entries, 4).unwrap().command(),
+            dock_entry_at(&entries, 5).unwrap().command(),
             DockCommand::ShowChanges
         );
     }
 
     #[test]
-    fn pull_request_link_takes_slot_four_and_live_sessions_slot_six() {
+    fn pull_request_link_takes_slot_five_and_live_sessions_slot_seven() {
         let pr_url = "https://github.com/acme/kanvibe-demo/pull/42";
         let entries =
             loaded_layout(true).dock_entries(true, Some(pr_url), DockBusyState::default());
         assert_eq!(
-            dock_entry_at(&entries, 4).unwrap().href.as_deref(),
+            dock_entry_at(&entries, 5).unwrap().href.as_deref(),
             Some(pr_url)
         );
         assert_eq!(
-            dock_entry_at(&entries, 6).unwrap().id,
+            dock_entry_at(&entries, 7).unwrap().id,
             TaskDetailDockItemId::LiveSessions
         );
     }
@@ -288,16 +288,16 @@ mod tests {
         assert_eq!(layout.main_view, MainView::History);
         assert_eq!(layout.visible_panel(true), None);
         let entries = layout.dock_entries(true, None, DockBusyState::default());
-        assert!(dock_entry_at(&entries, 3).unwrap().is_active);
+        assert!(dock_entry_at(&entries, 4).unwrap().is_active);
         layout.toggle_history();
         assert_eq!(layout.main_view, MainView::Terminal);
     }
 
     #[test]
-    fn dock_slot_three_switches_to_the_chat_history() {
+    fn dock_slot_four_switches_to_the_chat_history() {
         let entries = loaded_layout(true).dock_entries(true, None, DockBusyState::default());
         assert_eq!(
-            dock_entry_at(&entries, 3).unwrap().command(),
+            dock_entry_at(&entries, 4).unwrap().command(),
             DockCommand::ToggleHistory
         );
     }

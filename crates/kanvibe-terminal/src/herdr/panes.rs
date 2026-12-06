@@ -29,6 +29,8 @@ pub struct HerdrTaskPaneTab {
     pub pane_id: String,
     pub tab_id: String,
     pub agent_session: Option<HerdrAgentSession>,
+    /// 사용자가 붙인 pane 이름
+    pub label: Option<String>,
 }
 
 /// TS `listHerdrMirrorPanes`의 options. 기본값은 모든 탭의 좌표와 실행 명령을 읽는다
@@ -196,6 +198,7 @@ impl HerdrService {
                 pane_id: pane.pane_id.clone(),
                 tab_id: pane.tab_id.clone().unwrap_or_default(),
                 agent_session: agent_session_of(pane),
+                label: pane.label.clone().filter(|label| !label.is_empty()),
             })
             .collect();
         Ok(pane_tabs)

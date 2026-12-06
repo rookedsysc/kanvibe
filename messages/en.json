@@ -560,6 +560,11 @@
     "syncBoardUpdated": "Sync complete: board updated",
     "syncReviewNeeded": "Sync complete: items need review",
     "syncFailed": "Sync failed: {reason}",
+    "renamePaneLabel": "Rename pane",
+    "renameTabLabel": "Rename terminal tab",
+    "renameTitleLabel": "Rename task title",
+    "renameDescriptionLabel": "Edit task description",
+    "renameHint": "Enter save · Esc cancel",
     "newChatLabel": "New chat — open a Claude or Codex chat for this task",
     "newChatNeedsTask": "New chat — open a task or select a card"
   },
@@ -638,6 +643,7 @@
       "usage": "Usage"
     },
     "paneChat": {
+      "renameFailed": "Could not rename the pane: {reason}",
       "shell": "Shell",
       "chatMode": "Chat",
       "terminalMode": "Terminal",

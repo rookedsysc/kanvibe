@@ -559,6 +559,11 @@
     "syncBoardUpdated": "同步完成：已更新看板",
     "syncReviewNeeded": "同步完成：有需要确认的项目",
     "syncFailed": "同步失败：{reason}",
+    "renamePaneLabel": "重命名窗格",
+    "renameTabLabel": "重命名终端标签页",
+    "renameTitleLabel": "修改任务标题",
+    "renameDescriptionLabel": "编辑任务描述",
+    "renameHint": "Enter 保存 · Esc 取消",
     "newChatLabel": "新聊天 — 为此任务打开 Claude 或 Codex 对话",
     "newChatNeedsTask": "新聊天 — 请打开任务或选择卡片"
   },
@@ -637,6 +642,7 @@
       "usage": "用量"
     },
     "paneChat": {
+      "renameFailed": "无法重命名窗格：{reason}",
       "shell": "Shell",
       "chatMode": "聊天",
       "terminalMode": "终端",
