@@ -7,6 +7,7 @@ use gpui_kit::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, ScrollHandle, Task, Window,
 };
 use kanvibe_ai::pane_chat::snapshot::PaneChatSnapshot;
+use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_domain::i18n::Translator;
 
 use super::client::{PaneChatClient, PaneChatResult, RevealOutcome};
@@ -36,6 +37,7 @@ pub struct PaneChatViewProps {
     pub preferences: Entity<PaneChatPreferences>,
     /// 층이 자동으로 열기 전에 방금 확인한 이 pane의 상태. 있으면 첫 화면부터 그 대화를 보이고, 곧바로 다시 읽어 바꾼다
     pub initial_snapshot: Option<PaneChatSnapshot>,
+    pub initial_provider: Option<AiSessionProvider>,
 }
 
 /// 부모(pane 채팅 층)에 알리는 사용자 요청
@@ -113,7 +115,13 @@ impl Focusable for PaneChatView {
 
 impl PaneChatView {
     pub fn new(props: PaneChatViewProps, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let composer = ComposerState::new(&props.translator, window, cx);
+        let composer = ComposerState::new(
+            &props.translator,
+            &props.task_id,
+            props.initial_provider,
+            window,
+            cx,
+        );
         let activation = cx.observe_window_activation(window, |view, window, cx| {
             view.is_window_active = window.is_window_active();
             view.restart_reading(window, cx);
@@ -167,8 +175,8 @@ impl PaneChatView {
         view.paint_marks.arm(PERF_SCREEN, "open");
         if let Some(snapshot) = props.initial_snapshot {
             view.apply_snapshot(snapshot, window, cx);
-            view.composer.sync_enabled(&view.session, cx);
         }
+        view.composer.sync_enabled(&view.session, cx);
         view.listen_for_connection_signals(window, cx);
         view.restart_reading(window, cx);
         view
@@ -287,6 +295,12 @@ impl PaneChatView {
             Err(_) => self.session.apply_read_failure(),
         }
         self.composer.sync_enabled(&self.session, cx);
+        if self.focus_handle.is_focused(window)
+            && !self.is_composer_hidden()
+            && self.composer.can_take_focus(&self.session, self.is_visible)
+        {
+            self.composer.focus(window, cx);
+        }
         self.sync_working_timer(cx);
         match std::mem::take(&mut self.needs_signal_read) {
             true => self.refresh(window, cx),

@@ -156,7 +156,17 @@ pub fn navigate_to_task_detail(
     request: TaskNavigationRequest,
     cx: &mut App,
 ) -> TaskNavigationOutcome {
-    navigate_task(task_id, locale, request, None, cx)
+    navigate_task(task_id, locale, request, None, true, cx)
+}
+
+/// 방향키로 훑는 동안 출발 창의 목록을 유지한다.
+pub(crate) fn navigate_to_task_from_list(
+    task_id: &str,
+    locale: Locale,
+    request: TaskNavigationRequest,
+    cx: &mut App,
+) -> TaskNavigationOutcome {
+    navigate_task(task_id, locale, request, None, false, cx)
 }
 
 pub fn navigate_to_task_pane(
@@ -167,7 +177,14 @@ pub fn navigate_to_task_pane(
     pane_id: &str,
     cx: &mut App,
 ) -> TaskNavigationOutcome {
-    navigate_task(task_id, locale, request, Some((window_id, pane_id)), cx)
+    navigate_task(
+        task_id,
+        locale,
+        request,
+        Some((window_id, pane_id)),
+        true,
+        cx,
+    )
 }
 
 fn navigate_task(
@@ -175,6 +192,7 @@ fn navigate_task(
     locale: Locale,
     request: TaskNavigationRequest,
     pane: Option<(&str, &str)>,
+    should_activate_existing: bool,
     cx: &mut App,
 ) -> TaskNavigationOutcome {
     let task_href = task_detail_href(task_id, Some(locale.as_str()));
@@ -195,7 +213,7 @@ fn navigate_task(
         request.should_open_new_window,
     )
     .and_then(|window_id| registry.handle_for(window_id));
-    if let Some(handle) = existing_window {
+    if should_activate_existing && let Some(handle) = existing_window {
         let current = registry
             .view_for(handle.window_id())
             .and_then(|view| view.upgrade());

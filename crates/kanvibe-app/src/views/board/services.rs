@@ -212,6 +212,22 @@ pub fn board_services(cx: &App) -> Option<Arc<BoardServices>> {
 }
 
 impl BoardServices {
+    pub(super) fn task_list_folded(&self) -> Option<bool> {
+        self.runtime
+            .app_settings()
+            .get_task_list_folded()
+            .unwrap_or_else(|error| {
+                eprintln!("[kanvibe] failed to read task list fold preference: {error}");
+                None
+            })
+    }
+
+    pub(super) fn save_task_list_folded(&self, folded: bool) {
+        if let Err(error) = self.runtime.app_settings().set_task_list_folded(folded) {
+            eprintln!("[kanvibe] failed to save task list fold preference: {error}");
+        }
+    }
+
     fn check_fault(&self, target: &str, arguments: &str) -> FaultOutcome {
         self.faults
             .as_ref()

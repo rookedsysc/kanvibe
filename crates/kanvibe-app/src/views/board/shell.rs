@@ -172,7 +172,8 @@ impl BoardView {
                     if this.is_project_manager {
                         this.close_project_registry(window, cx);
                     } else {
-                        this.screen.navigator.leave_settings(cx);
+                        let navigator = this.screen.navigator.clone();
+                        cx.defer(move |cx| navigator.leave_settings(cx));
                     }
                 }))
                 .child(format!("‹ {back_label}"))

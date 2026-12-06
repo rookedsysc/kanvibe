@@ -55,6 +55,7 @@ actions!(
         NavigateForward,
         /// 현재 pane 터미널·채팅 전환
         ToggleTerminalChat,
+        ToggleTerminalKeyboardFocus,
     ]
 );
 
@@ -81,6 +82,8 @@ pub(crate) struct SendTerminalTab {
 
 /// 터미널 뷰가 거는 키 컨텍스트. 앱 단축키 가로채기가 이 컨텍스트보다 먼저 돈다
 pub const TERMINAL_KEY_CONTEXT: &str = "Terminal";
+/// 채팅을 열어 둔 상태에서 키보드 입력을 터미널에 넘긴 경로
+pub const TERMINAL_CHAT_INPUT_KEY_CONTEXT: &str = "TerminalChatInput";
 /// 작업 상세 화면이 거는 키 컨텍스트. TS가 URL로 하던 "작업 상세인가" 판정을 포커스 경로의 컨텍스트로 한다
 pub const TASK_DETAIL_KEY_CONTEXT: &str = "TaskDetail";
 /// diff 화면 파일 편집기가 거는 키 컨텍스트
@@ -257,6 +260,7 @@ fn task_detail_only_action(command: ShortcutCommandId) -> Option<Box<dyn Action>
     }
     match command {
         ShortcutCommandId::TerminalToggleChat => Some(Box::new(ToggleTerminalChat)),
+        ShortcutCommandId::TerminalKeyboardFocus => Some(Box::new(ToggleTerminalKeyboardFocus)),
         ShortcutCommandId::TaskDetailUsage => Some(Box::new(ToggleTaskDetailUsage)),
         _ => None,
     }
@@ -408,7 +412,12 @@ fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx:
     let Some(state) = cx.try_global::<ShortcutState>() else {
         return;
     };
-    if is_blocked_shortcut_event(&key_event, state.platform) {
+    let is_terminal_chat_input = !key_event.modifiers.has_meta
+        && event
+            .context_stack
+            .iter()
+            .any(|ctx| ctx.contains(TERMINAL_CHAT_INPUT_KEY_CONTEXT));
+    if !is_terminal_chat_input && is_blocked_shortcut_event(&key_event, state.platform) {
         cx.stop_propagation();
         return;
     }
@@ -435,6 +444,9 @@ fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx:
     else {
         return;
     };
+    if is_terminal_chat_input && command != ShortcutCommandId::TerminalKeyboardFocus {
+        return;
+    }
     if event.context_stack.iter().any(|context| {
         [
             BOARD_TEXT_FIELD_KEY_CONTEXT,

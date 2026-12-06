@@ -1,5 +1,24 @@
 use std::ops::Range;
 
+use gpui_kit::{App, FocusHandle, Window};
+
+pub(crate) fn focus_text_input(handle: &FocusHandle, window: &mut Window, cx: &mut App) {
+    if handle.is_focused(window) {
+        return;
+    }
+    handle.focus(window, cx);
+    if cfg!(target_os = "macos") {
+        let handle = handle.clone();
+        // AppKit can deliver the next key to the IME before GPUI's scheduled paint
+        // registers the newly focused handler. Register it after the focus event.
+        window.defer(cx, move |window, cx| {
+            if handle.is_focused(window) {
+                window.draw(cx).clear(cx);
+            }
+        });
+    }
+}
+
 /// UTF-16 범위를 문자 경계에 맞춘 뒤 문자열 바이트 범위와 함께 돌려준다.
 pub(crate) fn utf16_range(text: &str, range: Range<usize>) -> (Range<usize>, Range<usize>) {
     let index = |offset| {

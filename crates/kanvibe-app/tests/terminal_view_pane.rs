@@ -636,6 +636,20 @@ fn focused_terminal_receives_tab_and_backtab_despite_saved_app_bindings(cx: &mut
 }
 
 #[gpui::test]
+fn only_the_focused_terminal_accepts_ime_input(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    init_app(cx, dir.path().to_path_buf());
+    let transport = Arc::new(RecordingTransport::default());
+    let mut pane = open_pane(cx, target("ime-focus", None, false), &transport);
+    pane.focus();
+    pane.entity().update_in(&mut pane.cx, |view, window, cx| {
+        assert!(view.accepts_text_input(window, cx));
+        window.blur(cx);
+        assert!(!view.accepts_text_input(window, cx));
+    });
+}
+
+#[gpui::test]
 fn ime_unmark_preserves_the_final_syllable_once_and_cancellation_writes_nothing(
     cx: &mut TestAppContext,
 ) {

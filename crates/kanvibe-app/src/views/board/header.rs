@@ -296,7 +296,8 @@ impl BoardView {
             .child(qa_button_layer(&label, ""))
             .on_click(cx.listener(|this, _, window, cx| {
                 let navigator = this.screen.navigator.clone();
-                navigator.open_settings(window.focused(cx), cx);
+                let focus = window.focused(cx);
+                cx.defer(move |cx| navigator.open_settings(focus, cx));
             }))
     }
 

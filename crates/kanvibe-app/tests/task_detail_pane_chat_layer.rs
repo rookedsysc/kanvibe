@@ -675,6 +675,44 @@ fn is_chat_input_focused(
 }
 
 #[gpui::test]
+fn chat_focus_waits_for_viewport_to_fit_the_pane(cx: &mut TestAppContext) {
+    init(cx);
+    for moves_focus in [false, true] {
+        let backend = backend(&saved_modes(), false);
+        let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+        let initial_focus = cx.update(|window, cx| {
+            let focus = cx.focus_handle();
+            focus.focus(window, cx);
+            focus
+        });
+        layer.update_in(cx, |layer, window, cx| {
+            let mut small_grid = grid();
+            small_grid.columns = 30;
+            layer.set_visibility(true, Some(small_grid), window, cx);
+        });
+        toggle(&layer, cx, None);
+        assert!(is_opened(&layer, cx, "%1"));
+        assert!(!is_visible(&layer, cx, "%1"));
+        assert!(cx.update(|window, _| initial_focus.is_focused(window)));
+
+        let other_focus = cx.update(|window, cx| {
+            let focus = cx.focus_handle();
+            if moves_focus {
+                focus.focus(window, cx);
+            }
+            focus
+        });
+        set_layer_visible(&layer, cx, true);
+        assert!(is_visible(&layer, cx, "%1"));
+        assert_eq!(is_chat_input_focused(&layer, cx, "%1"), !moves_focus);
+        assert_eq!(
+            cx.update(|window, _| other_focus.is_focused(window)),
+            moves_focus
+        );
+    }
+}
+
+#[gpui::test]
 fn reshown_chat_pane_keeps_the_keyboard_until_returning_to_the_terminal(cx: &mut TestAppContext) {
     init(cx);
     let backend = backend(&saved_modes(), false);
@@ -826,6 +864,37 @@ fn focused_chat_pane_disappearing_redraws_and_releases_focus(cx: &mut TestAppCon
     assert!(notifications.get() >= 1);
     assert!(!layer.read_with(cx, |layer, _| layer.is_chat_focused()));
     assert!(!is_visible(&layer, cx, "%1"));
+}
+
+#[gpui::test]
+fn disappearing_chat_only_focuses_the_next_chat_if_it_owned_the_keyboard(cx: &mut TestAppContext) {
+    init(cx);
+    for moves_focus in [false, true] {
+        let backend = backend(&saved_modes(), false);
+        let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+        toggle(&layer, cx, Some("%2"));
+        toggle(&layer, cx, Some("%1"));
+        assert!(is_chat_input_focused(&layer, cx, "%1"));
+        let external_focus = cx.update(|window, cx| {
+            let focus = cx.focus_handle();
+            if moves_focus {
+                focus.focus(window, cx);
+            }
+            focus
+        });
+
+        let mut layout = split("%2");
+        layout["panes"].as_array_mut().unwrap().remove(0);
+        backend.respond(LAYOUT, layout);
+        advance_poll(cx);
+
+        assert!(is_visible(&layer, cx, "%2"));
+        assert_eq!(is_chat_input_focused(&layer, cx, "%2"), !moves_focus);
+        assert_eq!(
+            cx.update(|window, _| external_focus.is_focused(window)),
+            moves_focus
+        );
+    }
 }
 
 fn press_key(cx: &mut VisualTestContext, key: &'static str) {
@@ -1015,6 +1084,7 @@ fn tab_keeps_focus_and_focused_pane_controls_accept_enter_and_space(cx: &mut Tes
                         terminal_tab_id: Some("@1".into()),
                         task_title: None,
                         translator: translator(),
+                        focus_scope: None,
                     },
                     cx,
                 )

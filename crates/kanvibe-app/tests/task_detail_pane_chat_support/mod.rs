@@ -330,6 +330,7 @@ pub fn open_view<'a>(
             translator: translator(),
             preferences,
             initial_snapshot: None,
+            initial_provider: None,
         };
         PaneChatView::new(props, window, cx)
     })
@@ -363,6 +364,7 @@ pub fn open_layer<'a>(
                 terminal_tab_id: Some("@1".into()),
                 task_title: None,
                 translator: translator(),
+                focus_scope: None,
             },
             cx,
         )

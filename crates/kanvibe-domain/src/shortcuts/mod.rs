@@ -30,6 +30,7 @@ pub mod defaults {
     pub const TERMINAL_TAB_PREVIOUS: &str = "Mod+Shift+[";
     pub const TERMINAL_TAB_NEXT: &str = "Mod+Shift+]";
     pub const TERMINAL_TOGGLE_CHAT: &str = "Mod+Shift+J";
+    pub const TERMINAL_KEYBOARD_FOCUS: &str = "Mod+Alt+Shift+J";
     pub const TASK_DETAIL_USAGE: &str = "Mod+0";
 
     /// Electron과 같이 일반 Mod+R은 앱이 삼키며 사용자 단축키로도 배정할 수 없다

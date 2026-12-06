@@ -157,6 +157,72 @@ fn signal_during_a_probe_rechecks_once_after_it_and_other_tasks_are_ignored(
 }
 
 #[gpui::test]
+fn opening_codex_focuses_the_composer_before_the_first_snapshot(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = layer_backend(false);
+    backend.respond(PROVIDER, json!("codex"));
+    let first_read = backend.hold(SNAPSHOT);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    layer.update_in(cx, |layer, window, cx| layer.toggle(None, window, cx));
+    settle(cx);
+    let view = opened_view(&layer, cx).expect("Codex pane opens as chat");
+    assert!(cx.update(|window, cx| view.read(cx).is_input_focused(window, cx)));
+    cx.simulate_input("initial draft");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.draft_text()),
+        "initial draft"
+    );
+
+    first_read
+        .send(Ok(on_layer_pane(snapshot("confirmed"))))
+        .unwrap();
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.draft_text()),
+        "initial draft"
+    );
+}
+
+#[gpui::test]
+fn opening_unconfirmed_codex_allows_typing_and_keeps_the_draft_after_connecting(
+    cx: &mut TestAppContext,
+) {
+    init(cx);
+    let backend = FakeBackend::new();
+    let mut unconfirmed = unconnected();
+    unconfirmed["provider"] = json!("codex");
+    unconfirmed["reason"] = json!("codex-thread-unconfirmed");
+    unconfirmed["transcript"]["reason"] = json!("codex-thread-unconfirmed");
+    let first_read = backend.hold(SNAPSHOT);
+    let (view, cx) = open_view(cx, &backend, Some("%3"), None);
+    view.update_in(cx, |view, window, cx| view.focus_input(window, cx));
+    first_read.send(Ok(unconfirmed)).unwrap();
+    settle(cx);
+    assert!(is_input_editable(&view, cx));
+    assert!(cx.update(|window, cx| view.read(cx).is_input_focused(window, cx)));
+
+    cx.simulate_input("first prompt");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.draft_text()),
+        "first prompt"
+    );
+    assert!(view.read_with(cx, |view, _| view.is_send_disabled()));
+
+    let mut connected = snapshot("confirmed");
+    connected["transcript"]["sessionId"] = json!("session-new");
+    backend.respond(SNAPSHOT, connected);
+    backend.signal_connection("task-1");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.draft_text()),
+        "first prompt"
+    );
+    assert!(!view.read_with(cx, |view, _| view.is_send_disabled()));
+}
+
+#[gpui::test]
 fn open_chat_rereads_on_each_signal_without_waiting_for_the_poll(cx: &mut TestAppContext) {
     init(cx);
     let backend = FakeBackend::new();
