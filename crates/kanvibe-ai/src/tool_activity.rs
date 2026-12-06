@@ -130,7 +130,7 @@ pub fn describe_codex_custom_tool_call(
     described(ToolActivityKind::Other, subject)
 }
 
-fn described(kind: ToolActivityKind, subject: Option<String>) -> ToolActivity {
+pub(crate) fn described(kind: ToolActivityKind, subject: Option<String>) -> ToolActivity {
     ToolActivity {
         kind,
         subject,
@@ -140,7 +140,7 @@ fn described(kind: ToolActivityKind, subject: Option<String>) -> ToolActivity {
 }
 
 /// 셸 호출. 카드 머리줄에는 첫 명령의 첫 줄만 보인다
-fn shell_activity(commands: Vec<String>) -> ToolActivity {
+pub(crate) fn shell_activity(commands: Vec<String>) -> ToolActivity {
     let subject = commands
         .first()
         .and_then(|command| command.lines().next())
