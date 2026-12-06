@@ -442,6 +442,8 @@
     "keyboardSection": "Keyboard",
     "vimModeEnabled": "Vim-style board controls",
     "vimModeEnabledDescription": "Enable h/j/k/l focus movement, n for a new task, dd delete, and :move status commands on the board. Arrow keys stay available when this is off.",
+    "codexShimEnabled": "Connect Codex chats automatically",
+    "codexShimEnabledDescription": "In newly opened terminals, codex runs through a KanVibe wrapper so pane chat follows the conversation without \"Show conversation ID\". Runs with permission options start without the shared daemon. Terminals that are already open keep the old behavior.",
     "aiAccountsLink": "AI accounts",
     "shortcuts": {
       "fixed": {
@@ -471,7 +473,11 @@
       "graphKeys": "Agent Sessions fixed keys · move, preview and zoom",
       "apply": "Save",
       "defaultLabel": "Default",
-      "contexts": {"global": "Global", "board": "Board", "taskDetail": "Task detail" },
+      "contexts": {
+        "global": "Global",
+        "board": "Board",
+        "taskDetail": "Task detail"
+      },
       "search": "Search commands or shortcuts",
       "reserved": "Reserved by the system",
       "title": "Keyboard shortcuts",
@@ -553,7 +559,9 @@
     "syncNoChanges": "Sync complete: no changes",
     "syncBoardUpdated": "Sync complete: board updated",
     "syncReviewNeeded": "Sync complete: items need review",
-    "syncFailed": "Sync failed: {reason}"
+    "syncFailed": "Sync failed: {reason}",
+    "newChatLabel": "New chat — open a Claude or Codex chat for this task",
+    "newChatNeedsTask": "New chat — open a task or select a card"
   },
   "workspace": {
     "revealCurrentTask": "Reveal current task",
@@ -880,6 +888,32 @@
           "too-large": "The file is larger than 1 MB, so it cannot be previewed.",
           "unreadable": "Could not read the file."
         }
+      },
+      "toolCallGroup": {
+        "thought": "Thought",
+        "editedFiles": {
+          "one": "edited {count} file",
+          "other": "edited {count} files"
+        },
+        "commands": {
+          "one": "ran {count} command",
+          "other": "ran {count} commands"
+        },
+        "readFiles": {
+          "one": "read {count} file",
+          "other": "read {count} files"
+        },
+        "searches": {
+          "one": "searched {count} time",
+          "other": "searched {count} times"
+        },
+        "otherTools": {
+          "one": "used {count} other tool",
+          "other": "used {count} other tools"
+        },
+        "joinTwo": "{first} and {second}",
+        "joinMany": "{rest}, and {last}",
+        "separator": ", "
       }
     },
     "priority": "Priority",
@@ -1041,5 +1075,17 @@
     "addFailed": "Could not add the account: {reason}",
     "removing": "Removing…",
     "removeFailed": "Could not remove the account: {reason}"
+  },
+  "chatTab": {
+    "allow": "Allow",
+    "deny": "Deny",
+    "newChat": "New chat",
+    "close": "Close chat tab",
+    "closeWhileWorkingTitle": "A response is in progress",
+    "closeWhileWorkingBody": "Closing the tab stops the current response. Close it?",
+    "closeConfirm": "Close",
+    "cancel": "Cancel",
+    "providerLabel": "CLI",
+    "providerLocked": "The CLI is fixed once the chat starts"
   }
 }

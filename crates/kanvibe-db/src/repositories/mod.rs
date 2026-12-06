@@ -1,6 +1,7 @@
 //! 테이블별 조회·저장. 시각 컬럼은 TypeORM처럼 DB의 `datetime('now')`로 채워 TS 앱이 쓰던 형식을 지킨다.
 
 pub mod app_settings;
+pub mod chat_tabs;
 pub mod pane_layouts;
 pub mod projects;
 pub mod task_diff_stats;

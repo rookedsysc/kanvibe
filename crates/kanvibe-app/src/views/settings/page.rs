@@ -410,6 +410,10 @@ fn render_content(
                     .child(
                         settings_card_row(theme, true)
                             .child(render_pane_chat_setting(view, theme, &settings, cx)),
+                    )
+                    .child(
+                        settings_card_row(theme, true)
+                            .child(render_codex_shim_setting(view, theme, &settings, cx)),
                     ),
             ))
             .child(settings_group(
@@ -1064,6 +1068,39 @@ fn render_interval_input(
                 .text_color(theme.text.muted)
                 .child(settings.translate("backgroundSyncIntervalUnit")),
         )
+}
+
+fn render_codex_shim_setting(
+    view: &SettingsView,
+    theme: &ThemeTokens,
+    settings: &Translator,
+    cx: &mut Context<SettingsView>,
+) -> Div {
+    let Some(loaded) = loaded(view) else {
+        return div();
+    };
+    let is_enabled = loaded.form.values.is_codex_shim_enabled;
+    let toggle = toggle_switch(
+        theme,
+        "codex-shim-enabled",
+        settings.translate("codexShimEnabled"),
+        is_enabled,
+        loaded.form.is_saving(SettingKey::CodexShim),
+        cx.listener(move |this, _, _, cx| {
+            this.save_setting(SettingChange::CodexShimEnabled(!is_enabled), cx)
+        }),
+    );
+    div()
+        .child(toggle_row(
+            setting_label(
+                theme,
+                settings.translate("codexShimEnabled"),
+                settings.translate("codexShimEnabledDescription"),
+            ),
+            toggle,
+            SWITCH_HEIGHT,
+        ))
+        .children(render_save_failure(view, theme, SettingKey::CodexShim, cx))
 }
 
 fn render_vim_setting(

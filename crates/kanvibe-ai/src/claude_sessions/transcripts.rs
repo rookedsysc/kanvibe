@@ -245,6 +245,7 @@ fn consume_event_messages(
         {
             preview.tool_status = message.tool_status;
             preview.tool_call = message.call_id.map(|id| (AiSessionProvider::Claude, id));
+            preview.tool_activity = message.activity;
             record_transcript_message(
                 &mut transcript.messages,
                 &mut transcript.pending_tools,

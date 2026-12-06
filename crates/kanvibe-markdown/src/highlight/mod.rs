@@ -8,8 +8,10 @@
 
 mod languages;
 mod lexer;
+mod shell_command;
 
 pub use lexer::highlight;
+pub use shell_command::highlight_shell_command;
 
 /// highlight.js 언어 정의에서 뽑은 키워드 표
 #[derive(Debug)]

@@ -1,6 +1,7 @@
 use kanvibe_domain::board_sort::{
     BoardSortDirection, BoardSortField, BoardSortKey, BoardSortPreference,
 };
+use kanvibe_domain::chat_tabs::ChatProvider;
 use kanvibe_domain::platform::ShortcutPlatform;
 use kanvibe_domain::shortcuts::bindings::{ShortcutBindings, ShortcutCommandId};
 use kanvibe_domain::task::SessionType;
@@ -69,6 +70,30 @@ fn saved_session_type_is_returned_as_is() {
         service.set_default_session_type(session_type).unwrap();
         assert_eq!(service.get_default_session_type().unwrap(), session_type);
     }
+}
+
+#[test]
+fn new_chat_starts_with_the_last_provider_and_claude_before_any() {
+    let fixture = SettingsFixture::new();
+    let service = fixture.linux_service();
+    assert_eq!(
+        service.get_last_chat_provider().unwrap(),
+        ChatProvider::Claude
+    );
+
+    service.set_last_chat_provider(ChatProvider::Codex).unwrap();
+    assert_eq!(
+        service.get_last_chat_provider().unwrap(),
+        ChatProvider::Codex
+    );
+
+    service
+        .set_app_setting("last_chat_provider", "gemini")
+        .unwrap();
+    assert_eq!(
+        service.get_last_chat_provider().unwrap(),
+        ChatProvider::Claude
+    );
 }
 
 #[test]

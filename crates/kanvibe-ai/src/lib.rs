@@ -9,6 +9,7 @@ pub mod additional_file_session_formats;
 pub mod additional_file_sessions;
 pub mod agent_call_graph;
 pub mod aggregate;
+pub mod chat_runtime;
 pub mod claude_sessions;
 pub mod codex_app_server;
 pub mod codex_sessions;
@@ -36,6 +37,7 @@ pub mod session_attachment;
 pub mod session_listing;
 pub mod sqlite_agent_sessions;
 pub mod sqlite_rows;
+pub mod tool_activity;
 pub mod types;
 pub mod usage;
 

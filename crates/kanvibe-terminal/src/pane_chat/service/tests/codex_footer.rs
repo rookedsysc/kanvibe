@@ -1703,3 +1703,65 @@ fn unverified_codex_versions_keep_the_hook_path_and_type_nothing() {
         );
     }
 }
+
+const RELAY_SOCKET: &str = "/run/user/1000/kanvibe/codex-relay/r1/relay.sock";
+const RELAY_CONNECTION_FILE: &str = "/run/user/1000/kanvibe/codex-relay/r1/connection.json";
+
+/// KanVibe 래퍼가 띄운 Codex. pane A의 CLI가 중계 소켓으로 공유 데몬에 붙어 있다
+fn relayed_codex_task(thread_in_connection_file: &Arc<Mutex<String>>) -> CodexFixture {
+    let fixture = create_codex_task("codex-cli 0.174.0");
+    let table = codex_process_table().replace(
+        &format!("codex codex resume {THREAD_X} --yolo"),
+        &format!("codex codex --remote unix://{RELAY_SOCKET}"),
+    );
+    fixture
+        .harness
+        .runner
+        .respond(codex_exec_responder(table, "codex-cli 0.174.0".to_string()));
+    let connection = thread_in_connection_file.clone();
+    *fixture.harness.sessions.read_text_file.lock().unwrap() =
+        Arc::new(move |path: &str, _: Option<&str>| match path {
+            RELAY_CONNECTION_FILE => {
+                Ok(json!({ "threadId": *connection.lock().unwrap() }).to_string())
+            }
+            _ => Ok(models_cache_json()),
+        });
+    fixture.a.with(|state| state.show_footer = false);
+    fixture
+}
+
+#[test]
+fn a_relayed_codex_binds_to_the_relay_connection_file_without_revealing_the_thread() {
+    let connection = Arc::new(Mutex::new(THREAD_Y.to_string()));
+    let fixture = relayed_codex_task(&connection);
+
+    let snapshot = fixture.snapshot("%A");
+
+    assert_bound_to(&snapshot, THREAD_Y);
+    assert!(
+        fixture.harness.writes().is_empty(),
+        "대화 ID 표시 명령을 치지 않는다"
+    );
+    let target = snapshot.target_token.clone().unwrap();
+    fixture.send(&target, "hello", &[], None).unwrap();
+    assert_eq!(
+        fixture.a.submissions(),
+        vec![(THREAD_Y.to_string(), "hello".to_string())]
+    );
+}
+
+#[test]
+fn a_relayed_codex_follows_a_new_conversation_and_refuses_the_stale_target() {
+    let connection = Arc::new(Mutex::new(THREAD_Y.to_string()));
+    let fixture = relayed_codex_task(&connection);
+    let stale = fixture.snapshot("%A").target_token.unwrap();
+
+    *connection.lock().unwrap() = THREAD_Z.to_string();
+
+    assert_eq!(
+        error_of(fixture.send(&stale, "hello", &[], None)),
+        "PaneChatTargetChangedError"
+    );
+    assert!(fixture.a.submissions().is_empty() && fixture.b.submissions().is_empty());
+    assert_bound_to(&fixture.snapshot("%A"), THREAD_Z);
+}

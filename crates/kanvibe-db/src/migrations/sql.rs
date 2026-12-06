@@ -125,6 +125,18 @@ pub(super) const CREATE_TASK_DIFF_STATS: &str = r#"
         FOREIGN KEY ("task_id") REFERENCES "kanban_tasks"("id") ON DELETE CASCADE
       )
     "#;
+/// baseline(`schema::sql`)과 표 이름부터 끝까지 같은 글이어야 어느 길로 만든 DB든 저장된 스키마가 같다
+pub(super) const CREATE_CHAT_TABS: &str = r#"CREATE TABLE IF NOT EXISTS "chat_tabs" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "task_id" TEXT NOT NULL,
+      "provider" TEXT NOT NULL,
+      "conversation_id" TEXT,
+      "title" TEXT NOT NULL DEFAULT '',
+      "position" INTEGER NOT NULL,
+      "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY ("task_id") REFERENCES "kanban_tasks"("id") ON DELETE CASCADE
+    )"#;
+
 /// TypeORM이 migrations 표가 없을 때 만드는 문장
 pub(super) const CREATE_TYPEORM_MIGRATIONS_TABLE: &str = r#"CREATE TABLE "migrations" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "timestamp" bigint NOT NULL, "name" varchar NOT NULL)"#;
 

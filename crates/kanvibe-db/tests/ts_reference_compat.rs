@@ -35,13 +35,30 @@ fn fixture_path(file_name: &str) -> PathBuf {
         .join(file_name)
 }
 
-/// 기대 DB에는 검수 대상인 네이티브 메모 마이그레이션 한 건만 직접 적용한다.
+/// New chat 채팅 탭 표. 앱의 baseline·마이그레이션과 표 이름부터 끝까지 같은 글이다
+const CHAT_TABS_TABLE: &str = r#"CREATE TABLE "chat_tabs" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "task_id" TEXT NOT NULL,
+      "provider" TEXT NOT NULL,
+      "conversation_id" TEXT,
+      "title" TEXT NOT NULL DEFAULT '',
+      "position" INTEGER NOT NULL,
+      "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY ("task_id") REFERENCES "kanban_tasks"("id") ON DELETE CASCADE
+    )"#;
+
+/// 기대 DB에는 검수 대상인 네이티브 마이그레이션(메모, 채팅 탭)만 직접 적용한다.
 fn expected_native_schema(name: &str) -> (CopiedFixture, Connection) {
     let copy = copy_fixture(name);
     let db = Connection::open(&copy.location.database_path).unwrap();
     db.execute_batch(
         "ALTER TABLE kanban_tasks ADD COLUMN memo TEXT NOT NULL DEFAULT '';
         INSERT INTO migrations(timestamp, name) VALUES(1796256000000, 'AddTaskMemo1796256000000');",
+    )
+    .unwrap();
+    db.execute_batch(CHAT_TABS_TABLE).unwrap();
+    db.execute_batch(
+        "INSERT INTO migrations(timestamp, name) VALUES(1796688000000, 'AddChatTabs1796688000000');",
     )
     .unwrap();
     (copy, db)
@@ -126,14 +143,14 @@ fn stored_setting(service: &AppSettingsService<'_>, key: &str) -> String {
 }
 
 #[test]
-fn rust_opens_the_ts_database_with_only_the_memo_migration() {
+fn rust_opens_the_ts_database_with_only_the_native_migrations() {
     let (_reference, original) = expected_native_schema("ts-reference.db");
     let fixture = copy_fixture("ts-reference.db");
 
     let database = Database::open(&fixture.location).unwrap();
     let connection = database.connection();
 
-    assert_eq!(table_rows(&connection, "migrations").len(), 18);
+    assert_eq!(table_rows(&connection, "migrations").len(), 19);
     assert_eq!(all_rows(&connection), all_rows(&original));
     assert_eq!(schema_objects(&connection), schema_objects(&original));
 }

@@ -39,6 +39,9 @@ impl PaneChatView {
         attachment_context: Option<AttachmentContext>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if let Some(activity) = message.tool_activity.as_ref() {
+            return self.render_tool_card(theme, message, activity, key, cx);
+        }
         let meta = self.render_meta(theme, message, key, provider, cx);
         let attachments =
             message_attachments(message, key, attachment_context, &self.translator, theme);

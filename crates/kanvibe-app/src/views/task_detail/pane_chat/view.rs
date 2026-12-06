@@ -74,6 +74,8 @@ pub struct PaneChatView {
     /// "현재 CLI 화면" 펼침
     pub(super) is_screen_open: bool,
     pub(super) open_disclosures: HashSet<String>,
+    /// 펼친 도구 묶음별 스크롤
+    pub(super) tool_run_scrolls: super::tool_cards::ToolRunScrolls,
     /// 원문을 복사한 메시지. 한 번 복사하면 `복사됨`으로 남는다
     pub(super) copied_messages: HashSet<String>,
     /// 작업 중 표시의 경과 초. 작업이 끝나면 지우고 다음 작업에서 0부터 센다
@@ -152,6 +154,7 @@ impl PaneChatView {
             older_page_scroll_anchor: None,
             is_screen_open: false,
             open_disclosures: HashSet::new(),
+            tool_run_scrolls: Default::default(),
             copied_messages: HashSet::new(),
             working_seconds: None,
             target_key,

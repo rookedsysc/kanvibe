@@ -247,6 +247,7 @@ pub fn make_preview_message(
         tool_status: None,
         tool_call: None,
         files: None,
+        tool_activity: None,
     })
 }
 
@@ -264,10 +265,16 @@ pub(crate) fn record_transcript_message(
             Some(ToolStatus::Completed | ToolStatus::Failed) => {
                 if let Some(index) = pending_tools.remove(call_id) {
                     let call = &mut messages[index];
-                    let combined = create_truncated_text(&format!(
-                        "{}\n\n{}",
-                        call.full_text, message.full_text
-                    ));
+                    let call_prefix = format!("{}\n\n", call.full_text);
+                    let combined =
+                        create_truncated_text(&format!("{call_prefix}{}", message.full_text));
+                    // 합친 글을 다시 다듬으면 호출 부분이 바뀔 수 있어, 앞부분이 그대로일 때만 결과 위치를 남긴다
+                    if let Some(activity) = call.tool_activity.as_mut() {
+                        activity.output_start = combined
+                            .full_text
+                            .starts_with(&call_prefix)
+                            .then_some(call_prefix.len());
+                    }
                     call.full_text = combined.full_text;
                     call.text = combined.preview_text;
                     call.is_truncated = combined.is_truncated;
