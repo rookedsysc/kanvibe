@@ -54,7 +54,27 @@ pub(super) fn status_label(translator: &Translator, status: TaskStatus) -> Strin
     translator.translate(status.as_str())
 }
 
+impl BoardCardLookups {
+    pub(super) fn unread_count(&self, task_id: &str) -> usize {
+        self.unread.get(task_id).copied().unwrap_or(0)
+    }
+}
+
 impl BoardView {
+    /// 칸반 카드와 작업 상세 왼쪽 목록이 함께 보는 조회표. 보드 판 번호가 같으면 다시 만들지 않는다
+    pub(super) fn card_lookups(&self) -> Option<Rc<BoardCardLookups>> {
+        let board = self.board.as_ref()?;
+        Some(
+            self.card_lookups_cache
+                .get_or_build(self.board.revision(), || BoardCardLookups {
+                    catalog: board.catalog.clone(),
+                    root_priorities: root_priorities(&board.tasks, &board.catalog),
+                    unread: board.unread_count_by_task(),
+                    diff_stats: board.diff_stats.clone(),
+                }),
+        )
+    }
+
     pub(super) fn render_columns(
         &mut self,
         theme: &ThemeTokens,
@@ -62,17 +82,9 @@ impl BoardView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let Some(board) = self.board.as_ref() else {
+        let Some(lookups) = self.card_lookups() else {
             return Vec::new();
         };
-        let lookups = self
-            .card_lookups_cache
-            .get_or_build(self.board.revision(), || BoardCardLookups {
-                catalog: board.catalog.clone(),
-                root_priorities: root_priorities(&board.tasks, &board.catalog),
-                unread: board.unread_count_by_task(),
-                diff_stats: board.diff_stats.clone(),
-            });
         let render_data = ColumnRenderData {
             lookups,
             deletion_states: self.deletion_states.clone(),
@@ -229,12 +241,7 @@ impl BoardView {
                 let input = TaskCardInput {
                     task,
                     project,
-                    unread_count: render_data
-                        .lookups
-                        .unread
-                        .get(&task.id)
-                        .copied()
-                        .unwrap_or(0),
+                    unread_count: render_data.lookups.unread_count(&task.id),
                     root_priorities: &render_data.lookups.root_priorities,
                     diff_stats: render_data.lookups.diff_stats.get(&task.id),
                     deletion_state: render_data.deletion_states.get(&task.id),

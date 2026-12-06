@@ -300,6 +300,29 @@ fn diff_stats_badge(
     )
 }
 
+/// 작업이 도는 머신 줄. 칸반 카드와 작업 상세 왼쪽 목록이 같은 모양으로 쓴다
+pub(super) fn desktop_line(theme: &ThemeTokens, desktop: String) -> AnyElement {
+    div()
+        .relative()
+        .flex()
+        .items_start()
+        .gap(px(6.))
+        .text_size(px(11.))
+        .line_height(px(16.))
+        .text_color(theme.text.secondary)
+        .child(
+            gpui_kit::svg()
+                .path(crate::assets::icon_paths::MONITOR)
+                .mt(px(1.))
+                .size(px(13.))
+                .flex_none()
+                .text_color(theme.text.muted),
+        )
+        .child(div().min_w_0().child(desktop.clone()))
+        .child(badge_label_layer("status", "desktop", &desktop))
+        .into_any_element()
+}
+
 fn unread_badge(
     theme: &ThemeTokens,
     unread_count: usize,
@@ -532,17 +555,26 @@ impl BoardView {
         elements
     }
 
+    /// 읽지 않은 알림이 있는 작업에만 붙는 배지. 칸반 카드와 작업 상세 왼쪽 목록이 같이 쓴다
+    pub(super) fn task_unread_badge(
+        &self,
+        theme: &ThemeTokens,
+        unread_count: usize,
+    ) -> Option<impl IntoElement + use<>> {
+        (unread_count > 0).then(|| {
+            let unread_label = Translator::new(self.locale(), "common")
+                .translate_with("unreadCount", &[("count", &unread_count.to_string())]);
+            unread_badge(theme, unread_count, unread_label)
+        })
+    }
+
     pub(super) fn task_card_content(
         &self,
         theme: &ThemeTokens,
         input: &TaskCardInput,
     ) -> Vec<AnyElement> {
         let task = input.task;
-        let unread = (input.unread_count > 0).then(|| {
-            let unread_label = Translator::new(self.locale(), "common")
-                .translate_with("unreadCount", &[("count", &input.unread_count.to_string())]);
-            unread_badge(theme, input.unread_count, unread_label)
-        });
+        let unread = self.task_unread_badge(theme, input.unread_count);
         let mut content = Vec::new();
         let title = div()
             .relative()
@@ -658,27 +690,7 @@ impl BoardView {
         let desktop = host
             .map(str::to_owned)
             .unwrap_or_else(|| Translator::new(self.locale(), "common").translate("local"));
-        content.push(
-            div()
-                .relative()
-                .flex()
-                .items_start()
-                .gap(px(6.))
-                .text_size(px(11.))
-                .line_height(px(16.))
-                .text_color(theme.text.secondary)
-                .child(
-                    gpui_kit::svg()
-                        .path(crate::assets::icon_paths::MONITOR)
-                        .mt(px(1.))
-                        .size(px(13.))
-                        .flex_none()
-                        .text_color(theme.text.muted),
-                )
-                .child(div().min_w_0().child(desktop.clone()))
-                .child(badge_label_layer("status", "desktop", &desktop))
-                .into_any_element(),
-        );
+        content.push(desktop_line(theme, desktop));
         content
     }
 
