@@ -53,10 +53,20 @@ The rule above forbids agent-wide side effects. Typing `/statusline thread-id` i
 - View key handlers (`on_key_down`) and the app-wide keystroke interceptor (`App::intercept_keystrokes` in `install_shortcut_dispatch()`) must convert GPUI keystrokes with `shortcut_event_from_keystroke()` and use the same shared matcher (`match_shortcut_event()`) so macOS and Linux behavior stays consistent.
 - Shortcut capture UIs must store normalized shortcut strings from the shared capture helper (`capture_shortcut_from_event()`), not hand-built modifier strings.
 - When adding or changing a shortcut, cover the shared command definition, display formatting, key-event matching, the app-level dispatch through GPUI key contexts, and any user-configurable capture flow with focused tests.
-- Task detail dock shortcuts must use the shared dock shortcut helper (`task_detail_dock_shortcut()`) and bind to `Mod+{number}`. The app-level keystroke interceptor must handle these before the focused terminal (`Terminal` key context) receives them.
-- Terminal tab shortcuts use `Mod+Alt+{number}` (`terminal_tab_shortcut()`), so plain `Mod+{number}` stays with the task detail dock.
+- Task detail dock shortcuts must use the shared dock shortcut helper (`task_detail_dock_shortcut()`) and bind to `Mod+Alt+{number}` (`Cmd+Option` on macOS, `Ctrl+Alt` on Linux). The app-level keystroke interceptor must handle these before the focused terminal (`Terminal` key context) receives them.
+- Terminal tab shortcuts use plain `Mod+{number}` (`terminal_tab_shortcut()`), so `Mod+Alt+{number}` stays with the task detail dock.
 - Do not bind an app shortcut to `Cmd+Shift+{number}` on macOS. The system claims `Cmd+Shift+3/4/5` for screenshots and never delivers them to the app, so such a binding fails silently on some numbers only.
-- Task detail dock numbering excludes the back-to-board button and must be derived from the dock item array order (`TASK_DETAIL_DOCK_ITEM_IDS`), not hard-coded per item. Keep PR as the conditional slot after the first three dock items: with PR it is slot 4 and later items shift to 5+, without PR the next dock item gets slot 4.
+- Task detail dock numbering excludes the back-to-board button and must be derived from the dock item array order (`TASK_DETAIL_DOCK_ITEM_IDS`), not hard-coded per item. The order starts Overview, Hook Status, Terminal, Chat. Keep PR as the conditional slot after those four dock items: with PR it is slot 5 and later items shift to 6+, without PR the next dock item gets slot 5.
+
+## Command Palette
+
+Every shortcut and every palette command is managed through the same command definitions, so a user can always reach a command both ways and see its keys.
+
+- Every user-assignable shortcut command in `shortcut_command_definitions()` must also appear in the command palette (`crates/kanvibe-app/src/views/locale_shell/command_palette.rs`). Build the palette rows from those definitions with `shortcut_palette_items()`. Do not keep a separate hand-written list. Only the command that opens the palette itself is excluded (`PALETTE_EXCLUDED_SHORTCUT_COMMANDS`).
+- Show each shortcut command's palette row with its currently assigned keys, read from the shared `ShortcutState` bindings and formatted with `format_shortcut_for_display()`. A reassigned shortcut must show the new keys.
+- Run a palette shortcut command through `dispatch_shortcut_command()` in `crates/kanvibe-app/src/shortcuts.rs`, the same routing the keystroke interceptor uses. Close the palette and restore the previous focus before dispatching, so the screen that would receive the keystroke receives the action.
+- Filter palette shortcut commands by the active screen scope (`ShortcutCommandId::scope()`), so the palette never offers a command that does nothing on the current screen.
+- When adding a shortcut command, add its palette row through the definitions above and cover both its shortcut and its palette entry with focused tests. When adding a palette-only command (for example `rename pane`, `rename tab`, `rename title`, `rename description`), give it a stable lowercase English command name so search finds it, and a translated description in `messages/*.json` under `commandPalette`.
 
 ## Task Navigation
 
