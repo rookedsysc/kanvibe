@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class ChatSession {
   const ChatSession({
     required this.id,
@@ -37,6 +39,7 @@ class ChatMessage {
     this.toolName,
     this.toolStatus,
     this.files = const [],
+    this.toolActivity,
   });
   final String role;
   final String text;
@@ -49,6 +52,9 @@ class ChatMessage {
 
   /// 이 메시지에서 AI가 만들거나 고친 파일
   final List<ChatMessageFile> files;
+
+  /// 데스크탑 리더가 도구 호출 원문에서 읽어 둔 종류·대상·명령. 오래된 데스크탑은 보내지 않는다
+  final ChatToolActivity? toolActivity;
 
   factory ChatMessage.fromJson(Map<String, dynamic> value) => ChatMessage(
     role: value['role'] as String,
@@ -65,7 +71,60 @@ class ChatMessage {
       if (value['files'] case final List<dynamic> entries)
         for (final entry in entries) ?ChatMessageFile.tryParse(entry),
     ],
+    toolActivity: ChatToolActivity.tryParse(value['toolActivity']),
   );
+}
+
+/// 도구 호출이 한 일의 종류(데스크탑 `ToolActivityKind`). 모르는 값은 기타로 본다
+enum ChatToolKind { shell, edit, write, read, search, other }
+
+class ChatToolActivity {
+  const ChatToolActivity({
+    required this.kind,
+    this.subject,
+    this.commands = const [],
+    this.outputStart,
+  });
+
+  final ChatToolKind kind;
+
+  /// 카드 머리줄에 보일 대상(명령 첫 줄, 파일 경로, 검색어)
+  final String? subject;
+
+  /// 이 호출이 실행한 셸 명령. Codex 코드 모드 셀 하나는 명령을 여러 개 실행할 수 있다
+  final List<String> commands;
+
+  /// 메시지 전체 글(`fullText`)에서 도구 결과가 시작하는 UTF-8 바이트 위치. 결과를 아직 받지 못했으면 없다
+  final int? outputStart;
+
+  static ChatToolActivity? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final kind = ChatToolKind.values
+        .where((kind) => kind.name == value['kind'])
+        .firstOrNull;
+    final subject = value['subject'];
+    final commands = value['commands'];
+    final outputStart = value['outputStart'];
+    return ChatToolActivity(
+      kind: kind ?? ChatToolKind.other,
+      subject: subject is String && subject.isNotEmpty ? subject : null,
+      commands: [
+        if (commands is List)
+          for (final command in commands)
+            if (command is String) command,
+      ],
+      outputStart: outputStart is int && outputStart >= 0 ? outputStart : null,
+    );
+  }
+
+  /// 합쳐진 글에서 결과 부분. 결과 위치를 모르거나 글 범위를 벗어나면 결과가 없는 것으로 본다
+  String outputOf(String fullText) {
+    final start = outputStart;
+    if (start == null) return '';
+    final bytes = utf8.encode(fullText);
+    if (start > bytes.length) return '';
+    return utf8.decode(bytes.sublist(start), allowMalformed: true);
+  }
 }
 
 enum ChatMessageFileChange { created, modified }
