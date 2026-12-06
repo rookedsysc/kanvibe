@@ -15,8 +15,12 @@ use kanvibe_process::project_search::{FuzzyMatch, fuzzy_match};
 use kanvibe_services::kanban::SearchableTask;
 
 use super::LocaleShell;
-use super::command_palette::{dialog_footer, global_dialog_layer, global_dialog_panel};
-use crate::components::{TailwindText, fade};
+use super::command_palette::{LIST_DIALOG_WIDTH, global_dialog_layer, global_dialog_panel};
+use crate::components::TailwindText;
+use crate::components::list_popup::{
+    ENTER_KEY_SYMBOL, popup_close_button, popup_header, popup_list_padding, popup_search_field,
+    selectable_row, selected_row_key, shortcut_hint_footer,
+};
 use crate::fonts::MONO_FAMILY;
 use crate::qa::targets::{qa_button_layer, qa_text_layer};
 use crate::services::AppServices;
@@ -25,9 +29,6 @@ use crate::views::board::inline_load_error;
 use crate::views::board::services::board_services;
 use crate::views::board::text_field::TextFieldEvent;
 use crate::windows::{TaskNavigationRequest, navigate_to_task_detail};
-
-/// 넓은 창에서 검색 대화상자가 차지하는 폭.
-const QUICK_SEARCH_WIDTH: f32 = 470.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SearchField {
@@ -365,66 +366,48 @@ impl LocaleShell {
         let state = self.quick_search.clone()?;
         let labels = Translator::new(self.locale, "taskSearch");
         let close_label = Translator::new(self.locale, "common").translate("close");
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .px(px(17.))
-            .h(px(68.))
-            .border_b_1()
-            .border_color(theme.border.default)
-            .child(
-                div()
-                    .relative()
-                    .text_size(px(16.))
-                    .css_weight(600)
-                    .child(labels.translate("title"))
-                    .child(qa_text_layer("heading", &labels.translate("title"))),
-            )
-            .child(
-                div()
-                    .id("quick-search-close")
-                    .relative()
-                    .cursor_pointer()
-                    .p(px(8.))
-                    .child("×")
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.close_quick_search(window, cx)),
-                    )
-                    .child(qa_button_layer(&close_label, "")),
-            );
-        let input = div()
-            .mx(px(18.))
-            .my(px(14.))
-            .rounded(radius::MD)
-            .border_1()
-            .border_color(theme.brand.primary)
-            .px(px(12.))
-            .py(px(8.))
-            .child(self.quick_search_field.clone());
+        let close_button = popup_close_button(
+            theme,
+            "quick-search-close",
+            &close_label,
+            cx.listener(|this, _, window, cx| this.close_quick_search(window, cx)),
+        );
+        let header = popup_header(
+            theme,
+            labels.translate("title"),
+            None,
+            Vec::new(),
+            close_button,
+        );
         let body = self.render_quick_search_body(theme, &state, cx);
-        let panel = global_dialog_panel(theme, QUICK_SEARCH_WIDTH)
+        let panel = global_dialog_panel(theme, LIST_DIALOG_WIDTH)
             .child(header)
-            .child(input)
+            .child(popup_search_field(
+                theme,
+                self.quick_search_field.clone(),
+                false,
+            ))
             .child(
-                div()
-                    .id("quick-search-results")
-                    .max_h(
-                        (window.viewport_size().height * 0.85 - px(186.))
-                            .min(px(460.))
-                            .max(px(48.)),
-                    )
-                    .overflow_y_scroll()
-                    .track_scroll(&self.quick_search_scroll)
-                    .children(body),
+                popup_list_padding(
+                    div()
+                        .id("quick-search-results")
+                        .max_h(
+                            (window.viewport_size().height * 0.85 - px(186.))
+                                .min(px(460.))
+                                .max(px(48.)),
+                        )
+                        .overflow_y_scroll()
+                        .track_scroll(&self.quick_search_scroll),
+                )
+                .children(body),
             )
-            .child(dialog_footer(theme, self.quick_search_hint(cx)));
+            .child(shortcut_hint_footer(theme, &self.quick_search_hint(cx)));
         let close = cx.listener(|this, _, window, cx| this.close_quick_search(window, cx));
         Some(global_dialog_layer(
             theme,
             window.viewport_size(),
             "quick-search-backdrop",
-            true,
+            false,
             close,
             panel,
         ))
@@ -543,22 +526,16 @@ impl LocaleShell {
             ));
         }
         let task_id = task.id.clone();
-        let hover_background = theme.background.page;
         let row = div()
             .id(("quick-search-result", index))
-            .relative()
             .flex()
             .w_full()
-            .items_start()
-            .justify_between()
+            .items_center()
             .gap(spacing(4.0))
-            .border_b_1()
-            .border_color(theme.border.subtle)
-            .px(spacing(4.0))
-            .py(spacing(3.0))
             .cursor_pointer()
             .child(text_column)
             .children(self.remote_host_badges(theme, task))
+            .child(selected_row_key(theme, ENTER_KEY_SYMBOL, is_selected))
             .child(qa_button_layer(&primary_label, &primary_label))
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 if let Some(state) = this.quick_search.as_mut()
@@ -571,12 +548,7 @@ impl LocaleShell {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_quick_search_task(&task_id, false, window, cx)
             }));
-        if is_selected {
-            row.bg(fade(theme.brand.primary, 0.1)).into_any_element()
-        } else {
-            row.hover(move |style| style.bg(hover_background))
-                .into_any_element()
-        }
+        selectable_row(theme, row, is_selected).into_any_element()
     }
 
     fn remote_host_badges(&self, theme: &ThemeTokens, task: &SearchableTask) -> Option<AnyElement> {
