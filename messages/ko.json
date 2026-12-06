@@ -141,7 +141,7 @@
     "allStatusesLabel": "모든 상태",
     "headerUsage": {
       "previous": "이전 {value}",
-      "period": "5시간 사용량",
+      "period": "사용량",
       "loading": "조회 중",
       "disconnected": "미연결",
       "noLimit": "한도 미제공",

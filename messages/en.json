@@ -141,7 +141,7 @@
     "allStatusesLabel": "All statuses",
     "headerUsage": {
       "previous": "Last {value}",
-      "period": "5h usage",
+      "period": "Usage",
       "loading": "Loading",
       "disconnected": "Disconnected",
       "noLimit": "No 5h limit",

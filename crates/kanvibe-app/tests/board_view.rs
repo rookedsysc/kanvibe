@@ -217,6 +217,55 @@ fn open_board_header_reloads_usage_after_provider_refresh(cx: &mut TestAppContex
     assert!(board.has_role_name("button", "Codex · 28%"));
 }
 
+/// 설정 화면처럼 7일 창만 받은 계정도 헤더가 값을 보인다. 이전 조회값을 이어 온 계정이 있어도 조회 실패가 아니다
+#[gpui::test]
+fn header_usage_falls_back_to_the_weekly_window_without_a_session_window(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().expect("data directory");
+    init_app(cx, data.path().to_path_buf(), true);
+    let weekly = |percent, model_name: Option<&str>| serde_json::json!({"kind": "weekly", "modelName": model_name, "usedPercent": percent});
+    let snapshot = serde_json::json!({
+        "fetchedAt": "2026-11-13T00:00:00Z",
+        "accounts": [{
+            "provider": "claude", "accountId": "carried", "label": "allenslibrary",
+            "status": "unavailable", "reason": "awaiting-cli-refresh",
+            "fetchedAt": "2026-11-12T00:00:00Z",
+            "windows": [weekly(62, None), weekly(27, Some("Fable"))]
+        }, {
+            "provider": "claude", "accountId": "fresh", "label": "Claude",
+            "status": "ok", "fetchedAt": "2026-11-13T00:00:00Z",
+            "windows": [weekly(82, None), weekly(95, Some("Fable"))]
+        }, {
+            "provider": "codex", "accountId": "default", "label": "Codex",
+            "status": "ok", "fetchedAt": "2026-11-13T00:00:00Z",
+            "windows": [weekly(99, None)]
+        }]
+    });
+    cx.update(|cx| {
+        let faults = cx.global::<AppServices>().faults().expect("qa faults");
+        faults.add(result_fault(
+            "aiAccounts.listAiAccounts",
+            serde_json::json!([{
+                "provider":"claude","accountId":"carried","cachedAccountId":"carried","accountRoot":"carried",
+                "label":"allenslibrary","isLoggedIn":true,"isRemovable":true
+            }, {
+                "provider":"claude","accountId":"fresh","cachedAccountId":"fresh","accountRoot":"fresh",
+                "label":"Claude","isLoggedIn":true,"isRemovable":false
+            }, {
+                "provider":"codex","accountId":"default","cachedAccountId":"default","accountRoot":"default",
+                "label":"Codex","isLoggedIn":true,"isRemovable":false
+            }]),
+        ));
+        faults.add(result_fault(
+            "aiUsage.getCachedAiUsageSnapshot",
+            serde_json::Value::Null,
+        ));
+        faults.add(result_fault("aiUsage.getAiUsageSnapshot", snapshot));
+    });
+    let mut board = open_board(cx, "/ko");
+    assert!(board.has_role_name("button", "Claude · 7일 82%"));
+    assert!(board.has_role_name("button", "Codex · 7일 99%"));
+}
+
 impl Board {
     fn shell_read<T>(&mut self, read: impl FnOnce(&LocaleShell, &gpui_kit::App) -> T) -> T {
         let shell = self.shell.clone();
