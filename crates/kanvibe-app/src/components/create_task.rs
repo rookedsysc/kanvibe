@@ -21,9 +21,10 @@ use crate::components::popover::POPOVER_LAYER_PRIORITY;
 use crate::components::session_dependency_prompt::ensure_session_dependency;
 use crate::components::{TailwindText, box_shadows, fade};
 use crate::qa::targets::{QaTargetDescription, qa_button_layer, qa_target_layer, qa_text_layer};
-use crate::theme::{ThemeTokens, radius, spacing, text_scale};
+use crate::theme::{ThemeTokens, project_name_color, radius, spacing, text_scale};
 use crate::views::board::services::{BoardServiceFailure, BoardServices, BranchFromTaskRequest};
 use crate::views::board::text_field::{BoardTextField, TextFieldEvent};
+use crate::views::task_detail::saved_project_color;
 
 /// 모달이 부모에게 알리는 일
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -888,6 +889,9 @@ impl CreateTaskModal {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let placeholder = labels.translate("projectSelect");
+        let selected_color = self.selected_project().map(|project| {
+            project_name_color(&saved_project_color(project), theme.background.page)
+        });
         let selected = self
             .selected_project()
             .map(|project| match &project.ssh_host {
@@ -928,11 +932,7 @@ impl CreateTaskModal {
                 div()
                     .px(spacing(1.0))
                     .text_scale(text_scale::SM)
-                    .text_color(if selected.is_some() {
-                        theme.text.primary
-                    } else {
-                        theme.text.muted
-                    })
+                    .text_color(selected_color.unwrap_or(theme.text.muted))
                     .child(selected.clone().unwrap_or(placeholder.clone())),
             )
             .child(
@@ -985,7 +985,14 @@ impl CreateTaskModal {
                         this.select_project(&project_id, None, window, cx)
                     }),
                 )
-                .child(project.name.clone())
+                .child(
+                    div()
+                        .text_color(project_name_color(
+                            &saved_project_color(&project),
+                            theme.background.surface,
+                        ))
+                        .child(project.name.clone()),
+                )
                 .children(project.ssh_host.clone().map(|host| {
                     div()
                         .text_color(theme.text.muted)

@@ -38,6 +38,7 @@ mod usage_panel;
 mod window_activation;
 
 pub(crate) use dock_commands::show_alert;
+pub(crate) use editors::project_color::saved_project_color;
 
 use std::rc::Rc;
 use std::time::Duration;

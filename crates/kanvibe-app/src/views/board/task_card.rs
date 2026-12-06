@@ -25,7 +25,7 @@ use crate::qa::targets::{
     QaTargetBehavior, QaTargetDescription, qa_target_layer, qa_target_layer_with,
 };
 use crate::text_baseline::{TextFamily, baseline_lift};
-use crate::theme::{ColorPair, ThemeTokens, radius, spacing, text_scale};
+use crate::theme::{ColorPair, ThemeTokens, project_name_color, radius, spacing, text_scale};
 use crate::views::task_detail::project_icon::data_url_image;
 
 /// 카드 그리기에 필요한 값
@@ -127,6 +127,24 @@ pub(super) fn project_marker(display: &ProjectDisplay, size: f32) -> AnyElement 
             },
         ))
         .into_any_element()
+}
+
+/// `project · …`처럼 프로젝트 이름으로 시작하는 한 줄 글자. 앞의 프로젝트 이름 구간만 프로젝트 색 글자로 칠한다
+pub(super) fn project_prefixed_text(
+    text: String,
+    project: Option<&ProjectDisplay>,
+    background: Rgba,
+) -> gpui_kit::StyledText {
+    let project_highlight = project
+        .filter(|display| !display.name.is_empty() && text.starts_with(&display.name))
+        .map(|display| {
+            let style = gpui_kit::HighlightStyle {
+                color: Some(project_name_color(&display.color(), background).into()),
+                ..gpui_kit::HighlightStyle::default()
+            };
+            (0..display.name.len(), style)
+        });
+    gpui_kit::StyledText::new(text).with_highlights(project_highlight)
 }
 
 /// 찾기 바가 고른 글자 구간을 선택 색으로 칠한다(TS `window.find`의 선택 강조)
@@ -592,7 +610,10 @@ impl BoardView {
                         div()
                             .truncate()
                             .text_size(px(12.))
-                            .text_color(theme.text.secondary)
+                            .text_color(project_name_color(
+                                &display.color(),
+                                theme.background.surface,
+                            ))
                             .child(self.find_highlighted(
                                 &task.id,
                                 FindField::ProjectName,

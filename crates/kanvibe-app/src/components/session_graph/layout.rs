@@ -2,6 +2,7 @@
 //! card so a new line never moves an unrelated branch.
 use super::{SessionFilter, SessionScope, preview::BranchUpdate};
 use crate::qa::options::parse_iso_utc_ms;
+use crate::views::task_detail::saved_project_color;
 use kanvibe_ai::pane_chat::snapshot::PaneChatAgentActivity;
 use kanvibe_ai::types::AgentCallNode;
 use kanvibe_domain::session_sort::{SessionSortKey, SessionSortValues, compare_sessions};
@@ -39,6 +40,8 @@ pub(super) struct Node {
     pub title: String,
     pub subtitle: Option<String>,
     pub icon: Option<String>,
+    /// 프로젝트 노드 제목을 칠할 프로젝트 색. 프로젝트가 아닌 노드는 없다
+    pub project_color: Option<String>,
     pub pane: Option<SessionGraphBinding>,
     pub children: Vec<usize>,
     pub preview: Vec<String>,
@@ -156,6 +159,7 @@ impl Layout {
                     None,
                 );
                 this.nodes[index].icon = project.icon_data_url.clone();
+                this.nodes[index].project_color = Some(saved_project_color(project));
                 roots.push(index);
                 index
             });
@@ -278,6 +282,7 @@ impl Layout {
             title,
             subtitle,
             icon: None,
+            project_color: None,
             pane: None,
             children: vec![],
             preview: vec![],
