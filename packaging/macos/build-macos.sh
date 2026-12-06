@@ -91,6 +91,8 @@ assemble_app() {
   rm -rf "$app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/remote-agents"
   install -m 0755 "$cargo_target_dir/release/kanvibe" "$app/Contents/MacOS/kanvibe"
+  # pane 셸의 codex 래퍼. 앱이 실행 파일 옆에서 찾아 앱 데이터 폴더의 shims/codex로 잇는다
+  install -m 0755 "$cargo_target_dir/release/kanvibe-codex-shim" "$app/Contents/MacOS/kanvibe-codex-shim"
   sed "s/@VERSION@/$version/g" "$repo_root/packaging/macos/Info.plist.in" > "$app/Contents/Info.plist"
   plutil -lint "$app/Contents/Info.plist" >/dev/null
   printf 'APPL????' > "$app/Contents/PkgInfo"
@@ -109,6 +111,7 @@ sign_app() {
     run codesign --force --options runtime --timestamp --sign "$CSC_NAME" "$agent"
   done
   (cd "$app/Contents/Resources/remote-agents" && shasum -a 256 kanvibe-remote-agent-* > SHA256SUMS)
+  run codesign --force --options runtime --timestamp --sign "$CSC_NAME" "$app/Contents/MacOS/kanvibe-codex-shim"
   run codesign --force --options runtime --timestamp \
     --entitlements "$repo_root/packaging/macos/entitlements.plist" --sign "$CSC_NAME" "$app"
   run codesign --verify --deep --strict --verbose=2 "$app"
@@ -149,6 +152,7 @@ main() {
   # `packaged` 기능을 켠 바이너리만 설치된 앱 데이터 디렉터리(`KanVibe`)와 hook 포트 9736을 쓴다
   run cargo build --release -j "${CARGO_BUILD_JOBS:-4}" -p kanvibe-app --bin kanvibe --features packaged \
     --manifest-path "$repo_root/Cargo.toml"
+  run cargo build --release -j "${CARGO_BUILD_JOBS:-4}" -p kanvibe-codex-shim --manifest-path "$repo_root/Cargo.toml"
   run "$repo_root/packaging/build-remote-agents.sh" --out "$work_dir/agents"
   assemble_app "$app" "$work_dir/agents" "$version"
   if [[ "$is_signing_skipped" == false ]]; then
