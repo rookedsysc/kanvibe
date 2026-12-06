@@ -36,6 +36,7 @@ mod keys {
     pub const LEGACY_TASK_SEARCH_SHORTCUT: &str = "task_search_shortcut";
     pub const VIM_MODE_ENABLED: &str = "vim_mode_enabled";
     pub const BOARD_SORT_PREFERENCE: &str = "board_sort_preference";
+    pub const CODEX_SHIM_ENABLED: &str = "codex_shim_enabled";
 }
 
 /// 사용자가 직접 옮기는 todo/done을 뺀 기본 알림 대상 상태
@@ -319,6 +320,15 @@ impl AppSettingsService<'_> {
 
     pub fn set_vim_mode_enabled(&self, is_enabled: bool) -> DatabaseResult<()> {
         self.set_app_setting(keys::VIM_MODE_ENABLED, &is_enabled.to_string())
+    }
+
+    /// 새 pane 셸의 `codex`를 KanVibe 래퍼로 실행할지. 저장한 적이 없으면 켜져 있다
+    pub fn get_codex_shim_enabled(&self) -> DatabaseResult<bool> {
+        Ok(self.get_app_setting(keys::CODEX_SHIM_ENABLED)?.as_deref() != Some("false"))
+    }
+
+    pub fn set_codex_shim_enabled(&self, is_enabled: bool) -> DatabaseResult<()> {
+        self.set_app_setting(keys::CODEX_SHIM_ENABLED, &is_enabled.to_string())
     }
 
     pub fn get_board_sort_preference(&self) -> DatabaseResult<BoardSortPreference> {

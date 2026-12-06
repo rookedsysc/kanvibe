@@ -20,6 +20,7 @@ use kanvibe_ai::pane_chat::snapshot::{
     PaneChatInputState, PaneChatPrompt, PaneChatTranscript, PaneChatTranscriptStatus,
 };
 use kanvibe_ai::providers::AiSessionProvider;
+use kanvibe_codex_shim::relay_connection::{connection_file_for_socket, read_connection_thread_id};
 use serde_json::{Value, json};
 
 use super::codex_display::codex_display;
@@ -133,6 +134,9 @@ impl PaneChatService {
         process: &PaneChatProcess,
     ) -> Result<Option<PaneChatSessionBinding>, PaneChatError> {
         let scope = reader_scope(&surface.task);
+        if let Some(binding) = self.find_relay_binding(&scope, surface, process)? {
+            return Ok(Some(binding));
+        }
         if let DisplayedThread::Settled(binding) =
             self.resolve_displayed_thread(&scope, surface, process)?
         {
@@ -229,6 +233,41 @@ impl PaneChatService {
             self.sessions
                 .read_codex_empty_thread(scope, thread_id, &process.codex_server_socket);
         Ok((empty_thread, true))
+    }
+
+    /// KanVibe 래퍼의 중계기를 거친 Codex면 중계기가 남긴 연결 파일의 대화로 잇는다.
+    /// 중계기는 TUI가 시작·재개·분기한 대화를 그대로 받아 적으므로 `/new`·`/resume` 뒤에도 그 대화를 따라간다
+    fn find_relay_binding(
+        &self,
+        scope: &PaneChatReaderScope,
+        surface: &PaneChatSurface,
+        process: &PaneChatProcess,
+    ) -> Result<Option<PaneChatSessionBinding>, PaneChatError> {
+        let connection_file = process
+            .codex_server_socket
+            .as_ref()
+            .and_then(Option::as_deref)
+            .filter(|_| {
+                process.provider == PaneChatProvider::Codex && surface.task.ssh_host().is_none()
+            })
+            .and_then(connection_file_for_socket);
+        let Some(connection_file) = connection_file else {
+            return Ok(None);
+        };
+        let thread_id = self
+            .sessions
+            .read_text_file(&connection_file, None)
+            .ok()
+            .and_then(|text| read_connection_thread_id(&text));
+        let Some(thread_id) = thread_id else {
+            return Ok(None);
+        };
+        let (source_ref, is_pending) =
+            self.find_displayed_thread_record(scope, &thread_id, process)?;
+        Ok(source_ref.map(|source_ref| PaneChatSessionBinding {
+            is_pending,
+            ..exact_binding(&thread_id, &source_ref)
+        }))
     }
 
     fn find_hook_binding(

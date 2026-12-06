@@ -70,8 +70,10 @@ pub(super) fn bootstrap_local_tmux_session(
     session_name: &str,
     working_directory: &str,
     pane_layout: Option<&PaneLayoutSelection>,
+    pane_shell_path: Option<String>,
 ) -> Result<(), ExecGitError> {
     let should_enable_clipboard = should_enable_local_tmux_clipboard(runner);
+    let pane_shell_path = pane_shell_path.filter(|_| supports_new_session_environment(runner));
     let run_bootstrap = |should_skip_user_config_file: bool| {
         let command = build_tmux_session_bootstrap_command(
             session_name,
@@ -81,6 +83,7 @@ pub(super) fn bootstrap_local_tmux_session(
                 should_attach_after_bootstrap: false,
                 should_skip_user_config_file,
                 should_enable_clipboard,
+                pane_shell_path: pane_shell_path.clone(),
             },
         );
         runner.exec_git(&command, None, &with_timeout(TMUX_BOOTSTRAP_TIMEOUT))
@@ -97,6 +100,30 @@ pub(super) fn bootstrap_local_tmux_session(
     run_bootstrap(true).map(|_| ())
 }
 
+/// `new-session -e`는 tmux 3.2부터 받는다. 그보다 오래됐거나 버전을 모르면 세션 환경을 넘기지 않는다
+fn supports_new_session_environment(runner: &dyn ShellCommandRunner) -> bool {
+    runner
+        .exec_git("tmux -V", None, &with_timeout(SESSION_ALIVE_CHECK_TIMEOUT))
+        .is_ok_and(|output| is_tmux_version_at_least_3_2(&output))
+}
+
+fn is_tmux_version_at_least_3_2(version_output: &str) -> bool {
+    let version = version_output
+        .trim()
+        .rsplit([' ', '-'])
+        .next()
+        .unwrap_or_default();
+    let mut parts = version
+        .split('.')
+        .map(|part| part.trim_end_matches(|character: char| character.is_ascii_alphabetic()));
+    let major = parts.next().and_then(|part| part.parse::<u32>().ok());
+    let minor = parts
+        .next()
+        .and_then(|part| part.parse::<u32>().ok())
+        .unwrap_or(0);
+    major.is_some_and(|major| (major, minor) >= (3, 2))
+}
+
 /// 화면 attach 없이 로컬 zellij 세션을 background로 만든다. worktree에 레이아웃 파일이 있으면 적용한다.
 /// TS는 `execSync`의 cwd로 작업 디렉터리를 정했다. `exec_git`에는 cwd가 없어 같은 디렉터리로 먼저 이동한다
 pub(super) fn create_local_zellij_session_in_background(
@@ -104,14 +131,19 @@ pub(super) fn create_local_zellij_session_in_background(
     session_name: &str,
     worktree_path: Option<&str>,
     working_directory: &str,
+    pane_shell_path: Option<String>,
 ) -> Result<(), ExecGitError> {
+    // 새 zellij 세션 서버는 이 명령의 환경을 물려받으므로, 래퍼 PATH는 그 서버 하나에만 붙는다
+    let path_assignment = pane_shell_path
+        .map(|path| format!("PATH={} ", quote_for_posix_shell(&path)))
+        .unwrap_or_default();
     let layout_argument = worktree_path
         .map(|worktree_path| node_path::join(&[worktree_path, ZELLIJ_LAYOUT_FILENAME]))
         .filter(|layout_file| Path::new(layout_file).exists())
         .map(|layout_file| format!("--layout {} ", quote_for_posix_shell(&layout_file)))
         .unwrap_or_default();
     let command = format!(
-        "cd {} && zellij {layout_argument}attach --create-background {}",
+        "cd {} && {path_assignment}zellij {layout_argument}attach --create-background {}",
         quote_for_posix_shell(working_directory),
         quote_for_posix_shell(session_name)
     );
@@ -189,4 +221,25 @@ fn build_zellij_creation_args(session_name: &str, working_directory: Option<&str
         }
     }
     args
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_tmux_version_at_least_3_2;
+
+    #[test]
+    fn only_tmux_3_2_and_later_take_a_session_environment() {
+        for version in [
+            "tmux 3.2",
+            "tmux 3.2a",
+            "tmux 3.8",
+            "tmux next-3.6",
+            "tmux 4.0",
+        ] {
+            assert!(is_tmux_version_at_least_3_2(version), "{version}");
+        }
+        for version in ["tmux 3.1c", "tmux 3.0a", "tmux 2.9", "tmux master", ""] {
+            assert!(!is_tmux_version_at_least_3_2(version), "{version}");
+        }
+    }
 }

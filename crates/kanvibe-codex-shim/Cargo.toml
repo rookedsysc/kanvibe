@@ -1,0 +1,23 @@
+[package]
+name = "kanvibe-codex-shim"
+description = "KanVibe pane 셸의 codex 래퍼. 공유 app-server 데몬과 TUI 사이를 중계해 pane이 쓰는 대화 ID를 연결 파일로 남긴다"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "kanvibe-codex-shim"
+path = "src/main.rs"
+
+# 셸에서 codex를 칠 때마다 먼저 실행되므로 무거운 crate 없이 표준 라이브러리 위주로 둔다
+[dependencies]
+serde_json.workspace = true
+libc = "0.2"
+
+[dev-dependencies]
+tempfile.workspace = true
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
