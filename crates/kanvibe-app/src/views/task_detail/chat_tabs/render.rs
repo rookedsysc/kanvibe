@@ -8,7 +8,6 @@ use gpui_kit::{
 use kanvibe_domain::chat_tabs::{ChatProvider, ChatTab};
 
 use super::controller::ChatTabsController;
-use super::registry::AVAILABLE_CHAT_PROVIDERS;
 use crate::components::tooltip::text_tooltip;
 use crate::components::{TailwindText, focus_ring};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
@@ -177,7 +176,7 @@ pub fn render_chat_body(
     )
 }
 
-/// 첫 메시지 전 CLI 선택 줄. 엔진이 없는 CLI는 이유를 툴팁으로 보이고 막는다
+/// 첫 메시지 전 CLI 선택 줄. 고른 CLI는 첫 메시지를 보내면 그 탭에 묶인다
 fn render_provider_toolbar(
     controller: &Entity<ChatTabsController>,
     tab: &ChatTab,
@@ -199,7 +198,6 @@ fn render_provider_toolbar(
         .child(translator.translate("providerLabel"));
     for provider in ChatProvider::ALL {
         let is_current = tab.provider == provider;
-        let is_available = AVAILABLE_CHAT_PROVIDERS.contains(&provider);
         let color = provider_color(theme, provider);
         let name = provider_name(provider);
         let mut chip = div()
@@ -235,11 +233,7 @@ fn render_provider_toolbar(
                 name: name.into(),
                 text: name.into(),
             }));
-        if !is_available {
-            chip = chip
-                .opacity(0.5)
-                .tooltip(text_tooltip(translator.translate("providerUnavailable")));
-        } else if !is_current {
+        if !is_current {
             let controller = controller.clone();
             let tab_id = tab.id.clone();
             chip = chip

@@ -7,6 +7,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use kanvibe_ai::chat_runtime::claude_stream::{ClaudeStreamEngine, claude_launch_arguments};
 use kanvibe_ai::chat_runtime::codex_stdio::CodexStdioEngine;
 use kanvibe_ai::chat_runtime::{
     ApprovalDecision, ChatEngine, ChatProcessIo, ChatRunState, ConversationSignal,
@@ -29,12 +30,9 @@ pub struct SpawnedChat {
     pub child: Option<Child>,
 }
 
-/// 제공자와 작업 폴더를 받아 CLI를 띄운다
+/// 제공자·작업 폴더·이어 갈 대화 ID를 받아 CLI를 띄운다
 pub type ChatSpawner =
-    Arc<dyn Fn(ChatProvider, &Path) -> std::io::Result<SpawnedChat> + Send + Sync>;
-
-/// 이 빌드에서 대화할 수 있는 CLI. 엔진이 있는 제공자만 고를 수 있다
-pub const AVAILABLE_CHAT_PROVIDERS: [ChatProvider; 1] = [ChatProvider::Codex];
+    Arc<dyn Fn(ChatProvider, &Path, Option<&str>) -> std::io::Result<SpawnedChat> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct ChatTabRegistry {
@@ -128,8 +126,9 @@ impl ChatTabRegistry {
 
     /// 실제 CLI를 띄우는 레지스트리. 환경은 `create_local_shell_environment()`로 좁힌 값만 넘긴다
     pub fn with_local_processes(database: Arc<Database>, environment: ShellEnvironment) -> Self {
-        let spawner: ChatSpawner =
-            Arc::new(move |provider, cwd| spawn_local_chat(provider, cwd, &environment));
+        let spawner: ChatSpawner = Arc::new(move |provider, cwd, resume_conversation_id| {
+            spawn_local_chat(provider, cwd, resume_conversation_id, &environment)
+        });
         Self::new(database, spawner)
     }
 
@@ -262,10 +261,10 @@ impl ChatTabRegistry {
 
     fn default_provider(&self) -> ChatProvider {
         let settings = AppSettingsService::new(&self.inner.database, ShortcutPlatform::current());
-        let last_provider = settings.get_last_chat_provider().ok();
-        last_provider
-            .filter(|provider| AVAILABLE_CHAT_PROVIDERS.contains(provider))
-            .unwrap_or(AVAILABLE_CHAT_PROVIDERS[0])
+        // 저장된 값이 없으면 설정 계층이 Claude를 돌려준다. 설정을 읽지 못해도 같은 값을 쓴다
+        settings
+            .get_last_chat_provider()
+            .unwrap_or(ChatProvider::Claude)
     }
 
     fn remember_provider(&self, provider: ChatProvider) {
@@ -288,18 +287,15 @@ impl ChatTabRegistry {
         if let Some(session) = self.session(&tab.id) {
             return Ok(session);
         }
-        if !AVAILABLE_CHAT_PROVIDERS.contains(&tab.provider) {
-            return Err(ChatTabError::new(
-                "이 CLI와의 채팅은 아직 지원하지 않습니다.",
-            ));
-        }
         let cwd = self.task_directory(&tab.task_id)?;
-        let spawned = (self.inner.spawner)(tab.provider, &cwd).map_err(|error| {
-            ChatTabError::new(format!(
-                "{}을(를) 실행하지 못했습니다: {error}",
-                tab.provider.as_str()
-            ))
-        })?;
+        let resume_conversation_id = tab.conversation_id.as_deref();
+        let spawned =
+            (self.inner.spawner)(tab.provider, &cwd, resume_conversation_id).map_err(|error| {
+                ChatTabError::new(format!(
+                    "{}을(를) 실행하지 못했습니다: {error}",
+                    tab.provider.as_str()
+                ))
+            })?;
         let engine = self.start_engine(tab, spawned.io, &cwd)?;
         let session = Arc::new(ChatTabSession {
             engine,
@@ -340,9 +336,12 @@ impl ChatTabRegistry {
                 on_change,
                 on_conversation,
             ))),
-            ChatProvider::Claude => Err(ChatTabError::new(
-                "이 CLI와의 채팅은 아직 지원하지 않습니다.",
-            )),
+            ChatProvider::Claude => Ok(Arc::new(ClaudeStreamEngine::start(
+                io,
+                tab.conversation_id.clone(),
+                on_change,
+                on_conversation,
+            ))),
         }
     }
 
@@ -398,17 +397,23 @@ fn tab_title(text: &str) -> String {
     title
 }
 
-/// 작업 폴더에서 CLI를 띄운다. 부모 환경 대신 좁힌 환경만 넘겨 서버 값이 새지 않게 한다
+/// 작업 폴더에서 CLI를 띄운다. 부모 환경 대신 좁힌 환경만 넘겨 서버 값이 새지 않게 한다.
+/// Codex는 대화를 서버 요청(`thread/resume`)으로 잇고, Claude는 실행 인자(`--resume`)로 잇는다
 fn spawn_local_chat(
     provider: ChatProvider,
     cwd: &Path,
+    resume_conversation_id: Option<&str>,
     environment: &ShellEnvironment,
 ) -> std::io::Result<SpawnedChat> {
     match provider {
         ChatProvider::Codex => {
             spawn_piped(Command::new("codex").arg("app-server"), cwd, environment)
         }
-        ChatProvider::Claude => Err(std::io::Error::other("Claude 채팅 엔진이 없습니다.")),
+        ChatProvider::Claude => spawn_piped(
+            Command::new("claude").args(claude_launch_arguments(resume_conversation_id)),
+            cwd,
+            environment,
+        ),
     }
 }
 

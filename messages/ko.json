@@ -1086,7 +1086,6 @@
     "closeConfirm": "닫기",
     "cancel": "취소",
     "providerLabel": "CLI",
-    "providerLocked": "대화를 시작한 탭은 CLI를 바꿀 수 없습니다",
-    "providerUnavailable": "아직 지원하지 않습니다"
+    "providerLocked": "대화를 시작한 탭은 CLI를 바꿀 수 없습니다"
   }
 }

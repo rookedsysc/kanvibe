@@ -3,6 +3,7 @@
 //!
 //! 엔진은 프로세스의 입출력만 받는다. 프로세스를 띄우고 환경을 좁히는 일은 앱이 `create_local_shell_environment()`로 맡는다.
 
+pub mod claude_stream;
 pub mod codex_stdio;
 
 use std::io::{Read, Write};

@@ -1086,7 +1086,6 @@
     "closeConfirm": "Close",
     "cancel": "Cancel",
     "providerLabel": "CLI",
-    "providerLocked": "The CLI is fixed once the chat starts",
-    "providerUnavailable": "Not supported yet"
+    "providerLocked": "The CLI is fixed once the chat starts"
   }
 }

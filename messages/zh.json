@@ -1054,7 +1054,6 @@
     "closeConfirm": "关闭",
     "cancel": "取消",
     "providerLabel": "CLI",
-    "providerLocked": "聊天开始后不能更换 CLI",
-    "providerUnavailable": "暂不支持"
+    "providerLocked": "聊天开始后不能更换 CLI"
   }
 }
