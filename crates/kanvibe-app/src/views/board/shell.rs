@@ -207,7 +207,6 @@ impl BoardView {
                 (self.route_content.is_some() && !is_detail || self.is_project_manager)
                     .then(|| self.render_search_button(&theme)),
             )
-            .child(self.render_notification_button())
             .child(self.render_usage_indicators(&theme, width, cx))
             .child(
                 toolbar_button("board-session-count", &session_label, &theme)
@@ -234,6 +233,7 @@ impl BoardView {
                     .then(|| self.render_scan_button(&theme, &labels, compact, cx)),
             )
             .child(self.render_new_task_button(&theme, &labels, compact, cx))
+            .child(self.render_notification_button())
             .child(self.render_settings_button(&theme, &labels, cx));
         div()
             .size_full()
