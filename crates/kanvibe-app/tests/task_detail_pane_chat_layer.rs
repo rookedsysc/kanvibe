@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui_kit::{AppContext, Entity, Focusable, TestAppContext, VisualTestContext, gpui, px};
 use kanvibe_app::qa::targets::{DescribedTarget, QaTargetRegistry, TargetQuery};
+use kanvibe_app::views::task_detail::pane_chat::backend::PaneChatCallError;
 use kanvibe_app::views::task_detail::pane_chat::{PaneArea, PaneChatLayer, PaneChatLayerEvent};
 use serde_json::{Value, json};
 use task_detail_pane_chat_support::*;
@@ -20,6 +21,7 @@ const SNAPSHOT: &str = "paneChat.getPaneChatSnapshot";
 const FOCUS: &str = "paneChat.focusPaneChatTerminal";
 const MODES: &str = "paneChat.getPaneChatModes";
 const SET_MODE: &str = "paneChat.setPaneChatMode";
+const PREFIXES: &str = "paneChat.getPaneChatTerminalPrefixes";
 
 fn split(active: &str) -> Value {
     json!({ "activePaneId": active, "panes": [
@@ -1195,4 +1197,131 @@ fn shortcut_retry_without_an_original_pane_waits_for_another_shortcut(cx: &mut T
     assert!(backend.calls(SET_MODE).is_empty());
     toggle(&layer, cx, None);
     assert!(is_visible(&layer, cx, "%2"));
+}
+
+/// 층이 낸 `event`를 센다. 돌려받은 구독을 쥐고 있는 동안 센다
+fn count_events(
+    layer: &Entity<PaneChatLayer>,
+    cx: &mut VisualTestContext,
+    expected: PaneChatLayerEvent,
+) -> (Rc<Cell<usize>>, gpui_kit::Subscription) {
+    let count = Rc::new(Cell::new(0));
+    let counter = count.clone();
+    let subscription = cx.update(|_, cx| {
+        cx.subscribe(layer, move |_, event: &PaneChatLayerEvent, _| {
+            if *event == expected {
+                counter.set(counter.get() + 1);
+            }
+        })
+    });
+    (count, subscription)
+}
+
+/// 작업 상세가 `ActivePaneChanged`를 받으면 하는 일. 터미널 대역에 키보드가 있는지 넘긴다
+fn follow_active_pane(
+    layer: &Entity<PaneChatLayer>,
+    cx: &mut VisualTestContext,
+    terminal: &gpui_kit::FocusHandle,
+) {
+    let terminal = terminal.clone();
+    layer.update_in(cx, |layer, window, cx| {
+        let is_terminal_focused = terminal.is_focused(window);
+        layer.follow_active_pane(is_terminal_focused, window, cx)
+    });
+    settle(cx);
+}
+
+fn focus_new_handle(cx: &mut VisualTestContext) -> gpui_kit::FocusHandle {
+    cx.update(|window, cx| {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        focus
+    })
+}
+
+#[gpui::test]
+fn keyboard_follows_the_active_pane_between_chat_and_terminal(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(&saved_modes(), false);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    toggle(&layer, cx, Some("%2"));
+    let terminal = focus_new_handle(cx);
+    let (changes, _changes) = count_events(&layer, cx, PaneChatLayerEvent::ActivePaneChanged);
+    let (returns, _returns) = count_events(&layer, cx, PaneChatLayerEvent::ReturnToTerminal);
+
+    // 터미널에서 채팅 pane으로 옮기면 입력란이 키보드를 받는다
+    backend.respond(LAYOUT, split("%2"));
+    advance_poll(cx);
+    assert_eq!(changes.get(), 1);
+    follow_active_pane(&layer, cx, &terminal);
+    assert!(is_chat_input_focused(&layer, cx, "%2"));
+
+    // 같은 배치를 다시 읽으면 아무것도 바꾸지 않는다
+    advance_poll(cx);
+    assert_eq!(changes.get(), 1);
+
+    // 채팅에서 터미널 pane으로 옮기면 터미널로 돌아간다
+    backend.respond(LAYOUT, split("%1"));
+    advance_poll(cx);
+    assert_eq!(changes.get(), 2);
+    follow_active_pane(&layer, cx, &terminal);
+    assert_eq!(returns.get(), 1);
+    assert!(!layer.read_with(cx, |layer, _| layer.is_chat_focused()));
+}
+
+#[gpui::test]
+fn keyboard_outside_the_terminal_and_chat_stays_when_the_active_pane_changes(
+    cx: &mut TestAppContext,
+) {
+    init(cx);
+    let backend = backend(&saved_modes(), false);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    toggle(&layer, cx, Some("%2"));
+    let terminal = cx.update(|_, cx| cx.focus_handle());
+    let elsewhere = focus_new_handle(cx);
+
+    backend.respond(LAYOUT, split("%2"));
+    advance_poll(cx);
+    follow_active_pane(&layer, cx, &terminal);
+
+    assert!(cx.update(|window, _| elsewhere.is_focused(window)));
+    assert!(!is_chat_input_focused(&layer, cx, "%2"));
+}
+
+#[gpui::test]
+fn prefix_follow_up_rereads_the_layout_and_returns_to_the_same_chat(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(&saved_modes(), false);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    toggle(&layer, cx, None);
+    let terminal = focus_new_handle(cx);
+    let (changes, _changes) = count_events(&layer, cx, PaneChatLayerEvent::ActivePaneChanged);
+    let layout_reads = backend.calls(LAYOUT).len();
+
+    layer.update(cx, |layer, cx| layer.follow_active_pane_after_prefix(cx));
+    settle(cx);
+
+    assert_eq!(backend.calls(LAYOUT).len(), layout_reads + 1);
+    assert_eq!(changes.get(), 1);
+    follow_active_pane(&layer, cx, &terminal);
+    assert!(is_chat_input_focused(&layer, cx, "%1"));
+}
+
+#[gpui::test]
+fn terminal_prefixes_are_read_again_once_the_layout_shows_the_session(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(&saved_modes(), false);
+    backend.respond(PREFIXES, json!(["Ctrl+B"]));
+    backend.once(
+        PREFIXES,
+        Err(PaneChatCallError::new("세션을 아직 읽을 수 없습니다.")),
+    );
+    let (_layer, cx) = open_layer(cx, &backend, "task-1", true);
+    settle(cx);
+
+    advance_poll(cx);
+    assert_eq!(backend.calls(PREFIXES).len(), 2);
+    advance_poll(cx);
+    advance_poll(cx);
+    assert_eq!(backend.calls(PREFIXES).len(), 2);
 }

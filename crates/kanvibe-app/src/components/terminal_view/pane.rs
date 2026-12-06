@@ -60,6 +60,8 @@ pub enum TerminalPaneEvent {
     Connected,
     /// 세션이 닫혔다. 셸이 끝난 terminal 세션 탭은 레지스트리가 지우므로 탭 목록을 다시 읽는다
     Closed,
+    /// 채팅에서 넘긴 멀티플렉서 prefix 뒤의 키 하나를 보냈다. 화면이 활성 pane을 다시 읽어 채팅으로 돌아갈지 정한다
+    PrefixCommandSent,
 }
 
 impl gpui_kit::EventEmitter<TerminalPaneEvent> for TerminalPane {}
@@ -86,6 +88,8 @@ pub struct TerminalPane {
     pub(super) reported_size: Option<(u16, u16)>,
     focus_handle: FocusHandle,
     pub(super) is_chat_terminal_input: bool,
+    /// 채팅에서 넘긴 prefix를 보냈고 그 뒤의 키 하나를 기다린다
+    is_awaiting_prefix_command: bool,
     composition: Option<TerminalComposition>,
     /// 드래그 선택을 시작한 칸. 이 칸을 벗어나기 전까지는 빈 선택이다. 선택 자체는 화면이 버퍼 줄에 묶어 쥔다
     selection_press_point: Option<GridPoint>,
@@ -168,6 +172,7 @@ impl TerminalPane {
             reported_size: None,
             focus_handle: cx.focus_handle(),
             is_chat_terminal_input: false,
+            is_awaiting_prefix_command: false,
             composition: None,
             selection_press_point: None,
             is_selecting: false,
@@ -201,6 +206,18 @@ impl TerminalPane {
         self.is_chat_terminal_input = true;
         focus_text_input(&self.focus_handle, window, cx);
         cx.notify();
+    }
+
+    /// 채팅 입력란에서 누른 멀티플렉서 prefix를 보내고 키보드를 터미널로 옮긴다. 다음 키 하나를 보내면 알린다
+    pub fn send_prefix_from_chat(
+        &mut self,
+        keystroke: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_from_chat(window, cx);
+        self.handle_keystroke(keystroke, cx);
+        self.is_awaiting_prefix_command = true;
     }
 
     /// PTY 입력. 브리지가 창·탭 클라이언트를 찾아 보낸다
@@ -385,8 +402,12 @@ impl TerminalPane {
         cx.stop_propagation();
     }
 
-    /// 입력하면 스크롤백 보기를 맨 아래로 돌리고 선택을 지운다. 깜박이던 커서는 보인 상태로 다시 센다(xterm.js)
+    /// 입력하면 스크롤백 보기를 맨 아래로 돌리고 선택을 지운다. 깜박이던 커서는 보인 상태로 다시 센다(xterm.js).
+    /// 채팅에서 넘긴 prefix 뒤의 첫 입력이면 알린다. 글자 키는 키 처리가 아니라 글자 입력으로 들어오므로 여기서 함께 본다
     fn prepare_for_input(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.is_awaiting_prefix_command) {
+            cx.emit(TerminalPaneEvent::PrefixCommandSent);
+        }
         if self.cursor_blink.is_some() {
             self.restart_cursor_blink(cx);
         }
@@ -852,6 +873,7 @@ impl Render for TerminalPane {
                 // 숨겨진 탭은 렌더 트리에서 빠져도 창에 포커스 ID가 남을 수 있다.
                 if !pane.focus_handle.is_focused(window) || !pane.focus_handle.is_rendered(window) {
                     let was_chat_terminal_input = std::mem::take(&mut pane.is_chat_terminal_input);
+                    pane.is_awaiting_prefix_command = false;
                     let cleared_composition = pane.clear_composition();
                     if was_chat_terminal_input || cleared_composition {
                         cx.notify();

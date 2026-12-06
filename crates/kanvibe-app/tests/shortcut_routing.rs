@@ -10,10 +10,10 @@ use gpui_kit::{
 use kanvibe_app::app_window::AppWindow;
 use kanvibe_app::qa::options::{DEFAULT_WINDOW_SIZE, LaunchOptions};
 use kanvibe_app::shortcuts::{
-    OpenCreateTask, RefreshPage, RunTerminalTabCommand, ShortcutState, TASK_DETAIL_KEY_CONTEXT,
-    TERMINAL_CHAT_INPUT_KEY_CONTEXT, TERMINAL_KEY_CONTEXT, ToggleTaskDetailUsage,
-    ToggleTerminalChat, ToggleTerminalKeyboardFocus, begin_shortcut_capture,
-    reload_shortcut_bindings, shortcut_event_from_keystroke,
+    OpenCreateTask, RefreshPage, RunTerminalTabCommand, SendTerminalPrefix, ShortcutState,
+    TASK_DETAIL_KEY_CONTEXT, TERMINAL_CHAT_INPUT_KEY_CONTEXT, TERMINAL_KEY_CONTEXT,
+    ToggleTaskDetailUsage, ToggleTerminalChat, ToggleTerminalKeyboardFocus, begin_shortcut_capture,
+    reload_shortcut_bindings, shortcut_event_from_keystroke, terminal_prefixes_key_context,
 };
 use kanvibe_app::window_open::WindowOpenAction;
 use kanvibe_app::windows::{WindowRegistry, open_href};
@@ -204,6 +204,100 @@ fn terminal_chat_input_leaves_multiplexer_prefixes_to_the_terminal(cx: &mut Test
             ["ctrl-t", "n", "ctrl-r"].map(SharedString::from).to_vec()
         )
     );
+}
+
+/// 멀티플렉서 prefix를 키 컨텍스트에 실은 채팅 입력란 대역. 앱이 가로채지 않은 키와 터미널로 넘긴 prefix를 남긴다
+struct ChatInputProbe {
+    focus_handle: FocusHandle,
+    prefixes: Vec<String>,
+    received_keys: Vec<SharedString>,
+    sent_prefixes: Vec<SharedString>,
+}
+
+impl Render for ChatInputProbe {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut input = div()
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, _| {
+                let key = event.keystroke.unparse(gpui_kit::OperatingSystem::Linux);
+                this.received_keys.push(key.into());
+            }))
+            .size_full();
+        if let Some(context) = terminal_prefixes_key_context(&self.prefixes) {
+            input = input.key_context(context);
+        }
+        div()
+            .key_context(TASK_DETAIL_KEY_CONTEXT)
+            .on_action(cx.listener(|this, prefix: &SendTerminalPrefix, _, _| {
+                let key = prefix.keystroke.unparse(gpui_kit::OperatingSystem::Linux);
+                this.sent_prefixes.push(key.into());
+            }))
+            .size_full()
+            .child(input)
+    }
+}
+
+#[gpui::test]
+fn chat_input_sends_only_multiplexer_prefixes_to_the_terminal(cx: &mut TestAppContext) {
+    init_app(cx, None);
+    for (platform, typed, expected_prefixes, expected_keys) in [
+        (
+            ShortcutPlatform::Linux,
+            "ctrl-b a alt-p ctrl-c",
+            vec!["ctrl-b", "alt-p"],
+            vec!["a", "ctrl-c"],
+        ),
+        // macOS에서도 prefix의 Ctrl은 Command가 아니라 Control 키다
+        (
+            ShortcutPlatform::Mac,
+            "cmd-b ctrl-b",
+            vec!["ctrl-b"],
+            // 기록은 Linux 표기로 남기므로 Command는 `super`로 보인다
+            vec!["super-b"],
+        ),
+    ] {
+        cx.update(|cx| cx.global_mut::<ShortcutState>().platform = platform);
+        let (input, visual) = cx.add_window_view(|window, cx| {
+            let focus_handle = cx.focus_handle();
+            focus_handle.focus(window, cx);
+            ChatInputProbe {
+                focus_handle,
+                prefixes: vec!["Ctrl+B".into(), "Alt+P".into()],
+                received_keys: Vec::new(),
+                sent_prefixes: Vec::new(),
+            }
+        });
+        visual.run_until_parked();
+        visual.simulate_keystrokes(typed);
+        let (sent, received) = input.read_with(visual, |input, _| {
+            (input.sent_prefixes.clone(), input.received_keys.clone())
+        });
+        let shared = |keys: Vec<&str>| keys.into_iter().map(SharedString::from).collect::<Vec<_>>();
+        assert_eq!(sent, shared(expected_prefixes));
+        assert_eq!(received, shared(expected_keys));
+    }
+}
+
+#[gpui::test]
+fn chat_input_without_prefixes_keeps_every_key(cx: &mut TestAppContext) {
+    init_app(cx, None);
+    let (input, visual) = cx.add_window_view(|window, cx| {
+        let focus_handle = cx.focus_handle();
+        focus_handle.focus(window, cx);
+        ChatInputProbe {
+            focus_handle,
+            prefixes: Vec::new(),
+            received_keys: Vec::new(),
+            sent_prefixes: Vec::new(),
+        }
+    });
+    visual.run_until_parked();
+    visual.simulate_keystrokes("ctrl-b");
+    let (sent, received) = input.read_with(visual, |input, _| {
+        (input.sent_prefixes.clone(), input.received_keys.clone())
+    });
+    assert!(sent.is_empty());
+    assert_eq!(received, [SharedString::from("ctrl-b")]);
 }
 
 #[gpui::test]

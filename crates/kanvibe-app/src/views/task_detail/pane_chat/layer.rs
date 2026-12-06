@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    AnyElement, AppContext, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
+    AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
     IntoElement, MouseButton, ParentElement, Pixels, Render, Styled, Subscription, Task, Window,
     div, px,
 };
@@ -92,10 +92,19 @@ pub enum PaneChatLayerEvent {
     ReturnToTerminal,
     /// 채팅의 "히스토리"
     OpenHistory,
+    /// 활성 pane이 바뀌었거나 prefix 뒤 키 하나를 보낸 뒤 배치를 새로 읽었다. 키보드가 활성 pane을 따라가게 한다
+    ActivePaneChanged,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ModesStatus {
+    Loading,
+    Loaded,
+    Failed,
+}
+
+#[derive(PartialEq)]
+enum TerminalPrefixesStatus {
     Loading,
     Loaded,
     Failed,
@@ -160,6 +169,12 @@ pub struct PaneChatLayer {
     pending_toggle: Option<ToggleTarget>,
     terminal_pointer_generation: u64,
     should_restore_focus: bool,
+    /// 다음 배치를 읽으면 활성 pane이 그대로여도 키보드가 그 pane을 따라가게 한다
+    should_follow_active_pane: bool,
+    /// 채팅 입력란에서 터미널로 넘길 멀티플렉서 prefix 키. 작업마다 한 번 읽는다
+    terminal_prefixes: Vec<String>,
+    /// 읽기에 실패했으면 세션이 보이는 다음 배치에서 다시 읽는다
+    terminal_prefixes_status: TerminalPrefixesStatus,
     is_reading: bool,
     needs_fresh_read: bool,
     /// 확인이 끝난 pane을 열 때 쓰는 창. 작업 상세가 처음 그릴 때 정해진다
@@ -168,6 +183,7 @@ pub struct PaneChatLayer {
     _poll_timer: Option<Task<()>>,
     _switch: Option<Task<()>>,
     _modes: Option<Task<()>>,
+    _terminal_prefixes: Option<Task<()>>,
     _connection_signals: Option<Task<()>>,
     _window_activation: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
@@ -213,6 +229,9 @@ impl PaneChatLayer {
             pending_toggle: None,
             terminal_pointer_generation: 0,
             should_restore_focus: false,
+            should_follow_active_pane: false,
+            terminal_prefixes: Vec::new(),
+            terminal_prefixes_status: TerminalPrefixesStatus::Loading,
             is_reading: false,
             needs_fresh_read: false,
             window_handle: None,
@@ -220,11 +239,13 @@ impl PaneChatLayer {
             _poll_timer: None,
             _switch: None,
             _modes: None,
+            _terminal_prefixes: None,
             _connection_signals: None,
             _window_activation: None,
             _subscriptions: vec![observe_preferences],
         };
         layer.load_modes(cx);
+        layer.load_terminal_prefixes(cx);
         layer.listen_for_connection_signals(cx);
         layer
     }
@@ -381,6 +402,7 @@ impl PaneChatLayer {
         self.needs_fresh_read = false;
         self.pending_toggle = None;
         self.is_toggle_pending = false;
+        self.should_follow_active_pane = false;
         self.focus_before_pane_is_visible = None;
         self.should_restore_focus = self.is_visible && window.is_window_active();
         let has_focused_chat = self
@@ -409,6 +431,29 @@ impl PaneChatLayer {
                 }
                 layer.probe_agent_panes(cx);
                 cx.notify();
+            });
+        }));
+    }
+
+    /// 읽지 못하면 prefix 없이 둔다. 채팅 입력란의 키는 모두 채팅에 남는다
+    fn load_terminal_prefixes(&mut self, cx: &mut Context<Self>) {
+        self.terminal_prefixes_status = TerminalPrefixesStatus::Loading;
+        let request = self.client.get_terminal_prefixes(&self.task_id, cx);
+        self._terminal_prefixes = Some(cx.spawn(async move |this, cx| {
+            let Ok(prefixes) = request.await else {
+                let _ = this.update(cx, |layer, _| {
+                    layer.terminal_prefixes_status = TerminalPrefixesStatus::Failed;
+                });
+                return;
+            };
+            let _ = this.update(cx, |layer, cx| {
+                layer.terminal_prefixes_status = TerminalPrefixesStatus::Loaded;
+                for (_, view) in &layer.views {
+                    view.update(cx, |view, cx| {
+                        view.set_terminal_prefixes(prefixes.clone(), cx)
+                    });
+                }
+                layer.terminal_prefixes = prefixes;
             });
         }));
     }
@@ -538,6 +583,10 @@ impl PaneChatLayer {
         cx: &mut Context<Self>,
     ) {
         self.is_layout_failed = false;
+        // 배치를 읽었으면 세션이 있으므로, 세션이 생기기 전에 실패한 prefix 읽기를 다시 한다
+        if self.terminal_prefixes_status == TerminalPrefixesStatus::Failed {
+            self.load_terminal_prefixes(cx);
+        }
         if self
             .failed_terminal_pane
             .as_ref()
@@ -550,17 +599,13 @@ impl PaneChatLayer {
             .as_ref()
             .is_none_or(|focused| layout.panes.iter().any(|pane| &pane.id == focused));
         // 사라지는 채팅이 실제로 키보드를 쥐고 있었을 때만 다른 pane에 포커스를 준다.
-        let lost_chat_focus = !has_focused_pane
-            && self
-                .focused_pane
-                .as_deref()
-                .and_then(|pane| self.chat_view(pane))
-                .is_some_and(|view| {
-                    let view = view.read(cx);
-                    view.focus_handle.is_focused(window)
-                        || view.focus_handle.contains_focused(window, cx)
-                        || view.is_input_focused(window, cx)
-                });
+        let lost_chat_focus = !has_focused_pane && self.is_keyboard_in_focused_chat(window, cx);
+        let previous_active_pane = self
+            .layout
+            .as_ref()
+            .map(|shown| shown.active_pane_id.clone());
+        let has_active_pane_changed =
+            previous_active_pane.is_some_and(|previous| previous != layout.active_pane_id);
         if !has_focused_pane {
             self.focused_pane = None;
             self.focus_before_pane_is_visible = None;
@@ -585,6 +630,59 @@ impl PaneChatLayer {
         } else if lost_chat_focus {
             cx.emit(PaneChatLayerEvent::ReturnToTerminal);
         }
+        if std::mem::take(&mut self.should_follow_active_pane) || has_active_pane_changed {
+            cx.emit(PaneChatLayerEvent::ActivePaneChanged);
+        }
+    }
+
+    fn is_keyboard_in_focused_chat(&self, window: &Window, cx: &App) -> bool {
+        self.focused_pane
+            .as_deref()
+            .and_then(|pane| self.chat_view(pane))
+            .is_some_and(|view| {
+                let view = view.read(cx);
+                view.focus_handle.is_focused(window)
+                    || view.focus_handle.contains_focused(window, cx)
+                    || view.is_input_focused(window, cx)
+            })
+    }
+
+    /// 키보드가 터미널이나 채팅에 있을 때만 활성 pane을 따라간다. 채팅 pane이면 그 입력란으로, 아니면 터미널로 간다
+    pub fn follow_active_pane(
+        &mut self,
+        is_terminal_focused: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let is_chat_focused = self.is_keyboard_in_focused_chat(window, cx);
+        if !is_terminal_focused && !is_chat_focused {
+            return;
+        }
+        if let Some(pane) = self.active_chat_pane().map(str::to_owned) {
+            self.focus_pane(&pane, window, cx);
+            return;
+        }
+        self.focused_pane = None;
+        self.focus_before_pane_is_visible = None;
+        self.is_chat_focused = false;
+        if is_chat_focused {
+            cx.emit(PaneChatLayerEvent::ReturnToTerminal);
+        }
+        cx.notify();
+    }
+
+    /// 채팅에서 넘긴 prefix 뒤의 키 하나가 터미널로 갔다. 배치를 새로 읽어 활성 pane이 채팅이면 입력란으로 돌아온다
+    pub fn follow_active_pane_after_prefix(&mut self, cx: &mut Context<Self>) {
+        let Some(window_handle) = self.window_handle.filter(|_| self.is_visible) else {
+            return;
+        };
+        self.should_follow_active_pane = true;
+        cx.spawn(async move |this, cx| {
+            let _ = cx.update_window(window_handle, |_, window, cx| {
+                this.update(cx, |layer, cx| layer.load_layout(true, window, cx))
+            });
+        })
+        .detach();
     }
 
     fn schedule_layout_poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -837,6 +935,10 @@ impl PaneChatLayer {
             initial_provider,
         };
         let view = cx.new(|cx| PaneChatView::new(props, window, cx));
+        let terminal_prefixes = self.terminal_prefixes.clone();
+        view.update(cx, |view, cx| {
+            view.set_terminal_prefixes(terminal_prefixes, cx)
+        });
         let owner = pane_id.to_string();
         self._subscriptions.push(cx.subscribe_in(
             &view,

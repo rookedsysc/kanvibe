@@ -152,7 +152,6 @@
       "hideList": "작업 목록 접기",
       "listRail": "작업 목록 접기 또는 펼치기",
       "kanban": "칸반",
-      "workspace": "리스트",
       "sessions": "에이전트 세션",
       "sidebar": "사이드바 열기/닫기",
       "search": "검색",
@@ -546,7 +545,6 @@
     "syncLabel": "Sync",
     "moveToStatusLabel": "{status} 상태로 이동",
     "viewKanbanLabel": "칸반 보드로 보기",
-    "viewWorkspaceLabel": "워크스페이스로 보기 (task 리스트 + 터미널)",
     "empty": "일치하는 명령이 없습니다",
     "hint": "↑↓ 이동 · Enter 실행 · Esc 닫기",
     "syncRunning": "동기화하는 중…",
@@ -630,8 +628,6 @@
       "usage": "사용량"
     },
     "paneChat": {
-      "terminalKeyboard": "터미널 키 입력",
-      "chatKeyboard": "채팅 키 입력",
       "shell": "셸",
       "chatMode": "채팅",
       "terminalMode": "터미널",

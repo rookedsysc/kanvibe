@@ -151,7 +151,6 @@
       "hideList": "收起任务列表",
       "listRail": "折叠或展开任务列表",
       "kanban": "看板",
-      "workspace": "列表",
       "sessions": "智能体会话",
       "sidebar": "切换侧边栏",
       "search": "搜索",
@@ -545,7 +544,6 @@
     "syncLabel": "Sync",
     "moveToStatusLabel": "移动到 {status}",
     "viewKanbanLabel": "以看板显示",
-    "viewWorkspaceLabel": "以工作区显示（任务列表 + 终端）",
     "empty": "没有匹配的命令",
     "hint": "↑↓ 导航 · Enter 运行 · Esc 关闭",
     "syncRunning": "正在同步…",
@@ -629,8 +627,6 @@
       "usage": "用量"
     },
     "paneChat": {
-      "terminalKeyboard": "聚焦终端",
-      "chatKeyboard": "聚焦聊天",
       "shell": "Shell",
       "chatMode": "聊天",
       "terminalMode": "终端",

@@ -57,8 +57,8 @@ use crate::components::terminal_tabs::{
 };
 use crate::components::terminal_view::{TerminalPane, TerminalPaneEvent, TerminalTarget};
 use crate::shortcuts::{
-    OpenCreateTask, OpenTaskDetailDockItem, RunTerminalTabCommand, ShortcutState,
-    TASK_DETAIL_KEY_CONTEXT, ToggleTaskDetailUsage, ToggleTerminalChat,
+    OpenCreateTask, OpenTaskDetailDockItem, RunTerminalTabCommand, SendTerminalPrefix,
+    ShortcutState, TASK_DETAIL_KEY_CONTEXT, ToggleTaskDetailUsage, ToggleTerminalChat,
     ToggleTerminalKeyboardFocus,
 };
 use crate::theme::{ThemeTokens, radius, spacing};
@@ -84,7 +84,6 @@ pub enum DetailLoad {
 }
 
 pub struct TaskDetailView {
-    embedded: bool,
     screen: ScreenContext,
     task_id: String,
     load: DetailLoad,
@@ -159,36 +158,6 @@ pub struct TaskDetailView {
 }
 
 impl TaskDetailView {
-    pub(crate) fn new_embedded(screen: ScreenContext, cx: &mut Context<Self>) -> Self {
-        let mut view = Self::new(screen, cx);
-        view.embedded = true;
-        view.auto_connect = auto_connect::AutoConnectState::Ready;
-        view
-    }
-
-    pub(crate) fn request_terminal_connection(&mut self, cx: &mut Context<Self>) {
-        if let Some(snapshot) = self.snapshot() {
-            if !snapshot.has_terminal() && snapshot.task.project_id.is_some() {
-                self.start_auto_connect(cx);
-            }
-        } else {
-            self.auto_connect = auto_connect::AutoConnectState::Connecting;
-        }
-    }
-
-    pub(crate) fn active_tab(&self) -> &'static str {
-        match self.layout.visible_panel(true) {
-            Some(DetailPanel::Overview) => "overview",
-            Some(DetailPanel::Status) => "hooks",
-            Some(DetailPanel::LiveSessions) => "sessions",
-            Some(DetailPanel::Changes) => "changes",
-            Some(DetailPanel::Usage) => "usage",
-            Some(DetailPanel::PullRequest) => "pr",
-            None if self.layout.main_view == MainView::History => "history",
-            None => "terminal",
-        }
-    }
-
     pub fn new(screen: ScreenContext, cx: &mut Context<Self>) -> Self {
         let task_id = match &screen.route.route {
             crate::routes::AppRoute::TaskDetail { task_id } => task_id.clone(),
@@ -220,7 +189,6 @@ impl TaskDetailView {
             }),
         ];
         let mut view = Self {
-            embedded: false,
             screen,
             task_id,
             load: DetailLoad::Loading { is_delayed: false },
@@ -359,9 +327,7 @@ impl TaskDetailView {
         let needs_auto_connect = self
             .snapshot()
             .is_some_and(|snapshot| !snapshot.has_terminal() && snapshot.task.project_id.is_some());
-        if needs_auto_connect
-            && (!self.embedded || self.auto_connect == auto_connect::AutoConnectState::Connecting)
-        {
+        if needs_auto_connect {
             self.start_auto_connect(cx);
         }
     }
@@ -450,6 +416,7 @@ impl TaskDetailView {
         let subscription = cx.subscribe(terminal, |view, _, event, cx| match event {
             TerminalPaneEvent::Connected => view.refresh_tabs(cx),
             TerminalPaneEvent::Closed => view.refresh_tabs_after_shell_exit(cx),
+            TerminalPaneEvent::PrefixCommandSent => view.follow_active_pane_after_prefix(cx),
         });
         self._terminal_events.push(subscription);
     }
@@ -480,9 +447,7 @@ impl TaskDetailView {
                 cx.notify();
             }
             TerminalTabsEvent::WindowCloseRequested => {
-                if self.embedded {
-                    self.refresh_tabs(cx);
-                } else if let Some(window_handle) = self.window_handle {
+                if let Some(window_handle) = self.window_handle {
                     let _ = window_handle.update(cx, |_, window, _| window.remove_window());
                 }
             }
@@ -779,7 +744,6 @@ impl Render for TaskDetailView {
         let has_shell_overlay = self.screen.navigator.has_focus_overlay(cx);
         if is_loaded
             && std::mem::take(&mut self.needs_initial_focus)
-            && !self.embedded
             && !has_shell_overlay
             && !has_pending_input
             && !self.focus_handle.contains_focused(window, cx)
@@ -829,6 +793,11 @@ impl Render for TaskDetailView {
             .on_action(
                 cx.listener(|view, _: &ToggleTerminalKeyboardFocus, window, cx| {
                     view.toggle_terminal_keyboard_focus(window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|view, prefix: &SendTerminalPrefix, window, cx| {
+                    view.send_terminal_prefix_from_chat(prefix, window, cx)
                 }),
             )
             .on_action(
@@ -929,7 +898,7 @@ impl TaskDetailView {
             .layout
             .dock_entries(true, snapshot.task.pr_url.as_deref(), self.busy);
         let model = DockModel {
-            show_back: !self.embedded,
+            show_back: true,
             entries: &entries,
             bindings: &shortcut_state.bindings,
             platform: shortcut_state.platform,
@@ -976,8 +945,7 @@ impl TaskDetailView {
             .border_color(colors.edge)
             .bg(colors.face)
             .child(self.render_tabs_or_session_name(theme, snapshot, cx))
-            .child(render_session_context(snapshot, theme))
-            .children(self.render_terminal_keyboard_switch(theme, window, cx));
+            .child(render_session_context(snapshot, theme));
         let entity = cx.entity().downgrade();
         div()
             .relative()

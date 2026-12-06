@@ -64,6 +64,13 @@ impl BoardView {
             if self.open_popover.is_none() {
                 self.popover_return_focus = window.focused(cx);
             }
+            // 목록을 접은 작업 상세에는 필터 버튼이 없으므로, 필터를 열면 목록을 먼저 펼친다
+            if self.route_content.is_some() && self.workspace.rail_folded {
+                self.workspace.rail_folded = false;
+                if let Some(services) = &self.services {
+                    services.save_task_list_folded(false);
+                }
+            }
             self.open_popover = Some(popover);
             self.sort_menu = None;
             self.sort_draft = if popover == HeaderPopover::Sort {

@@ -233,13 +233,6 @@ pub(crate) mod test_support {
             event: key_event(key, modifier_names),
         }
     }
-
-    pub fn key_up(key: &str, modifier_names: &str) -> KeyTransition {
-        KeyTransition {
-            phase: KeyPhase::Up,
-            ..key_down(key, modifier_names)
-        }
-    }
 }
 
 #[cfg(test)]

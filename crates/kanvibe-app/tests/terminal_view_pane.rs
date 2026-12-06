@@ -567,6 +567,45 @@ fn closing_while_the_open_is_pending_releases_the_terminal_once(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn prefix_from_chat_reports_once_after_the_next_typed_key(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    init_app(cx, dir.path().to_path_buf());
+    let transport = Arc::new(RecordingTransport::default());
+    let mut pane = open_pane(cx, target("task-1", None, false), &transport);
+    pane.cx.update(|window, _| window.activate_window());
+    let terminal = pane.entity();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let recorded = events.clone();
+    let _subscription = pane.cx.update(|_, cx| {
+        cx.subscribe(&terminal, move |_, event: &TerminalPaneEvent, _| {
+            recorded.lock().unwrap().push(*event)
+        })
+    });
+
+    terminal.update_in(&mut pane.cx, |view, window, cx| {
+        let prefix = gpui_kit::Keystroke::parse("ctrl-b").unwrap();
+        view.send_prefix_from_chat(&prefix, window, cx);
+    });
+    pane.draw();
+    terminal.update_in(&mut pane.cx, |view, window, cx| {
+        assert!(view.focus_handle(cx).is_focused(window));
+    });
+    assert_eq!(transport.writes(), ["\x02"]);
+    assert!(events.lock().unwrap().is_empty());
+
+    // 글자 키는 키 처리가 아니라 글자 입력으로 들어온다
+    terminal.update_in(&mut pane.cx, |view, window, cx| {
+        view.replace_text_in_range(None, "o", window, cx);
+    });
+    pane.cx.simulate_keystrokes("left");
+    assert_eq!(transport.writes(), ["\x02", "o", "\x1b[D"]);
+    assert_eq!(
+        *events.lock().unwrap(),
+        vec![TerminalPaneEvent::PrefixCommandSent]
+    );
+}
+
+#[gpui::test]
 fn ime_commits_only_the_finished_hangul_syllable(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     init_app(cx, dir.path().to_path_buf());

@@ -1,19 +1,14 @@
-//! 리스트의 상태 그룹과 선택을 관리한다. 넓은 창은 공통 작업 상세를 옆에 두고 좁은 창은 작업 화면을 연다.
+//! 작업 상세 왼쪽 목록의 상태 그룹과 선택을 관리한다. 넓은 창은 목록을 상세 옆에 두고 좁은 창은 상세 위에 덮는다.
 
 use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, AppContext, Context, Focusable, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, Rgba, ScrollAnchor, StatefulInteractiveElement, Styled, Window, div, px, rgb,
-    svg,
+    AnyElement, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Rgba,
+    ScrollAnchor, StatefulInteractiveElement, Styled, Window, div, px, rgb, svg,
 };
 use kanvibe_domain::board_sort::BoardSortPreference;
 use kanvibe_domain::i18n::{Locale, Translator};
-use kanvibe_domain::shortcuts::key_event::{
-    KeyPhase, KeyTransition, ModifierState, ShortcutKeyEvent,
-};
-use kanvibe_domain::shortcuts::workspace_focus::WorkspaceListFocusTracker;
 use kanvibe_domain::task::{KanbanTask, TASK_STATUS_ORDER, TaskStatus};
 use kanvibe_services::kanban::TasksByStatus;
 
@@ -26,10 +21,10 @@ use super::task_filters::{
     pick_available_desktops, sort_tasks_for_board,
 };
 use crate::components::TailwindText;
-use crate::routes::{AppRoute, LocalizedRoute};
+use crate::routes::AppRoute;
 use crate::text_collation::LocaleCollator;
 use crate::theme::{ThemeMode, ThemeTokens, radius, spacing, text_scale};
-use crate::views::{ScreenContext, task_detail::TaskDetailView};
+use crate::views::task_detail::TaskDetailView;
 
 pub(super) const LIST_SPLIT_WIDTH: f32 = 768.0;
 
@@ -50,20 +45,6 @@ fn workspace_rail_color(mode: ThemeMode, status: TaskStatus) -> Rgba {
         TaskStatus::Done => (0x72c7a7, 0x287258),
     };
     rgb(if mode == ThemeMode::Dark { dark } else { light })
-}
-
-/// 세션이 붙은 작업인지
-pub(super) fn has_terminal_session(task: &KanbanTask) -> bool {
-    task.session_type.is_some() && task.session_name.is_some()
-}
-
-/// 처음 고를 작업: 상태 순서대로 세션이 있는 첫 작업. 세션 없는 작업을 고르면 화면을 연 것만으로 세션이 생긴다
-pub(super) fn initial_task_id(tasks: &TasksByStatus) -> Option<String> {
-    WORKSPACE_STATUS_ORDER
-        .into_iter()
-        .flat_map(|status| column(tasks, status))
-        .find(|task| has_terminal_session(task))
-        .map(|task| task.id.clone())
 }
 
 /// 목록 거르기 조건
@@ -167,49 +148,10 @@ pub(super) fn next_workspace_selection(
     listed.get(next).map(|task| task.id.clone())
 }
 
-fn modifier_state(modifiers: gpui_kit::Modifiers) -> ModifierState {
-    ModifierState {
-        has_meta: modifiers.platform,
-        has_ctrl: modifiers.control,
-        has_alt: modifiers.alt,
-        has_shift: modifiers.shift,
-    }
-}
-
-/// 수식키 상태 변화를 브라우저 `keydown`·`keyup`처럼 키 하나씩의 누름·뗌으로 바꾼다. 각 입력의 수식키는 바뀐 뒤 상태다
-fn modifier_transitions(
-    previous: gpui_kit::Modifiers,
-    current: gpui_kit::Modifiers,
-) -> Vec<KeyTransition> {
-    let keys = [
-        ("Control", previous.control, current.control),
-        ("Alt", previous.alt, current.alt),
-        ("Meta", previous.platform, current.platform),
-        ("Shift", previous.shift, current.shift),
-    ];
-    keys.into_iter()
-        .filter(|(_, was_pressed, is_pressed)| was_pressed != is_pressed)
-        .map(|(key, _, is_pressed)| KeyTransition {
-            phase: if is_pressed {
-                KeyPhase::Down
-            } else {
-                KeyPhase::Up
-            },
-            is_auto_repeat: false,
-            is_composing: false,
-            event: ShortcutKeyEvent {
-                key: key.to_string(),
-                modifiers: modifier_state(current),
-            },
-        })
-        .collect()
-}
-
 /// 워크스페이스 화면 상태
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct WorkspaceState {
     pub selected_task_id: Option<String>,
-    requested_terminal_task: Option<String>,
     pub hidden_selection_id: Option<String>,
     pub rail_folded: bool,
     follow_current_task: bool,
@@ -267,114 +209,7 @@ impl BoardView {
         })
     }
 
-    /// 처음 데이터를 받으면 쿼리(`?taskId=`)나 세션 있는 첫 작업을 고른다
-    pub(super) fn choose_initial_workspace_task(&mut self) {
-        if self.workspace.selected_task_id.is_some() {
-            return;
-        }
-        let requested = super::query_value(&self.screen.route.search, "taskId").map(str::to_string);
-        self.workspace.selected_task_id = requested.or_else(|| {
-            self.board
-                .as_ref()
-                .and_then(|board| initial_task_id(&board.tasks))
-        });
-    }
-
-    /// 워크스페이스에서 고른 작업
-    pub fn selected_workspace_task_id(&self) -> Option<String> {
-        self.workspace.selected_task_id.clone()
-    }
-
-    /// 빠른 검색처럼 밖에서 새로 고르라고 한 요청. 같은 작업이어도 필터로 숨긴 선택을 다시 보인다
-    /// (TS `selectionRequestKey`가 바뀌면 `hiddenSelectionId`를 지운다)
-    pub(crate) fn request_workspace_selection(&mut self, task_id: &str, cx: &mut Context<Self>) {
-        self.workspace.hidden_selection_id = None;
-        self.choose_workspace_task(task_id, cx);
-    }
-
-    /// `Mod+Alt`만 눌렀다 떼면 왼쪽 목록에 포커스를 둔다(TS `createWorkspaceListFocusTracker`).
-    /// 수식키 변화를 브라우저처럼 그 키의 누름·뗌으로 바꿔 공용 판정에 넘긴다
-    fn track_workspace_list_focus(
-        &mut self,
-        event: &gpui_kit::ModifiersChangedEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let platform = cx.global::<crate::shortcuts::ShortcutState>().platform;
-        let previous = std::mem::replace(&mut self.workspace_modifiers, event.modifiers);
-        let tracker = self
-            .workspace_focus_tracker
-            .get_or_insert_with(|| WorkspaceListFocusTracker::new(platform));
-        let mut should_focus = false;
-        for transition in modifier_transitions(previous, event.modifiers) {
-            should_focus |= tracker.handle_key_transition(&transition);
-        }
-        let is_capturing = cx
-            .global::<crate::shortcuts::ShortcutState>()
-            .capturing_windows
-            .contains(&window.window_handle().window_id());
-        // 대화상자가 열렸거나 단축키를 녹화하는 중에는 포커스 요청을 버린다
-        if is_capturing || self.has_shortcut_blocker(cx) {
-            if let Some(tracker) = self.workspace_focus_tracker.as_mut() {
-                tracker.reset();
-            }
-            return;
-        }
-        if should_focus {
-            self.focus_workspace_list(window, cx);
-        }
-    }
-
-    /// 다른 키가 끼면 `Mod+Alt` 단독 입력이 아니다. GPUI는 일반 키의 뗌을 따로 주지 않으므로,
-    /// 수식키 없이 누른 키는 브라우저에서 그 키를 뗄 때처럼 판정을 처음으로 돌린다
-    fn cancel_workspace_list_focus(&mut self, event: &KeyDownEvent) {
-        let modifiers = event.keystroke.modifiers;
-        let has_held_modifier =
-            modifiers.control || modifiers.alt || modifiers.platform || modifiers.shift;
-        if !has_held_modifier {
-            if let Some(tracker) = self.workspace_focus_tracker.as_mut() {
-                tracker.reset();
-            }
-            return;
-        }
-        if let Some(tracker) = self.workspace_focus_tracker.as_mut() {
-            let transition = KeyTransition {
-                phase: KeyPhase::Down,
-                is_auto_repeat: event.is_held,
-                is_composing: false,
-                event: ShortcutKeyEvent {
-                    key: event.keystroke.key.clone(),
-                    modifiers: modifier_state(event.keystroke.modifiers),
-                },
-            };
-            tracker.handle_key_transition(&transition);
-        }
-    }
-
-    /// 고른 작업(숨겨져 있으면 첫 표시 작업)을 고른 채 목록에 포커스를 둔다
-    fn focus_workspace_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let listed = self.workspace_listed(cx);
-        let selected = self.workspace.selected_task_id.clone();
-        let is_selection_listed = listed
-            .iter()
-            .any(|task| Some(&task.id) == selected.as_ref());
-        if !is_selection_listed
-            && self.route_content.is_none()
-            && let Some(first) = listed.first()
-        {
-            let first_id = first.id.clone();
-            self.select_workspace_task(&first_id, cx);
-        }
-        self.workspace_list_focus.focus(window, cx);
-        cx.notify();
-    }
-
-    fn choose_workspace_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
-        self.workspace.requested_terminal_task = Some(task_id.to_owned());
-        self.select_workspace_task(task_id, cx);
-    }
-
-    /// 목록·필터가 고른 행을 갱신한다. 실제 열기 요청은 choose_workspace_task에서 구분한다.
+    /// 목록·필터가 고른 행을 갱신한다.
     pub(crate) fn select_workspace_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
         self.workspace.selected_task_id = Some(task_id.to_string());
         self.load_selected_task_outside_board(cx);
@@ -402,7 +237,7 @@ impl BoardView {
             let result = load.await;
             let _ = this.update(cx, |this, cx| match result {
                 Ok(Some(task)) => this.add_selected_task_outside_board(task, cx),
-                Ok(None) => this.replace_deleted_workspace_selection(&task_id, cx),
+                Ok(None) => {}
                 Err(failure) => {
                     eprintln!(
                         "[kanvibe] 고른 워크스페이스 작업을 읽지 못했습니다: {}",
@@ -412,29 +247,6 @@ impl BoardView {
             });
         })
         .detach();
-    }
-
-    /// 고른 작업이 DB에도 없으면(다른 창이나 task CLI가 지움) 세션 있는 첫 작업으로 옮긴다
-    /// (TS `setDefaultTaskId`가 새로고침마다 사라진 선택을 `findInitialTaskId`로 바꾸던 동작)
-    fn replace_deleted_workspace_selection(
-        &mut self,
-        deleted_task_id: &str,
-        cx: &mut Context<Self>,
-    ) {
-        if self.route_content.is_some()
-            || self.workspace.selected_task_id.as_deref() != Some(deleted_task_id)
-        {
-            return;
-        }
-        let replacement = self
-            .board
-            .as_ref()
-            .and_then(|board| initial_task_id(&board.tasks));
-        match replacement {
-            Some(task_id) => self.select_workspace_task(&task_id, cx),
-            None => self.workspace.selected_task_id = None,
-        }
-        cx.notify();
     }
 
     fn add_selected_task_outside_board(&mut self, task: KanbanTask, cx: &mut Context<Self>) {
@@ -476,38 +288,18 @@ impl BoardView {
                     &listed,
                     current.as_deref(),
                     event.keystroke.key == "up",
-                ) {
-                    if self.route_content.is_some() {
-                        if current.as_deref() != Some(next.as_str()) {
-                            self.activate_task_card(&next, false, window, cx);
-                        }
-                    } else {
-                        self.select_workspace_task(&next, cx);
-                    }
+                ) && current.as_deref() != Some(next.as_str())
+                {
+                    self.activate_task_card(&next, false, window, cx);
                 }
             }
             // Enter는 상세 경로 대신 오른쪽 터미널로 포커스를 넘긴다
-            "enter" | "space" if self.route_content.is_some() => {
+            "enter" | "space" => {
                 if window.viewport_size().width < px(LIST_SPLIT_WIDTH) {
                     self.workspace.rail_folded = true;
                     cx.notify();
                 }
                 self.focus_route_detail(window, cx);
-            }
-            "enter" => {
-                if let Some(current) = current {
-                    self.choose_workspace_task(&current, cx);
-                    if window.viewport_size().width < px(LIST_SPLIT_WIDTH) {
-                        self.activate_task_card(&current, false, window, cx);
-                    } else if let Some((_, detail)) = &self.workspace_detail {
-                        detail.read(cx).focus_handle(cx).focus(window, cx);
-                    }
-                }
-            }
-            "space" => {
-                if let Some(current) = current {
-                    self.choose_workspace_task(&current, cx);
-                }
             }
             _ => return,
         }
@@ -562,11 +354,6 @@ impl BoardView {
             .route_content
             .clone()
             .and_then(|view| view.downcast::<TaskDetailView>().ok())
-            .or_else(|| {
-                self.workspace_detail
-                    .as_ref()
-                    .map(|(_, detail)| detail.clone())
-            })
         {
             detail.update(cx, |detail, cx| detail.focus_terminal(window, cx));
         } else {
@@ -620,85 +407,6 @@ impl BoardView {
                 )
                 .into_any_element()
         }
-    }
-
-    pub(super) fn render_workspace(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let theme = *cx.global::<ThemeTokens>();
-        self.choose_initial_workspace_task();
-        self.load_selected_task_outside_board(cx);
-        let wide = window.viewport_size().width >= px(LIST_SPLIT_WIDTH);
-        let listed = self.workspace_listed(cx);
-        let current = self.workspace.selected_task_id.as_deref();
-        let requested_outside = current.is_some_and(|id| {
-            self.workspace.outside_task_lookup_id.as_deref() == Some(id)
-                && self
-                    .board
-                    .as_ref()
-                    .is_some_and(|board| super::board_model::find_task(&board.tasks, id).is_none())
-        });
-        if !requested_outside && !listed.iter().any(|task| Some(task.id.as_str()) == current) {
-            self.workspace.selected_task_id = listed.first().map(|task| task.id.clone());
-        }
-        let list = (!wide || !self.workspace.rail_folded)
-            .then(|| self.render_workspace_list(&theme, window, cx));
-        let pane = wide.then(|| self.render_workspace_detail(&theme, cx));
-        if !wide {
-            self.workspace_detail = None;
-        }
-        let overlays: Vec<AnyElement> = [
-            self.render_workspace_refresh_banner(&theme, cx),
-            self.render_board_dialogs(&theme, window, cx),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        div()
-            .relative()
-            .size_full()
-            .flex()
-            .overflow_hidden()
-            .bg(theme.background.page)
-            .on_modifiers_changed(cx.listener(Self::track_workspace_list_focus))
-            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, _| {
-                this.cancel_workspace_list_focus(event)
-            }))
-            .children(list)
-            .children(pane)
-            .children(overlays)
-    }
-
-    fn render_workspace_refresh_banner(
-        &mut self,
-        theme: &ThemeTokens,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let reason = self.load_status.failure_reason.clone()?;
-        let message = Translator::new(self.locale(), "common")
-            .translate_with("refreshFailed", &[("reason", &reason)]);
-        Some(
-            div()
-                .absolute()
-                .top(spacing(3.0))
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .child(
-                    super::inline_load_error(
-                        theme,
-                        self.locale(),
-                        message,
-                        "workspace-refresh-retry",
-                        cx.listener(|this, _, _, cx| this.retry_load(cx)),
-                    )
-                    .w(px(512.0)),
-                )
-                .into_any_element(),
-        )
     }
 
     fn render_workspace_list(
@@ -793,10 +501,8 @@ impl BoardView {
         let width = f32::from(window.viewport_size().width);
         let rail = if width >= LIST_SPLIT_WIDTH {
             div().w(px((width * 0.24).clamp(304., 328.)))
-        } else if self.route_content.is_some() {
-            div().w(px((width - 24.).clamp(0., 328.)))
         } else {
-            div().w_full()
+            div().w(px((width - 24.).clamp(0., 328.)))
         };
         rail.flex()
             .flex_col()
@@ -836,7 +542,7 @@ impl BoardView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let detail_controls = self.route_content.is_some().then(|| {
+        let detail_controls = {
             let pinned = self.workspace.follow_current_task;
             let button = |id: &'static str, icon: &'static str, label: String, active: bool| {
                 let color = if active {
@@ -898,7 +604,7 @@ impl BoardView {
                 } else {
                     pin
                 })
-        });
+        };
         let search_placeholder = labels.translate("searchPlaceholder");
         let is_search_focused =
             gpui_kit::Focusable::focus_handle(self.workspace_search.read(cx), cx)
@@ -940,7 +646,7 @@ impl BoardView {
                     .text_scale(text_scale::XS)
                     .text_color(theme.text.secondary)
                     .child(labels.translate("searchLabel"))
-                    .children(detail_controls),
+                    .child(detail_controls),
             )
             .child(search)
             .child(
@@ -1154,25 +860,16 @@ impl BoardView {
             .cursor_pointer()
             .on_click(
                 cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
-                    if this.route_content.is_some() {
-                        if window.viewport_size().width < px(LIST_SPLIT_WIDTH)
-                            && !event.modifiers().shift
-                        {
-                            this.workspace.rail_folded = true;
-                            cx.notify();
-                        }
-                        if selected && !event.modifiers().shift {
-                            this.focus_route_detail(window, cx);
-                        } else {
-                            this.activate_task_card(&id, event.modifiers().shift, window, cx);
-                        }
-                        return;
+                    if window.viewport_size().width < px(LIST_SPLIT_WIDTH)
+                        && !event.modifiers().shift
+                    {
+                        this.workspace.rail_folded = true;
+                        cx.notify();
                     }
-                    this.choose_workspace_task(&id, cx);
-                    if window.viewport_size().width < px(LIST_SPLIT_WIDTH) {
-                        this.activate_task_card(&id, false, window, cx);
+                    if selected && !event.modifiers().shift {
+                        this.focus_route_detail(window, cx);
                     } else {
-                        this.workspace_list_focus.focus(window, cx);
+                        this.activate_task_card(&id, event.modifiers().shift, window, cx);
                     }
                 }),
             )
@@ -1261,76 +958,6 @@ impl BoardView {
         }
         elements
     }
-
-    /// 고른 작업의 터미널. 같은 작업이면 붙은 터미널을 그대로 쓰고, 다른 작업이면 버리고 새로 붙는다.
-    fn render_workspace_detail(
-        &mut self,
-        theme: &ThemeTokens,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let shell = div().flex_1().min_h_0().min_w_0().h_full();
-        let Some(task) = self.workspace.selected_task_id.as_ref().and_then(|id| {
-            self.board
-                .as_ref()
-                .and_then(|board| super::board_model::find_task(&board.tasks, id))
-        }) else {
-            self.workspace_detail = None;
-            let message = Translator::new(self.locale(), "workspace").translate("noTaskSelected");
-            return shell
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(theme.text.muted)
-                .child(
-                    div()
-                        .relative()
-                        .child(message.clone())
-                        .child(qa_text_layer("status", &message)),
-                )
-                .into_any_element();
-        };
-        let id = task.id.clone();
-        if self
-            .workspace_detail
-            .as_ref()
-            .is_none_or(|(old, _)| old != &id)
-        {
-            let tab = self
-                .workspace_detail
-                .as_ref()
-                .map(|(_, detail)| detail.read(cx).active_tab())
-                .unwrap_or("terminal");
-            let tab = if tab == "pr" && task.pr_url.as_deref().is_none_or(str::is_empty) {
-                "terminal"
-            } else {
-                tab
-            };
-            let screen = ScreenContext {
-                route: LocalizedRoute {
-                    locale: self.locale(),
-                    route: AppRoute::TaskDetail {
-                        task_id: id.clone(),
-                    },
-                    search: format!("tab={tab}"),
-                },
-                navigator: self.screen.navigator.clone(),
-            };
-            self.workspace_detail =
-                Some((id, cx.new(|cx| TaskDetailView::new_embedded(screen, cx))));
-        }
-        if let Some((id, detail)) = &self.workspace_detail
-            && self.workspace.requested_terminal_task.take().as_ref() == Some(id)
-        {
-            detail.update(cx, |view, cx| view.request_terminal_connection(cx));
-        }
-        shell
-            .children(
-                self.workspace_detail
-                    .as_ref()
-                    .map(|(_, detail)| detail.clone()),
-            )
-            .into_any_element()
-    }
 }
 
 trait LoadingStyle: Styled + Sized {
@@ -1347,7 +974,7 @@ mod tests {
     use crate::views::board::board_model::column_mut;
     use crate::views::board::task_filters::tests::{project, task};
     use kanvibe_domain::board_sort::{BoardSortDirection, BoardSortField, BoardSortKey};
-    use kanvibe_domain::task::{SessionType, TaskPriority};
+    use kanvibe_domain::task::TaskPriority;
 
     fn board(entries: &[(TaskStatus, KanbanTask)]) -> TasksByStatus {
         let mut tasks = TasksByStatus::default();
@@ -1588,26 +1215,6 @@ mod tests {
                 query.hidden_selection_id = Some("todo");
             }),
             ["root"]
-        );
-    }
-
-    #[test]
-    fn initial_selection_is_the_first_task_with_a_session() {
-        let tasks = board(&[
-            (TaskStatus::Todo, task("no-session")),
-            (
-                TaskStatus::Review,
-                KanbanTask {
-                    session_type: Some(SessionType::Tmux),
-                    session_name: Some("s".into()),
-                    ..task("with-session")
-                },
-            ),
-        ]);
-        assert_eq!(initial_task_id(&tasks).as_deref(), Some("with-session"));
-        assert_eq!(
-            initial_task_id(&board(&[(TaskStatus::Todo, task("no-session"))])),
-            None
         );
     }
 }

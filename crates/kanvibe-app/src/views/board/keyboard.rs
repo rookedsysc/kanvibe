@@ -5,7 +5,6 @@
 
 use std::time::{Duration, Instant};
 
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, Context, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
     StatefulInteractiveElement, Styled, Window, div, point, px,
@@ -236,15 +235,6 @@ impl BoardView {
                     this.open_create_task(None, window, cx)
                 }
             }))
-            .when(self.view_mode == super::BoardViewMode::Workspace, |el| {
-                el.on_action(cx.listener(
-                    |this, _: &crate::shortcuts::ToggleTaskList, window, cx| {
-                        if !this.has_shortcut_blocker(cx) {
-                            this.toggle_detail_list(window, cx);
-                        }
-                    },
-                ))
-            })
             .on_key_down(cx.listener(Self::handle_board_key_down))
     }
 

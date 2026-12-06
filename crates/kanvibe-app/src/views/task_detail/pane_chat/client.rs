@@ -164,6 +164,19 @@ impl PaneChatClient {
         )
     }
 
+    /// 작업 세션의 멀티플렉서 prefix 키(`Ctrl+B` 같은 단축키 표기)
+    pub fn get_terminal_prefixes(
+        &self,
+        task_id: &str,
+        cx: &App,
+    ) -> Task<PaneChatResult<Vec<String>>> {
+        self.invoke(
+            "paneChat.getPaneChatTerminalPrefixes",
+            vec![json!(task_id)],
+            cx,
+        )
+    }
+
     pub fn get_modes(
         &self,
         task_id: &str,

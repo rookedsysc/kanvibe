@@ -196,6 +196,7 @@ fn dispatch(
         | "paneChat.getPaneChatSnapshot"
         | "paneChat.focusPaneChatTerminal"
         | "paneChat.getPaneChatModes"
+        | "paneChat.getPaneChatTerminalPrefixes"
         | "paneChat.setPaneChatMode"
         | "paneChat.getPaneChatTranscriptPage" => dispatch_reading(runtime, request),
         _ => dispatch_action(runtime, request),
@@ -239,6 +240,9 @@ fn dispatch_reading(
             success(service.focus_pane_chat_terminal(task_id, text_argument(request, 1)))
         }
         "paneChat.getPaneChatModes" => to_value(pane_chat.get_pane_chat_modes(task_id)),
+        "paneChat.getPaneChatTerminalPrefixes" => {
+            to_value(service.get_pane_chat_terminal_prefixes(task_id))
+        }
         "paneChat.setPaneChatMode" => {
             let is_enabled = argument(request, 2).as_bool().unwrap_or(false);
             pane_chat
