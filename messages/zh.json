@@ -846,6 +846,32 @@
           "too-large": "文件超过 1MB，无法预览。",
           "unreadable": "无法读取文件。"
         }
+      },
+      "toolCallGroup": {
+        "thought": "思考",
+        "editedFiles": {
+          "one": "编辑了 {count} 个文件",
+          "other": "编辑了 {count} 个文件"
+        },
+        "commands": {
+          "one": "运行了 {count} 条命令",
+          "other": "运行了 {count} 条命令"
+        },
+        "readFiles": {
+          "one": "读取了 {count} 个文件",
+          "other": "读取了 {count} 个文件"
+        },
+        "searches": {
+          "one": "搜索了 {count} 次",
+          "other": "搜索了 {count} 次"
+        },
+        "otherTools": {
+          "one": "使用了 {count} 个其他工具",
+          "other": "使用了 {count} 个其他工具"
+        },
+        "joinTwo": "{first}，{second}",
+        "joinMany": "{rest}，{last}",
+        "separator": "，"
       }
     },
     "priority": "优先级",

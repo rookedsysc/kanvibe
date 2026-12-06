@@ -24,6 +24,7 @@ pub mod session;
 pub mod suggestions;
 mod text_menu;
 mod toggle;
+mod tool_cards;
 mod transcript;
 mod view;
 mod visible_transcript;
