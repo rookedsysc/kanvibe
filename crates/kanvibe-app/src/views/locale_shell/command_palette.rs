@@ -30,6 +30,8 @@ use crate::views::board::BoardViewMode;
 use crate::views::board::text_field::TextFieldEvent;
 use crate::views::shortcut_settings::describe_command;
 use crate::views::task_detail::RenameTarget;
+use crate::views::task_detail::chat_tabs::registry::ChatTabRegistry;
+use crate::windows::{TaskNavigationRequest, navigate_to_task_detail};
 
 /// `z-[500]`: 보드 대화상자보다 위
 pub(crate) const GLOBAL_DIALOG_LAYER_PRIORITY: usize = 500;
@@ -69,6 +71,8 @@ pub enum PaletteCommand {
     Shortcut(ShortcutCommandId),
     /// 작업 상세의 이름 바꾸기
     Rename(RenameTarget),
+    /// 열린 작업이나 포커스된 카드의 작업에 채팅 탭을 새로 연다
+    NewChat,
 }
 
 /// 화면에 보이는 명령 한 줄
@@ -82,11 +86,13 @@ pub struct PaletteItem {
     pub is_disabled: bool,
 }
 
-/// TS `commands`: sync, (옮길 작업이 있으면) 열 이동, 보기 전환. `move_statuses`는 옮길 수 있는 상태다
+/// TS `commands`: sync, (옮길 작업이 있으면) 열 이동, 보기 전환, 설정, 그리고 새 채팅. `move_statuses`는 옮길 수 있는 상태다.
+/// 새 채팅은 기존 명령 순서를 건드리지 않게 맨 뒤에 두고, 대상 작업(`has_task_target`)이 없으면 이유와 함께 막는다
 pub fn palette_items(
     locale: Locale,
     is_sync_busy: bool,
     move_statuses: &[TaskStatus],
+    has_task_target: bool,
 ) -> Vec<PaletteItem> {
     let labels = Translator::new(locale, "commandPalette");
     let columns = Translator::new(locale, "board.columns");
@@ -124,6 +130,17 @@ pub fn palette_items(
         description: Translator::new(locale, "settings").translate("title"),
         shortcut: None,
         is_disabled: false,
+    });
+    items.push(PaletteItem {
+        command: PaletteCommand::NewChat,
+        label: "new chat".into(),
+        description: labels.translate(if has_task_target {
+            "newChatLabel"
+        } else {
+            "newChatNeedsTask"
+        }),
+        shortcut: None,
+        is_disabled: !has_task_target,
     });
     items
 }
@@ -255,6 +272,7 @@ impl LocaleShell {
             self.locale,
             self.background_sync.read(cx).state().is_running(),
             &state.move_statuses(),
+            state.move_task_id.is_some(),
         );
         if let Some(detail) = self.task_detail() {
             let detail = detail.read(cx);
@@ -467,6 +485,20 @@ impl LocaleShell {
                         board.move_task_to_status(&task_id, status, window, cx)
                     });
                 }
+            }
+            PaletteCommand::NewChat => {
+                self.close_command_palette(window, cx);
+                let Some(task_id) = move_task_id else {
+                    return;
+                };
+                if is_active_task_move && let Some(detail) = self.task_detail() {
+                    detail.update(cx, |detail, cx| detail.open_new_chat_tab(window, cx));
+                    return;
+                }
+                // 이동은 팔레트를 가진 화면을 다시 읽으므로, 이 갱신이 끝난 뒤에 한다
+                let locale = self.locale;
+                let origin_window = window.window_handle().window_id();
+                cx.defer(move |cx| open_new_chat_from_board(&task_id, locale, origin_window, cx));
             }
             PaletteCommand::View(mode) => {
                 self.command_palette = None;
@@ -709,31 +741,55 @@ pub(crate) fn global_dialog_layer(
     .into_any_element()
 }
 
+/// 보드에서 고른 카드의 작업에 채팅 탭을 만들고, 그 작업 상세가 열리며 이 탭을 고르게 한다
+fn open_new_chat_from_board(
+    task_id: &str,
+    locale: Locale,
+    origin_window: gpui_kit::WindowId,
+    cx: &mut gpui_kit::App,
+) {
+    let Some(registry) = cx.try_global::<ChatTabRegistry>().cloned() else {
+        return;
+    };
+    match registry.create_tab(task_id) {
+        Ok(tab) => registry.request_selection(task_id, &tab.id),
+        Err(error) => {
+            eprintln!("[채팅] 새 채팅 탭을 만들지 못했습니다: {error}");
+            return;
+        }
+    }
+    let request = TaskNavigationRequest {
+        origin_window: Some(origin_window),
+        should_open_new_window: false,
+    };
+    navigate_to_task_detail(task_id, locale, request, cx);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn move_commands_appear_only_with_a_focused_card() {
-        let without = palette_items(Locale::Ko, false, &[]);
+        let without = palette_items(Locale::Ko, false, &[], false);
         let labels: Vec<&str> = without.iter().map(|item| item.label.as_str()).collect();
-        assert_eq!(labels, ["sync", "view kanban", "settings"]);
-        let with = palette_items(Locale::Ko, false, &TASK_STATUS_ORDER);
-        assert_eq!(with.len(), 8);
+        assert_eq!(labels, ["sync", "view kanban", "settings", "new chat"]);
+        let with = palette_items(Locale::Ko, false, &TASK_STATUS_ORDER, true);
+        assert_eq!(with.len(), 9);
         assert_eq!(with[1].label, "move todo");
         assert_eq!(with[1].description, "Todo 상태로 이동");
     }
 
     #[test]
     fn filter_matches_command_and_description_case_insensitively() {
-        let items = palette_items(Locale::Ko, false, &TASK_STATUS_ORDER);
+        let items = palette_items(Locale::Ko, false, &TASK_STATUS_ORDER, true);
         let filtered = filter_palette_items(items, "MOVE review");
         assert_eq!(filtered.len(), 1);
         assert_eq!(
             filtered[0].command,
             PaletteCommand::Move(TaskStatus::Review)
         );
-        let none = filter_palette_items(palette_items(Locale::Ko, false, &[]), "zzz");
+        let none = filter_palette_items(palette_items(Locale::Ko, false, &[], false), "zzz");
         assert!(none.is_empty());
     }
 
@@ -842,8 +898,34 @@ mod tests {
     }
 
     #[test]
+    fn new_chat_needs_an_open_task_or_a_focused_card() {
+        let with_target = palette_items(Locale::Ko, false, &[], true);
+        let new_chat = with_target.last().unwrap();
+        assert_eq!(new_chat.command, PaletteCommand::NewChat);
+        assert!(!new_chat.is_disabled);
+        assert_eq!(
+            new_chat.description,
+            "새 채팅 — 이 작업에서 Claude·Codex 대화 열기"
+        );
+
+        let without_target = palette_items(Locale::Ko, false, &[], false);
+        let new_chat = without_target.last().unwrap();
+        assert!(new_chat.is_disabled);
+        assert_eq!(
+            new_chat.description,
+            "새 채팅 — 작업을 열거나 카드를 선택하세요"
+        );
+
+        for query in ["new chat", "새 채팅"] {
+            let filtered = filter_palette_items(with_target.clone(), query);
+            assert_eq!(filtered.len(), 1, "{query}");
+            assert_eq!(filtered[0].command, PaletteCommand::NewChat);
+        }
+    }
+
+    #[test]
     fn sync_is_disabled_while_running() {
-        let items = palette_items(Locale::Ko, true, &[]);
+        let items = palette_items(Locale::Ko, true, &[], false);
         assert!(items[0].is_disabled);
         assert_eq!(items[0].description, "동기화하는 중…");
     }

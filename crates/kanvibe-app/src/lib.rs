@@ -25,6 +25,7 @@ pub mod views;
 pub mod window_open;
 pub mod windows;
 
+use crate::views::task_detail::chat_tabs::registry::ChatTabRegistry;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -162,7 +163,18 @@ fn init_app_with_desktop(
         platform: services.shortcut_platform,
         capturing_windows: Default::default(),
     });
+    // New chat 채팅 탭의 CLI는 터미널과 같은 좁힌 환경으로 띄운다
+    let chat_tabs = services.runtime().map(|runtime| {
+        ChatTabRegistry::with_local_processes(
+            runtime.database().clone(),
+            runtime.terminal_environment().shell_environment.clone(),
+            runtime.ai_session_host().clone(),
+        )
+    });
     cx.set_global(services);
+    if let Some(chat_tabs) = chat_tabs {
+        cx.set_global(chat_tabs);
+    }
     cx.set_global(WindowRegistry::with_notification_locale(window_locale));
     cx.set_global(notifications::NotificationCenter::default());
     install_app_events(receiver, board_subscription, notification_subscription, cx);

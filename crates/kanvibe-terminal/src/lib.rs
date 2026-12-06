@@ -5,6 +5,7 @@
 //! 프로세스 전역 환경 변수는 [`environment::TerminalHostEnvironment`]가 시작할 때 한 번 읽고,
 //! 자식 프로세스에는 `create_local_shell_environment`로 좁힌 환경만 넘긴다(CLAUDE.md 런타임 환경 규칙).
 
+pub mod codex_shim;
 pub mod environment;
 pub mod herdr;
 pub mod herdr_client_proxy;

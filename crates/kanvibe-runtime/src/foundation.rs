@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use kanvibe_db::Database;
+use kanvibe_db::app_settings_service::AppSettingsService;
 use kanvibe_process::exec::ShellCommandRunner;
 use kanvibe_process::exec::remote::RemoteSshSettings;
 use kanvibe_process::exec::system::SystemShellCommandRunner;
@@ -10,6 +11,9 @@ use kanvibe_process::host_file_access::HostFileAccess;
 use kanvibe_process::shell_environment::ShellPlatform;
 use kanvibe_process::ssh_config::SshConfigReader;
 use kanvibe_services::board_notifier::BoardNotifier;
+use kanvibe_terminal::codex_shim::{
+    apply_codex_shim_setting, codex_shim_directory, find_bundled_codex_shim,
+};
 use kanvibe_terminal::environment::TerminalHostEnvironment;
 
 use crate::config::RuntimeConfig;
@@ -29,11 +33,15 @@ pub(crate) struct Foundation {
 /// DB는 kanvibe-db가 TS와 같은 순서로 연다. 이미 적용된 마이그레이션은 `migrations` 표를 보고 다시 돌리지 않는다
 pub(crate) fn build_foundation(config: &RuntimeConfig) -> Result<Foundation, RuntimeError> {
     let database = Arc::new(Database::open(&config.database_location)?);
-    let environment = Arc::new(TerminalHostEnvironment::from_parent_environment(
-        &config.parent_environment(),
-        ShellPlatform::current(),
-        &config.home_directory,
-    ));
+    let codex_shim_directory = prepare_codex_shim(&database, config);
+    let environment = Arc::new(
+        TerminalHostEnvironment::from_parent_environment(
+            &config.parent_environment(),
+            ShellPlatform::current(),
+            &config.home_directory,
+        )
+        .with_codex_shim_directory(codex_shim_directory),
+    );
     let system_runner = Arc::new(SystemShellCommandRunner::new(
         environment.shell_environment.clone(),
         &config.home_directory,
@@ -55,6 +63,23 @@ pub(crate) fn build_foundation(config: &RuntimeConfig) -> Result<Foundation, Run
         ssh_config: Arc::new(SshConfigReader::new(&config.home_directory)),
         board: BoardNotifier::new(),
     })
+}
+
+/// 설정에 맞춰 pane 셸의 `codex` 래퍼 링크를 만들거나 지운다. 실패해도 앱은 뜨고 pane은 원래 codex를 쓴다
+fn prepare_codex_shim(database: &Database, config: &RuntimeConfig) -> std::path::PathBuf {
+    let shim_directory = codex_shim_directory(&config.app_data_directory);
+    let is_enabled = AppSettingsService::new(database, config.shortcut_platform)
+        .get_codex_shim_enabled()
+        .unwrap_or(false);
+    let bundled_shim = std::env::current_exe()
+        .ok()
+        .and_then(|executable| find_bundled_codex_shim(&executable));
+    if let Err(error) =
+        apply_codex_shim_setting(&shim_directory, bundled_shim.as_deref(), is_enabled)
+    {
+        eprintln!("[터미널] codex 래퍼 준비 실패: {error}");
+    }
+    shim_directory
 }
 
 /// 앱 수명 동안 살아 있어야 하는 빌린 참조를 만든다. kanvibe-process의 상태 파일 서비스와 전파 서비스는

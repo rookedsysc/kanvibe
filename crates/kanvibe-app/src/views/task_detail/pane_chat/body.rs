@@ -9,12 +9,16 @@ use gpui_kit::{
 };
 use kanvibe_ai::AiSessionProvider;
 use kanvibe_ai::pane_chat::snapshot::{PaneChatSnapshot, PaneChatTranscriptStatus};
+use kanvibe_ai::tool_activity::TranscriptSegment;
 use kanvibe_ai::types::AggregatedAiMessage;
+use kanvibe_domain::i18n::Translator;
 
 use super::super::ai_provider_icon::ai_provider_icon;
 use super::client::RevealOutcome;
 use super::session::{CODEX_INPUT_BUSY_REASON, PendingState};
+use super::tool_cards::{ToolCallRunView, tool_call_run_label};
 use super::view::PaneChatView;
+use super::visible_transcript::{VisibleTranscript, VisibleTranscriptRow};
 use super::widgets::view_button;
 use crate::components::TailwindText;
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
@@ -89,6 +93,14 @@ pub enum BodyBlock {
         key: String,
         message: Rc<AggregatedAiMessage>,
     },
+    /// 한 턴 안에서 이어진 도구 호출 묶음(Paseo 도구 묶음). `rows`는 오래된 것부터다
+    ToolCallRun {
+        key: String,
+        /// 접힌 머리줄 문구("명령 7개 실행, 다른 도구 2개 사용")
+        label: String,
+        is_loading: bool,
+        rows: Vec<VisibleTranscriptRow>,
+    },
     Unavailable(UnavailableCard),
     Screen {
         label: String,
@@ -115,6 +127,7 @@ impl BodyBlock {
             Self::LoadOlder { label, .. } => vec![label.clone()],
             Self::Welcome { title, hint, .. } => vec![title.clone(), hint.clone()],
             Self::Message { message, .. } => vec![message_text(message)],
+            Self::ToolCallRun { label, .. } => vec![label.clone()],
             Self::Unavailable(card) => {
                 let mut texts = vec![card.heading.clone()];
                 texts.extend(card.lines.iter().cloned());
@@ -227,11 +240,8 @@ impl PaneChatView {
             });
         }
         let transcript = self.visible_transcript(cx);
-        for row in transcript.newest_first.iter().rev() {
-            blocks.push(BodyBlock::Message {
-                key: row.key.clone(),
-                message: Rc::clone(&row.message),
-            });
+        for segment in &transcript.chronological_segments {
+            blocks.push(transcript_block(&self.translator, &transcript, segment));
         }
         blocks
     }
@@ -303,6 +313,45 @@ impl PaneChatView {
     }
 }
 
+/// 대화 덩어리 하나를 블록으로. 묶음의 열쇠는 첫 줄 열쇠에서 만들어 이전 페이지가 붙어도 펼침 상태가 유지된다
+fn transcript_block(
+    translator: &Translator,
+    transcript: &VisibleTranscript,
+    segment: &TranscriptSegment,
+) -> BodyBlock {
+    let copy_row = |index: usize| transcript.chronological_row(index).clone();
+    match segment {
+        TranscriptSegment::Message(index) => {
+            let row = copy_row(*index);
+            BodyBlock::Message {
+                key: row.key,
+                message: row.message,
+            }
+        }
+        TranscriptSegment::ToolCallRun(run) => {
+            let rows: Vec<VisibleTranscriptRow> = run
+                .message_indices
+                .iter()
+                .map(|index| copy_row(*index))
+                .collect();
+            BodyBlock::ToolCallRun {
+                key: format!("{}#run", rows[0].key),
+                label: tool_call_run_label(translator, &run.summary),
+                is_loading: run.is_loading,
+                rows,
+            }
+        }
+    }
+}
+
+/// 대화 기록에서 온 블록(메시지와 도구 묶음). 첫 그리기 한도는 이 블록 수로 센다
+fn is_transcript_block(block: &BodyBlock) -> bool {
+    matches!(
+        block,
+        BodyBlock::Message { .. } | BodyBlock::ToolCallRun { .. }
+    )
+}
+
 /// 화면을 열거나 다시 보인 뒤 첫 그리기에 넣을 최신 메시지 수. 아래쪽을 따라가는 대화에서 처음 보이는 부분이다
 pub const FIRST_PAINT_MESSAGES: usize = 12;
 
@@ -311,14 +360,14 @@ pub const FIRST_PAINT_MESSAGES: usize = 12;
 pub fn limit_to_newest_messages(blocks: Vec<BodyBlock>, limit: usize) -> Vec<BodyBlock> {
     let message_count = blocks
         .iter()
-        .filter(|block| matches!(block, BodyBlock::Message { .. }))
+        .filter(|block| is_transcript_block(block))
         .count();
     let mut skipped = message_count.saturating_sub(limit);
     blocks
         .into_iter()
         .filter(|block| match block {
             BodyBlock::LoadOlder { .. } | BodyBlock::OlderError(_) => skipped == 0,
-            BodyBlock::Message { .. } if skipped > 0 => {
+            block if is_transcript_block(block) && skipped > 0 => {
                 skipped -= 1;
                 false
             }
@@ -339,9 +388,7 @@ impl PaneChatView {
     ) -> Vec<AnyElement> {
         let mut blocks = self.body_blocks(cx);
         if self.is_first_paint_limited {
-            let has_messages = blocks
-                .iter()
-                .any(|block| matches!(block, BodyBlock::Message { .. }));
+            let has_messages = blocks.iter().any(is_transcript_block);
             if has_messages {
                 blocks = limit_to_newest_messages(blocks, FIRST_PAINT_MESSAGES);
                 let view = cx.entity().downgrade();
@@ -395,6 +442,22 @@ impl PaneChatView {
                 let context = self.attachment_context();
                 self.render_message_row(theme, &message, &key, message_provider, context, cx)
             }
+            BodyBlock::ToolCallRun {
+                key,
+                label,
+                is_loading,
+                rows,
+            } => self.render_tool_call_run(
+                theme,
+                ToolCallRunView {
+                    key: &key,
+                    label,
+                    is_loading,
+                    rows: &rows,
+                    provider: message_provider,
+                },
+                cx,
+            ),
             BodyBlock::Unavailable(card) => self.render_unavailable(theme, card, cx),
             BodyBlock::Screen { label, content } => self.render_screen(theme, label, content, cx),
             BodyBlock::Pending {

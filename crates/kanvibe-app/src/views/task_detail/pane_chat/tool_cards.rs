@@ -1,0 +1,581 @@
+//! 채팅의 도구 묶음 머리줄과 도구 카드(Paseo `OverviewToolCallGroupView`·`ExpandableBadge`·`ShellDetailSection`).
+//! 묶음은 "명령 7개 실행, 다른 도구 2개 사용" 한 줄로 접혀 있고, 펼치면 왼쪽 세로선 안쪽에 도구 카드와 AI의 중간 설명이 보인다.
+//! 셸 카드는 `$ 명령`을 터미널처럼 칠하고 그 아래에 결과를 고정폭으로 보인다.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::{
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, ScrollHandle,
+    SharedString, StatefulInteractiveElement, Styled, div, px,
+};
+use kanvibe_ai::AiSessionProvider;
+use kanvibe_ai::tool_activity::ToolCallRunSummary;
+use kanvibe_ai::types::{AggregatedAiMessage, ToolActivity, ToolActivityKind, ToolStatus};
+use kanvibe_domain::i18n::Translator;
+use kanvibe_markdown::highlight::highlight_shell_command;
+
+use super::super::chat_message::message_text;
+use super::super::message_content::selectable_text::{RichTextSpans, SelectableRichText};
+use super::super::message_content::{CODE_FONT_SIZE, syntax_color};
+use super::view::PaneChatView;
+use super::visible_transcript::VisibleTranscriptRow;
+use crate::components::icon::{IconName, icon};
+use crate::components::spinner::{is_spinner_animated, spinner_ring};
+use crate::components::{TailwindText, focus_ring};
+use crate::fonts::mono_font;
+use crate::qa::targets::{QaTargetDescription, qa_target_layer};
+use crate::theme::{ThemeTokens, radius, spacing, text_scale};
+
+/// 펼친 묶음 본문의 최대 높이. 넘치면 묶음 안에서 스크롤한다(Paseo `TOOL_CALL_GROUP_MAX_HEIGHT`)
+const RUN_BODY_MAX_HEIGHT: f32 = 400.0;
+/// 세로선에서 카드까지 들여쓴 거리(Paseo `INDENT_RAIL_CONTENT_OFFSET`)
+const RAIL_CONTENT_OFFSET: f32 = 21.0;
+const RAIL_LEFT: f32 = 1.0;
+const RAIL_WIDTH: f32 = 1.0;
+/// 도구 카드 본문의 최대 높이. 긴 출력은 카드 안에서 스크롤한다
+const TOOL_DETAIL_MAX_HEIGHT: f32 = 320.0;
+const HEADER_ICON_SIZE: f32 = 14.0;
+const CODE_LINE_HEIGHT: f32 = 18.0;
+
+/// 묶음 하나를 그리는 데 필요한 값
+pub(super) struct ToolCallRunView<'run> {
+    pub key: &'run str,
+    pub label: String,
+    pub is_loading: bool,
+    pub rows: &'run [VisibleTranscriptRow],
+    pub provider: AiSessionProvider,
+}
+
+/// 펼친 묶음의 스크롤과 마지막으로 보여 준 줄. 새 호출이 붙을 때만 맨 아래로 내리고, 펼치기만 했을 때는 읽던 자리를 둔다
+pub(super) struct ToolRunScroll {
+    handle: ScrollHandle,
+    revealed_row_key: String,
+}
+
+/// 묶음 열쇠별 스크롤. 그리기는 `&self`로 돌아 내부 가변성으로 둔다
+pub(super) type ToolRunScrolls = RefCell<HashMap<String, ToolRunScroll>>;
+
+impl PaneChatView {
+    pub(super) fn render_tool_call_run(
+        &self,
+        theme: &ThemeTokens,
+        run: ToolCallRunView<'_>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let is_open = self.open_disclosures.contains(run.key);
+        let toggle_key = run.key.to_string();
+        let header = run_header(theme, &self.translator, &run, is_open, cx)
+            .on_click(cx.listener(move |view, _, _, cx| view.toggle_disclosure(&toggle_key, cx)));
+        let body = is_open.then(|| self.render_run_body(theme, &run, cx));
+        div()
+            .flex()
+            .flex_col()
+            .gap(spacing(1.0))
+            .child(header)
+            .children(body)
+            .into_any_element()
+    }
+
+    fn render_run_body(
+        &self,
+        theme: &ThemeTokens,
+        run: &ToolCallRunView<'_>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let latest_row_key = run.rows.last().map_or("", |row| row.key.as_str());
+        let scroll_handle = self.follow_latest_tool_call(run.key, latest_row_key);
+        let attachment_context = self.attachment_context();
+        let rows: Vec<AnyElement> = run
+            .rows
+            .iter()
+            .map(|row| {
+                self.render_message_row(
+                    theme,
+                    &row.message,
+                    &row.key,
+                    run.provider,
+                    attachment_context.clone(),
+                    cx,
+                )
+            })
+            .collect();
+        div()
+            .id(SharedString::from(format!("tool-run-body-{}", run.key)))
+            .max_h(px(RUN_BODY_MAX_HEIGHT))
+            .overflow_y_scroll()
+            .track_scroll(&scroll_handle)
+            .child(
+                div()
+                    .ml(px(RAIL_LEFT))
+                    .border_l(px(RAIL_WIDTH))
+                    .border_color(theme.border.subtle)
+                    .pl(px(RAIL_CONTENT_OFFSET - RAIL_LEFT - RAIL_WIDTH))
+                    .pt(spacing(1.0))
+                    .flex()
+                    .flex_col()
+                    .gap(spacing(2.0))
+                    .children(rows),
+            )
+            .into_any_element()
+    }
+
+    /// 묶음의 스크롤 핸들. 마지막 줄이 바뀌었으면(처음 펼침 포함) 다음 배치 때 맨 아래로 내린다
+    fn follow_latest_tool_call(&self, run_key: &str, latest_row_key: &str) -> ScrollHandle {
+        let mut scrolls = self.tool_run_scrolls.borrow_mut();
+        let scroll = scrolls
+            .entry(run_key.to_string())
+            .or_insert_with(|| ToolRunScroll {
+                handle: ScrollHandle::new(),
+                revealed_row_key: String::new(),
+            });
+        if scroll.revealed_row_key != latest_row_key {
+            scroll.revealed_row_key = latest_row_key.to_string();
+            scroll.handle.scroll_to_bottom();
+        }
+        scroll.handle.clone()
+    }
+
+    /// 리더가 구조를 읽어 둔 도구 호출 한 줄(Paseo `ExpandableBadge`). 머리줄을 누르면 명령과 결과가 펼쳐진다
+    pub(super) fn render_tool_card(
+        &self,
+        theme: &ThemeTokens,
+        message: &AggregatedAiMessage,
+        activity: &ToolActivity,
+        key: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let is_open = self.open_disclosures.contains(key);
+        let toggle_key = key.to_string();
+        let header = tool_card_header(theme, &self.translator, message, activity, key, is_open, cx)
+            .on_click(cx.listener(move |view, _, _, cx| view.toggle_disclosure(&toggle_key, cx)));
+        div()
+            .min_w_0()
+            .overflow_hidden()
+            .rounded(radius::LG)
+            .border_1()
+            .border_color(theme.border.subtle)
+            .bg(theme.background.surface)
+            .child(header)
+            .when(is_open, |card| {
+                card.child(tool_card_detail(theme, message, activity, key))
+            })
+            .into_any_element()
+    }
+}
+
+/// 묶음 머리줄. 쉴 때는 렌치, 마우스를 올리거나 펼치면 같은 자리에 꺾쇠가 보인다(Paseo 아이콘 칸)
+fn run_header(
+    theme: &ThemeTokens,
+    translator: &Translator,
+    run: &ToolCallRunView<'_>,
+    is_open: bool,
+    cx: &Context<PaneChatView>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let label = run.label.clone();
+    let group_name = SharedString::from(format!("tool-run-{}", run.key));
+    let active_text = theme.text.primary;
+    let active_background = theme.background.surface;
+    let icon_slot = if run.is_loading {
+        loading_icon(theme, cx)
+    } else {
+        hover_swapped_icon(theme, group_name.clone(), is_open)
+    };
+    let toggle_label = toggle_label(translator, is_open);
+    div()
+        .id(SharedString::from(format!("tool-run-{}", run.key)))
+        .group(group_name)
+        .relative()
+        .flex()
+        .items_center()
+        .gap(spacing(2.0))
+        .min_h(px(32.0))
+        .px(spacing(3.0))
+        .rounded(radius::FULL)
+        .tab_index(0)
+        .focus_visible({
+            let ring = focus_ring(theme);
+            move |style| style.shadow(ring)
+        })
+        .text_scale(text_scale::SM)
+        .text_color(if is_open || run.is_loading {
+            active_text
+        } else {
+            theme.text.secondary
+        })
+        .cursor_pointer()
+        .when(is_open, |header| header.bg(active_background))
+        .hover(move |style| style.bg(active_background).text_color(active_text))
+        .child(icon_slot)
+        .child(div().min_w_0().truncate().child(label.clone()))
+        .child(qa_target_layer(QaTargetDescription {
+            role: "button",
+            name: format!("{label} · {toggle_label}").into(),
+            text: label.into(),
+        }))
+}
+
+/// 쉴 때 렌치, 호버하면 접힌 꺾쇠. 펼쳐 두면 늘 펼친 꺾쇠다
+fn hover_swapped_icon(theme: &ThemeTokens, group_name: SharedString, is_open: bool) -> AnyElement {
+    let size = px(HEADER_ICON_SIZE);
+    let color = theme.text.secondary;
+    if is_open {
+        return icon(IconName::ChevronDown, size)
+            .text_color(theme.text.primary)
+            .into_any_element();
+    }
+    div()
+        .relative()
+        .flex_none()
+        .size(size)
+        .child(
+            icon(IconName::Wrench, size)
+                .absolute()
+                .text_color(color)
+                .group_hover(group_name.clone(), |style| style.opacity(0.0)),
+        )
+        .child(
+            icon(IconName::ChevronRight, size)
+                .absolute()
+                .text_color(theme.text.primary)
+                .opacity(0.0)
+                .group_hover(group_name, |style| style.opacity(1.0)),
+        )
+        .into_any_element()
+}
+
+fn loading_icon(theme: &ThemeTokens, cx: &Context<PaneChatView>) -> AnyElement {
+    div()
+        .flex_none()
+        .size(px(HEADER_ICON_SIZE - 2.0))
+        .child(spinner_ring(theme.text.secondary, is_spinner_animated(cx)))
+        .into_any_element()
+}
+
+fn toggle_label(translator: &Translator, is_open: bool) -> String {
+    translator.translate(if is_open {
+        "aiSessions.collapseTool"
+    } else {
+        "aiSessions.expandTool"
+    })
+}
+
+/// 카드 머리줄: 상태 아이콘, 도구 이름, 대상(명령 첫 줄·경로). 실패는 색만으로 알리지 않고 아이콘과 "실패"를 함께 둔다
+fn tool_card_header(
+    theme: &ThemeTokens,
+    translator: &Translator,
+    message: &AggregatedAiMessage,
+    activity: &ToolActivity,
+    key: &str,
+    is_open: bool,
+    cx: &Context<PaneChatView>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let name = tool_display_name(activity.kind, message.tool_name.as_deref());
+    let is_failed = message.tool_status == Some(ToolStatus::Failed);
+    let status_icon = match message.tool_status {
+        Some(ToolStatus::Running) => loading_icon(theme, cx),
+        Some(ToolStatus::Failed) => icon(IconName::CircleAlert, px(HEADER_ICON_SIZE))
+            .text_color(theme.status.error)
+            .into_any_element(),
+        _ => icon(
+            if is_open {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            },
+            px(HEADER_ICON_SIZE),
+        )
+        .text_color(theme.text.secondary)
+        .into_any_element(),
+    };
+    let failed_label = is_failed.then(|| translator.translate("aiSessions.toolStatus.failed"));
+    let hover_background = theme.background.page;
+    div()
+        .id(SharedString::from(format!("tool-card-{key}")))
+        .relative()
+        .flex()
+        .items_center()
+        .gap(spacing(2.0))
+        .min_h(px(32.0))
+        .px(spacing(3.0))
+        .tab_index(0)
+        .focus_visible({
+            let ring = focus_ring(theme);
+            move |style| style.shadow(ring)
+        })
+        .text_scale(text_scale::SM)
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover_background))
+        .child(status_icon)
+        .child(
+            div()
+                .flex_none()
+                .text_color(theme.text.primary)
+                .child(name.clone()),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .truncate()
+                .text_color(theme.text.secondary)
+                .children(activity.subject.clone()),
+        )
+        .children(failed_label.clone().map(|label| {
+            div()
+                .flex_none()
+                .text_scale(text_scale::XS)
+                .text_color(theme.status.error)
+                .child(label)
+        }))
+        .child(qa_target_layer(QaTargetDescription {
+            role: "button",
+            name: [Some(name.clone()), activity.subject.clone(), failed_label]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .into(),
+            text: name.into(),
+        }))
+}
+
+/// Paseo 표시 이름(`Shell`·`Read`·`Edit`). 그 밖의 도구는 기록된 이름 그대로다
+fn tool_display_name(kind: ToolActivityKind, tool_name: Option<&str>) -> String {
+    match kind {
+        ToolActivityKind::Shell => "Shell".to_string(),
+        ToolActivityKind::Edit => "Edit".to_string(),
+        ToolActivityKind::Write => "Write".to_string(),
+        ToolActivityKind::Read => "Read".to_string(),
+        ToolActivityKind::Search => "Search".to_string(),
+        ToolActivityKind::Other => tool_name.unwrap_or("Tool").to_string(),
+    }
+}
+
+/// 펼친 카드 본문. 고정폭 글자, 줄바꿈 없이 가로 스크롤, 길면 세로 스크롤
+fn tool_card_detail(
+    theme: &ThemeTokens,
+    message: &AggregatedAiMessage,
+    activity: &ToolActivity,
+    key: &str,
+) -> AnyElement {
+    let spans = tool_detail_spans(theme, message, activity);
+    let qa_target = qa_target_layer(QaTargetDescription {
+        role: "region",
+        name: tool_display_name(activity.kind, message.tool_name.as_deref()).into(),
+        text: spans.text.clone().into(),
+    });
+    div()
+        .id(SharedString::from(format!("tool-card-detail-{key}")))
+        .relative()
+        .max_h(px(TOOL_DETAIL_MAX_HEIGHT))
+        .overflow_y_scroll()
+        .border_t_1()
+        .border_color(theme.border.subtle)
+        .bg(theme.background.page)
+        .child(
+            div()
+                .id(SharedString::from(format!("tool-card-code-{key}")))
+                .overflow_x_scroll()
+                .p(spacing(3.0))
+                .text_size(px(CODE_FONT_SIZE))
+                .line_height(px(CODE_LINE_HEIGHT))
+                .whitespace_nowrap()
+                .child(SelectableRichText::new(
+                    SharedString::from(format!("tool-card-text-{key}")),
+                    spans,
+                    theme.brand.muted.into(),
+                )),
+        )
+        .child(qa_target)
+        .into_any_element()
+}
+
+/// 셸이면 `$ 명령`(칠함)과 결과, 그 밖에는 기록된 글 그대로
+fn tool_detail_spans(
+    theme: &ThemeTokens,
+    message: &AggregatedAiMessage,
+    activity: &ToolActivity,
+) -> RichTextSpans {
+    let mut spans = RichTextSpans::default();
+    let primary = code_run(theme.text.primary);
+    if activity.commands.is_empty() {
+        spans.push(message_text(message).trim_end_matches('\n'), &primary);
+        return spans;
+    }
+    let prompt = code_run(theme.text.muted);
+    for (index, command) in activity.commands.iter().enumerate() {
+        if index > 0 {
+            spans.push("\n", &primary);
+        }
+        spans.push("$ ", &prompt);
+        for span in highlight_shell_command(command.trim_end_matches('\n')) {
+            let color = span
+                .class
+                .and_then(|class| class.syntax_role())
+                .map_or(theme.text.primary, |role| syntax_color(role, theme));
+            spans.push(&span.text, &code_run(color));
+        }
+    }
+    let output = tool_output(message, activity).trim_start_matches('\n');
+    if !output.is_empty() {
+        spans.push("\n\n", &primary);
+        spans.push(output.trim_end_matches('\n'), &primary);
+    }
+    spans
+}
+
+/// 합쳐진 글에서 결과 부분. 결과 위치를 모르면 결과가 없는 것으로 본다
+fn tool_output<'message>(
+    message: &'message AggregatedAiMessage,
+    activity: &ToolActivity,
+) -> &'message str {
+    activity
+        .output_start
+        .and_then(|start| message_text(message).get(start..))
+        .unwrap_or_default()
+}
+
+fn code_run(color: gpui_kit::Rgba) -> gpui_kit::TextRun {
+    gpui_kit::TextRun {
+        len: 0,
+        font: mono_font(400),
+        color: color.into(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    }
+}
+
+/// 묶음 요약 한 줄(Paseo `useOverviewSummaryLabel`). 0인 항목은 빼고, 도구가 하나도 없으면 "생각"이다
+pub(super) fn tool_call_run_label(translator: &Translator, summary: &ToolCallRunSummary) -> String {
+    let counted_parts = [
+        (summary.edited_file_count, "editedFiles"),
+        (summary.command_count, "commands"),
+        (summary.read_file_count, "readFiles"),
+        (summary.search_count, "searches"),
+        (summary.other_tool_count, "otherTools"),
+    ];
+    let parts: Vec<String> = counted_parts
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, key)| {
+            let plural = if count == 1 { "one" } else { "other" };
+            translator.translate_with(
+                &format!("aiSessions.toolCallGroup.{key}.{plural}"),
+                &[("count", &count.to_string())],
+            )
+        })
+        .collect();
+    let joined = match parts.as_slice() {
+        [] => return translator.translate("aiSessions.toolCallGroup.thought"),
+        [only] => only.clone(),
+        [first, second] => translator.translate_with(
+            "aiSessions.toolCallGroup.joinTwo",
+            &[("first", first), ("second", second)],
+        ),
+        [rest @ .., last] => {
+            let separator = translator.translate("aiSessions.toolCallGroup.separator");
+            translator.translate_with(
+                "aiSessions.toolCallGroup.joinMany",
+                &[("rest", &rest.join(&separator)), ("last", last)],
+            )
+        }
+    };
+    capitalize_first(&joined)
+}
+
+fn capitalize_first(text: &str) -> String {
+    let mut characters = text.chars();
+    match characters.next() {
+        Some(first) => first.to_uppercase().chain(characters).collect(),
+        None => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kanvibe_domain::i18n::Locale;
+    use kanvibe_markdown::highlight::SyntaxRole;
+
+    use super::*;
+    use crate::theme::ThemeMode;
+
+    fn summary(edited: usize, commands: usize, other: usize) -> ToolCallRunSummary {
+        ToolCallRunSummary {
+            edited_file_count: edited,
+            command_count: commands,
+            other_tool_count: other,
+            ..ToolCallRunSummary::default()
+        }
+    }
+
+    #[test]
+    fn shell_detail_colors_the_command_like_a_terminal_and_keeps_the_output_plain() {
+        let theme = ThemeTokens::for_mode(ThemeMode::Dark);
+        let mut message = AggregatedAiMessage::plain(
+            kanvibe_ai::types::AiMessageRole::Tool,
+            None,
+            "git log -5\n\nabc123 fix",
+        );
+        let activity = ToolActivity {
+            kind: ToolActivityKind::Shell,
+            subject: None,
+            commands: vec!["git log -5".into()],
+            output_start: Some(12),
+        };
+        message.tool_activity = Some(activity.clone());
+
+        let spans = tool_detail_spans(&theme, &message, &activity);
+        assert_eq!(spans.text, "$ git log -5\n\nabc123 fix");
+        let run_colors: Vec<(String, gpui_kit::Hsla)> = spans
+            .runs
+            .iter()
+            .scan(0, |start, run| {
+                let text = spans.text[*start..*start + run.len].to_string();
+                *start += run.len;
+                Some((text, run.color))
+            })
+            .collect();
+        let color_of = |text: &str| {
+            run_colors
+                .iter()
+                .find(|(run_text, _)| run_text == text)
+                .map(|(_, color)| *color)
+        };
+        assert_eq!(color_of("$ "), Some(theme.text.muted.into()));
+        assert_eq!(
+            color_of("git"),
+            Some(syntax_color(SyntaxRole::Title, &theme).into())
+        );
+        assert_eq!(
+            color_of("-5"),
+            Some(syntax_color(SyntaxRole::Keyword, &theme).into())
+        );
+        assert_eq!(color_of("abc123 fix"), Some(theme.text.primary.into()));
+    }
+
+    #[test]
+    fn run_labels_follow_paseo_wording_and_order() {
+        let english = Translator::new(Locale::En, "taskDetail");
+        let korean = Translator::new(Locale::Ko, "taskDetail");
+
+        assert_eq!(
+            tool_call_run_label(&english, &summary(0, 7, 2)),
+            "Ran 7 commands and used 2 other tools"
+        );
+        assert_eq!(
+            tool_call_run_label(&english, &summary(1, 1, 1)),
+            "Edited 1 file, ran 1 command, and used 1 other tool"
+        );
+        assert_eq!(
+            tool_call_run_label(&korean, &summary(2, 7, 2)),
+            "파일 2개 수정, 명령 7개 실행, 다른 도구 2개 사용"
+        );
+        assert_eq!(
+            tool_call_run_label(&korean, &ToolCallRunSummary::default()),
+            "생각"
+        );
+    }
+}

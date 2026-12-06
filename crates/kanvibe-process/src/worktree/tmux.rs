@@ -15,7 +15,7 @@ pub struct PaneLayoutSelection {
     pub panes: Vec<PaneCommand>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TmuxSessionBootstrapOptions {
     /// 같은 tmux 호출에서 attach까지 이어간다. 원격 SSH가 단일 명령으로 세션을 열 때 쓴다
     pub should_attach_after_bootstrap: bool,
@@ -25,6 +25,9 @@ pub struct TmuxSessionBootstrapOptions {
     /// OSC 52 전달을 켠다. 서버 스코프 옵션이라 사용자의 다른 세션까지 바뀌므로,
     /// 사용자가 자기 tmux 설정에서 `set-clipboard`를 정해 두지 않았을 때만 켜야 한다(판정은 터미널 계층이 맡는다).
     pub should_enable_clipboard: bool,
+    /// 이 세션의 pane 셸이 받을 `PATH`. 세션 환경(`new-session -e`)과, 세션이 생긴 뒤 이 `PATH`를 든 클라이언트로
+    /// 다시 띄우는 첫 pane에만 넘겨 서버 전역 환경과 다른 세션에는 닿지 않는다
+    pub pane_shell_path: Option<String>,
 }
 
 /// 세션을 찾아야 하는 tmux 소켓 목록. 기본 소켓이 먼저다
@@ -126,20 +129,25 @@ pub fn build_tmux_session_bootstrap_command(
     pane_layout: Option<&PaneLayoutSelection>,
     options: TmuxSessionBootstrapOptions,
 ) -> String {
-    let mut tmux_arguments = vec![build_tmux_create_session_argument(
-        session_name,
-        working_directory,
-    )];
-    tmux_arguments.extend(build_tmux_session_hardening_arguments(
+    let mut create_argument = build_tmux_create_session_argument(session_name, working_directory);
+    if let Some(path) = &options.pane_shell_path {
+        create_argument.push_str(&format!(
+            " -e {}",
+            quote_for_posix_shell(&format!("PATH={path}"))
+        ));
+    }
+    let mut session_arguments = vec![create_argument];
+    session_arguments.extend(build_tmux_session_hardening_arguments(
         session_name,
         options.should_enable_clipboard,
     ));
+    let mut pane_arguments = Vec::new();
     // pane 분할은 각 pane의 작업 디렉터리를 지정해야 하므로 작업 디렉터리를 아는 경우에만 적용한다
     if let Some(layout) = pane_layout
         && !working_directory.is_empty()
         && layout.layout_type != PaneLayoutType::Single
     {
-        tmux_arguments.extend(build_tmux_pane_layout_arguments(
+        pane_arguments.extend(build_tmux_pane_layout_arguments(
             session_name,
             layout.layout_type,
             &layout.panes,
@@ -147,7 +155,7 @@ pub fn build_tmux_session_bootstrap_command(
         ));
     }
     if options.should_attach_after_bootstrap {
-        tmux_arguments.push(format!(
+        pane_arguments.push(format!(
             "attach-session -t {}",
             quote_for_posix_shell(session_name)
         ));
@@ -156,7 +164,26 @@ pub fn build_tmux_session_bootstrap_command(
         true => "tmux -f /dev/null",
         false => "tmux",
     };
-    format!("{tmux_command} {}", tmux_arguments.join(" \\; "))
+    let Some(path) = &options.pane_shell_path else {
+        session_arguments.extend(pane_arguments);
+        return format!("{tmux_command} {}", session_arguments.join(" \\; "));
+    };
+    // tmux는 명령줄 클라이언트가 만드는 pane에 세션 환경 대신 그 클라이언트의 PATH를 준다. 서버를 띄울 수도 있는 첫 호출에
+    // PATH를 실으면 서버 전역 환경까지 바뀌므로, 세션이 생긴 뒤 PATH를 든 두 번째 클라이언트로 첫 pane을 다시 띄우고 분할한다
+    let mut respawn_argument =
+        format!("respawn-pane -k -t {}", quote_for_posix_shell(session_name));
+    if !working_directory.is_empty() {
+        respawn_argument.push_str(&format!(" -c {}", quote_for_posix_shell(working_directory)));
+    }
+    let pane_arguments = std::iter::once(respawn_argument)
+        .chain(pane_arguments)
+        .collect::<Vec<_>>();
+    format!(
+        "{tmux_command} {} && PATH={} {tmux_command} {}",
+        session_arguments.join(" \\; "),
+        quote_for_posix_shell(path),
+        pane_arguments.join(" \\; ")
+    )
 }
 
 /// 이미 살아 있는 tmux 세션의 상태바를 끈다. `status`는 세션 스코프이고 멱등이라 다시 붙을 때마다 걸어도 된다
@@ -223,6 +250,30 @@ mod tests {
             command,
             "tmux new-session -d -s 's' -c '/w' \\; set-option -t 's' destroy-unattached off \\; set-option -t 's' window-size latest \\; set-option -t 's' status off \\; split-window -h -t 's:0' -c '/w' \\; send-keys -t 's:0.1' -- 'pnpm dev' Enter \\; attach-session -t 's'"
         );
+    }
+
+    #[test]
+    fn the_pane_shell_path_reaches_only_this_session_after_the_server_exists() {
+        let options = TmuxSessionBootstrapOptions {
+            pane_shell_path: Some("/data/shims:/usr/bin".into()),
+            should_attach_after_bootstrap: true,
+            ..TmuxSessionBootstrapOptions::default()
+        };
+        let layout = PaneLayoutSelection {
+            layout_type: PaneLayoutType::Vertical2,
+            panes: vec![],
+        };
+
+        let command = build_tmux_session_bootstrap_command("s", "/w", Some(&layout), options);
+
+        // 서버를 띄울 수 있는 첫 호출은 원래 PATH 그대로라 서버 전역 환경에 래퍼 폴더가 남지 않는다.
+        // tmux는 명령줄 클라이언트가 만드는 pane에 그 클라이언트의 PATH를 주므로, 세션이 생긴 뒤 PATH를 든 클라이언트로 첫 pane을 다시 띄운다
+        assert_eq!(
+            command,
+            "tmux new-session -d -s 's' -c '/w' -e 'PATH=/data/shims:/usr/bin' \\; set-option -t 's' destroy-unattached off \\; set-option -t 's' window-size latest \\; set-option -t 's' status off && \
+             PATH='/data/shims:/usr/bin' tmux respawn-pane -k -t 's' -c '/w' \\; split-window -h -t 's:0' -c '/w' \\; attach-session -t 's'"
+        );
+        assert!(!command.contains("set-environment"));
     }
 
     #[test]

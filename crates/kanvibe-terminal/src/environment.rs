@@ -2,9 +2,14 @@
 //! 자식 프로세스·PTY에는 [`TerminalHostEnvironment::shell_environment`]만 넘긴다. 이 값은 `PORT`, `HOST`, `NODE_ENV`,
 //! `KANVIBE_*`를 걷어 낸 로컬 셸 환경이다(CLAUDE.md 런타임 환경 규칙).
 
+use std::path::PathBuf;
+
 use kanvibe_process::shell_environment::{
     ShellEnvironment, ShellPlatform, create_local_shell_environment, current_user_home_directory,
+    merge_shell_path_entries,
 };
+
+use crate::codex_shim::is_codex_shim_installed;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalHostEnvironment {
@@ -14,6 +19,8 @@ pub struct TerminalHostEnvironment {
     pub login_shell: Option<String>,
     /// 자식 프로세스에 그대로 넘길 좁힌 환경
     pub shell_environment: ShellEnvironment,
+    /// 새 pane 셸 `PATH` 맨 앞에 둘 `codex` 래퍼 폴더. 래퍼가 설치돼 있을 때만 붙인다
+    pub codex_shim_directory: Option<PathBuf>,
 }
 
 impl TerminalHostEnvironment {
@@ -38,7 +45,35 @@ impl TerminalHostEnvironment {
             home_directory,
             login_shell,
             shell_environment,
+            codex_shim_directory: None,
         }
+    }
+
+    pub fn with_codex_shim_directory(mut self, codex_shim_directory: PathBuf) -> Self {
+        self.codex_shim_directory = Some(codex_shim_directory);
+        self
+    }
+
+    /// 사용자가 명령을 치는 새 pane 셸의 환경. 래퍼가 켜져 있으면 래퍼 폴더를 `PATH` 맨 앞에 붙인다.
+    /// 이 값은 그 pane의 자식 환경으로만 넘기고, 프로세스 전역 환경은 바꾸지 않는다
+    pub fn pane_shell_environment(&self) -> ShellEnvironment {
+        let mut environment = self.shell_environment.clone();
+        if let Some(path) = self.codex_shim_pane_path() {
+            environment.insert("PATH".into(), path);
+        }
+        environment
+    }
+
+    /// 래퍼가 켜져 있을 때 pane 셸이 받을 `PATH`. 꺼져 있으면 `None`이고 pane은 기존 환경 그대로다
+    pub fn codex_shim_pane_path(&self) -> Option<String> {
+        let shim_directory = self
+            .codex_shim_directory
+            .as_deref()
+            .filter(|directory| is_codex_shim_installed(directory))?;
+        Some(merge_shell_path_entries(&[
+            Some(&shim_directory.to_string_lossy()),
+            self.shell_environment.get("PATH").map(String::as_str),
+        ]))
     }
 
     /// 지금 프로세스의 환경을 읽기만 해서 만든다
@@ -115,6 +150,55 @@ mod tests {
         assert_eq!(environment.variable("HOME"), Some("/home/user"));
         assert_eq!(environment.default_tab_name(), "zsh");
         assert_eq!(environment.resolve_login_shell(), "/bin/zsh");
+    }
+
+    #[test]
+    fn pane_shells_get_the_codex_shim_folder_first_only_while_it_is_enabled() {
+        let root = tempfile::tempdir().unwrap();
+        let bundled = root.path().join("kanvibe-codex-shim");
+        std::fs::write(&bundled, "").unwrap();
+        let shims = crate::codex_shim::codex_shim_directory(root.path());
+        let environment = TerminalHostEnvironment::from_parent_environment(
+            &parent(&[
+                ("HOME", "/home/user"),
+                ("PATH", "/usr/bin:/bin"),
+                ("PORT", "9736"),
+                ("HOST", "0.0.0.0"),
+                ("NODE_ENV", "production"),
+                ("KANVIBE_APP_DATA_DIR", "/tmp/kanvibe"),
+            ]),
+            ShellPlatform::Other,
+            "/fallback",
+        )
+        .with_codex_shim_directory(shims.clone());
+        let assert_no_runtime_values = |pane: &ShellEnvironment| {
+            for key in ["PORT", "HOST", "NODE_ENV", "KANVIBE_APP_DATA_DIR"] {
+                assert!(!pane.contains_key(key), "{key}");
+            }
+        };
+
+        crate::codex_shim::apply_codex_shim_setting(&shims, Some(&bundled), true).unwrap();
+        let enabled = environment.pane_shell_environment();
+        assert_eq!(
+            enabled.get("PATH").map(String::as_str),
+            Some(format!("{}:/usr/bin:/bin", shims.display()).as_str())
+        );
+        assert_no_runtime_values(&enabled);
+
+        crate::codex_shim::apply_codex_shim_setting(&shims, Some(&bundled), false).unwrap();
+        let disabled = environment.pane_shell_environment();
+        assert_eq!(
+            disabled.get("PATH").map(String::as_str),
+            Some("/usr/bin:/bin")
+        );
+        assert_no_runtime_values(&disabled);
+        assert_eq!(
+            environment
+                .shell_environment
+                .get("PATH")
+                .map(String::as_str),
+            Some("/usr/bin:/bin")
+        );
     }
 
     #[test]

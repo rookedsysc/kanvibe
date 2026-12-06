@@ -158,7 +158,7 @@ fn right_aligned_popover(panel: impl IntoElement) -> AnyElement {
         .into_any_element()
 }
 
-fn popover_shell(theme: &ThemeTokens) -> gpui_kit::Div {
+pub(super) fn popover_shell(theme: &ThemeTokens) -> gpui_kit::Div {
     div()
         .occlude()
         .rounded(radius::MD)
@@ -297,7 +297,7 @@ fn checkbox(
 }
 
 /// `h-3.5 w-3.5 rounded-sm border border-border-strong`, 고르면 글자색 체크
-fn desktop_checkbox(theme: &ThemeTokens, is_checked: bool) -> gpui_kit::Div {
+pub(super) fn desktop_checkbox(theme: &ThemeTokens, is_checked: bool) -> gpui_kit::Div {
     div()
         .size(px(14.0))
         .flex_none()

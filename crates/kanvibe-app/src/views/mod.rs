@@ -87,7 +87,15 @@ impl WindowNavigator {
             .update(cx, |window, cx| window.navigate_with_focus(href, focus, cx));
     }
 
-    pub(crate) fn open_settings_category(&self, category: &'static str, cx: &mut App) {
+    pub(crate) fn open_settings_category(
+        &self,
+        category: &'static str,
+        window: &mut gpui_kit::Window,
+        cx: &mut App,
+    ) {
+        if settings::open_standalone_category(self, category, window, cx) {
+            return;
+        }
         let _ = self.app_window.update(cx, |window, cx| {
             window.navigate("/settings", cx);
             if let Ok(settings) = window.screen().clone().downcast::<settings::SettingsView>() {
