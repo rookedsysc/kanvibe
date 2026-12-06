@@ -161,6 +161,43 @@ void main() {
     expect((await store.readRegistry()).connections, hasLength(2));
   });
 
+  testWidgets('pane을 아는 알림은 태스크 상세가 그 pane을 열게 하고 옛 알림은 태스크만 연다', (
+    tester,
+  ) async {
+    final notifications = FakeMobileNotifications();
+    addTearDown(notifications.dispose);
+    await pumpNotifications(
+      tester,
+      client: NotificationDesktopClient(),
+      notifications: notifications,
+    );
+
+    notifications.opened.add(
+      taskNotification(connectionId: pcB.id, taskId: 'with-pane', paneId: '%3'),
+    );
+    await tester.pumpAndSettle();
+    final withPane = tester.widget<TaskDetailScreen>(
+      find.byType(TaskDetailScreen),
+    );
+    expect(withPane.initialPaneId, '%3');
+    expect(withPane.initialWindowId, isNull);
+    expect(withPane.shouldOpenTaskWhenPaneMissing, isTrue);
+
+    notifications.opened.add(
+      taskNotification(
+        connectionId: pcB.id,
+        taskId: 'without-pane',
+        eventId: 'event-b',
+      ),
+    );
+    await tester.pumpAndSettle();
+    final withoutPane = tester.widget<TaskDetailScreen>(
+      find.byType(TaskDetailScreen),
+    );
+    expect(withoutPane.task.id, 'without-pane');
+    expect(withoutPane.initialPaneId, isNull);
+  });
+
   testWidgets('처음 실행한 앱도 저장된 연결을 읽은 뒤 초기 알림의 태스크를 연다', (tester) async {
     final notifications = FakeMobileNotifications()
       ..initialNotification = taskNotification(

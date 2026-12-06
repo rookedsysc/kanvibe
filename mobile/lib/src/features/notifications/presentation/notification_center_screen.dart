@@ -165,7 +165,11 @@ class _NotificationCenterScreenState
       }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => TaskDetailScreen(task: destination.task),
+          builder: (_) => TaskDetailScreen(
+            task: destination.task,
+            initialPaneId: notification.paneId,
+            shouldOpenTaskWhenPaneMissing: true,
+          ),
         ),
       );
     } on NotificationNavigationException catch (error) {

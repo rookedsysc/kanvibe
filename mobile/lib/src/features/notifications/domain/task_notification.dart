@@ -9,6 +9,7 @@ class TaskNotification {
     required this.status,
     required this.createdAt,
     this.shouldNotify = true,
+    this.paneId,
   });
 
   final String eventId;
@@ -19,6 +20,9 @@ class TaskNotification {
   final String status;
   final String createdAt;
   final bool shouldNotify;
+
+  /// 상태를 알린 hook의 터미널 pane. 옛 데스크톱과 hook이 아닌 상태 변경에는 없다
+  final String? paneId;
 
   String get dedupeKey => '$connectionId/$eventId';
 
@@ -32,6 +36,7 @@ class TaskNotification {
     'status': status,
     'createdAt': createdAt,
     'shouldNotify': shouldNotify,
+    if (paneId != null) 'paneId': paneId,
   };
 
   static TaskNotification? fromJson(Map<String, dynamic> json) {
@@ -59,6 +64,9 @@ class TaskNotification {
       status: json['status'] as String,
       createdAt: json['createdAt'] as String,
       shouldNotify: json['shouldNotify'] != false,
+      paneId: json['paneId'] is String && (json['paneId'] as String).isNotEmpty
+          ? json['paneId'] as String
+          : null,
     );
   }
 }

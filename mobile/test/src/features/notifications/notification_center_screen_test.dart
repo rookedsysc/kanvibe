@@ -138,6 +138,44 @@ void main() {
     expect(find.text('알림 n1'), findsOneWidget);
   });
 
+  testWidgets('pane을 아는 알림은 읽음 처리 뒤에도 그 pane으로 태스크를 연다', (tester) async {
+    final client = InboxDesktopClient(
+      tasksById: const {
+        'task-1': {'id': 'task-1', 'title': '갱신된 태스크 제목', 'status': 'review'},
+      },
+    );
+    client.notificationsByConnection[_connectionId] = [
+      inboxNotice(paneId: 'w1:p2'),
+    ];
+    await _openInbox(tester, client);
+    await tester.tap(find.text('알림 n1'));
+    await tester.pumpAndSettle();
+
+    final detail = tester.widget<TaskDetailScreen>(
+      find.byType(TaskDetailScreen),
+    );
+    expect(detail.initialPaneId, 'w1:p2');
+    expect(detail.shouldOpenTaskWhenPaneMissing, isTrue);
+  });
+
+  test('알림 JSON의 paneId는 비어 있지 않을 때만 읽는다', () {
+    InboxNotification? parse(Object? paneId) => InboxNotification.fromJson({
+      'id': 'n1',
+      'title': 't',
+      'body': 'b',
+      'taskId': 'task-1',
+      'isRead': false,
+      'createdAt': '2026-11-13T00:00:00Z',
+      'paneId': paneId,
+    });
+
+    expect(parse('%3')!.paneId, '%3');
+    expect(parse('%3')!.asRead().paneId, '%3');
+    expect(parse('')!.paneId, isNull);
+    expect(parse(null)!.paneId, isNull);
+    expect(parse(3)!.paneId, isNull);
+  });
+
   testWidgets('삭제된 태스크는 안내하고 알림함에 남는다', (tester) async {
     final client = InboxDesktopClient();
     client.notificationsByConnection[_connectionId] = [inboxNotice()];
