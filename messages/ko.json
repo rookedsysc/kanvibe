@@ -628,8 +628,6 @@
       "usage": "사용량"
     },
     "paneChat": {
-      "terminalKeyboard": "터미널 키 입력",
-      "chatKeyboard": "채팅 키 입력",
       "shell": "셸",
       "chatMode": "채팅",
       "terminalMode": "터미널",

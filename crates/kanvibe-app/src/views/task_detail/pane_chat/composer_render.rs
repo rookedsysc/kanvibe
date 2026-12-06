@@ -3,6 +3,7 @@
 use gpui_kit::base::input::{
     Escape, IndentInline, Input, InputEditorStyle, MoveDown, MoveUp, Paste, Textarea,
 };
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, Context, Div, ExternalPaths, Focusable, InteractiveElement, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, SharedString,
@@ -20,6 +21,7 @@ use crate::components::TailwindText;
 use crate::qa::targets::{
     QaTargetBehavior, QaTargetDescription, qa_target_layer, qa_target_layer_with,
 };
+use crate::shortcuts::terminal_prefixes_key_context;
 use crate::text_baseline::{TextFamily, aligned_text};
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 
@@ -416,6 +418,10 @@ impl PaneChatView {
             .update(cx, |state, _| state.set_editor_style(style));
         let placeholder = self.t("placeholder");
         div()
+            .when_some(
+                terminal_prefixes_key_context(&self.terminal_prefixes),
+                |field, context| field.key_context(context),
+            )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|view, event: &MouseDownEvent, _, cx| {

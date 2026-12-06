@@ -861,6 +861,64 @@ fn herdr_returns_through_the_task_client_and_a_stale_plain_tab_is_rejected() {
     assert!(harness.writes().is_empty());
 }
 
+/// tmux prefix 조회에만 `output`으로 답한다
+fn respond_tmux_prefix(harness: &Harness, output: Result<&str, &str>) {
+    let output = output.map(str::to_string).map_err(str::to_string);
+    harness.runner.respond(move |command, _| {
+        command.starts_with("tmux show-options").then(|| {
+            output
+                .clone()
+                .map_err(|message| kanvibe_process::exec::ExecGitError::new(&message))
+        })
+    });
+}
+
+fn tmux_prefix_reads(harness: &Harness) -> usize {
+    harness
+        .runner
+        .commands()
+        .iter()
+        .filter(|command| command.starts_with("tmux show-options"))
+        .count()
+}
+
+#[test]
+fn terminal_prefixes_are_read_once_per_host_and_session_type() {
+    let harness = Harness::new();
+    respond_tmux_prefix(&harness, Ok("C-a\nNone\n"));
+    for _ in 0..2 {
+        assert_eq!(
+            harness
+                .service
+                .get_pane_chat_terminal_prefixes(TASK)
+                .unwrap(),
+            ["Ctrl+A"]
+        );
+    }
+    assert_eq!(tmux_prefix_reads(&harness), 1);
+}
+
+#[test]
+fn a_failed_terminal_prefix_read_is_retried_next_time() {
+    let harness = Harness::new();
+    respond_tmux_prefix(&harness, Err("no server running"));
+    assert!(
+        harness
+            .service
+            .get_pane_chat_terminal_prefixes(TASK)
+            .is_err()
+    );
+    respond_tmux_prefix(&harness, Ok("C-b\nNone\n"));
+    assert_eq!(
+        harness
+            .service
+            .get_pane_chat_terminal_prefixes(TASK)
+            .unwrap(),
+        ["Ctrl+B"]
+    );
+    assert_eq!(tmux_prefix_reads(&harness), 2);
+}
+
 #[test]
 fn invalid_layout_requests_are_rejected_and_unavailable_geometry_is_hidden() {
     let harness = Harness::new();

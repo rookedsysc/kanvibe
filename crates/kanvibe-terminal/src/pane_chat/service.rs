@@ -18,6 +18,7 @@ mod reading;
 mod reveal;
 mod send;
 mod target;
+mod terminal_prefixes;
 #[cfg(test)]
 mod tests;
 
@@ -27,6 +28,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use kanvibe_ai::pane_chat::model_settings::PaneChatModelOption;
 use kanvibe_ai::pane_chat::snapshot::PaneChatSnapshot;
 use kanvibe_domain::pane_chat::PaneChatSuggestion;
+use kanvibe_domain::task::SessionType;
 use kanvibe_process::exec::ShellCommandRunner;
 use serde::Serialize;
 
@@ -148,6 +150,8 @@ pub struct PaneChatService {
     /// 호스트(로컬은 빈 문자열)마다 Codex 모델 목록과 읽은 시각
     codex_model_catalogs: Mutex<HashMap<String, (f64, Vec<PaneChatModelOption>)>>,
     shared_readings: Mutex<Vec<(String, reading::SharedReading)>>,
+    /// 호스트(로컬은 빈 문자열)와 세션 종류마다 읽은 멀티플렉서 prefix 키. 설정을 두 번 읽지 않는다
+    terminal_prefixes: Mutex<HashMap<(String, SessionType), Vec<String>>>,
 }
 
 impl PaneChatService {
@@ -167,6 +171,7 @@ impl PaneChatService {
             codex_displays: Mutex::new(codex_display::CodexDisplaySlots::default()),
             codex_model_catalogs: Mutex::new(HashMap::new()),
             shared_readings: Mutex::new(Vec::new()),
+            terminal_prefixes: Mutex::new(HashMap::new()),
         }
     }
 

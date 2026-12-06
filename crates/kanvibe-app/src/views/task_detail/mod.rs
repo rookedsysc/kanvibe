@@ -57,8 +57,8 @@ use crate::components::terminal_tabs::{
 };
 use crate::components::terminal_view::{TerminalPane, TerminalPaneEvent, TerminalTarget};
 use crate::shortcuts::{
-    OpenCreateTask, OpenTaskDetailDockItem, RunTerminalTabCommand, ShortcutState,
-    TASK_DETAIL_KEY_CONTEXT, ToggleTaskDetailUsage, ToggleTerminalChat,
+    OpenCreateTask, OpenTaskDetailDockItem, RunTerminalTabCommand, SendTerminalPrefix,
+    ShortcutState, TASK_DETAIL_KEY_CONTEXT, ToggleTaskDetailUsage, ToggleTerminalChat,
     ToggleTerminalKeyboardFocus,
 };
 use crate::theme::{ThemeTokens, radius, spacing};
@@ -416,6 +416,7 @@ impl TaskDetailView {
         let subscription = cx.subscribe(terminal, |view, _, event, cx| match event {
             TerminalPaneEvent::Connected => view.refresh_tabs(cx),
             TerminalPaneEvent::Closed => view.refresh_tabs_after_shell_exit(cx),
+            TerminalPaneEvent::PrefixCommandSent => view.follow_active_pane_after_prefix(cx),
         });
         self._terminal_events.push(subscription);
     }
@@ -795,6 +796,11 @@ impl Render for TaskDetailView {
                 }),
             )
             .on_action(
+                cx.listener(|view, prefix: &SendTerminalPrefix, window, cx| {
+                    view.send_terminal_prefix_from_chat(prefix, window, cx)
+                }),
+            )
+            .on_action(
                 cx.listener(|view, action: &RunTerminalTabCommand, window, cx| {
                     view.run_terminal_tab_shortcut(action.command, window, cx)
                 }),
@@ -939,8 +945,7 @@ impl TaskDetailView {
             .border_color(colors.edge)
             .bg(colors.face)
             .child(self.render_tabs_or_session_name(theme, snapshot, cx))
-            .child(render_session_context(snapshot, theme))
-            .children(self.render_terminal_keyboard_switch(theme, window, cx));
+            .child(render_session_context(snapshot, theme));
         let entity = cx.entity().downgrade();
         div()
             .relative()

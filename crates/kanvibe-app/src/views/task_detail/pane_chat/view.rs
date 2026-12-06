@@ -86,6 +86,8 @@ pub struct PaneChatView {
     /// 채팅 칸 안에서 우클릭으로 연 글자 메뉴
     pub(super) text_menu: Option<OpenTextMenu>,
     pub(super) text_menu_focus: FocusHandle,
+    /// 입력란에서 누르면 터미널로 넘길 멀티플렉서 prefix 키
+    pub(super) terminal_prefixes: Vec<String>,
     is_reading: bool,
     /// 읽는 중에 연결 신호가 왔다. 지금 읽기가 끝나면 주기를 기다리지 않고 한 번 더 읽는다
     needs_signal_read: bool,
@@ -158,6 +160,7 @@ impl PaneChatView {
             model_picker: None,
             text_menu: None,
             text_menu_focus: cx.focus_handle(),
+            terminal_prefixes: Vec::new(),
             is_reading: false,
             needs_signal_read: false,
             paint_marks: ScreenPaintMarks::default(),
@@ -409,6 +412,13 @@ impl PaneChatView {
         match self.composer.can_take_focus(&self.session, self.is_visible) {
             true => self.composer.focus(window, cx),
             false => window.focus(&self.focus_handle, cx),
+        }
+    }
+
+    pub fn set_terminal_prefixes(&mut self, prefixes: Vec<String>, cx: &mut Context<Self>) {
+        if self.terminal_prefixes != prefixes {
+            self.terminal_prefixes = prefixes;
+            cx.notify();
         }
     }
 

@@ -627,8 +627,6 @@
       "usage": "用量"
     },
     "paneChat": {
-      "terminalKeyboard": "聚焦终端",
-      "chatKeyboard": "聚焦聊天",
       "shell": "Shell",
       "chatMode": "聊天",
       "terminalMode": "终端",

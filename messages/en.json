@@ -628,8 +628,6 @@
       "usage": "Usage"
     },
     "paneChat": {
-      "terminalKeyboard": "Focus terminal",
-      "chatKeyboard": "Focus chat",
       "shell": "Shell",
       "chatMode": "Chat",
       "terminalMode": "Terminal",

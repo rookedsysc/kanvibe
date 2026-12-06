@@ -80,10 +80,19 @@ pub(crate) struct SendTerminalTab {
     pub(crate) keystroke: Keystroke,
 }
 
+/// 채팅 입력란에서 누른 멀티플렉서 prefix. 터미널에 넘기고 키보드를 터미널로 옮긴다
+#[derive(Debug, Clone, PartialEq, gpui_kit::Action)]
+#[action(namespace = kanvibe, no_json)]
+pub struct SendTerminalPrefix {
+    pub keystroke: Keystroke,
+}
+
 /// 터미널 뷰가 거는 키 컨텍스트. 앱 단축키 가로채기가 이 컨텍스트보다 먼저 돈다
 pub const TERMINAL_KEY_CONTEXT: &str = "Terminal";
 /// 채팅을 열어 둔 상태에서 키보드 입력을 터미널에 넘긴 경로
 pub const TERMINAL_CHAT_INPUT_KEY_CONTEXT: &str = "TerminalChatInput";
+/// 채팅 입력란이 터미널로 넘길 멀티플렉서 prefix 키를 싣는 키 컨텍스트 항목. 값은 공백으로 나눈 단축키 표기다
+const TERMINAL_PREFIXES_CONTEXT_KEY: &str = "terminal_prefixes";
 /// 작업 상세 화면이 거는 키 컨텍스트. TS가 URL로 하던 "작업 상세인가" 판정을 포커스 경로의 컨텍스트로 한다
 pub const TASK_DETAIL_KEY_CONTEXT: &str = "TaskDetail";
 /// diff 화면 파일 편집기가 거는 키 컨텍스트
@@ -282,6 +291,29 @@ fn renderer_action(command: ShortcutCommandId) -> Option<Box<dyn Action>> {
     Some(action)
 }
 
+/// 채팅 입력란에 걸 키 컨텍스트. prefix가 없으면 걸지 않는다
+pub fn terminal_prefixes_key_context(prefixes: &[String]) -> Option<KeyContext> {
+    if prefixes.is_empty() {
+        return None;
+    }
+    let mut context = KeyContext::default();
+    context.set(TERMINAL_PREFIXES_CONTEXT_KEY, prefixes.join(" "));
+    Some(context)
+}
+
+fn is_terminal_prefix_event(
+    event: &KeystrokeEvent,
+    key_event: &ShortcutKeyEvent,
+    platform: ShortcutPlatform,
+) -> bool {
+    event
+        .context_stack
+        .iter()
+        .filter_map(|context| context.get(TERMINAL_PREFIXES_CONTEXT_KEY))
+        .flat_map(|prefixes| prefixes.split(' '))
+        .any(|prefix| match_shortcut_event(key_event, prefix, platform))
+}
+
 /// 앱 전역 키 가로채기를 건다. 반환값을 앱 수명 동안 붙잡아 두어야 한다
 pub fn install_shortcut_dispatch(cx: &mut App) -> Subscription {
     cx.intercept_keystrokes(handle_intercepted_keystroke)
@@ -408,6 +440,20 @@ fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx:
         window.dispatch_action(action.boxed_clone(), cx);
         cx.stop_propagation();
         return;
+    }
+    // 채팅 입력란에서 누른 멀티플렉서 prefix는 앱 단축키보다 앞서 터미널로 간다
+    let platform = cx
+        .try_global::<ShortcutState>()
+        .map_or_else(ShortcutPlatform::current, |state| state.platform);
+    if is_terminal_prefix_event(event, &key_event, platform) {
+        let prefix = SendTerminalPrefix {
+            keystroke: event.keystroke.clone(),
+        };
+        if window.is_action_available(&prefix, cx) {
+            window.dispatch_action(Box::new(prefix), cx);
+            cx.stop_propagation();
+            return;
+        }
     }
     let Some(state) = cx.try_global::<ShortcutState>() else {
         return;
