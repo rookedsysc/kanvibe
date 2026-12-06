@@ -71,7 +71,7 @@ fn open_fixture() -> RegistryFixture {
 
 /// 파이프 반대편에서 `codex app-server`처럼 대화를 열고 turn을 받아 준다
 fn fake_codex(spawned_in: Arc<Mutex<Vec<PathBuf>>>) -> ChatSpawner {
-    Arc::new(move |_provider, cwd| {
+    Arc::new(move |_provider, cwd, _resume| {
         spawned_in.lock().unwrap().push(cwd.to_path_buf());
         let (engine_stdout, mut server_writer) = std::io::pipe()?;
         let (server_reader, engine_stdin) = std::io::pipe()?;
@@ -107,7 +107,12 @@ fn the_first_message_starts_the_cli_in_the_worktree_and_saves_the_conversation()
     let spawned_in = Arc::new(Mutex::new(Vec::new()));
     let registry = ChatTabRegistry::new(fixture.database.clone(), fake_codex(spawned_in.clone()));
     let tab = registry.create_tab(&fixture.task_id).unwrap();
-    assert_eq!(tab.provider, ChatProvider::Codex);
+    assert_eq!(
+        tab.provider,
+        ChatProvider::Claude,
+        "처음 여는 탭은 Claude다"
+    );
+    registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
 
     registry.send(&tab.id, "ls 실행해\n자세히").unwrap();
 
@@ -126,6 +131,11 @@ fn the_first_message_starts_the_cli_in_the_worktree_and_saves_the_conversation()
             .unwrap(),
         ChatProvider::Codex
     );
+    assert_eq!(
+        registry.create_tab(&fixture.task_id).unwrap().provider,
+        ChatProvider::Codex,
+        "다음 탭은 마지막으로 쓴 CLI를 쓴다"
+    );
 }
 
 #[test]
@@ -136,6 +146,7 @@ fn a_started_tab_keeps_its_cli_and_closing_removes_the_row() {
         fake_codex(Arc::new(Mutex::new(Vec::new()))),
     );
     let tab = registry.create_tab(&fixture.task_id).unwrap();
+    registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
     registry.send(&tab.id, "안녕").unwrap();
 
     assert!(
@@ -157,6 +168,7 @@ fn a_change_reaches_only_the_watchers_of_that_task() {
         fake_codex(Arc::new(Mutex::new(Vec::new()))),
     );
     let tab = registry.create_tab(&fixture.task_id).unwrap();
+    registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
     let signals = Arc::new(Mutex::new(0));
     let counted = signals.clone();
     let watch = registry.watch(
@@ -172,6 +184,77 @@ fn a_change_reaches_only_the_watchers_of_that_task() {
     let before = *signals.lock().unwrap();
     registry.set_provider(&tab.id, ChatProvider::Codex).ok();
     assert_eq!(*signals.lock().unwrap(), before);
+}
+
+/// 띄운 CLI와 이어 갈 대화 ID
+type ChatLaunches = Arc<Mutex<Vec<(ChatProvider, Option<String>)>>>;
+
+/// 파이프 반대편에서 `claude -p` stream-json처럼 제어 채널을 열고 받은 사용자 메시지를 남긴다
+fn fake_claude(launches: ChatLaunches, received: Arc<Mutex<Vec<Value>>>) -> ChatSpawner {
+    Arc::new(move |provider, _cwd, resume| {
+        launches
+            .lock()
+            .unwrap()
+            .push((provider, resume.map(str::to_string)));
+        let (engine_stdout, mut claude_writer) = std::io::pipe()?;
+        let (claude_reader, engine_stdin) = std::io::pipe()?;
+        let received = received.clone();
+        thread::spawn(move || {
+            let mut input = BufReader::new(claude_reader);
+            let mut line = String::new();
+            while input.read_line(&mut line).unwrap_or(0) > 0 {
+                let message: Value = serde_json::from_str(&line).unwrap();
+                line.clear();
+                if message["type"] == "control_request" {
+                    let reply = json!({
+                        "type": "control_response",
+                        "response": { "subtype": "success", "request_id": message["request_id"], "response": {} },
+                    });
+                    writeln!(claude_writer, "{reply}").unwrap();
+                    continue;
+                }
+                received.lock().unwrap().push(message);
+            }
+        });
+        Ok(SpawnedChat {
+            io: ChatProcessIo {
+                stdin: Box::new(engine_stdin),
+                stdout: Box::new(engine_stdout),
+            },
+            child: None,
+        })
+    })
+}
+
+#[test]
+fn a_saved_claude_tab_starts_claude_with_its_session_to_continue() {
+    let fixture = open_fixture();
+    let launches = Arc::new(Mutex::new(Vec::new()));
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let registry = ChatTabRegistry::new(
+        fixture.database.clone(),
+        fake_claude(launches.clone(), received.clone()),
+    );
+    let tab = registry.create_tab(&fixture.task_id).unwrap();
+    chat_tabs::update_chat_tab_conversation(&fixture.database.connection(), &tab.id, "session-3")
+        .unwrap();
+
+    registry.send(&tab.id, "이어서 해줘").unwrap();
+
+    assert_eq!(
+        *launches.lock().unwrap(),
+        [(ChatProvider::Claude, Some("session-3".to_string()))]
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while received.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        received.lock().unwrap()[0]["message"]["content"][0]["text"],
+        "이어서 해줘"
+    );
+    let (_, state) = registry.tab_state(&tab.id).unwrap();
+    assert_eq!(state.conversation_id.as_deref(), Some("session-3"));
 }
 
 #[test]
