@@ -5,6 +5,7 @@
 
 pub mod claude_stream;
 pub mod codex_stdio;
+pub mod history;
 
 use std::io::{Read, Write};
 use std::sync::Arc;
