@@ -65,6 +65,19 @@ const fn hex(value: u32) -> Rgba {
     )
 }
 
+/// 프로젝트 이름 글자색. `background`는 이름이 놓이는 면의 색이며, 밝은 면에서는 같은 색 계열로 어둡게 낮춘다
+pub fn project_name_color(project_color: &str, background: Rgba) -> Rgba {
+    let to_channel = |value: f32| (value * 255.0).round() as u8;
+    let background_rgb = [
+        to_channel(background.r),
+        to_channel(background.g),
+        to_channel(background.b),
+    ];
+    let [red, green, blue] =
+        kanvibe_process::project_color::readable_project_name_color(project_color, background_rgb);
+    rgba_css(red, green, blue, 1.0)
+}
+
 /// 배경과 글자 한 쌍(태그·우선순위 배지)
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ColorPair {

@@ -29,7 +29,8 @@ use crate::components::list_popup::{
 use crate::components::popover::POPOVER_LAYER_PRIORITY;
 use crate::components::{TailwindText, box_shadows, fade};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer, qa_text_layer};
-use crate::theme::{ThemeTokens, radius, spacing, text_scale};
+use crate::theme::{ThemeTokens, project_name_color, radius, spacing, text_scale};
+use crate::views::task_detail::saved_project_color;
 
 pub(super) const MAX_VISIBLE_CHIPS: usize = 2;
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -338,7 +339,12 @@ impl BoardView {
 
     pub(super) fn render_project_chips(&self, theme: &ThemeTokens) -> impl IntoElement + use<> {
         let (visible_names, hidden_count) = self.selected_project_chips();
-        let chip = |label: String| {
+        let name_colors = self
+            .selected_project_displays()
+            .into_iter()
+            .map(|display| project_name_color(&display.color(), theme.background.surface))
+            .collect::<Vec<_>>();
+        let chip = |label: String, text_color: gpui_kit::Rgba| {
             div()
                 .relative()
                 .min_w_0()
@@ -348,7 +354,7 @@ impl BoardView {
                 .px(px(4.))
                 .text_scale(text_scale::XS)
                 .css_weight(500)
-                .text_color(theme.brand.accent_text)
+                .text_color(text_color)
                 .child(div().truncate().child(label.clone()))
                 .child(qa_text_layer("status", &label))
         };
@@ -357,8 +363,16 @@ impl BoardView {
             .min_w_0()
             .items_center()
             .gap(px(2.))
-            .children(visible_names.into_iter().map(chip))
-            .children((hidden_count > 0).then(|| chip(format!("+{hidden_count}")).flex_none()))
+            .children(
+                visible_names
+                    .into_iter()
+                    .zip(name_colors)
+                    .map(|(name, text_color)| chip(name, text_color)),
+            )
+            .children(
+                (hidden_count > 0)
+                    .then(|| chip(format!("+{hidden_count}"), theme.brand.accent_text).flex_none()),
+            )
     }
 
     pub(super) fn render_project_filter_popover(
@@ -480,6 +494,9 @@ impl BoardView {
             .as_ref()
             .is_none_or(|ids| ids.contains(&project.id));
         let project_id = project.id.clone();
+        let project_color = display
+            .map(ProjectDisplay::color)
+            .unwrap_or_else(|| saved_project_color(project));
         let row = div()
             .id(gpui_kit::SharedString::from(format!(
                 "project-option-{}",
@@ -512,6 +529,7 @@ impl BoardView {
                     .flex()
                     .min_w_0()
                     .truncate()
+                    .text_color(project_name_color(&project_color, theme.background.surface))
                     .child(project.name.clone())
                     .children(project.ssh_host.as_ref().map(|host| {
                         div()
