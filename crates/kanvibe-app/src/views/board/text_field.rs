@@ -3,10 +3,10 @@
 use std::ops::Range;
 
 use gpui_kit::{
-    App, Bounds, Context, ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle,
-    Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render, Rgba,
-    SharedString, Styled, TextAlign, TextRun, UTF16Selection, Window, canvas, div, fill, point, px,
-    size,
+    App, Bounds, ClipboardItem, Context, ElementInputHandler, EntityInputHandler, EventEmitter,
+    FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels,
+    Render, Rgba, SharedString, Styled, TextAlign, TextRun, UTF16Selection, Window, canvas, div,
+    fill, point, px, size,
 };
 use kanvibe_domain::platform::ShortcutPlatform;
 use kanvibe_domain::shortcuts::key_event::match_shortcut_event;
@@ -163,6 +163,27 @@ impl BoardTextField {
         }
     }
 
+    /// 고른 글자를 클립보드에 넣고, 잘라내기면 입력에서 지운다. 고른 글자가 없으면 아무것도 하지 않는다
+    fn copy_selection(&mut self, is_cut: bool, cx: &mut Context<Self>) {
+        let selection = self.selection();
+        if selection.is_empty() {
+            return;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(self.text[selection].to_string()));
+        if is_cut {
+            self.replace(None, "", cx);
+        }
+    }
+
+    /// 한 줄 입력이라 클립보드 글의 줄바꿈은 공백으로 바꿔 커서(또는 고른 글자) 자리에 넣는다
+    fn paste_clipboard_text(&mut self, cx: &mut Context<Self>) {
+        let Some(pasted) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            return;
+        };
+        self.replace(None, &pasted.replace(['\r', '\n'], " "), cx);
+        self.composition = None;
+    }
+
     fn handle_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let shortcut = shortcut_event_from_keystroke(keystroke);
@@ -173,6 +194,17 @@ impl BoardTextField {
             self.anchor = 0;
             self.move_cursor(TextFieldMovement::End, true);
             cx.notify();
+            cx.stop_propagation();
+            return;
+        }
+        let is_cut = match_shortcut_event(&shortcut, "Mod+X", platform);
+        if is_cut || match_shortcut_event(&shortcut, "Mod+C", platform) {
+            self.copy_selection(is_cut, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if match_shortcut_event(&shortcut, "Mod+V", platform) {
+            self.paste_clipboard_text(cx);
             cx.stop_propagation();
             return;
         }

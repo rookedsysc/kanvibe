@@ -175,6 +175,7 @@ impl TerminalRegistry {
                     session_name,
                     working_directory,
                     target.pane_layout.as_ref(),
+                    self.dependencies.environment.codex_shim_pane_path(),
                 )
             }
             SessionType::Zellij if !is_zellij_session_alive(runner, session_name) => {
@@ -183,6 +184,7 @@ impl TerminalRegistry {
                     session_name,
                     worktree_path,
                     working_directory,
+                    self.dependencies.environment.codex_shim_pane_path(),
                 )
             }
             _ => Ok(()),

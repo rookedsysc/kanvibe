@@ -62,12 +62,20 @@ impl TerminalRegistry {
                     .inspect_err(|_| blueprint.discard_herdr_client())?;
             plan.args = vec!["-c".to_string(), format!("exec {client_command}")];
         }
-        let spawn_request = self.build_spawn_request(
+        let mut spawn_request = self.build_spawn_request(
             plan.program,
             plan.args,
             plan.working_directory,
             (request.columns, request.rows),
         );
+        // 셸을 직접 띄우는 terminal과, 새로 만드는 세션의 서버가 이 환경을 물려받는 zellij에만 래퍼 폴더를 붙인다.
+        // tmux pane 셸은 tmux 서버가 띄우므로 세션을 만들 때 세션 환경으로 넘긴다
+        if matches!(
+            request.session_type,
+            SessionType::Terminal | SessionType::Zellij
+        ) {
+            spawn_request.environment = self.dependencies.environment.pane_shell_environment();
+        }
         self.spawn_and_register(
             &terminal_key,
             blueprint,
@@ -209,6 +217,7 @@ impl TerminalRegistry {
             &request.session_name,
             working_directory,
             request.pane_layout.as_ref(),
+            self.dependencies.environment.codex_shim_pane_path(),
         );
         if let Err(error) = bootstrap {
             eprintln!("[터미널] tmux 세션 자동 생성 실패: {error}");

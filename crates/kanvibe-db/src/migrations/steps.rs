@@ -237,3 +237,9 @@ pub(crate) fn add_task_memo(connection: &Connection) -> DatabaseResult<()> {
         "memo TEXT NOT NULL DEFAULT ''",
     )
 }
+
+/// New chat 채팅 탭. TS 앱은 이 표를 모르고 쓰지도 않는다
+pub(crate) fn add_chat_tabs(connection: &Connection) -> DatabaseResult<()> {
+    connection.execute(sql::CREATE_CHAT_TABS, [])?;
+    Ok(())
+}

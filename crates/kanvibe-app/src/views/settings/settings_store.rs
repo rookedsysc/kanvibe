@@ -1,10 +1,15 @@
 //! 설정 화면의 AppSettings 읽기·쓰기. 키와 저장 형식은 `AppSettingsService`(TS `appSettingsService.ts`)를 그대로 쓴다.
 //! 고장 주입 대상 이름은 TS IPC `appSettings.<메서드>`다.
 
+use std::path::Path;
+
 use gpui_kit::{App, AppContext, Task};
 use kanvibe_db::Database;
 use kanvibe_db::app_settings_service::AppSettingsService;
 use kanvibe_domain::platform::ShortcutPlatform;
+use kanvibe_terminal::codex_shim::{
+    apply_codex_shim_setting, codex_shim_directory, find_bundled_codex_shim,
+};
 
 use crate::services::{AppServices, ServiceResult};
 use crate::theme::ThemePreference;
@@ -65,6 +70,7 @@ fn read_settings_values(
         is_sidebar_default_collapsed: settings.get_sidebar_default_collapsed().map_err(failure)?,
         default_session_type: settings.get_default_session_type().map_err(failure)?,
         is_vim_mode_enabled: settings.get_vim_mode_enabled().map_err(failure)?,
+        is_codex_shim_enabled: settings.get_codex_shim_enabled().map_err(failure)?,
         notifications: NotificationPreferences {
             is_enabled: notification.is_enabled,
             enabled_statuses: notification.enabled_statuses,
@@ -80,12 +86,31 @@ fn read_settings_values(
 
 /// 변경 하나를 저장한다. 대상 이름은 그 값을 저장하던 TS setter다
 pub fn save_setting_change(change: &SettingChange, cx: &App) -> Task<ServiceResult<()>> {
-    let platform = cx.global::<AppServices>().shortcut_platform;
+    let services = cx.global::<AppServices>();
+    let platform = services.shortcut_platform;
+    let data_dir = services.data_dir().map(Path::to_path_buf);
     let (target, arguments) = setting_change_target(change);
     let change = change.clone();
     call_database_service(cx, target, arguments, move |database| {
-        write_setting_change(&settings_service(database, platform), &change).map_err(failure)
+        write_setting_change(&settings_service(database, platform), &change).map_err(failure)?;
+        if let (SettingChange::CodexShimEnabled(is_enabled), Some(data_dir)) = (&change, &data_dir)
+        {
+            apply_codex_shim_change(data_dir, *is_enabled).map_err(failure)?;
+        }
+        Ok(())
     })
+}
+
+/// 래퍼 링크를 바로 만들거나 지운다. 이미 떠 있는 pane은 그대로이고 새로 여는 pane부터 바뀐다
+fn apply_codex_shim_change(data_dir: &Path, is_enabled: bool) -> std::io::Result<()> {
+    let bundled_shim = std::env::current_exe()
+        .ok()
+        .and_then(|executable| find_bundled_codex_shim(&executable));
+    apply_codex_shim_setting(
+        &codex_shim_directory(data_dir),
+        bundled_shim.as_deref(),
+        is_enabled,
+    )
 }
 
 fn setting_change_target(change: &SettingChange) -> (&'static str, String) {
@@ -105,6 +130,9 @@ fn setting_change_target(change: &SettingChange) -> (&'static str, String) {
         ),
         SettingChange::VimModeEnabled(value) => {
             ("appSettings.setVimModeEnabled", json((*value).into()))
+        }
+        SettingChange::CodexShimEnabled(value) => {
+            ("appSettings.setCodexShimEnabled", json((*value).into()))
         }
         SettingChange::NotificationEnabled(value) => {
             ("appSettings.setNotificationEnabled", json((*value).into()))
@@ -148,6 +176,7 @@ fn write_setting_change(
             settings.set_default_session_type(*session_type)
         }
         SettingChange::VimModeEnabled(value) => settings.set_vim_mode_enabled(*value),
+        SettingChange::CodexShimEnabled(value) => settings.set_codex_shim_enabled(*value),
         SettingChange::NotificationEnabled(value) => settings.set_notification_enabled(*value),
         SettingChange::NotificationStatuses(statuses) => {
             settings.set_notification_statuses(statuses)

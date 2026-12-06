@@ -4818,6 +4818,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kanvibe-codex-shim"
+version = "1.6.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "tempfile",
+ "tungstenite 0.30.0",
+]
+
+[[package]]
 name = "kanvibe-db"
 version = "1.6.0"
 dependencies = [
@@ -5064,6 +5074,7 @@ dependencies = [
  "base64 0.22.1",
  "hex",
  "kanvibe-ai",
+ "kanvibe-codex-shim",
  "kanvibe-db",
  "kanvibe-domain",
  "kanvibe-process",

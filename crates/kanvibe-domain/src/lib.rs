@@ -4,6 +4,7 @@
 pub mod app_setting;
 pub mod background_sync;
 pub mod board_sort;
+pub mod chat_tabs;
 pub mod i18n;
 pub mod json_presence;
 pub mod locale_order;

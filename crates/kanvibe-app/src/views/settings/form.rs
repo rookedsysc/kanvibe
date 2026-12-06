@@ -25,6 +25,7 @@ pub enum SettingKey {
     Notifications,
     BackgroundSync,
     VimMode,
+    CodexShim,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +49,8 @@ pub struct SettingsValues {
     pub is_sidebar_default_collapsed: bool,
     pub default_session_type: SessionType,
     pub is_vim_mode_enabled: bool,
+    /// 새 pane 셸의 `codex`를 KanVibe 래퍼로 실행해 pane 채팅이 대화를 바로 잇게 한다
+    pub is_codex_shim_enabled: bool,
     pub notifications: NotificationPreferences,
     pub background_sync: BackgroundSyncPreferences,
 }
@@ -59,6 +62,7 @@ pub enum SettingChange {
     SidebarDefaultCollapsed(bool),
     DefaultSessionType(SessionType),
     VimModeEnabled(bool),
+    CodexShimEnabled(bool),
     NotificationEnabled(bool),
     NotificationStatuses(Vec<String>),
     BackgroundSyncEnabled(bool),
@@ -72,6 +76,7 @@ impl SettingChange {
             Self::SidebarDefaultCollapsed(_) => SettingKey::Sidebar,
             Self::DefaultSessionType(_) => SettingKey::SessionType,
             Self::VimModeEnabled(_) => SettingKey::VimMode,
+            Self::CodexShimEnabled(_) => SettingKey::CodexShim,
             Self::NotificationEnabled(_) | Self::NotificationStatuses(_) => {
                 SettingKey::Notifications
             }
@@ -89,6 +94,7 @@ impl SettingChange {
             }
             Self::DefaultSessionType(session_type) => values.default_session_type = *session_type,
             Self::VimModeEnabled(is_enabled) => values.is_vim_mode_enabled = *is_enabled,
+            Self::CodexShimEnabled(is_enabled) => values.is_codex_shim_enabled = *is_enabled,
             Self::NotificationEnabled(is_enabled) => values.notifications.is_enabled = *is_enabled,
             Self::NotificationStatuses(statuses) => {
                 values.notifications.enabled_statuses = statuses.clone()
@@ -112,18 +118,20 @@ fn copy_setting(key: SettingKey, source: &SettingsValues, target: &mut SettingsV
         }
         SettingKey::SessionType => target.default_session_type = source.default_session_type,
         SettingKey::VimMode => target.is_vim_mode_enabled = source.is_vim_mode_enabled,
+        SettingKey::CodexShim => target.is_codex_shim_enabled = source.is_codex_shim_enabled,
         SettingKey::Notifications => target.notifications = source.notifications.clone(),
         SettingKey::BackgroundSync => target.background_sync = source.background_sync,
     }
 }
 
-const ALL_SETTING_KEYS: [SettingKey; 6] = [
+const ALL_SETTING_KEYS: [SettingKey; 7] = [
     SettingKey::Theme,
     SettingKey::Sidebar,
     SettingKey::SessionType,
     SettingKey::Notifications,
     SettingKey::BackgroundSync,
     SettingKey::VimMode,
+    SettingKey::CodexShim,
 ];
 
 /// 저장에 실패한 항목. 같은 변경을 다시 시도할 수 있게 변경을 들고 있는다

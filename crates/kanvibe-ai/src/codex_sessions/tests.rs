@@ -854,3 +854,37 @@ fn keyed_tool_result_updates_original_row_in_live_and_saved_transcripts() {
     );
     assert_eq!(update.timeline.rows[1], before.rows[1]);
 }
+
+#[test]
+fn shell_call_and_its_failed_output_become_one_card_with_the_command_and_output_apart() {
+    use crate::types::{ToolActivityKind, ToolStatus};
+
+    let (_directory, home) = temp_home();
+    let cwd = format!("{home}/task");
+    let file = format!("{home}/.codex/sessions/2026/01/01/rollout-{THREAD_ID}.jsonl");
+    let context = context(local_host(&home), &cwd);
+    let events = [
+        session_meta(THREAD_ID, &cwd),
+        response_item(
+            1,
+            json!({"type":"function_call","call_id":"c1","name":"exec_command","arguments":"{\"cmd\":\"ls\"}"}),
+        ),
+        response_item(
+            2,
+            json!({"type":"function_call_output","call_id":"c1","output":"{\"output\":\"no such file\",\"metadata\":{\"exit_code\":1}}"}),
+        ),
+    ];
+    write_file(&file, &json_lines(&events));
+
+    let messages = detail(&context, THREAD_ID, &file).messages;
+
+    assert_eq!(messages.len(), 1);
+    let card = &messages[0];
+    assert_eq!(card.tool_status, Some(ToolStatus::Failed));
+    let activity = card.tool_activity.as_ref().expect("셸 호출의 구조");
+    assert_eq!(activity.kind, ToolActivityKind::Shell);
+    assert_eq!(activity.commands, vec!["ls".to_string()]);
+    let output_start = activity.output_start.expect("결과 위치");
+    assert!(card.full_text[output_start..].contains("no such file"));
+    assert!(!card.full_text[output_start..].starts_with("exec_command"));
+}

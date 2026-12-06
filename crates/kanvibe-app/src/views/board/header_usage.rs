@@ -3,7 +3,8 @@ use gpui_kit::{
     Subscription, Task, Window, div, px,
 };
 use kanvibe_ai::usage::types::{
-    AiUsageFailureReason, AiUsageProvider, AiUsageSnapshot, AiUsageStatus, AiUsageWindowKind,
+    AiUsageAccountResult, AiUsageFailureReason, AiUsageProvider, AiUsageSnapshot, AiUsageStatus,
+    AiUsageWindow, AiUsageWindowKind,
 };
 use kanvibe_domain::i18n::Translator;
 
@@ -136,9 +137,11 @@ impl BoardView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let labels = Translator::new(self.locale(), "board.headerUsage");
+        let window_labels = Translator::new(self.locale(), "taskDetail.aiUsage");
         let period = labels.translate("period");
         let items = [AiUsageProvider::Claude, AiUsageProvider::Codex].map(|provider| {
-            let value = session_usage_label(&self.header_usage.model, provider, &labels);
+            let value =
+                session_usage_label(&self.header_usage.model, provider, &labels, &window_labels);
             let name = crate::views::ai_accounts::model::provider_title(provider);
             let label = format!("{name} · {value}");
             let ring = crate::components::focus_ring(theme);
@@ -169,9 +172,6 @@ impl BoardView {
             .flex_none()
             .items_center()
             .gap(px(2.))
-            .pl(px(7.))
-            .border_l_1()
-            .border_color(theme.border.default)
             .text_size(px(11.))
             .text_color(theme.text.secondary)
             .children((width > 1080.).then_some(period))
@@ -179,11 +179,13 @@ impl BoardView {
     }
 }
 
-// 시안의 5시간 요약은 연결된 계정 중 가장 높은 값이다. 주간·월간 창은 대체값으로 쓰지 않는다.
+// 시안의 5시간 요약은 연결된 계정 중 가장 높은 값이다. 연결된 계정 어디에도 5시간 창이 없으면(5시간 한도가 없는 요금제나
+// 최근 5시간 사용이 없는 계정) 설정 화면이 보여 주는 7일 값을 창 이름과 함께 대신 보인다. 계정마다 다른 창을 섞어 비교하지는 않는다.
 fn session_usage_label(
     model: &AiAccountsModel,
     provider: AiUsageProvider,
     labels: &Translator,
+    window_labels: &Translator,
 ) -> String {
     if model.load_failure.is_some() {
         return labels.translate("failed");
@@ -198,8 +200,7 @@ fn session_usage_label(
     if connected.peek().is_none() {
         return labels.translate("disconnected");
     }
-    let mut highest: Option<f64> = None;
-    let mut previous: Option<f64> = None;
+    let mut samples = Vec::new();
     let mut incomplete = model.usage.has_failed;
     for account in connected {
         let Some(sample) = model.usage.usage_for(account) else {
@@ -209,24 +210,22 @@ fn session_usage_label(
         if sample.status != AiUsageStatus::Ok {
             incomplete |= sample.reason != Some(AiUsageFailureReason::EmptyResponse);
         }
-        if let Some(window) = sample
-            .windows
-            .iter()
-            .find(|w| w.kind == AiUsageWindowKind::Session && w.used_percent.is_finite())
-        {
-            let maximum = if sample.status == AiUsageStatus::Ok && !model.usage.has_failed {
-                &mut highest
-            } else {
-                &mut previous
-            };
-            *maximum = Some(maximum.map_or(window.used_percent, |n| n.max(window.used_percent)));
-        }
+        samples.push(sample);
     }
-    if let Some(value) = highest {
-        return format!("{:.0}%", value.clamp(0., 100.));
+    let session_peak = find_usage_peak(model, &samples, |w| w.kind == AiUsageWindowKind::Session);
+    let (peak, window_name) = if session_peak.is_empty() {
+        let weekly_peak = find_usage_peak(model, &samples, |w| {
+            w.kind == AiUsageWindowKind::Weekly && w.model_name.is_none()
+        });
+        (weekly_peak, Some(window_labels.translate("weekly")))
+    } else {
+        (session_peak, None)
+    };
+    if let Some(value) = peak.current {
+        return format_usage_percent(window_name.as_deref(), value);
     }
-    if let Some(value) = previous {
-        let value = format!("{:.0}%", value.clamp(0., 100.));
+    if let Some(value) = peak.previous {
+        let value = format_usage_percent(window_name.as_deref(), value);
         return labels.translate_with("previous", &[("value", &value)]);
     }
     labels.translate(if model.usage.is_refreshing {
@@ -236,4 +235,49 @@ fn session_usage_label(
     } else {
         "noLimit"
     })
+}
+
+/// 한 종류 창의 가장 높은 사용률. 이번 조회로 확인한 값과 이전 조회에서 이어 온 값을 나눠 담는다
+#[derive(Default)]
+struct UsagePeak {
+    current: Option<f64>,
+    previous: Option<f64>,
+}
+
+impl UsagePeak {
+    fn is_empty(&self) -> bool {
+        self.current.is_none() && self.previous.is_none()
+    }
+}
+
+fn find_usage_peak(
+    model: &AiAccountsModel,
+    samples: &[&AiUsageAccountResult],
+    is_target_window: impl Fn(&AiUsageWindow) -> bool,
+) -> UsagePeak {
+    let mut peak = UsagePeak::default();
+    for sample in samples {
+        let Some(window) = sample
+            .windows
+            .iter()
+            .find(|w| is_target_window(w) && w.used_percent.is_finite())
+        else {
+            continue;
+        };
+        let maximum = if sample.status == AiUsageStatus::Ok && !model.usage.has_failed {
+            &mut peak.current
+        } else {
+            &mut peak.previous
+        };
+        *maximum = Some(maximum.map_or(window.used_percent, |n| n.max(window.used_percent)));
+    }
+    peak
+}
+
+fn format_usage_percent(window_name: Option<&str>, value: f64) -> String {
+    let percent = format!("{:.0}%", value.clamp(0., 100.));
+    match window_name {
+        Some(name) => format!("{name} {percent}"),
+        None => percent,
+    }
 }
