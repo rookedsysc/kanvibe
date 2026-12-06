@@ -17,6 +17,7 @@ use kanvibe_domain::shortcuts::bindings::{
 };
 use kanvibe_domain::shortcuts::key_event::{
     ModifierState, ShortcutKeyEvent, is_blocked_shortcut_event, is_terminal_tab_input,
+    match_shortcut_event,
 };
 use kanvibe_domain::terminal_tabs::TerminalTabShortcutCommand;
 
@@ -286,6 +287,71 @@ pub fn install_shortcut_dispatch(cx: &mut App) -> Subscription {
     cx.intercept_keystrokes(handle_intercepted_keystroke)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum TextFieldMovement {
+    Left,
+    Right,
+    PreviousWord,
+    NextWord,
+    Start,
+    End,
+}
+
+pub(crate) fn text_field_movement(
+    event: &ShortcutKeyEvent,
+    platform: ShortcutPlatform,
+) -> Option<TextFieldMovement> {
+    use TextFieldMovement::*;
+
+    let (plain, word, edge, word_movement, edge_movement) = match event.key.as_str() {
+        "ArrowLeft" => (
+            "ArrowLeft",
+            "Alt+ArrowLeft",
+            "Mod+ArrowLeft",
+            PreviousWord,
+            Start,
+        ),
+        "ArrowRight" => (
+            "ArrowRight",
+            "Alt+ArrowRight",
+            "Mod+ArrowRight",
+            NextWord,
+            End,
+        ),
+        "ArrowUp" => ("Home", "Alt+ArrowUp", "Mod+ArrowUp", Start, Start),
+        "ArrowDown" => ("End", "Alt+ArrowDown", "Mod+ArrowDown", End, End),
+        "Home" => ("Home", "", "Mod+Home", Start, Start),
+        "End" => ("End", "", "Mod+End", End, End),
+        _ => return None,
+    };
+    let mut unshifted = event.clone();
+    unshifted.modifiers.has_shift = false;
+    let matches = |notation| match_shortcut_event(&unshifted, notation, platform);
+
+    match event.key.as_str() {
+        "ArrowLeft" | "ArrowRight" => {
+            let character = if plain == "ArrowLeft" { Left } else { Right };
+            if matches(plain) {
+                return Some(character);
+            }
+            if matches(edge) {
+                return Some(if platform == ShortcutPlatform::Mac {
+                    edge_movement
+                } else {
+                    word_movement
+                });
+            }
+            (matches(word) && (platform == ShortcutPlatform::Mac || event.modifiers.has_shift))
+                .then_some(word_movement)
+        }
+        "ArrowUp" | "ArrowDown" => (platform == ShortcutPlatform::Mac
+            && (matches(word) || matches(edge)))
+        .then_some(edge_movement),
+        _ => (matches(plain) || (platform != ShortcutPlatform::Mac && matches(edge)))
+            .then_some(edge_movement),
+    }
+}
+
 fn match_macos_korean_shift_command(
     state: &ShortcutState,
     key_event: &ShortcutKeyEvent,
@@ -379,6 +445,19 @@ fn handle_intercepted_keystroke(event: &KeystrokeEvent, window: &mut Window, cx:
         return;
     };
     if is_terminal_chat_input && command != ShortcutCommandId::TerminalKeyboardFocus {
+        return;
+    }
+    if event.context_stack.iter().any(|context| {
+        [
+            BOARD_TEXT_FIELD_KEY_CONTEXT,
+            FIND_WIDGET_KEY_CONTEXT,
+            COMPONENT_INPUT_KEY_CONTEXT,
+        ]
+        .iter()
+        .any(|name| context.contains(name))
+    }) && (match_shortcut_event(&key_event, "Mod+A", state.platform)
+        || text_field_movement(&key_event, state.platform).is_some())
+    {
         return;
     }
     if should_leave_history_shortcut_to_text_entry(

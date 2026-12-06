@@ -1,16 +1,23 @@
-//! 보드 화면의 한 줄 입력(검색어·찾기·작업 제목). 커서는 항상 끝에 있고, 입력기(IME) 조합 글자를 받는다.
-//! 겉모양(테두리·여백)은 부르는 쪽이 감싸서 정하고, 여기서는 글자·placeholder·커서만 그린다.
+//! 보드와 전역 검색의 한 줄 입력. 테두리와 여백은 호출부가 정하고, 입력란은 글자·선택·커서를 그린다.
 
 use std::ops::Range;
 
 use gpui_kit::{
     App, Bounds, Context, ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle,
     Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render, Rgba,
-    SharedString, Styled, UTF16Selection, Window, canvas, div, px,
+    SharedString, Styled, TextAlign, TextRun, UTF16Selection, Window, canvas, div, fill, point, px,
+    size,
 };
+use kanvibe_domain::platform::ShortcutPlatform;
+use kanvibe_domain::shortcuts::key_event::match_shortcut_event;
 
 use crate::components::ime::{composition_selection, utf16_range};
 use crate::qa::targets::qa_text_input_layer;
+use crate::shortcuts::{
+    ShortcutState, TextFieldMovement, shortcut_event_from_keystroke, text_field_movement,
+};
+use crate::theme::ThemeTokens;
+use crate::views::diff::word_boundary::{next_word_end, previous_word_start};
 
 /// 입력이 바뀌었거나 Enter·Esc를 눌렀을 때 부모에게 알린다
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +33,8 @@ pub enum TextFieldEvent {
 
 pub struct BoardTextField {
     text: String,
+    cursor: usize,
+    anchor: usize,
     composition: Option<FieldComposition>,
     placeholder: SharedString,
     focus_handle: FocusHandle,
@@ -55,6 +64,8 @@ impl BoardTextField {
     ) -> Self {
         Self {
             text: String::new(),
+            cursor: 0,
+            anchor: 0,
             composition: None,
             placeholder: placeholder.into(),
             focus_handle: cx.focus_handle(),
@@ -70,6 +81,8 @@ impl BoardTextField {
 
     pub fn set_text(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
         self.text = text.into();
+        self.cursor = self.text.len();
+        self.anchor = self.cursor;
         self.composition = None;
         cx.notify();
     }
@@ -89,23 +102,89 @@ impl BoardTextField {
         let range = range
             .or_else(|| self.composition.as_ref().map(|marked| marked.range.clone()))
             .map(|range| utf16_range(&self.text, range).0)
-            .unwrap_or(self.text.len()..self.text.len());
+            .unwrap_or_else(|| self.selection());
         let start = range.start;
         self.text.replace_range(range, new_text);
+        self.cursor = start + new_text.len();
+        self.anchor = self.cursor;
         cx.emit(TextFieldEvent::Changed(self.text.clone()));
         cx.notify();
         self.text[..start].encode_utf16().count()
     }
 
+    fn selection(&self) -> Range<usize> {
+        self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
+    }
+
+    fn previous_character(&self) -> usize {
+        self.text[..self.cursor]
+            .char_indices()
+            .next_back()
+            .map_or(0, |(index, _)| index)
+    }
+
+    fn next_character(&self) -> usize {
+        self.text[self.cursor..]
+            .chars()
+            .next()
+            .map_or(self.cursor, |character| self.cursor + character.len_utf8())
+    }
+
+    fn move_cursor(&mut self, movement: TextFieldMovement, is_extending: bool) {
+        use TextFieldMovement::*;
+
+        let selection = self.selection();
+        self.cursor = match movement {
+            Left if !is_extending && !selection.is_empty() => selection.start,
+            Right if !is_extending && !selection.is_empty() => selection.end,
+            Left => self.previous_character(),
+            Right => self.next_character(),
+            PreviousWord => previous_word_start(&self.text, self.cursor),
+            NextWord => next_word_end(&self.text, self.cursor),
+            Start => 0,
+            End => self.text.len(),
+        };
+        if !is_extending {
+            self.anchor = self.cursor;
+        }
+        self.composition = None;
+    }
+
+    fn delete(&mut self, is_backward: bool, cx: &mut Context<Self>) {
+        if self.selection().is_empty() {
+            self.anchor = if is_backward {
+                self.previous_character()
+            } else {
+                self.next_character()
+            };
+        }
+        if !self.selection().is_empty() {
+            self.replace(None, "", cx);
+        }
+    }
+
     fn handle_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
-        let has_command_modifier = keystroke.modifiers.control || keystroke.modifiers.platform;
+        let shortcut = shortcut_event_from_keystroke(keystroke);
+        let platform = cx
+            .try_global::<ShortcutState>()
+            .map_or_else(ShortcutPlatform::current, |state| state.platform);
+        if match_shortcut_event(&shortcut, "Mod+A", platform) {
+            self.anchor = 0;
+            self.move_cursor(TextFieldMovement::End, true);
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
+        if let Some(movement) = text_field_movement(&shortcut, platform) {
+            self.move_cursor(movement, shortcut.modifiers.has_shift);
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
         match keystroke.key.as_str() {
-            "backspace" if self.composition.is_none() => {
-                if self.text.pop().is_some() {
-                    cx.emit(TextFieldEvent::Changed(self.text.clone()));
-                    cx.notify();
-                }
+            "backspace" | "delete" if self.composition.is_none() => {
+                self.delete(keystroke.key == "backspace", cx);
                 cx.stop_propagation();
             }
             "enter" => {
@@ -126,7 +205,6 @@ impl BoardTextField {
                 cx.emit(TextFieldEvent::NavigationKey(keystroke.key.clone()));
                 cx.stop_propagation();
             }
-            "a" if has_command_modifier => cx.stop_propagation(),
             _ => {}
         }
     }
@@ -151,16 +229,17 @@ impl EntityInputHandler for BoardTextField {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<UTF16Selection> {
-        let range = self.composition.as_ref().map_or_else(
-            || {
-                let end = self.text.encode_utf16().count();
-                end..end
-            },
-            |marked| marked.selection.clone(),
-        );
+        if let Some(marked) = &self.composition {
+            return Some(UTF16Selection {
+                range: marked.selection.clone(),
+                reversed: false,
+            });
+        }
+        let range = self.selection();
         Some(UTF16Selection {
-            range,
-            reversed: false,
+            range: self.text[..range.start].encode_utf16().count()
+                ..self.text[..range.end].encode_utf16().count(),
+            reversed: self.cursor < self.anchor,
         })
     }
 
@@ -169,7 +248,11 @@ impl EntityInputHandler for BoardTextField {
     }
 
     fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {
-        self.composition = None;
+        if let Some(marked) = self.composition.take() {
+            let (selection, _) = utf16_range(&self.text, marked.selection);
+            self.anchor = selection.start;
+            self.cursor = selection.end;
+        }
     }
 
     fn replace_text_in_range(
@@ -214,7 +297,65 @@ impl EntityInputHandler for BoardTextField {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
-        Some(self.text.encode_utf16().count())
+        Some(self.text[..self.cursor].encode_utf16().count())
+    }
+}
+
+struct FieldPaint {
+    text: SharedString,
+    cursor: Option<usize>,
+    selection: Range<usize>,
+    is_placeholder: bool,
+    caret_color: Rgba,
+    selection_color: Rgba,
+}
+
+impl FieldPaint {
+    fn paint(self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        let style = window.text_style();
+        let font_size = style.font_size.to_pixels(window.rem_size());
+        let run = TextRun {
+            len: self.text.len(),
+            font: style.font(),
+            color: style.color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let line = window
+            .text_system()
+            .shape_line(self.text, font_size, &[run], None);
+        let caret_x = self
+            .cursor
+            .filter(|_| !self.is_placeholder)
+            .map_or(px(0.0), |index| line.x_for_index(index));
+        let scroll = (caret_x + px(1.0) - bounds.size.width).max(px(0.0));
+        let origin = point(bounds.origin.x - scroll, bounds.origin.y);
+        let bar = |x, width| {
+            let height = px(16.0).min(bounds.size.height);
+            let y = bounds.origin.y + (bounds.size.height - height) / 2.0;
+            Bounds::new(point(origin.x + x, y), size(width, height))
+        };
+
+        if !self.selection.is_empty() {
+            let start = line.x_for_index(self.selection.start);
+            let end = line.x_for_index(self.selection.end);
+            window.paint_quad(fill(
+                bar(start.min(end), (end - start).abs()),
+                self.selection_color,
+            ));
+        }
+        let _ = line.paint(
+            origin,
+            bounds.size.height,
+            TextAlign::Left,
+            None,
+            window,
+            cx,
+        );
+        if self.cursor.is_some() && self.selection.is_empty() {
+            window.paint_quad(fill(bar(caret_x.round(), px(1.0)), self.caret_color));
+        }
     }
 }
 
@@ -222,19 +363,28 @@ impl Render for BoardTextField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let is_focused = self.focus_handle.is_focused(window);
         if !is_focused {
-            self.composition = None;
+            self.unmark_text(window, cx);
         }
         let entity = cx.entity();
         let focus_handle = self.focus_handle.clone();
-        let (content, color) = if self.text.is_empty() {
-            (self.placeholder.to_string(), self.placeholder_color)
+        let is_placeholder = self.text.is_empty();
+        let (text, color) = if is_placeholder {
+            (self.placeholder.clone(), self.placeholder_color)
         } else {
-            (self.text.clone(), self.text_color)
+            (self.text.replace(['\r', '\n'], " ").into(), self.text_color)
         };
-        let caret_color = self.caret_color;
-        let caret =
-            move || is_focused.then(|| div().w(px(1.0)).h(px(16.0)).flex_none().bg(caret_color));
-        let caret_first = self.text.is_empty();
+        let selection_color = cx
+            .try_global::<ThemeTokens>()
+            .map_or(self.caret_color, |theme| theme.sidebar.selection);
+        let line = FieldPaint {
+            text,
+            cursor: is_focused.then_some(self.cursor),
+            selection: if is_focused { self.selection() } else { 0..0 },
+            is_placeholder,
+            caret_color: self.caret_color,
+            selection_color,
+        };
+        let line_height = window.line_height().max(px(16.0));
         let fill_target = cx.entity().downgrade();
         let qa_target = (!self.placeholder.is_empty()).then(|| {
             qa_text_input_layer(
@@ -256,24 +406,22 @@ impl Render for BoardTextField {
             .w_full()
             .overflow_hidden()
             .text_color(color)
-            .children(caret().filter(|_| caret_first))
-            .child(div().flex_none().whitespace_nowrap().child(content))
-            .children(caret().filter(|_| !caret_first))
-            .children(qa_target)
             .child(
                 canvas(
                     |_, _, _| {},
                     move |bounds, _, window: &mut Window, cx: &mut App| {
                         window.handle_input(
                             &focus_handle,
-                            ElementInputHandler::new(bounds, entity.clone()),
+                            ElementInputHandler::new(bounds, entity),
                             cx,
                         );
+                        line.paint(bounds, window, cx);
                     },
                 )
-                .absolute()
-                .size_full(),
+                .w_full()
+                .h(line_height),
             )
+            .children(qa_target)
     }
 }
 

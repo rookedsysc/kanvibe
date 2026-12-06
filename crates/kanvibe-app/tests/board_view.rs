@@ -1824,6 +1824,22 @@ fn project_picker_toggles_one_project_with_mouse_and_keyboard(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn select_all_and_backspace_clear_the_project_filter_search(cx: &mut TestAppContext) {
+    let (mut board, _database) = host_board(cx);
+    board
+        .cx
+        .update(|_, cx| cx.global_mut::<ShortcutState>().platform = ShortcutPlatform::Mac);
+    board.click_text("전체 프로젝트");
+    board.type_text("remote");
+    assert!(!board.has_role_name("option", "local-app"));
+
+    board.keys("cmd-a backspace");
+
+    assert!(board.has_role_name("option", "local-app"));
+    assert!(board.has_role_name("option", "remote-app"));
+}
+
+#[gpui::test]
 fn the_project_filter_survives_leaving_and_returning_to_the_board(cx: &mut TestAppContext) {
     let (mut board, _database) = host_board(cx);
     board.click_text("전체 프로젝트");
@@ -3268,6 +3284,25 @@ fn quick_search_shortcut_opens_and_loads_tasks(cx: &mut TestAppContext) {
     board.dispatch(OpenTaskSearch);
     assert!(board.has_text("태스크 빠른 검색"));
     assert!(board.has_role_name("button", "feat/inherit"));
+}
+
+#[gpui::test]
+fn quick_search_deletes_selected_words_and_restores_the_full_list(cx: &mut TestAppContext) {
+    let (mut board, _database, _dir) = seeded_board(cx, true);
+    board
+        .cx
+        .update(|_, cx| cx.global_mut::<ShortcutState>().platform = ShortcutPlatform::Mac);
+    board.dispatch(OpenTaskSearch);
+    board.type_text("inherit 없음");
+    assert!(!board.has_role_name("button", "feat/inherit"));
+
+    board.keys("alt-shift-left backspace");
+    assert!(board.has_role_name("button", "feat/inherit"));
+    assert!(!board.has_role_name("button", "main"));
+
+    board.keys("cmd-shift-left delete");
+    assert!(board.has_role_name("button", "feat/inherit"));
+    assert!(board.has_role_name("button", "main"));
 }
 
 #[gpui::test]
