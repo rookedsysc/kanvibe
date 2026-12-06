@@ -77,6 +77,34 @@ pub enum ToolStatus {
     Failed,
 }
 
+/// 도구 호출이 한 일의 종류. 채팅 화면의 도구 묶음 요약("명령 3개 실행")과 카드 이름이 이 값을 쓴다
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ToolActivityKind {
+    Shell,
+    Edit,
+    Write,
+    Read,
+    Search,
+    Other,
+}
+
+/// 리더가 도구 호출 원문에서 읽어 둔 구조. 화면이 합쳐진 글을 다시 쪼개지 않도록 명령과 결과 위치를 따로 둔다
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolActivity {
+    pub kind: ToolActivityKind,
+    /// 카드 머리줄에 보일 대상(명령 첫 줄, 파일 경로, 검색어). 없으면 도구 이름만 보인다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    /// 이 호출이 실행한 셸 명령. Codex 코드 모드 셀 하나는 명령을 여러 개 실행할 수 있다
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
+    /// `full_text`에서 도구 결과가 시작하는 바이트 위치. 결과를 아직 받지 못했으면 없다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_start: Option<usize>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AggregatedAiMessage {
@@ -98,6 +126,9 @@ pub struct AggregatedAiMessage {
     /// 이 도구 호출이 만들거나 고친 파일
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files: Option<Vec<AiMessageFile>>,
+    /// 도구 호출일 때 리더가 읽어 둔 종류·명령·결과 위치
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_activity: Option<ToolActivity>,
 }
 
 impl AggregatedAiMessage {
@@ -114,6 +145,7 @@ impl AggregatedAiMessage {
             tool_status: None,
             tool_call: None,
             files: None,
+            tool_activity: None,
         }
     }
 
