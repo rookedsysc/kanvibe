@@ -443,7 +443,6 @@
     "vimModeEnabled": "Vim 키 바인딩 켜기",
     "vimModeEnabledDescription": "보드에서 h/j/k/l 포커스 이동, n 새 작업, dd 삭제, :move status 명령을 사용합니다. 꺼도 방향키 이동은 유지됩니다.",
     "aiAccountsLink": "AI 계정",
-    "shortcutsLink": "단축키 설정",
     "shortcuts": {
       "fixed": {
         "cardVertical": "열 안의 이전·다음 카드",

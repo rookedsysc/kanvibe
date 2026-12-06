@@ -442,7 +442,6 @@
     "vimModeEnabled": "Vim 风格看板控制",
     "vimModeEnabledDescription": "在看板中启用 h/j/k/l 焦点移动、n 新建任务、dd 删除和 :move status 命令。关闭后仍可使用方向键移动。",
     "aiAccountsLink": "AI 账号",
-    "shortcutsLink": "快捷键设置",
     "shortcuts": {
       "fixed": {
         "cardVertical": "此列中的上一个或下一个卡片",

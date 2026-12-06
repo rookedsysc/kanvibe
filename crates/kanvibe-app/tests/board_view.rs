@@ -266,6 +266,74 @@ fn header_usage_falls_back_to_the_weekly_window_without_a_session_window(cx: &mu
     assert!(board.has_role_name("button", "Codex · 7일 99%"));
 }
 
+/// 다른 화면으로 이어지는 설정 범주(AI 계정·키보드·Pane 레이아웃·프로젝트 및 데스크톱)는 누르면 바로 그 화면이 열리고,
+/// 그 화면 옆 범주 목록에서 같은 범주를 다시 눌러도 그 화면에 머문다
+#[gpui::test]
+fn settings_categories_with_their_own_screen_open_it_in_one_click(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().expect("data directory");
+    init_app(cx, data.path().to_path_buf(), true);
+    for (category, screen_path, has_category_list) in [
+        ("AI 계정", "/ko/ai-accounts", true),
+        ("키보드", "/ko/settings/shortcuts", true),
+        ("Pane 레이아웃 설정", "/ko/pane-layout", true),
+        ("프로젝트 및 데스크톱", "/ko/?manageProjects=1", false),
+    ] {
+        let (app_window, visual) =
+            cx.add_window_view(|window, cx| AppWindow::new("/ko/settings", window, cx));
+        let current_path = |visual: &mut VisualTestContext| {
+            visual.update(|_, cx| app_window.read(cx).current_path().to_string())
+        };
+
+        click_settings_category(visual, category);
+        assert_eq!(current_path(visual), screen_path, "{category}");
+
+        if has_category_list {
+            click_settings_category(visual, category);
+            assert_eq!(current_path(visual), screen_path, "{category} 다시 누름");
+        }
+    }
+}
+
+/// 명령 범주는 명령 팔레트 행 하나뿐이라, 누르면 설정 화면 위에 팔레트를 바로 연다
+#[gpui::test]
+fn settings_commands_category_opens_the_command_palette_in_one_click(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().expect("data directory");
+    init_app(cx, data.path().to_path_buf(), true);
+    let (app_window, visual) =
+        cx.add_window_view(|window, cx| AppWindow::new("/ko/settings", window, cx));
+
+    click_settings_category(visual, "명령");
+
+    let (path, is_palette_open) = visual.update(|_, cx| {
+        let app_window = app_window.read(cx);
+        let is_open = app_window.locale_shell().read(cx).is_command_palette_open();
+        (app_window.current_path().to_string(), is_open)
+    });
+    assert_eq!(path, "/ko/settings");
+    assert!(is_palette_open);
+}
+
+/// 설정 범주 목록의 범주 버튼을 한 번 누른다. 누르기 전에 그려 QA 대상을 새로 모은다
+fn click_settings_category(visual: &mut VisualTestContext, category: &str) {
+    visual.run_until_parked();
+    visual.update(|window, cx| {
+        let window_id = window.window_handle().window_id();
+        cx.global_mut::<QaTargetRegistry>().begin_frame(window_id);
+        window.refresh();
+    });
+    visual.run_until_parked();
+    let bounds = visual
+        .update(|window, cx| {
+            cx.global::<QaTargetRegistry>().find(
+                window.window_handle().window_id(),
+                &role_name("button", category),
+            )
+        })
+        .unwrap_or_else(|| panic!("{category} 범주"));
+    visual.simulate_click(bounds.center(), Modifiers::default());
+    visual.run_until_parked();
+}
+
 impl Board {
     fn shell_read<T>(&mut self, read: impl FnOnce(&LocaleShell, &gpui_kit::App) -> T) -> T {
         let shell = self.shell.clone();
