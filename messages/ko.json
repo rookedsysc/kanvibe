@@ -631,6 +631,7 @@
       "usage": "사용량"
     },
     "paneChat": {
+      "renameFailed": "pane 이름을 바꾸지 못했습니다: {reason}",
       "shell": "셸",
       "chatMode": "채팅",
       "terminalMode": "터미널",

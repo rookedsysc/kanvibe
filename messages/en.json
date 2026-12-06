@@ -631,6 +631,7 @@
       "usage": "Usage"
     },
     "paneChat": {
+      "renameFailed": "Could not rename the pane: {reason}",
       "shell": "Shell",
       "chatMode": "Chat",
       "terminalMode": "Terminal",

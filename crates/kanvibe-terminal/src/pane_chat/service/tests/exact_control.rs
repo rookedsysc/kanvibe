@@ -830,6 +830,55 @@ fn returning_targets_the_selected_zellij_session_and_pane() {
 }
 
 #[test]
+fn renaming_a_pane_names_the_verified_multiplexer_pane() {
+    let harness = Harness::new();
+    harness.respond_all_commands("");
+    harness
+        .service
+        .rename_pane_chat_pane(TASK, "%3", "  api server  ")
+        .unwrap();
+    assert!(
+        harness
+            .surfaces
+            .calls()
+            .contains(&(TASK.to_string(), Some("%3".to_string()), false))
+    );
+    assert!(
+        harness
+            .runner
+            .commands()
+            .contains(&"tmux select-pane -t '%3' -T 'api server'".to_string())
+    );
+    assert!(harness.writes().is_empty());
+}
+
+#[test]
+fn renaming_rejects_a_blank_name_a_moved_pane_and_a_plain_terminal() {
+    let harness = Harness::new();
+    assert_eq!(
+        name_of(harness.service.rename_pane_chat_pane(TASK, "%3", "  ")),
+        "PaneChatInputError"
+    );
+    harness.surfaces.set(None);
+    assert_eq!(
+        name_of(
+            harness
+                .service
+                .rename_pane_chat_pane(TASK, "%foreign", "api")
+        ),
+        "PaneChatTargetChangedError"
+    );
+    harness
+        .surfaces
+        .set(Some(surface_on(SessionType::Terminal, "term-a")));
+    assert_eq!(
+        name_of(harness.service.rename_pane_chat_pane(TASK, "term-a", "api")),
+        "PaneChatInputError"
+    );
+    assert!(harness.runner.commands().is_empty());
+}
+
+#[test]
 fn herdr_returns_through_the_task_client_and_a_stale_plain_tab_is_rejected() {
     let harness = Harness::new();
     harness
@@ -973,6 +1022,7 @@ fn the_service_boundary_preserves_the_selected_terminal_identity_and_cell_geomet
                 width: 59,
                 height: 24,
             }),
+            title: None,
         }],
     };
     for index in 4..12 {

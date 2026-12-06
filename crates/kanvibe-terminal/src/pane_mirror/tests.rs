@@ -620,6 +620,26 @@ fn close_commands_quote_shell_metacharacters_in_targets() {
 }
 
 #[test]
+fn rename_pane_commands_pass_the_name_as_one_quoted_argument() {
+    assert_eq!(
+        build_tmux_rename_pane_command("%19", "-api 'server'"),
+        "tmux select-pane -t '%19' -T '-api '\"'\"'server'\"'\"''"
+    );
+    assert_eq!(
+        build_tmux_rename_pane_command(INJECTION_PANE_ID, "x"),
+        format!("tmux select-pane -t {QUOTED_INJECTION_PANE_ID} -T 'x'")
+    );
+    assert_eq!(
+        build_zellij_rename_pane_command("session", "terminal_3", "--help"),
+        "zellij --session 'session' action rename-pane --pane-id 'terminal_3' -- '--help'"
+    );
+    assert_eq!(
+        build_herdr_rename_pane_command("session", "w1:p1", "api; rm -rf /"),
+        Ok(herdr(&["pane", "rename", "w1:p1", "--", "api; rm -rf /"]))
+    );
+}
+
+#[test]
 fn herdr_write_passes_control_and_dash_input_as_one_send_text_argument() {
     assert_eq!(
         build_herdr_write_pane_command("session", "w1:p1", "\x03"),

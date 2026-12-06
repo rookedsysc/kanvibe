@@ -630,6 +630,7 @@
       "usage": "用量"
     },
     "paneChat": {
+      "renameFailed": "无法重命名窗格：{reason}",
       "shell": "Shell",
       "chatMode": "聊天",
       "terminalMode": "终端",

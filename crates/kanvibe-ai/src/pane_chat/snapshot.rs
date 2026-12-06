@@ -49,6 +49,9 @@ pub struct PaneChatLayoutPane {
     pub provider: Option<AiSessionProvider>,
     /// 셀 단위 좌표이며, `None`은 분할 없는 plain PTY 전체 영역이다
     pub bounds: Option<PaneChatBounds>,
+    /// 멀티플렉서에 붙은 pane 이름. 멀티플렉서가 스스로 붙인 기본 이름이면 `None`이다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

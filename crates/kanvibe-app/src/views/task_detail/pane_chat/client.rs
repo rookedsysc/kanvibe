@@ -164,6 +164,21 @@ impl PaneChatClient {
         )
     }
 
+    /// 멀티플렉서 pane 이름을 바꾼다
+    pub fn rename_pane(
+        &self,
+        task_id: &str,
+        pane_id: &str,
+        name: &str,
+        cx: &App,
+    ) -> Task<PaneChatResult<bool>> {
+        self.act(
+            "paneChat.renamePaneChatPane",
+            vec![json!(task_id), json!(pane_id), json!(name)],
+            cx,
+        )
+    }
+
     /// 작업 세션의 멀티플렉서 prefix 키(`Ctrl+B` 같은 단축키 표기)
     pub fn get_terminal_prefixes(
         &self,

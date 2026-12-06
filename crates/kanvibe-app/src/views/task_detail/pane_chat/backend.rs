@@ -195,6 +195,7 @@ fn dispatch(
         | "paneChat.getPaneChatAgentProvider"
         | "paneChat.getPaneChatSnapshot"
         | "paneChat.focusPaneChatTerminal"
+        | "paneChat.renamePaneChatPane"
         | "paneChat.getPaneChatModes"
         | "paneChat.getPaneChatTerminalPrefixes"
         | "paneChat.setPaneChatMode"
@@ -239,6 +240,11 @@ fn dispatch_reading(
         "paneChat.focusPaneChatTerminal" => {
             success(service.focus_pane_chat_terminal(task_id, text_argument(request, 1)))
         }
+        "paneChat.renamePaneChatPane" => success(service.rename_pane_chat_pane(
+            task_id,
+            text_argument(request, 1),
+            text_argument(request, 2),
+        )),
         "paneChat.getPaneChatModes" => to_value(pane_chat.get_pane_chat_modes(task_id)),
         "paneChat.getPaneChatTerminalPrefixes" => {
             to_value(service.get_pane_chat_terminal_prefixes(task_id))

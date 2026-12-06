@@ -924,3 +924,30 @@ pub fn build_herdr_pane_shortcut_command(
 pub fn build_herdr_close_pane_command(session_name: &str, pane_id: &str) -> Result<String, String> {
     build_herdr_command(session_name, &["pane", "close", pane_id])
 }
+
+/// pane 이름을 바꾼다. `-T`가 값을 받으므로 `-`로 시작하는 이름도 옵션으로 읽히지 않는다
+pub fn build_tmux_rename_pane_command(pane_id: &str, name: &str) -> String {
+    format!(
+        "tmux select-pane -t {} -T {}",
+        quote_for_posix_shell(pane_id),
+        quote_for_posix_shell(name)
+    )
+}
+
+/// `--` 뒤에 이름을 두어 `-`로 시작하는 이름이 옵션으로 읽히지 않게 한다
+pub fn build_zellij_rename_pane_command(session_name: &str, pane_id: &str, name: &str) -> String {
+    format!(
+        "zellij --session {} action rename-pane --pane-id {} -- {}",
+        quote_for_posix_shell(session_name),
+        quote_for_posix_shell(pane_id),
+        quote_for_posix_shell(name)
+    )
+}
+
+pub fn build_herdr_rename_pane_command(
+    session_name: &str,
+    pane_id: &str,
+    name: &str,
+) -> Result<String, String> {
+    build_herdr_command(session_name, &["pane", "rename", pane_id, "--", name])
+}
