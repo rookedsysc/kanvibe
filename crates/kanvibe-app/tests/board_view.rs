@@ -1886,6 +1886,65 @@ fn detail_list_filters_are_above_search_and_desktop_selection_filters_the_list(
     assert!(!board.has_role_name("link", "로컬 작업"));
 }
 
+fn desktop_line(text: &str) -> TargetQuery {
+    TargetQuery::Described(DescribedTarget {
+        role: Some("status".into()),
+        name: Some("desktop".into()),
+        text: Some(text.into()),
+        exact: Some(true),
+        ..DescribedTarget::default()
+    })
+}
+
+#[gpui::test]
+fn detail_list_shows_the_machine_only_on_remote_task_rows(cx: &mut TestAppContext) {
+    let (mut board, _database) = host_board(cx);
+    board.click(role_name("link", "로컬 작업"));
+    let remote_row = board.find(role_name("link", "원격 작업")).unwrap();
+    let machine = board.find(desktop_line("devbox")).unwrap();
+    assert!(machine.top() >= remote_row.top() && machine.bottom() <= remote_row.bottom());
+    assert!(board.find(desktop_line("로컬")).is_none());
+}
+
+#[gpui::test]
+fn detail_list_shows_a_new_notification_beside_the_task_title(cx: &mut TestAppContext) {
+    let (mut board, database) = host_board(cx);
+    board.click(role_name("link", "로컬 작업"));
+    assert!(!board.has_role_name("status", "읽지 않음 1개"));
+    let target = kanvibe_db::repositories::tasks::list_tasks(&database.connection())
+        .unwrap()
+        .into_iter()
+        .find(|task| task.title == "원격 작업")
+        .unwrap();
+    board.cx.update(|_, cx| {
+        let runtime = cx.global::<AppServices>().runtime().unwrap().clone();
+        runtime
+            .notification_store()
+            .create_notification(&kanvibe_domain::notifications::DesktopNotificationPayload {
+                title: "원격 작업".into(),
+                body: "Review 상태로 바뀌었습니다".into(),
+                task_id: Some(target.id.clone()),
+                locale: "ko".into(),
+                relative_path: Some(format!("/ko/task/{}", target.id)),
+                dedupe_key: None,
+                action: None,
+            })
+            .unwrap();
+        kanvibe_app::notifications::reload_notification_center(cx);
+        let bus = cx.global::<kanvibe_app::app_events::AppEvents>().0.clone();
+        bus.update(cx, |_, cx| {
+            cx.emit(kanvibe_app::app_events::NotificationsChanged)
+        });
+    });
+    board.draw();
+    let badge = board.find(role_name("status", "읽지 않음 1개")).unwrap();
+    let row = board.find(role_name("link", "원격 작업")).unwrap();
+    let title = board.find(role_name("text", "원격 작업")).unwrap();
+    assert!(badge.top() >= row.top() && badge.bottom() <= row.bottom());
+    assert!(badge.left() >= title.right());
+    assert!(badge.top() < title.bottom());
+}
+
 #[gpui::test]
 fn mod_shift_d_opens_the_desktop_filter(cx: &mut TestAppContext) {
     let (mut board, _database) = host_board(cx);

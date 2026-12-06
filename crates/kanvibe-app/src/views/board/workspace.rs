@@ -472,6 +472,7 @@ impl BoardView {
             window.request_animation_frame();
             anchor
         });
+        let lookups = self.card_lookups();
         let mut groups = Vec::new();
         for tasks in listed.chunk_by(|a, b| a.status == b.status) {
             let status = tasks[0].status;
@@ -498,11 +499,12 @@ impl BoardView {
                             .child(label)
                             .child(tasks.len().to_string()),
                     )
-                    .children(
-                        tasks.iter().map(|task| {
-                            self.render_workspace_card(theme, task, anchor.as_ref(), cx)
-                        }),
-                    )
+                    .children(tasks.iter().map(|task| {
+                        let unread_count = lookups
+                            .as_ref()
+                            .map_or(0, |lookups| lookups.unread_count(&task.id));
+                        self.render_workspace_card(theme, task, unread_count, anchor.as_ref(), cx)
+                    }))
                     .into_any_element(),
             );
         }
@@ -885,9 +887,17 @@ impl BoardView {
         &mut self,
         theme: &ThemeTokens,
         task: &KanbanTask,
+        unread_count: usize,
         anchor: Option<&ScrollAnchor>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // 로컬 작업은 머신 줄 없이 두고 원격 작업만 호스트를 보인다
+        let remote_host = self
+            .board
+            .as_ref()
+            .and_then(|board| board.catalog.task_host(task))
+            .map(str::to_owned);
+        let unread = self.task_unread_badge(theme, unread_count);
         let project = task
             .project_id
             .as_ref()
@@ -931,10 +941,19 @@ impl BoardView {
             .child(qa_text_layer("link", &title))
             .child(
                 div()
-                    .relative()
-                    .text_scale(text_scale::SM)
-                    .child(title.clone())
-                    .child(qa_text_layer("text", &title)),
+                    .flex()
+                    .items_start()
+                    .gap(px(5.))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .text_scale(text_scale::SM)
+                            .child(title.clone())
+                            .child(qa_text_layer("text", &title)),
+                    )
+                    .children(unread),
             )
             .children((!subtitle.is_empty()).then(|| {
                 div()
@@ -958,7 +977,8 @@ impl BoardView {
                             )),
                     )
                     .children(project.map(|display| qa_text_layer("text", &display.name)))
-            }));
+            }))
+            .children(remote_host.map(|host| super::task_card::desktop_line(theme, host)));
         if selected {
             row.bg(theme.brand.subtle)
                 .child(qa_text_layer("current", &title))
