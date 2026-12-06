@@ -94,7 +94,8 @@ gpui_kit::assets::icon_assets!(
         Users,
         Keyboard,
         PanelsTopLeft,
-        Monitor
+        Monitor,
+        ListFilter
     ]
 );
 
@@ -160,6 +161,7 @@ mod tests {
             "icons/keyboard.svg",
             "icons/panels-top-left.svg",
             "icons/monitor.svg",
+            "icons/list-filter.svg",
         ] {
             let bytes = assets.load(path).expect("asset lookup").expect(path);
             assert!(

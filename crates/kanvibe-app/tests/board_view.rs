@@ -6111,8 +6111,30 @@ fn pressing_the_open_status_filter_again_dismisses_its_options(cx: &mut TestAppC
     for expected in [true, false, true, false] {
         board.cx.simulate_click(point, Modifiers::default());
         board.draw();
-        assert_eq!(board.has_role_name("button", "모든 상태"), expected);
+        assert_eq!(board.has_role_name("checkbox", "모든 상태"), expected);
     }
+}
+
+#[gpui::test]
+fn checking_a_status_option_summarizes_the_choice_on_the_trigger(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    std::mem::forget(dir);
+    task(&database, "Status filter task", TaskStatus::Todo, |_| {});
+    let mut board = open_detail_list(cx, "Status filter task");
+    board.click(role_name("button", "작업 상태"));
+    board.click(role_name("checkbox", "진행 중"));
+    board.click(role_name("checkbox", "할 일"));
+
+    assert!(
+        board.has_role_name("checkbox", "모든 상태"),
+        "체크해도 옵션은 열린 채다"
+    );
+    assert!(
+        board
+            .find(TargetQuery::ExactText("진행 중 +1".into()))
+            .is_some()
+    );
 }
 
 #[gpui::test]
