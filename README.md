@@ -270,7 +270,7 @@ For an SSH task, connect to that task's SSH host first, then run the command the
 - Board cards show a per-agent icon and count next to the tmux badge, so you can tell at a glance which agents are running on which task and how many
 - Focus or hover a card to open a session panel that shows what each running session is doing, taken from its most recent AI response, along with the subtasks it is driving as branches hanging off the session; sweeping past cards does not open it
 - Running sessions carry a moving progress bar that conveys progress through motion rather than a ratio, and holds still when the environment asks for reduced motion
-- Task detail exposes the same panel through the live sessions dock item (`Mod+4` without a PR, `Mod+5` with one)
+- Task detail exposes the same panel through the live sessions dock item (`Mod+Alt+6` without a PR, `Mod+Alt+7` with one)
 - Clicking a session switches to its tmux window or Herdr tab and moves input focus to the terminal
 - Running state combines two signals: an agent attached to a tmux or Herdr pane counts as running even while it waits for input, and a session whose transcript was just updated counts as running even when no pane is visible
 - Subtask counts are available for Claude Code and Codex, depend on version for OpenCode, and are not available for Gemini CLI
@@ -324,8 +324,8 @@ For an SSH task, connect to that task's SSH host first, then run the command the
 | `Cmd/Ctrl+Shift+I` | Board | Open the notifications dropdown |
 | `Cmd/Ctrl+Shift+D` | Board | Open the desktop filter (default, configurable) |
 | `Cmd+[` / `Cmd+]` (macOS), `Alt+[` / `Alt+]` (Linux) | Global | Navigate back/forward through app history; back falls back to board home when there is no previous page |
-| `Cmd+1/2/3` (macOS), `Alt+1/2/3` (Linux) | Task detail | Activate the numbered detail dock items: info, status/hooks, and AI chat. These shortcuts are intercepted before terminal input |
-| `Cmd+4` (macOS), `Alt+4` (Linux) | Task detail | Open the task PR in the browser when a PR exists; otherwise the shortcut belongs to the fourth numbered dock item when present |
+| `Cmd+Option+1/2/3/4` (macOS), `Ctrl+Alt+1/2/3/4` (Linux) | Task detail | Activate the numbered detail dock items: overview, hook status, terminal, and chat history. These shortcuts are intercepted before terminal input |
+| `Cmd+Option+5` (macOS), `Ctrl+Alt+5` (Linux) | Task detail | Open the task PR in the browser when a PR exists; otherwise the shortcut belongs to the fifth numbered dock item when present |
 | `Cmd/Ctrl+0` | Task detail | Toggle the AI usage panel. It sits outside the numbered dock order, so dock numbering is unaffected |
 | `Cmd/Ctrl+N` | Quick task search | Create a new branch TODO from the currently highlighted task |
 | `↑ / ↓ / Enter / Shift+Enter / Esc` | Quick task search | Move selection, open task, open task in a new window, close dialog |

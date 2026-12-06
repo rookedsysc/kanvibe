@@ -26,7 +26,7 @@ fn open_overview(
     let database = init_app(cx, dir.keep());
     let task = task(&database, "보드 필터 추가", edit);
     let mut detail = open_detail(cx, &task.id);
-    detail.keys("ctrl-1");
+    detail.keys("ctrl-alt-1");
     (detail, task)
 }
 
@@ -135,7 +135,7 @@ fn open_project_task(cx: &mut TestAppContext) -> (Detail, KanbanTask) {
         task.project_id = Some(project.id.clone());
     });
     let mut detail = open_detail(cx, &task.id);
-    detail.keys("ctrl-1");
+    detail.keys("ctrl-alt-1");
     (detail, task)
 }
 
@@ -186,7 +186,7 @@ fn project_shortcut_is_titled_with_the_base_branch(cx: &mut TestAppContext) {
     // base 브랜치가 있는 작업은 자동 연결이 실제 PTY를 띄우므로, 연결 요청을 멈춰 테스트 스케줄러 밖 스레드를 만들지 않는다
     hang_before_open(cx, "kanban.connectTerminalSession");
     let mut detail = open_detail(cx, &child.id);
-    detail.keys("ctrl-1");
+    detail.keys("ctrl-alt-1");
 
     assert!(detail.has_role_name("link", "main"));
 }
@@ -379,7 +379,7 @@ fn failed_description_save_keeps_the_editor_open(cx: &mut TestAppContext) {
 
 fn open_status(cx: &mut TestAppContext) -> (Detail, KanbanTask) {
     let (mut detail, task) = open_overview(cx, |_| {});
-    detail.keys("ctrl-6");
+    detail.keys("ctrl-alt-2");
     (detail, task)
 }
 

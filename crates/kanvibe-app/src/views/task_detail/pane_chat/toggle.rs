@@ -17,6 +17,8 @@ use crate::views::settings::controls::{make_pressable, native_checkbox_indicator
 pub(super) struct PaneHeader<'a> {
     pub id: &'a str,
     pub number: usize,
+    /// 사용자가 붙인 pane 이름. 있으면 실행 중인 CLI 이름이나 작업 제목 대신 보인다
+    pub name: Option<String>,
     pub title: String,
     pub mode: String,
     pub selected: bool,
@@ -70,12 +72,10 @@ pub(super) fn render_pane_header(
                 .flatten()
                 .map(|provider| ai_provider_icon(provider, 16.0)),
         )
-        .child(
-            div().truncate().child(
-                pane.chat
-                    .map_or(pane.title, |view| view.read(cx).header_title()),
-            ),
-        )
+        .child(div().truncate().child(pane.name.unwrap_or_else(|| {
+            pane.chat
+                .map_or(pane.title, |view| view.read(cx).header_title())
+        })))
         .child(
             div()
                 .flex_none()

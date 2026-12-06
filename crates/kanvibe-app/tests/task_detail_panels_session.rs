@@ -27,7 +27,7 @@ fn open_session_task(cx: &mut TestAppContext) -> (Detail, KanbanTask) {
         without_terminal_process(task);
     });
     let mut detail = open_detail(cx, &task.id);
-    detail.keys("ctrl-1");
+    detail.keys("ctrl-alt-1");
     detail.ask_confirmations();
     detail.substitute(DEPENDENCY, dependency(true));
     (detail, task)

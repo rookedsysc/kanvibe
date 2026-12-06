@@ -26,6 +26,7 @@ mod live_sessions;
 pub(crate) mod load_states;
 mod message_content;
 mod overview;
+mod palette_rename;
 pub mod pane_chat;
 mod pane_route;
 mod panel;
@@ -40,6 +41,7 @@ mod window_activation;
 
 pub(crate) use dock_commands::show_alert;
 pub(crate) use editors::project_color::saved_project_color;
+pub use palette_rename::RenameTarget;
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -656,7 +658,7 @@ impl TaskDetailView {
         }
     }
 
-    /// `Mod+{n}`. 범위 밖 번호는 아무것도 하지 않는다
+    /// `Mod+Alt+{n}`. 범위 밖 번호는 아무것도 하지 않는다
     fn activate_dock_position(
         &mut self,
         position: u8,
