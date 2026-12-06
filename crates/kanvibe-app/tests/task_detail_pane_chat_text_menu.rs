@@ -52,6 +52,7 @@ fn open_chat(cx: &mut TestAppContext) -> &mut VisualTestContext {
                 translator: translator(),
                 preferences,
                 initial_snapshot: None,
+                initial_provider: None,
             };
             PaneChatView::new(props, window, cx)
         });
@@ -139,10 +140,12 @@ fn menu_items(cx: &mut VisualTestContext) -> Vec<&'static str> {
         .collect()
 }
 
-/// 대화 첫 메시지(머리줄 아래 첫 줄)의 앞에서 입력창 바로 위까지 끌어 대화 글자를 고른다
+/// 첫 메시지의 메타 정보 위에서 입력창 바로 위까지 끌어 대화 글자를 고른다
 fn drag_select_transcript(cx: &mut VisualTestContext) {
     let composer = composer(cx);
-    let start = point(composer.origin.x + px(5.0), px(96.0));
+    let copy_label = translator().translate("aiSessions.copyMessage");
+    let copy_button = find(cx, "button", Some(&copy_label)).expect("copy message button");
+    let start = point(composer.origin.x + px(5.0), copy_button.origin.y - px(16.0));
     let end = point(
         composer.origin.x + composer.size.width,
         composer.origin.y - px(4.0),

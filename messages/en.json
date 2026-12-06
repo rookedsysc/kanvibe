@@ -497,6 +497,7 @@
       "commands": {
         "taskDetailDock": "Dock {index} · {item}",
         "terminalToggleChat": "Toggle current pane terminal/chat",
+        "terminalKeyboardFocus": "Switch keyboard focus between terminal and chat",
         "taskDetailUsage": "AI usage panel",
         "taskSearch": "Task quick search",
         "boardNotification": "Notification center",
@@ -629,6 +630,8 @@
       "usage": "Usage"
     },
     "paneChat": {
+      "terminalKeyboard": "Focus terminal",
+      "chatKeyboard": "Focus chat",
       "shell": "Shell",
       "chatMode": "Chat",
       "terminalMode": "Terminal",

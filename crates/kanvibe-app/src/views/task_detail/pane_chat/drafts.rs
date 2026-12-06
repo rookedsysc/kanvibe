@@ -128,6 +128,16 @@ impl Drafts {
         self.drafts.entry(key.to_string()).or_default()
     }
 
+    pub(super) fn move_unbound_text(&mut self, source: &str, destination: &str) -> bool {
+        if self.get(destination).is_some_and(Draft::has_content) {
+            return false;
+        }
+        if let Some(draft) = self.drafts.remove(source) {
+            self.entry(destination).text = draft.text;
+        }
+        true
+    }
+
     pub fn all(&self) -> impl Iterator<Item = &Draft> {
         self.drafts.values()
     }

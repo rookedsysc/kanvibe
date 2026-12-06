@@ -12,7 +12,7 @@ use super::board_model::{
 use super::services::detach_setting_save;
 use super::{BoardView, HeaderPopover, OpenContextMenu};
 use crate::qa::prompts::confirm_action;
-use crate::windows::{TaskNavigationRequest, navigate_to_task_detail};
+use crate::windows::{TaskNavigationRequest, navigate_to_task_detail, navigate_to_task_from_list};
 
 impl BoardView {
     pub(super) fn card_focus_handle(
@@ -125,20 +125,25 @@ impl BoardView {
         ) {
             return;
         }
+        let task_id = task_id.to_owned();
+        let locale = self.locale();
+        let list = (self.route_content.is_some()
+            && !should_open_new_window
+            && window.last_input_was_keyboard()
+            && self.workspace_list_focus.is_focused(window))
+        .then(|| cx.entity().downgrade());
         let request = TaskNavigationRequest {
             origin_window: Some(window.window_handle().window_id()),
             should_open_new_window,
         };
-        let task_id = task_id.to_owned();
-        let locale = self.locale();
-        let list = (self.route_content.is_some()
-            && window.last_input_was_keyboard()
-            && self.workspace_list_focus.is_focused(window))
-        .then(|| cx.entity().downgrade());
         let origin = window.window_handle();
         // 상세 작업 목록도 이 핸들러를 쓴다. 같은 창의 목록을 유지하므로 현재 BoardView 갱신이 끝나고 이동한다.
         cx.defer(move |cx| {
-            let outcome = navigate_to_task_detail(&task_id, locale, request, cx);
+            let outcome = if list.is_some() {
+                navigate_to_task_from_list(&task_id, locale, request, cx)
+            } else {
+                navigate_to_task_detail(&task_id, locale, request, cx)
+            };
             if outcome == crate::windows::TaskNavigationOutcome::NavigatedInWindow
                 && let Some(list) = list
             {

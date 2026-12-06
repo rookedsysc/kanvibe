@@ -10,7 +10,10 @@ use gpui_kit::{
     Subscription, Task, Window,
 };
 use kanvibe_ai::pane_chat::snapshot::PaneChatInputState;
+use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_domain::i18n::Translator;
+
+use crate::components::ime::focus_text_input;
 
 use super::actions::SendOutcome;
 use super::client::OutgoingMessage;
@@ -45,6 +48,7 @@ pub struct ComposerState {
     pub(super) next_local_id: u64,
     /// 입력란에 마지막으로 건 쓰기 막음(TS `disabled={!canEdit}`). 같으면 다시 걸지 않는다
     is_textarea_disabled: Option<bool>,
+    initial_provider: Option<AiSessionProvider>,
     pub(super) _query: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -52,6 +56,8 @@ pub struct ComposerState {
 impl ComposerState {
     pub fn new(
         translator: &Translator,
+        task_id: &str,
+        initial_provider: Option<AiSessionProvider>,
         window: &mut Window,
         cx: &mut Context<PaneChatView>,
     ) -> Self {
@@ -74,7 +80,7 @@ impl ComposerState {
             textarea,
             skill_search,
             drafts: Drafts::default(),
-            draft_key: String::new(),
+            draft_key: draft_key(task_id, None),
             caret: 0,
             suggestions: SuggestionState::default(),
             input_height: COMPOSER_MIN_HEIGHT,
@@ -86,6 +92,7 @@ impl ComposerState {
             last_target: None,
             next_local_id: 0,
             is_textarea_disabled: None,
+            initial_provider,
             _query: None,
             _subscriptions: subscriptions,
         }
@@ -98,16 +105,35 @@ impl ComposerState {
             .unwrap_or_default()
     }
 
-    /// 입력창에 글을 쓸 수 있는지(TS `canEdit`). 대상이 확인된 뒤에만 받는다
-    pub fn can_edit(session: &ChatSession) -> bool {
+    pub(super) fn can_edit(session: &ChatSession) -> bool {
         session.is_ready()
             && session
                 .snapshot()
                 .is_some_and(|snapshot| snapshot.target_token.is_some())
     }
 
+    /// Codex가 대화 ID를 기다리는 동안에도 글은 초안으로 쓸 수 있다.
+    fn can_type(&self, session: &ChatSession) -> bool {
+        if session.snapshot().is_none() {
+            return self.initial_provider == Some(AiSessionProvider::Codex);
+        }
+        Self::can_edit(session)
+            || session.is_ready()
+                && session.snapshot().is_some_and(|snapshot| {
+                    snapshot.provider == Some(AiSessionProvider::Codex)
+                        && matches!(
+                            snapshot.reason.as_deref(),
+                            Some(
+                                "codex-thread-unconfirmed"
+                                    | "codex-thread-input-busy"
+                                    | "exact-session-unavailable"
+                            )
+                        )
+                })
+    }
+
     pub fn sync_enabled(&mut self, session: &ChatSession, cx: &mut App) {
-        let is_disabled = !Self::can_edit(session);
+        let is_disabled = !self.can_type(session);
         if self.is_textarea_disabled == Some(is_disabled) {
             return;
         }
@@ -124,12 +150,12 @@ impl ComposerState {
     }
 
     pub fn can_take_focus(&self, session: &ChatSession, is_visible: bool) -> bool {
-        is_visible && Self::can_edit(session)
+        is_visible && self.can_type(session)
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         let handle = self.textarea.focus_handle(cx);
-        window.focus(&handle, cx);
+        focus_text_input(&handle, window, cx);
     }
 
     /// 마우스가 모델 버튼 위인지. 팝오버 바깥 누르기에서 그 버튼은 뺀다
@@ -315,17 +341,26 @@ impl PaneChatView {
         let target = snapshot
             .as_ref()
             .and_then(|snapshot| snapshot.target_token.clone());
+        let has_target = target.is_some();
         if target != self.composer.last_target {
             self.composer.last_target = target;
             self.composer.suggestions = SuggestionState::default();
             self.composer.caret = 0;
         }
         if key != self.composer.draft_key {
+            let pending = draft_key(&self.session.task_id, None);
+            let kept_input = self.composer.draft_key == pending
+                && has_target
+                && self.composer.is_editable()
+                && self.composer.drafts.move_unbound_text(&pending, &key);
             self.composer.draft_key = key;
-            let text = self.composer.draft().text;
-            self.composer
-                .textarea
-                .update(cx, |state, cx| state.set_value(text, window, cx));
+            if !kept_input {
+                let text = self.composer.draft().text;
+                self.composer.textarea.update(cx, |state, cx| {
+                    state.set_value(text, window, cx);
+                });
+            }
+            self.composer.caret = self.composer.textarea.read(cx).cursor();
         }
         self.sync_suggestions(window, cx);
     }
@@ -482,7 +517,10 @@ impl PaneChatView {
         }
         draft.error = None;
         draft.request = None;
-        if draft.revision == captured.revision {
+        let should_clear_text = draft.revision == captured.revision
+            && (key != self.composer.draft_key
+                || self.composer.textarea.read(cx).value().as_ref() == captured.text);
+        if should_clear_text {
             draft.text.clear();
         }
         draft.attachments.retain(|item| {
@@ -492,7 +530,7 @@ impl PaneChatView {
                 .any(|sent| sent.local_id == item.local_id)
         });
         let text = draft.text.clone();
-        if key == self.composer.draft_key {
+        if key == self.composer.draft_key && should_clear_text {
             self.composer
                 .textarea
                 .update(cx, |state, cx| state.set_value(text, window, cx));
