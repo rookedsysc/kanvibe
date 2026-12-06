@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/constants/app_sizes.dart';
+import '../../../common/constants/project_colors.dart';
 import '../../../common/l10n/app_localizations.dart';
 import '../../../common/providers.dart';
 import '../application/task_search_provider.dart';
@@ -86,6 +87,11 @@ class _TaskQuickSearchScreenState extends ConsumerState<TaskQuickSearchScreen> {
   @override
   Widget build(BuildContext context) {
     final tasks = ref.watch(taskSearchProvider);
+    // 검색 응답에는 프로젝트 색이 없어 이미 받은 보드의 프로젝트 색으로 이름을 칠한다
+    final projectColorsById = {
+      for (final project in ref.watch(boardProvider).value?.projects ?? [])
+        project.id: ?project.color,
+    };
     ref.listen(
       connectionControllerProvider.select((value) => value.value?.activeId),
       (previous, next) {
@@ -220,12 +226,24 @@ class _TaskQuickSearchScreenState extends ConsumerState<TaskQuickSearchScreen> {
                             const Icon(Icons.view_kanban_outlined, size: 16),
                             const SizedBox(width: 8),
                             Expanded(
-                              child: Text(
-                                [
-                                  task.title,
-                                  if (task.projectName != null)
-                                    task.projectName!,
-                                ].join(' · '),
+                              child: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(text: task.title),
+                                    if (task.projectName case final project?)
+                                      TextSpan(
+                                        text: ' · $project',
+                                        style: TextStyle(
+                                          color: projectNameColor(
+                                            project,
+                                            projectColorsById[task.projectId] ??
+                                                task.projectColor,
+                                            context.shellPanel,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
                                 style: const TextStyle(fontSize: 13),
                               ),
                             ),

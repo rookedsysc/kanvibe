@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/constants/app_colors.dart';
+import '../../../common/constants/project_colors.dart';
 import '../../../common/l10n/app_localizations.dart';
 import '../../../common/network/desktop_connection.dart';
 import '../../board/domain/board_project.dart';
@@ -166,7 +167,15 @@ class RegisteredProjectsScreen extends ConsumerWidget {
                                       style: Theme.of(context)
                                           .textTheme
                                           .titleSmall
-                                          ?.copyWith(fontSize: 13, height: 1.4),
+                                          ?.copyWith(
+                                            fontSize: 13,
+                                            height: 1.4,
+                                            color: projectNameColor(
+                                              project.name,
+                                              project.color,
+                                              context.managementCard,
+                                            ),
+                                          ),
                                     ),
                                   ),
                                 ],
