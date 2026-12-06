@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::DesktopServices;
-use super::errors::{from_mobile, from_serde};
+use super::errors::{from_mobile, from_pane_chat, from_serde};
 use crate::bridge::{BridgeError, BridgeResult, FeatureCall};
 
 /// `{ <name>: value }`
@@ -88,6 +88,25 @@ impl DesktopServices {
             | FeatureCall::PaneLayouts
             | FeatureCall::SavePaneLayout { .. }
             | FeatureCall::DeletePaneLayout { .. } => self.run_workspace_feature(call),
+            FeatureCall::ChatTabs { .. }
+            | FeatureCall::CreateChatTab { .. }
+            | FeatureCall::ChatTabSnapshot { .. }
+            | FeatureCall::SetChatTabProvider { .. }
+            | FeatureCall::CloseChatTab { .. }
+            | FeatureCall::SendChatTabPrompt { .. }
+            | FeatureCall::InterruptChatTab { .. }
+            | FeatureCall::AnswerChatTabApproval { .. } => self.run_chat_tab_feature(call),
+            FeatureCall::RenamePane {
+                task_id,
+                pane_id,
+                name,
+            } => {
+                self.pane_chat
+                    .service()
+                    .rename_pane_chat_pane(&task_id, &pane_id, &name)
+                    .map_err(from_pane_chat)?;
+                Ok(Map::new())
+            }
             _ => self.run_settings_feature(call),
         }
     }

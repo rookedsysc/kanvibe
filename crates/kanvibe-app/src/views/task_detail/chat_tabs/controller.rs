@@ -248,12 +248,23 @@ impl ChatTabsController {
     /// 보드에서 이 작업에 탭을 만들었으면 다음 그리기의 `sync`가 그 탭을 고르도록 다시 그린다
     fn handle_change(&mut self, cx: &mut Context<Self>) {
         self.reload_tabs(cx);
+        self.forget_tabs_closed_elsewhere(cx);
         let has_request = self
             .registry
             .as_ref()
             .is_some_and(|registry| registry.has_selection_request(&self.task_id));
         if has_request {
             cx.notify();
+        }
+    }
+
+    /// 모바일이나 다른 창에서 닫은 탭의 화면을 버린다. 보던 탭이 닫혔으면 터미널로 돌아간다
+    fn forget_tabs_closed_elsewhere(&mut self, cx: &mut Context<Self>) {
+        let tabs = &self.tabs;
+        self.views
+            .retain(|(tab_id, _)| tabs.iter().any(|tab| &tab.id == tab_id));
+        if self.selected.is_some() && self.selected_tab().is_none() {
+            self.show_terminal(cx);
         }
     }
 

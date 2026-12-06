@@ -134,7 +134,7 @@ class _PaneChatTranscriptListState
                   );
                 }
                 if (index == workingIndex) {
-                  return const _AgentWorkingIndicator(
+                  return const AgentWorkingIndicator(
                     key: ValueKey('pane-chat-working'),
                   );
                 }
@@ -191,14 +191,14 @@ class _PaneChatTranscriptListState
 ///
 /// Claude 데스크톱 앱처럼 아이콘이 숨 쉬듯 깜빡이고 경과 초가 올라가, 기록이 아직 늘지 않아도 일이 진행 중임을 알 수 있다.
 /// 애니메이션 줄이기를 켠 기기에서는 깜빡이지 않는다.
-class _AgentWorkingIndicator extends StatefulWidget {
-  const _AgentWorkingIndicator({super.key});
+class AgentWorkingIndicator extends StatefulWidget {
+  const AgentWorkingIndicator({super.key});
 
   @override
-  State<_AgentWorkingIndicator> createState() => _AgentWorkingIndicatorState();
+  State<AgentWorkingIndicator> createState() => _AgentWorkingIndicatorState();
 }
 
-class _AgentWorkingIndicatorState extends State<_AgentWorkingIndicator>
+class _AgentWorkingIndicatorState extends State<AgentWorkingIndicator>
     with SingleTickerProviderStateMixin {
   static const _pulseDuration = Duration(milliseconds: 900);
   static const _dimmestOpacity = 0.35;

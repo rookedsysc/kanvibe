@@ -111,3 +111,155 @@ fn mobile_vim_toggle_reloads_the_desktop_board_after_save() {
             .unwrap()
     );
 }
+
+/// 작업 폴더만 있는 로컬 작업. 채팅 탭 경로는 CLI를 띄우지 않는 동작만 본다
+fn insert_local_task(services: &DesktopServices, title: &str) -> String {
+    use kanvibe_db::repositories::tasks::{NewKanbanTask, insert_task};
+    let connection = services.runtime.database().connection();
+    insert_task(
+        &connection,
+        &NewKanbanTask {
+            title: title.into(),
+            description: None,
+            status: kanvibe_domain::task::TaskStatus::Progress,
+            branch_name: Some("feat/chat".into()),
+            worktree_path: Some("/repo/demo__worktrees/feat-chat".into()),
+            session_type: None,
+            session_name: None,
+            ssh_host: None,
+            agent_type: None,
+            project_id: None,
+            base_branch: None,
+            pr_url: None,
+            priority: None,
+        },
+    )
+    .expect("작업 생성")
+    .id
+}
+
+#[test]
+fn chat_tabs_opened_from_mobile_reach_the_desktop_registry_and_back() {
+    let fixture = RuntimeFixture::new();
+    let services = open_services(&fixture);
+    let task_id = insert_local_task(&services, "채팅 탭");
+    let other_task_id = insert_local_task(&services, "다른 작업");
+    let desktop_signals = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = desktop_signals.clone();
+    let _desktop_watch = services.runtime.chat_tabs().watch(
+        &task_id,
+        Arc::new(move || {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }),
+    );
+    let pushed = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let received = pushed.clone();
+    services.set_chat_tab_subscription(
+        7,
+        std::slice::from_ref(&task_id),
+        Arc::new(move |event| received.lock().unwrap().push(event)),
+    );
+
+    let created = services
+        .run_mobile_feature(FeatureCall::CreateChatTab {
+            task_id: task_id.clone(),
+        })
+        .expect("모바일 채팅 탭 생성");
+    let tab_id = created["tab"]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        created["tab"]["provider"], "claude",
+        "처음 여는 탭은 Claude다"
+    );
+    assert_eq!(created["tab"]["title"], "");
+    let desktop_tabs = services.runtime.chat_tabs().list_tabs(&task_id).unwrap();
+    assert_eq!(
+        desktop_tabs.len(),
+        1,
+        "데스크톱 레지스트리가 같은 탭을 본다"
+    );
+    assert_eq!(desktop_signals.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(
+        *pushed.lock().unwrap(),
+        [json!({ "type": "chat-tabs-changed", "taskId": task_id })]
+    );
+
+    let changed = services
+        .run_mobile_feature(FeatureCall::SetChatTabProvider {
+            task_id: task_id.clone(),
+            tab_id: tab_id.clone(),
+            provider: kanvibe_domain::chat_tabs::ChatProvider::Codex,
+        })
+        .unwrap();
+    assert_eq!(changed["tab"]["provider"], "codex");
+
+    let listed = services
+        .run_mobile_feature(FeatureCall::ChatTabs {
+            task_id: task_id.clone(),
+        })
+        .unwrap();
+    assert_eq!(listed["tabs"][0]["id"], tab_id.as_str());
+    assert_eq!(listed["tabs"][0]["isWorking"], false);
+    assert_eq!(listed["defaultProvider"], "claude");
+
+    let chat = services
+        .run_mobile_feature(FeatureCall::ChatTabSnapshot {
+            task_id: task_id.clone(),
+            tab_id: tab_id.clone(),
+        })
+        .unwrap();
+    assert_eq!(chat["chat"]["messages"], json!([]));
+    assert_eq!(chat["chat"]["approval"], Value::Null);
+    assert_eq!(chat["chat"]["isWorking"], false);
+
+    let foreign = services.run_mobile_feature(FeatureCall::ChatTabSnapshot {
+        task_id: other_task_id,
+        tab_id: tab_id.clone(),
+    });
+    assert!(
+        matches!(
+            foreign,
+            Err(kanvibe_server::bridge::BridgeError::Feature { status: 404, .. })
+        ),
+        "다른 작업의 경로로는 탭에 닿지 않는다: {foreign:?}"
+    );
+    let ended = services.run_mobile_feature(FeatureCall::AnswerChatTabApproval {
+        task_id: task_id.clone(),
+        tab_id: tab_id.clone(),
+        approval_id: "1".into(),
+        is_allowed: true,
+    });
+    assert!(
+        matches!(
+            ended,
+            Err(kanvibe_server::bridge::BridgeError::Feature { status: 409, .. })
+        ),
+        "대화가 없는 탭의 허용 응답은 이유와 함께 거절한다: {ended:?}"
+    );
+
+    services
+        .run_mobile_feature(FeatureCall::CloseChatTab {
+            task_id: task_id.clone(),
+            tab_id,
+        })
+        .unwrap();
+    assert!(
+        services
+            .runtime
+            .chat_tabs()
+            .list_tabs(&task_id)
+            .unwrap()
+            .is_empty()
+    );
+    services.set_chat_tab_subscription(7, &[], Arc::new(|_| {}));
+    let pushed_before = pushed.lock().unwrap().len();
+    services
+        .run_mobile_feature(FeatureCall::CreateChatTab {
+            task_id: task_id.clone(),
+        })
+        .unwrap();
+    assert_eq!(
+        pushed.lock().unwrap().len(),
+        pushed_before,
+        "구독을 푼 소켓에는 보내지 않는다"
+    );
+}

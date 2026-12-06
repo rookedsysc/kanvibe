@@ -409,3 +409,33 @@ fn a_conversation_started_in_this_run_is_not_read_back_from_its_file() {
     );
     assert_eq!(message_texts(&registry, &tab.id), ["안녕"]);
 }
+
+#[test]
+fn creating_or_closing_a_tab_tells_the_other_screens_of_that_task() {
+    let fixture = open_fixture();
+    let registry = ChatTabRegistry::new(
+        fixture.database.clone(),
+        fake_codex(Arc::new(Mutex::new(Vec::new()))),
+        no_history(),
+    );
+    let signals = Arc::new(Mutex::new(0));
+    let counted = signals.clone();
+    let _watch = registry.watch(
+        &fixture.task_id,
+        Arc::new(move || *counted.lock().unwrap() += 1),
+    );
+
+    let tab = registry.create_tab(&fixture.task_id).unwrap();
+    assert_eq!(
+        *signals.lock().unwrap(),
+        1,
+        "모바일에서 만든 탭이 데스크톱 탭 줄에 나타나야 한다"
+    );
+
+    registry.close_tab(&tab.id).unwrap();
+    assert_eq!(
+        *signals.lock().unwrap(),
+        2,
+        "다른 화면에서 닫은 탭이 사라져야 한다"
+    );
+}

@@ -27,6 +27,7 @@ pub struct FakeBridge {
     pub session_watchers: Listeners<(String, SignalSink)>,
     pub pane_sinks: Listeners<(TextSink, SignalSink)>,
     pub pane_chat_senders: Mutex<Vec<EventSink>>,
+    pub chat_tab_senders: Mutex<Vec<EventSink>>,
     pub ai_login_events: Mutex<Vec<Arc<dyn AiLoginEvents>>>,
     pub relay_sinks: Mutex<Vec<(TextSink, CloseSink)>>,
 }
@@ -102,6 +103,13 @@ impl FakeBridge {
     pub fn end_pane_streams(&self) {
         for (_, on_end) in self.pane_sinks.snapshot() {
             on_end();
+        }
+    }
+
+    /// 레지스트리가 채팅 탭 변화를 알린 것처럼 마지막 구독 소켓에 이벤트를 보낸다
+    pub fn push_chat_tab_event(&self, event: Value) {
+        if let Some(send) = lock(&self.chat_tab_senders).last().cloned() {
+            send(event);
         }
     }
 

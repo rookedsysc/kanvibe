@@ -3,6 +3,7 @@
 //! 표의 각 항목이 허용한 서비스만 부른다. 경로나 본문의 문자열을 메서드 이름으로 쓰지 않는다.
 
 use http::Method;
+use kanvibe_domain::chat_tabs::ChatProvider;
 use serde_json::Value;
 
 use super::{MobileRequest, RouteError, RouteResult, SERVER_ERROR, ai, diagram, spread_success};
@@ -47,6 +48,15 @@ enum FeatureKind {
     SyncReview,
     DeleteSyncReview,
     TaskNotificationsRead,
+    ChatTabs,
+    CreateChatTab,
+    ChatTabSnapshot,
+    ChatTabProvider,
+    CloseChatTab,
+    ChatTabPrompt,
+    ChatTabInterrupt,
+    ChatTabApproval,
+    RenamePane,
 }
 
 struct FeatureRoute {
@@ -280,6 +290,60 @@ static FEATURE_ROUTES: &[FeatureRoute] = &[
         FeatureKind::TaskNotificationsRead,
         None,
     ),
+    route(
+        Method::GET,
+        "/api/mobile/tasks/*/chat-tabs",
+        FeatureKind::ChatTabs,
+        None,
+    ),
+    route(
+        Method::POST,
+        "/api/mobile/tasks/*/chat-tabs",
+        FeatureKind::CreateChatTab,
+        None,
+    ),
+    route(
+        Method::GET,
+        "/api/mobile/tasks/*/chat-tabs/*",
+        FeatureKind::ChatTabSnapshot,
+        None,
+    ),
+    route(
+        Method::PATCH,
+        "/api/mobile/tasks/*/chat-tabs/*",
+        FeatureKind::ChatTabProvider,
+        DEFAULT,
+    ),
+    route(
+        Method::DELETE,
+        "/api/mobile/tasks/*/chat-tabs/*",
+        FeatureKind::CloseChatTab,
+        None,
+    ),
+    route(
+        Method::POST,
+        "/api/mobile/tasks/*/chat-tabs/*/prompt",
+        FeatureKind::ChatTabPrompt,
+        DEFAULT,
+    ),
+    route(
+        Method::POST,
+        "/api/mobile/tasks/*/chat-tabs/*/interrupt",
+        FeatureKind::ChatTabInterrupt,
+        None,
+    ),
+    route(
+        Method::POST,
+        "/api/mobile/tasks/*/chat-tabs/*/approval",
+        FeatureKind::ChatTabApproval,
+        DEFAULT,
+    ),
+    route(
+        Method::PATCH,
+        "/api/mobile/tasks/*/panes/*",
+        FeatureKind::RenamePane,
+        DEFAULT,
+    ),
 ];
 
 pub async fn handle_feature_request(mobile: &mut MobileRequest<'_>) -> RouteResult {
@@ -463,5 +527,64 @@ fn build_feature_call(
         FeatureKind::TaskNotificationsRead => {
             FeatureCall::MarkTaskNotificationsRead { task_id: next_id() }
         }
+        FeatureKind::ChatTabs => FeatureCall::ChatTabs { task_id: next_id() },
+        FeatureKind::CreateChatTab => FeatureCall::CreateChatTab { task_id: next_id() },
+        FeatureKind::ChatTabSnapshot => FeatureCall::ChatTabSnapshot {
+            task_id: next_id(),
+            tab_id: next_id(),
+        },
+        FeatureKind::ChatTabProvider => FeatureCall::SetChatTabProvider {
+            task_id: next_id(),
+            tab_id: next_id(),
+            provider: body
+                .get("provider")
+                .and_then(Value::as_str)
+                .and_then(ChatProvider::parse)
+                .ok_or_else(|| invalid("CLI 값이 올바르지 않습니다"))?,
+        },
+        FeatureKind::CloseChatTab => FeatureCall::CloseChatTab {
+            task_id: next_id(),
+            tab_id: next_id(),
+        },
+        FeatureKind::ChatTabPrompt => FeatureCall::SendChatTabPrompt {
+            task_id: next_id(),
+            tab_id: next_id(),
+            text: body
+                .get("text")
+                .and_then(Value::as_str)
+                .filter(|text| !text.trim().is_empty() && !text.contains(char::from(0)))
+                .ok_or_else(|| invalid("보낼 메시지를 입력해 주세요"))?
+                .to_owned(),
+        },
+        FeatureKind::ChatTabInterrupt => FeatureCall::InterruptChatTab {
+            task_id: next_id(),
+            tab_id: next_id(),
+        },
+        FeatureKind::ChatTabApproval => FeatureCall::AnswerChatTabApproval {
+            task_id: next_id(),
+            tab_id: next_id(),
+            approval_id: body
+                .get("approvalId")
+                .and_then(Value::as_str)
+                .filter(|approval_id| !approval_id.is_empty())
+                .ok_or_else(|| invalid("허용 요청 값이 올바르지 않습니다"))?
+                .to_owned(),
+            is_allowed: match body.get("decision").and_then(Value::as_str) {
+                Some("allow") => true,
+                Some("deny") => false,
+                _ => return Err(invalid("허용 요청 값이 올바르지 않습니다")),
+            },
+        },
+        FeatureKind::RenamePane => FeatureCall::RenamePane {
+            task_id: next_id(),
+            pane_id: next_id(),
+            name: body
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|name| !name.is_empty() && !name.contains(char::from(0)))
+                .ok_or_else(|| invalid("pane 이름을 입력해 주세요"))?
+                .to_owned(),
+        },
     })
 }
