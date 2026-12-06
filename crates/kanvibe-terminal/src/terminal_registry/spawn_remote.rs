@@ -8,7 +8,6 @@ use kanvibe_process::ssh_config::{
     SshArgsOptions, SshHostConfig, build_ssh_args, has_local_x11_display,
     kanvibe_ssh_connection_health_options,
 };
-use kanvibe_process::worktree::quote_for_posix_shell;
 
 use super::attach::EntryBlueprint;
 use super::herdr_client::HerdrTaskClient;
@@ -133,7 +132,7 @@ impl TerminalRegistry {
         Ok(ssh_args)
     }
 
-    /// 띄울 프로세스와 인자. 공유 Space는 Herdr client를, 그 밖에는 ssh를 띄운다
+    /// 띄울 프로세스와 인자. 공유 Space는 로컬 Herdr client를, 그 밖에는 ssh를 띄운다
     fn build_remote_launch(
         &self,
         blueprint: &EntryBlueprint,
@@ -145,7 +144,6 @@ impl TerminalRegistry {
                 &self.dependencies.environment,
                 session_name,
                 herdr_client,
-                ssh_args,
             ),
             None => Ok(("ssh".to_string(), ssh_args)),
         }
@@ -261,37 +259,17 @@ fn build_remote_ssh_args(
     )
 }
 
-/// 공유 Space client를 띄우는 프로세스. daemon이 소켓을 이어 줬으면 로컬 로그인 셸에서 Herdr client를 띄우고,
-/// 아니면 ssh에 포워딩 인자를 끼우고 원격 client가 끝날 때 원격 소켓을 지우게 한다
+/// 공유 Space client를 띄우는 프로세스. 원격 서버 소켓은 daemon이나 ssh 터널이 로컬 중계까지 이어 두었으므로,
+/// 로컬 로그인 셸에서 Herdr client를 띄워 로컬 Herdr의 machine 목록이 client 화면에 보이게 한다
 fn build_herdr_client_launch(
     environment: &TerminalHostEnvironment,
     session_name: &str,
     herdr_client: &HerdrTaskClient,
-    mut ssh_args: Vec<String>,
 ) -> Result<(String, Vec<String>), String> {
     let client_command =
         build_herdr_client_command(session_name, &herdr_client.client_socket_path)?;
-    if herdr_client.has_host_transport {
-        return Ok((
-            environment.resolve_login_shell(),
-            vec!["-c".to_string(), client_command],
-        ));
-    }
-    let destination_index = ssh_args.len() - 2;
-    ssh_args.splice(
-        destination_index..destination_index,
-        herdr_client.forwarding_args.iter().cloned(),
-    );
-    let cleanup = format!(
-        "rm -f {}",
-        quote_for_posix_shell(&herdr_client.client_socket_path)
-    );
-    let remote_command = format!(
-        "trap {} EXIT; {client_command}",
-        quote_for_posix_shell(&cleanup)
-    );
-    if let Some(last_arg) = ssh_args.last_mut() {
-        *last_arg = build_remote_shell_command(&remote_command);
-    }
-    Ok(("ssh".to_string(), ssh_args))
+    Ok((
+        environment.resolve_login_shell(),
+        vec!["-c".to_string(), client_command],
+    ))
 }
