@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use kanvibe_ai::message_text::make_preview_message;
+use kanvibe_ai::types::{AggregatedAiMessage, AiMessageRole};
 use kanvibe_db::repositories::projects::{NewProject, insert_project};
 use kanvibe_db::repositories::tasks::{NewKanbanTask, insert_task};
 use kanvibe_db::{Database, DatabaseLocation};
@@ -69,6 +71,41 @@ fn open_fixture() -> RegistryFixture {
     }
 }
 
+/// 이전 대화 기록이 없는 CLI
+fn no_history() -> ChatHistoryReader {
+    Arc::new(|_provider, _cwd, _conversation_id| Ok(Vec::new()))
+}
+
+/// 기록을 읽은 요청(제공자·작업 폴더·대화 ID)
+type HistoryReads = Arc<Mutex<Vec<(ChatProvider, PathBuf, String)>>>;
+
+fn history_message(role: AiMessageRole, text: &str) -> AggregatedAiMessage {
+    make_preview_message(role, &json!("2026-12-06T09:00:00.000Z"), text, Vec::new()).unwrap()
+}
+
+/// 앱을 끄기 전에 나눈 대화가 CLI 기록 파일에 남아 있다
+fn saved_history(reads: HistoryReads) -> ChatHistoryReader {
+    Arc::new(move |provider, cwd, conversation_id| {
+        reads
+            .lock()
+            .unwrap()
+            .push((provider, cwd.to_path_buf(), conversation_id.to_string()));
+        Ok(vec![
+            history_message(AiMessageRole::User, "지난 질문"),
+            history_message(AiMessageRole::Assistant, "지난 답"),
+        ])
+    })
+}
+
+fn message_texts(registry: &ChatTabRegistry, tab_id: &str) -> Vec<String> {
+    let (_, state) = registry.tab_state(tab_id).unwrap();
+    state
+        .messages
+        .iter()
+        .map(|message| message.full_text.clone())
+        .collect()
+}
+
 /// 파이프 반대편에서 `codex app-server`처럼 대화를 열고 turn을 받아 준다
 fn fake_codex(spawned_in: Arc<Mutex<Vec<PathBuf>>>) -> ChatSpawner {
     Arc::new(move |_provider, cwd, _resume| {
@@ -83,7 +120,9 @@ fn fake_codex(spawned_in: Arc<Mutex<Vec<PathBuf>>>) -> ChatSpawner {
                 line.clear();
                 let result = match message["method"].as_str() {
                     Some("initialize") => json!({}),
-                    Some("thread/start") => json!({ "thread": { "id": "thread-7" } }),
+                    Some("thread/start" | "thread/resume") => {
+                        json!({ "thread": { "id": "thread-7" } })
+                    }
                     Some("turn/start") => json!({ "turn": { "id": "turn-1" } }),
                     _ => continue,
                 };
@@ -105,7 +144,11 @@ fn fake_codex(spawned_in: Arc<Mutex<Vec<PathBuf>>>) -> ChatSpawner {
 fn the_first_message_starts_the_cli_in_the_worktree_and_saves_the_conversation() {
     let fixture = open_fixture();
     let spawned_in = Arc::new(Mutex::new(Vec::new()));
-    let registry = ChatTabRegistry::new(fixture.database.clone(), fake_codex(spawned_in.clone()));
+    let registry = ChatTabRegistry::new(
+        fixture.database.clone(),
+        fake_codex(spawned_in.clone()),
+        no_history(),
+    );
     let tab = registry.create_tab(&fixture.task_id).unwrap();
     assert_eq!(
         tab.provider,
@@ -144,6 +187,7 @@ fn a_started_tab_keeps_its_cli_and_closing_removes_the_row() {
     let registry = ChatTabRegistry::new(
         fixture.database.clone(),
         fake_codex(Arc::new(Mutex::new(Vec::new()))),
+        no_history(),
     );
     let tab = registry.create_tab(&fixture.task_id).unwrap();
     registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
@@ -166,6 +210,7 @@ fn a_change_reaches_only_the_watchers_of_that_task() {
     let registry = ChatTabRegistry::new(
         fixture.database.clone(),
         fake_codex(Arc::new(Mutex::new(Vec::new()))),
+        no_history(),
     );
     let tab = registry.create_tab(&fixture.task_id).unwrap();
     registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
@@ -234,6 +279,7 @@ fn a_saved_claude_tab_starts_claude_with_its_session_to_continue() {
     let registry = ChatTabRegistry::new(
         fixture.database.clone(),
         fake_claude(launches.clone(), received.clone()),
+        no_history(),
     );
     let tab = registry.create_tab(&fixture.task_id).unwrap();
     chat_tabs::update_chat_tab_conversation(&fixture.database.connection(), &tab.id, "session-3")
@@ -283,4 +329,83 @@ fn the_cli_gets_only_the_narrowed_environment_and_not_the_server_values() {
         );
     }
     assert!(!names.iter().any(|name| name.starts_with("KANVIBE_")));
+}
+
+#[test]
+fn a_reopened_tab_shows_its_saved_conversation_once_before_the_new_messages() {
+    let fixture = open_fixture();
+    let reads = Arc::new(Mutex::new(Vec::new()));
+    let registry = ChatTabRegistry::new(
+        fixture.database.clone(),
+        fake_codex(Arc::new(Mutex::new(Vec::new()))),
+        saved_history(reads.clone()),
+    );
+    let tab = registry.create_tab(&fixture.task_id).unwrap();
+    registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
+    chat_tabs::update_chat_tab_conversation(&fixture.database.connection(), &tab.id, "thread-7")
+        .unwrap();
+
+    registry.restore_history(&tab.id).unwrap();
+    registry.restore_history(&tab.id).unwrap();
+
+    assert_eq!(
+        *reads.lock().unwrap(),
+        [(
+            ChatProvider::Codex,
+            PathBuf::from("/repo/demo__worktrees/feat-filter"),
+            "thread-7".to_string()
+        )],
+        "기록 파일은 탭마다 한 번만 읽는다"
+    );
+    assert_eq!(message_texts(&registry, &tab.id), ["지난 질문", "지난 답"]);
+
+    registry.send(&tab.id, "이어서 해줘").unwrap();
+    assert_eq!(
+        message_texts(&registry, &tab.id),
+        ["지난 질문", "지난 답", "이어서 해줘"]
+    );
+}
+
+#[test]
+fn sending_first_in_a_reopened_tab_still_keeps_the_earlier_conversation() {
+    let fixture = open_fixture();
+    let reads = Arc::new(Mutex::new(Vec::new()));
+    let registry = ChatTabRegistry::new(
+        fixture.database.clone(),
+        fake_codex(Arc::new(Mutex::new(Vec::new()))),
+        saved_history(reads.clone()),
+    );
+    let tab = registry.create_tab(&fixture.task_id).unwrap();
+    registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
+    chat_tabs::update_chat_tab_conversation(&fixture.database.connection(), &tab.id, "thread-7")
+        .unwrap();
+
+    registry.send(&tab.id, "이어서 해줘").unwrap();
+
+    assert_eq!(
+        message_texts(&registry, &tab.id),
+        ["지난 질문", "지난 답", "이어서 해줘"]
+    );
+}
+
+#[test]
+fn a_conversation_started_in_this_run_is_not_read_back_from_its_file() {
+    let fixture = open_fixture();
+    let reads = Arc::new(Mutex::new(Vec::new()));
+    let registry = ChatTabRegistry::new(
+        fixture.database.clone(),
+        fake_codex(Arc::new(Mutex::new(Vec::new()))),
+        saved_history(reads.clone()),
+    );
+    let tab = registry.create_tab(&fixture.task_id).unwrap();
+    registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
+    registry.send(&tab.id, "안녕").unwrap();
+
+    registry.restore_history(&tab.id).unwrap();
+
+    assert!(
+        reads.lock().unwrap().is_empty(),
+        "이번 실행의 대화는 엔진이 이미 갖고 있다"
+    );
+    assert_eq!(message_texts(&registry, &tab.id), ["안녕"]);
 }

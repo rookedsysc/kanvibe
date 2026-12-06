@@ -168,6 +168,7 @@ fn init_app_with_desktop(
         ChatTabRegistry::with_local_processes(
             runtime.database().clone(),
             runtime.terminal_environment().shell_environment.clone(),
+            runtime.ai_session_host().clone(),
         )
     });
     cx.set_global(services);

@@ -103,6 +103,7 @@ fn dispatch(
     match request.target {
         "paneChat.getPaneChatSnapshot" => {
             let tab_id = text_argument(request, 1);
+            registry.restore_history(tab_id)?;
             let (tab, state) = registry.tab_state(tab_id)?;
             let snapshot = chat_tab_snapshot(&tab, &state, translator);
             serde_json::to_value(snapshot).map_err(|error| ChatTabError(error.to_string()))
