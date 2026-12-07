@@ -62,6 +62,8 @@ use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 use crate::views::ScreenContext;
 use board_model::{BoardFilters, DonePagination, ProjectCatalog, TaskDeletionState, TaskMoveState};
 pub use count_up::MotionPreference;
+pub(crate) use header::{chevron, tool_icon, toolbar_button};
+pub(crate) use header_popovers::{desktop_checkbox, popover_shell};
 use revision_tracked::RevisionTracked;
 pub use services::{BoardServiceFailure, BoardSnapshot, BoardViewMode};
 use services::{BoardServices, board_services};
