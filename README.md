@@ -59,6 +59,7 @@ Each runtime uses a separate SQLite database and a separate hook server port, so
 | Installed KanVibe (packaged build) | `<appData>/KanVibe` | Persistent; production data stays in place | `9736` / `9746` |
 | `cargo run -p kanvibe-app` (debug build) | `<appData>/kanvibe-dev` | Keeps development data across restarts and worktrees by default | `19736` / `19746` |
 | `cargo run -p kanvibe-app -- --data-source=application` | `<appData>/kanvibe-dev` | Replaces development data with the installed application's DB on this launch | `19736` / `19746` |
+| `cargo run --profile release-dev -p kanvibe-app -- --data-source=application` | `<appData>/kanvibe-dev` | Same as above, with release optimizations | `19736` / `19746` |
 | `cargo run --release -p kanvibe-app` (release build from source) | `<appData>/kanvibe-qa` | Persistent across restarts, builds, and worktrees | `29736` / `29746` |
 | Installed KanVibe with `--qa` | `<appData>/kanvibe-qa` | Same persistent manual QA database | `29736` / `29746` |
 | Automated QA (`kanvibe --qa-harness --data-dir <dir> ...`) | The run's explicit `--data-dir` | Isolated per run | Only with `--kanvibe-hook-port=<port>` |
@@ -70,6 +71,8 @@ Only the binary built by `packaging/linux/build-linux.sh` or `packaging/macos/bu
 A launcher that must pick the port itself passes `--kanvibe-hook-port=<port>` to `kanvibe`. Automated QA starts the hook server only when that switch is given.
 
 `<appData>` is `~/Library/Application Support` on macOS and `$XDG_CONFIG_HOME` (default `~/.config`) on Linux. The database filename is `kanvibe.db` in each directory. Development defaults to `--data-source=existing`: `cargo run -p kanvibe-app` keeps the existing development database without importing application data. A new development database starts empty; the schema and migrations are applied on startup. To import application data explicitly, run `cargo run -p kanvibe-app -- --data-source=application`. This replaces the development database with every table from `<appData>/KanVibe/kanvibe.db`, including projects, tasks, app settings, and committed WAL data from a running application. Development changes affect the copy. Subsequent launches without the option keep those changes. Close an existing development instance before restarting.
+
+To try your real data at the speed of the installed app, run `cargo run --profile release-dev -p kanvibe-app -- --data-source=application`. The `release-dev` profile in `Cargo.toml` inherits `release` but turns on `debug-assertions` for workspace crates only, so the app still runs as a development build and copies the installed application's DB. `--release` alone runs as manual QA and ignores `--data-source`. The profile builds into `target/release-dev`.
 
 For a different installation data directory, use `cargo run -p kanvibe-app -- --data-source=application --application-data-dir="/path/to/application-data"`. In application mode, an absent default application DB produces a warning and keeps the existing development DB; an invalid explicit source or corrupt source DB stops startup. Shared source/target paths or DB links stop startup in both modes. Copying uses SQLite's [Online Backup API](https://www.sqlite.org/backup.html). Repository/worktree paths still point to the same files on disk; this option copies the SQLite data, not repositories, running terminals, or OS credentials.
 

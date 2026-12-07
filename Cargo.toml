@@ -38,6 +38,16 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 
+# Runs with release optimizations while keeping the development data directory and the installed-app DB copy
+# (`--data-source application`). The app detects a source debug run from `debug_assertions`
+# (desktop_process.rs `AppBuild`), so only workspace crates turn it on; dependencies stay identical to release.
+[profile.release-dev]
+inherits = "release"
+debug-assertions = true
+
+[profile.release-dev.package."*"]
+debug-assertions = false
+
 [patch.crates-io]
 xim-ctext = { path = "vendor/xim-ctext-compat" }
 # 애플 한국어 2벌식 입력기가 앱 실행 직후나 포커스·입력 소스 전환 직후 첫 자음을 조합하지 않고 자모로 바로 확정해 "개"가 "ㄱㅐ"로 쪼개지므로, 그 자모를 보류하고 같은 키를 입력기에 한 번 더 보내도록 고친 macOS 플랫폼 크레이트를 쓴다
