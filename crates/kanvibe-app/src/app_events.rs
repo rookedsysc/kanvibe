@@ -96,7 +96,8 @@ impl Global for AppEvents {}
 pub enum RuntimeEvent {
     Board(BoardEvent),
     NotificationsChanged,
-    ShowNotification(AppNotification, NotificationClick),
+    /// 작업 상태 알림의 줄 묶음까지 담아 다른 갈래보다 커서 상자에 넣는다
+    ShowNotification(Box<AppNotification>, NotificationClick),
 }
 
 /// 런타임 설정에 넣을 송신 쪽과 [`install_app_events`]가 받을 수신 쪽

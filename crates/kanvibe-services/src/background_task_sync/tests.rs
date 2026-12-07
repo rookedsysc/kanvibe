@@ -326,6 +326,7 @@ fn a_status_only_correction_updates_the_board_and_status_reads_do_not_sync() {
     *fixture.stages.status_result.lock().unwrap() = Some(Ok(TaskStatusSyncResult {
         has_changed: true,
         errors: Vec::new(),
+        ..TaskStatusSyncResult::default()
     }));
 
     fixture.service.get_background_task_sync_status();
@@ -349,6 +350,7 @@ fn reports_status_file_read_failures_and_continues() {
     *fixture.stages.status_result.lock().unwrap() = Some(Ok(TaskStatusSyncResult {
         has_changed: false,
         errors: vec!["host-a 상태 읽기 실패".into()],
+        ..TaskStatusSyncResult::default()
     }));
 
     let result = fixture.service.run_background_task_sync_now().unwrap();

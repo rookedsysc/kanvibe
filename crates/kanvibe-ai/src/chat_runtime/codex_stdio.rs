@@ -12,8 +12,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
+use kanvibe_domain::chat_tabs::ChatAgentSettings;
 use serde_json::{Value, json};
 
+use super::agent_settings::codex_turn_settings;
 use super::{
     ApprovalDecision, ChatApproval, ChatChangeSignal, ChatEngine, ChatProcessIo, ChatRunError,
     ChatRunState, ConversationSignal, preview_message, received_timestamp,
@@ -59,6 +61,8 @@ struct SessionState {
     /// 화면에 보낸 허용 요청 ID → 답할 JSON-RPC 요청 ID
     approval_request_ids: HashMap<String, Value>,
     is_disconnected: bool,
+    /// 사용자가 고른 에이전트 설정. 매 `turn/start`에 실어 보낸다
+    agent_settings: ChatAgentSettings,
 }
 
 impl CodexStdioEngine {
@@ -67,6 +71,7 @@ impl CodexStdioEngine {
         io: ChatProcessIo,
         cwd: String,
         resume_thread_id: Option<String>,
+        agent_settings: ChatAgentSettings,
         on_change: ChatChangeSignal,
         on_conversation: ConversationSignal,
     ) -> Self {
@@ -76,6 +81,7 @@ impl CodexStdioEngine {
                 ..ChatRunState::default()
             },
             thread_id: resume_thread_id,
+            agent_settings,
             ..SessionState::default()
         };
         let shared = Arc::new(Shared {
@@ -155,6 +161,10 @@ impl ChatEngine for CodexStdioEngine {
         (self.shared.on_change)();
         Ok(())
     }
+
+    fn set_agent_settings(&self, settings: &ChatAgentSettings) {
+        self.shared.session().agent_settings = settings.clone();
+    }
 }
 
 impl Shared {
@@ -187,13 +197,13 @@ impl Shared {
     fn start_turn(&self, text: &str) -> Result<(), ChatRunError> {
         self.ensure_initialized()?;
         let thread_id = self.ensure_thread()?;
-        let result = self.request(
-            "turn/start",
-            json!({
-                "threadId": thread_id,
-                "input": [{ "type": "text", "text": text, "text_elements": [] }],
-            }),
-        )?;
+        let mut params = codex_turn_settings(&self.session().agent_settings);
+        params.insert("threadId".into(), thread_id.into());
+        params.insert(
+            "input".into(),
+            json!([{ "type": "text", "text": text, "text_elements": [] }]),
+        );
+        let result = self.request("turn/start", Value::Object(params))?;
         if let Some(turn_id) = result.pointer("/turn/id").and_then(Value::as_str) {
             self.session().turn_id = Some(turn_id.to_string());
         }

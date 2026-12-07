@@ -90,3 +90,14 @@ Every shortcut and every palette command is managed through the same command def
 - Use `#202632` for neutral button-like surfaces that should read as actionable but not alerting, such as compact shortcut buttons, base/project badges, and non-notification controls.
 - Keep neutral button usage behind semantic tokens: `ThemeTokens.button_neutral` (formerly `--color-button-neutral-*`), `tag.project` (formerly `--color-tag-project-*`), and `tag.base_branch` (formerly `--color-tag-base-*`).
 - Do not use the primary point color for warning, error, success, or notification severity. Keep those on the existing `ThemeTokens.status` semantic tokens.
+
+## Desktop and Mobile Parity
+
+The Flutter app in `mobile/` is a client of the desktop app, so a desktop change that the mobile app does not follow leaves mobile users with a stale or broken screen.
+
+- Whenever you change the desktop app, update the mobile app in the same branch and the same pull request. This covers new features, changed behavior, changed layouts and labels, and changed data that the mobile app shows. Do not leave the mobile side for a later task.
+- Adapt the change to the mobile UX instead of copying the desktop layout. Phone screens, touch input, and the narrow task menu may need a different control or placement for the same feature.
+- When mobile needs data or an action that the server bridge does not expose yet, add it end to end: the `FeatureCall` in `crates/kanvibe-server/src/bridge.rs`, the route in `crates/kanvibe-server/src/routes/mobile/feature.rs`, the dispatch in `crates/kanvibe-server/src/desktop/feature_calls.rs`, and the mobile repository and controller.
+- Keep the mobile app working against an older desktop that lacks the new route or field. Fall back to the previous behavior instead of showing an error.
+- Cover the mobile change with Flutter tests, update `mobile/README.md`, and include mobile screen evidence in the pull request QA.
+- If a desktop change truly has no mobile counterpart, such as a desktop-only keyboard shortcut or an internal refactor with no visible effect, say so and why in the pull request description instead of skipping it silently.

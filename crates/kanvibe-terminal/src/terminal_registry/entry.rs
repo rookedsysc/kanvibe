@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use kanvibe_domain::task::SessionType;
 
+use super::client_tty_report::ClientTtyReportScan;
 use super::herdr_client::HerdrTaskClient;
 use super::{ClientClosure, RemoteHostPty, TerminalClient};
 use crate::pty::{PtyExit, PtyProcess};
@@ -76,6 +77,7 @@ pub(super) struct EntryOutput {
     pub generation: u64,
     pub sink: Mutex<OutputSink>,
     exit_watch: Mutex<ExitWatch>,
+    client_tty_report: Mutex<ClientTtyReportScan>,
     /// 질의 응답을 쓸 PTY. PTY 콜백이 이 값을 쥐므로 순환을 만들지 않게 약한 참조로 둔다
     query_reply_writer: Mutex<Option<Weak<dyn PtyProcess>>>,
 }
@@ -94,12 +96,14 @@ impl EntryOutput {
                 pending_query_replies: Vec::new(),
             }),
             exit_watch: Mutex::new(ExitWatch::default()),
+            client_tty_report: Mutex::new(ClientTtyReportScan::default()),
             query_reply_writer: Mutex::new(None),
         })
     }
 
     /// PTY 출력을 화면에 반영하고 열린 클라이언트마다 보낸다. 밀린 클라이언트는 보내지 않고 1013으로 닫는다
     pub fn deliver(&self, data: &str) {
+        lock(&self.client_tty_report).observe(data);
         let mut overloaded_clients = Vec::new();
         {
             let mut sink = lock(&self.sink);
@@ -132,6 +136,13 @@ impl EntryOutput {
             }));
         }
         self.flush_query_replies();
+    }
+
+    /// 원격 셸이 출력 앞부분에서 알린 tty
+    pub fn reported_client_tty(&self) -> Option<String> {
+        lock(&self.client_tty_report)
+            .reported_tty()
+            .map(str::to_string)
     }
 
     /// 질의 응답을 쓸 PTY를 정하고, 그 전에 쌓인 응답을 쓴다

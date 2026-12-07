@@ -9,6 +9,7 @@ import '../../../common/l10n/app_localizations.dart';
 import '../../board/domain/board_task.dart';
 import '../../board/domain/task_priority.dart';
 import '../application/task_details_controller.dart';
+import '../../../common/constants/app_theme.dart';
 
 class TaskEditorScreen extends ConsumerStatefulWidget {
   const TaskEditorScreen({required this.task, super.key});
@@ -110,11 +111,13 @@ class _TaskEditorScreenState extends ConsumerState<TaskEditorScreen> {
           ),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
+            style: dialogCancelButtonStyle(context),
             onPressed: () => Navigator.pop(dialogContext),
             child: Text(context.tr('취소')),
           ),
-          TextButton(
+          FilledButton(
+            style: dialogConfirmButtonStyle,
             onPressed: () {
               if (colorForm.currentState!.validate()) {
                 Navigator.pop(dialogContext, value);

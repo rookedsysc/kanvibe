@@ -3,6 +3,7 @@ import '../../../../common/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../common/constants/app_colors.dart';
+import '../../../../common/constants/app_theme.dart';
 
 /// 삭제 확인. 보드의 길게 누르기와 상태 시트가 같은 문구로 묻는다
 Future<bool> confirmTaskDeletion(BuildContext context) => _askConfirmation(
@@ -44,7 +45,8 @@ Future<bool> _askConfirmation(
       title: Text(context.tr(title)),
       content: Text(context.tr(message)),
       actions: [
-        TextButton(
+        OutlinedButton(
+          style: dialogCancelButtonStyle(context),
           onPressed: () => Navigator.of(dialogContext).pop(false),
           child: Text(context.tr('취소')),
         ),

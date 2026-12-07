@@ -59,6 +59,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.borderDefault,
     required this.borderStrong,
     required this.buttonNeutral,
+    required this.warningText,
   });
 
   final Color bgPage;
@@ -70,6 +71,9 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final Color borderStrong;
   final Color buttonNeutral;
 
+  /// 위험한 선택지(Bypass·Full access)를 경고로 그리는 글자 색. 밝은 배경에서는 노란 경고색이 읽히지 않아 어두운 호박색을 쓴다
+  final Color warningText;
+
   static const dark = AppPalette(
     bgPage: AppColors.bgPage,
     bgSurface: AppColors.bgSurface,
@@ -79,6 +83,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     borderDefault: AppColors.borderDefault,
     borderStrong: AppColors.borderStrong,
     buttonNeutral: AppColors.buttonNeutral,
+    warningText: AppColors.statusProgress,
   );
 
   static const light = AppPalette(
@@ -90,6 +95,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     borderDefault: Color(0xFFE2E4E8),
     borderStrong: Color(0xFFC8CCD3),
     buttonNeutral: Color(0xFFEBEEF3),
+    warningText: Color(0xFF9A6700),
   );
 
   @override
@@ -102,6 +108,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     Color? borderDefault,
     Color? borderStrong,
     Color? buttonNeutral,
+    Color? warningText,
   }) => AppPalette(
     bgPage: bgPage ?? this.bgPage,
     bgSurface: bgSurface ?? this.bgSurface,
@@ -111,6 +118,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     borderDefault: borderDefault ?? this.borderDefault,
     borderStrong: borderStrong ?? this.borderStrong,
     buttonNeutral: buttonNeutral ?? this.buttonNeutral,
+    warningText: warningText ?? this.warningText,
   );
 
   @override
@@ -125,6 +133,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
       borderDefault: Color.lerp(borderDefault, other.borderDefault, t)!,
       borderStrong: Color.lerp(borderStrong, other.borderStrong, t)!,
       buttonNeutral: Color.lerp(buttonNeutral, other.buttonNeutral, t)!,
+      warningText: Color.lerp(warningText, other.warningText, t)!,
     );
   }
 }

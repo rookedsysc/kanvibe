@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../../common/l10n/app_localizations.dart';
 
 import '../../../../common/constants/app_colors.dart';
+import '../../../../common/constants/project_colors.dart';
 import '../../../../common/constants/app_sizes.dart';
 import '../../../../common/constants/app_theme.dart';
 import '../../../board/domain/board_task.dart';
@@ -106,7 +107,15 @@ class TaskInfoSheet extends StatelessWidget {
               value: context.tr(task.status.label),
             ),
             if (task.projectName != null)
-              _InfoRow(label: context.tr('프로젝트'), value: task.projectName!),
+              _InfoRow(
+                label: context.tr('프로젝트'),
+                value: task.projectName!,
+                valueColor: projectNameColor(
+                  task.projectName!,
+                  task.projectColor,
+                  Theme.of(context).colorScheme.surfaceContainerLow,
+                ),
+              ),
             if (task.branchName != null)
               _InfoRow(
                 label: context.tr('브랜치'),
@@ -186,11 +195,15 @@ class _InfoRow extends StatelessWidget {
     required this.label,
     required this.value,
     this.isMono = false,
+    this.valueColor,
   });
 
   final String label;
   final String value;
   final bool isMono;
+
+  /// 값 글자색. 없으면 본문 기본색을 쓴다
+  final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
@@ -208,7 +221,8 @@ class _InfoRow extends StatelessWidget {
               value,
               style: isMono
                   ? monoStyle(fontSize: 12, color: context.colors.textPrimary)
-                  : Theme.of(context).textTheme.bodyMedium,
+                  : Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: valueColor),
             ),
           ),
         ],

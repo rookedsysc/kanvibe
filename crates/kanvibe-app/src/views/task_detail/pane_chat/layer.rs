@@ -156,6 +156,8 @@ pub struct PaneChatLayer {
     decided_modes: HashMap<String, bool>,
     /// 저장된 모드는 채팅이지만 그 pane의 CLI를 아직 확인하지 못해 터미널로 보이는 pane
     saved_chat_panes_awaiting_agent: HashSet<String>,
+    /// 저장된 모드가 채팅인데 첫 확인이 끝나지 않은 pane. 터미널을 잠깐 보였다가 채팅으로 바꾸지 않도록 로딩 화면으로 덮는다
+    saved_chat_panes_loading: HashSet<String>,
     probing_panes: HashSet<String>,
     active_provider: Option<ActivePaneProvider>,
     /// 확인하는 중에 연결 신호를 받은 pane. 그 확인이 연결하지 못하고 끝나면 한 번 더 확인한다
@@ -221,6 +223,7 @@ impl PaneChatLayer {
             modes_status: ModesStatus::Loading,
             decided_modes: HashMap::new(),
             saved_chat_panes_awaiting_agent: HashSet::new(),
+            saved_chat_panes_loading: HashSet::new(),
             probing_panes: HashSet::new(),
             active_provider: None,
             reprobe_panes: HashSet::new(),
@@ -323,12 +326,28 @@ impl PaneChatLayer {
             .then_some(active_pane)
     }
 
-    /// 배치를 다시 읽는 동안 채팅 pane 자리에 보이는 연결 화면
+    /// 채팅 pane(또는 채팅으로 열 pane)의 자리를 아직 잡지 못한 동안 터미널 대신 보이는 연결 화면.
+    /// 배치를 다시 읽는 동안과, 터미널 크기가 바뀐 뒤 배치를 다시 읽기 전까지가 그렇다
     pub fn is_loading_shown(&self) -> bool {
+        if !self.is_visible || self.is_layout_failed {
+            return false;
+        }
+        let mut waiting_panes = self.chat_panes.iter().chain(&self.saved_chat_panes_loading);
+        let Some(layout) = self.layout.as_ref() else {
+            return waiting_panes.next().is_some();
+        };
+        waiting_panes.any(|pane_id| {
+            let is_in_layout = layout.panes.iter().any(|pane| &pane.id == pane_id);
+            is_in_layout && self.area_of(pane_id).is_none()
+        })
+    }
+
+    /// 채팅으로 저장된 pane이 첫 확인을 기다리는 동안 터미널 대신 보이는 로딩 화면
+    pub fn is_pane_loading_shown(&self, pane_id: &str) -> bool {
         self.is_visible
-            && self.layout.is_none()
-            && !self.is_layout_failed
-            && !self.chat_panes.is_empty()
+            && self.layout.is_some()
+            && self.saved_chat_panes_loading.contains(pane_id)
+            && !self.chat_panes.contains(pane_id)
     }
 
     /// 아래쪽 안내(배치를 읽지 못함·터미널로 돌아가지 못함)
@@ -387,8 +406,15 @@ impl PaneChatLayer {
                 }));
         }
         if self.grid != grid {
+            let cells =
+                |grid: &Option<TerminalChatGrid>| grid.map(|grid| (grid.columns, grid.rows));
+            let is_resized = cells(&self.grid) != cells(&grid);
             self.grid = grid;
             self.sync_children(window, cx);
+            // 칸 수가 바뀌면 tmux도 pane을 다시 나누므로, 다음 주기를 기다리지 않고 새 배치를 읽는다
+            if is_resized && self.is_visible && is_visible {
+                self.load_layout(true, window, cx);
+            }
         }
         if self.is_visible != is_visible {
             self.is_visible = is_visible;
@@ -471,6 +497,7 @@ impl PaneChatLayer {
             }
             self.decided_modes.insert(pane_id.clone(), is_chat);
             if is_chat {
+                self.saved_chat_panes_loading.insert(pane_id.clone());
                 self.saved_chat_panes_awaiting_agent.insert(pane_id);
             }
         }
@@ -588,6 +615,8 @@ impl PaneChatLayer {
         cx: &mut Context<Self>,
     ) {
         self.is_layout_failed = false;
+        self.saved_chat_panes_loading
+            .retain(|loading| layout.panes.iter().any(|pane| &pane.id == loading));
         // 배치를 읽었으면 세션이 있으므로, 세션이 생기기 전에 실패한 prefix 읽기를 다시 한다
         if self.terminal_prefixes_status == TerminalPrefixesStatus::Failed {
             self.load_terminal_prefixes(cx);
@@ -803,6 +832,7 @@ impl PaneChatLayer {
         cx: &mut Context<Self>,
     ) {
         self.saved_chat_panes_awaiting_agent.remove(&pane);
+        self.saved_chat_panes_loading.remove(&pane);
         self.open_pane(&pane, None, Some(provider), window, cx);
         self.save_mode(&pane, true, cx);
         self.chat_panes.insert(pane.clone());
@@ -1090,6 +1120,10 @@ impl PaneChatLayer {
             let window_handle = this
                 .update(cx, |layer, cx| {
                     layer.probing_panes.remove(&pane_id);
+                    // 열 수 없다고 확인되면 로딩 화면을 걷고 터미널을 보인다. 열 수 있으면 채팅을 연 뒤에 걷는다
+                    if !is_ready && layer.saved_chat_panes_loading.remove(&pane_id) {
+                        cx.notify();
+                    }
                     if layer.generation != generation {
                         return None;
                     }
@@ -1148,6 +1182,7 @@ impl PaneChatLayer {
         cx: &mut Context<Self>,
     ) {
         let is_saved_chat_pane = self.saved_chat_panes_awaiting_agent.remove(&pane_id);
+        self.saved_chat_panes_loading.remove(&pane_id);
         if !is_saved_chat_pane && self.decided_modes.contains_key(&pane_id) {
             return;
         }
@@ -1212,6 +1247,17 @@ impl PaneChatLayer {
             .into_any_element()
     }
 
+    fn render_loading_message(&self, theme: &ThemeTokens) -> gpui_kit::Div {
+        div()
+            .flex()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .text_scale(text_scale::SM)
+            .text_color(theme.text.secondary)
+            .child(self.translator.translate("paneChat.loading"))
+    }
+
     fn positioned(area: PaneArea) -> gpui_kit::Div {
         match area {
             PaneArea::Full => div().absolute().inset_0(),
@@ -1263,7 +1309,8 @@ impl PaneChatLayer {
                 let chat = self
                     .chat_view(&pane.id)
                     .filter(|_| self.chat_panes.contains(&pane.id));
-                let frame = self.pane_frame(pane, chat.is_some())?;
+                let is_loading = chat.is_none() && self.is_pane_loading_shown(&pane.id);
+                let frame = self.pane_frame(pane, chat.is_some() || is_loading)?;
                 let foreground = self
                     .active_provider
                     .as_ref()
@@ -1336,6 +1383,18 @@ impl PaneChatLayer {
                             )
                             .child(header)
                             .child(chat)
+                            .into_any_element(),
+                    );
+                }
+                if is_loading {
+                    return Some(
+                        panel
+                            .flex()
+                            .flex_col()
+                            .bg(theme.background.page)
+                            .occlude()
+                            .child(header)
+                            .child(self.render_loading_message(theme))
                             .into_any_element(),
                     );
                 }

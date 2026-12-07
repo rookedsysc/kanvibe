@@ -492,7 +492,7 @@ impl PaneChatView {
         let label = self.translator.translate("paneChat.fastMode");
         let is_fast = settings.is_fast == Some(true);
         let is_disabled = is_busy || settings.is_fast.is_none();
-        let switch = fast_switch(theme, is_fast, label.clone());
+        let switch = fast_switch(theme, "pane-chat-fast-mode", is_fast, label.clone());
         let switch = match is_disabled {
             true => switch.opacity(0.4),
             false => switch
@@ -562,7 +562,7 @@ impl PaneChatView {
 }
 
 /// 팝오버 틀(`rounded-xl border bg-bg-surface shadow-xl`, 넘치면 안에서 스크롤)
-fn dialog_frame(
+pub(super) fn dialog_frame(
     theme: &ThemeTokens,
     focus_handle: &FocusHandle,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
@@ -605,7 +605,7 @@ fn with_picker_events(
         )
 }
 
-fn model_footer(theme: &ThemeTokens, text: String) -> AnyElement {
+pub(super) fn model_footer(theme: &ThemeTokens, text: String) -> AnyElement {
     div()
         .border_t_1()
         .border_color(theme.border.subtle)
@@ -618,7 +618,7 @@ fn model_footer(theme: &ThemeTokens, text: String) -> AnyElement {
         .into_any_element()
 }
 
-type StatefulDiv = gpui_kit::Stateful<gpui_kit::Div>;
+pub(super) type StatefulDiv = gpui_kit::Stateful<gpui_kit::Div>;
 
 /// 모델 한 줄. 지금 모델이면 브랜드 바탕에 체크를 붙인다
 fn model_row(theme: &ThemeTokens, model: &PaneChatModelOption, is_checked: bool) -> StatefulDiv {
@@ -656,7 +656,7 @@ fn model_row(theme: &ThemeTokens, model: &PaneChatModelOption, is_checked: bool)
 }
 
 /// 누를 수 없으면 누르기를 받지 않는 작은 글자 버튼("기본값")
-fn labelled_button(
+pub(super) fn labelled_button(
     theme: &ThemeTokens,
     id: &'static str,
     label: String,
@@ -679,7 +679,7 @@ fn labelled_button(
 }
 
 /// 구역 제목 줄(왼쪽 제목, 오른쪽에 붙일 버튼 자리)
-fn section_heading(theme: &ThemeTokens, title: String) -> gpui_kit::Div {
+pub(super) fn section_heading(theme: &ThemeTokens, title: String) -> gpui_kit::Div {
     div()
         .mb(spacing(2.0))
         .flex()
@@ -695,7 +695,12 @@ fn section_heading(theme: &ThemeTokens, title: String) -> gpui_kit::Div {
 }
 
 /// 추론 강도 한 칸. 고른 칸은 밝은 바탕과 그림자로 떠 보인다
-fn effort_segment(theme: &ThemeTokens, id: &str, label: &str, is_selected: bool) -> StatefulDiv {
+pub(super) fn effort_segment(
+    theme: &ThemeTokens,
+    id: &str,
+    label: &str,
+    is_selected: bool,
+) -> StatefulDiv {
     let segment = div()
         .id(gpui_kit::SharedString::from(format!(
             "pane-chat-effort-{id}"
@@ -727,13 +732,18 @@ fn effort_segment(theme: &ThemeTokens, id: &str, label: &str, is_selected: bool)
 }
 
 /// 빠른 모드 스위치(`h-6 w-10 rounded-full`, 켜지면 브랜드 바탕에 손잡이가 오른쪽)
-fn fast_switch(theme: &ThemeTokens, is_fast: bool, label: String) -> StatefulDiv {
+pub(super) fn fast_switch(
+    theme: &ThemeTokens,
+    id: &'static str,
+    is_fast: bool,
+    label: String,
+) -> StatefulDiv {
     let track = match is_fast {
         true => theme.brand.primary,
         false => theme.border.default,
     };
     div()
-        .id("pane-chat-fast-mode")
+        .id(id)
         .relative()
         .h(px(24.0))
         .w(px(40.0))
@@ -755,7 +765,17 @@ fn fast_switch(theme: &ThemeTokens, is_fast: bool, label: String) -> StatefulDiv
         }))
 }
 
+pub(super) fn status_text(theme: &ThemeTokens, text: String) -> AnyElement {
+    div()
+        .px(spacing(4.0))
+        .py(spacing(5.0))
+        .text_scale(text_scale::SM)
+        .text_color(theme.text.secondary)
+        .child(text)
+        .into_any_element()
+}
+
 /// TS `m3 8 3 3 7-7` 체크 표시
-fn check_icon(theme: &ThemeTokens) -> AnyElement {
+pub(super) fn check_icon(theme: &ThemeTokens) -> AnyElement {
     super::icons::check_mark(theme.brand.primary, px(16.0))
 }

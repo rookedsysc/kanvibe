@@ -105,6 +105,9 @@ pub struct PaneChatTranscript {
 pub enum PaneChatModelPickerMode {
     #[serde(rename = "native-cli")]
     NativeCli,
+    /// New chat 탭. 모델 버튼이 KanVibe의 에이전트 설정 시트(모델·사고 강도·권한 모드·Fast·Ultracode)를 연다
+    #[serde(rename = "agent-settings")]
+    AgentSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -129,6 +129,7 @@
     "saveFailure": "세션 정렬을 저장하지 못했습니다."
   },
   "board": {
+    "hookServerUnavailable": "hook 서버(포트 {port})가 꺼져 있어 작업 상태 변경과 알림이 전달되지 않습니다.",
     "noProjectsSelected": "선택한 프로젝트 없음",
     "filterStatus": {
       "todo": "할 일",
@@ -749,7 +750,21 @@
       "promptPrevious": "이전 질문",
       "promptNext": "다음 질문",
       "promptTextEntered": "직접 입력한 글입니다. 고치려면 터미널에서 수정해 주세요.",
-      "promptHiddenOptions": "pane이 짧아 화면에 보이지 않는 선택지가 더 있습니다. 나머지는 터미널에서 확인해 주세요."
+      "promptHiddenOptions": "pane이 짧아 화면에 보이지 않는 선택지가 더 있습니다. 나머지는 터미널에서 확인해 주세요.",
+      "agentSettings": "에이전트 설정",
+      "agentSettingsLoading": "설정을 불러오는 중…",
+      "agentModel": "모델",
+      "agentDefaultModel": "기본 모델",
+      "agentDefaultModelDescription": "CLI 설정의 모델을 씁니다",
+      "agentThinking": "사고",
+      "agentMode": "모드",
+      "agentSearchModels": "모든 모델 검색...",
+      "agentProviderModels": "{provider} 모델",
+      "agentBack": "뒤로",
+      "agentFast": "Fast",
+      "agentUltracode": "Ultracode",
+      "agentSettingsAppliesNext": "바꾼 설정은 다음 메시지부터 적용됩니다.",
+      "agentSettingsError": "에이전트 설정을 불러오거나 바꾸지 못했습니다."
     },
     "backToBoard": "보드로 돌아가기",
     "moveToTodo": "Todo",
@@ -860,7 +875,9 @@
       "search": "검색",
       "searchLabel": "AI 채팅 검색",
       "searchPlaceholder": "채팅 검색...",
-      "providerFilterLabel": "{provider} 필터",
+      "agentFilter": "에이전트 필터",
+      "allAgents": "전체 에이전트",
+      "selectedAgents": "에이전트 {count}개",
       "selectSession": "왼쪽 목록에서 AI 세션을 선택하세요.",
       "loadingDetail": "메시지를 불러오는 중...",
       "detailError": "세션 상세를 불러오지 못했습니다.",

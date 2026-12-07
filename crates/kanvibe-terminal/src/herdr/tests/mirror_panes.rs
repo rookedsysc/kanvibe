@@ -24,9 +24,9 @@ fn rect(x: i64, width: i64) -> Value {
 
 fn panes() -> Value {
     json!([
-        { "pane_id": "w1:p2", "tab_id": "w1:t2", "scroll": scroll(38) },
+        { "pane_id": "w1:p2", "tab_id": "w1:t2", "label": "", "scroll": scroll(38) },
         { "pane_id": "w1:p1", "tab_id": "w1:t1", "scroll": scroll(38) },
-        { "pane_id": "w1:p3", "tab_id": "w1:t1", "scroll": scroll(38) },
+        { "pane_id": "w1:p3", "tab_id": "w1:t1", "label": "editor", "scroll": scroll(38) },
     ])
 }
 
@@ -95,6 +95,7 @@ fn mirror_pane(
         top: 0,
         width,
         height: 38,
+        title: None,
     }
 }
 
@@ -145,7 +146,10 @@ fn merges_geometry_and_commands_in_tab_order() {
         mirror_panes,
         vec![
             mirror_pane("w1:p1", "w1:t1", "work", "zsh", 0, 60),
-            mirror_pane("w1:p3", "w1:t1", "work", "vim", 60, 60),
+            MirrorPane {
+                title: Some("editor".to_string()),
+                ..mirror_pane("w1:p3", "w1:t1", "work", "vim", 60, 60)
+            },
             mirror_pane("w1:p2", "w1:t2", "logs", "zsh", 0, 120),
         ]
     );
@@ -236,7 +240,10 @@ fn minimal_list_reads_every_pane_geometry_of_the_requested_tab() {
         requested,
         vec![
             &mirror_pane("w1:p1", "w1:t1", "work", "", 0, 60),
-            &mirror_pane("w1:p3", "w1:t1", "work", "", 60, 60)
+            &MirrorPane {
+                title: Some("editor".to_string()),
+                ..mirror_pane("w1:p3", "w1:t1", "work", "", 60, 60)
+            }
         ]
     );
     assert_eq!(

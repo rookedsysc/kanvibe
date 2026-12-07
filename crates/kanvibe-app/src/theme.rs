@@ -189,6 +189,8 @@ pub struct TextColors {
     pub inverse: Rgba,
     pub brand: Rgba,
     pub link: Rgba,
+    /// 위험한 선택지(Bypass·Full access) 글자. 밝은 면에서는 노란 경고색이 읽히지 않아 어두운 호박색을 쓴다
+    pub warning: Rgba,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -389,6 +391,7 @@ impl ThemeTokens {
             inverse: hex(0xffffff),
             brand: POINT_BLUE,
             link: POINT_BLUE,
+            warning: DARK_STATUS.warning,
         };
         let button_neutral = NeutralButtonColors {
             base: BUTTON_GRAY,
@@ -451,6 +454,7 @@ impl ThemeTokens {
             inverse: hex(0xffffff),
             brand: POINT_BLUE,
             link: POINT_BLUE,
+            warning: hex(0x9a6700),
         };
         let button_neutral = NeutralButtonColors {
             subtle: rgba_css(32, 38, 50, 0.1),
@@ -653,6 +657,15 @@ mod tests {
         assert_eq!(light.terminal, dark.terminal);
         assert_ne!(light.background.page, dark.background.page);
         assert_ne!(light.group_line, dark.group_line);
+    }
+
+    #[test]
+    fn warning_text_stays_readable_on_both_surfaces() {
+        let dark = ThemeTokens::for_mode(ThemeMode::Dark);
+        let light = ThemeTokens::for_mode(ThemeMode::Light);
+
+        assert_eq!(dark.text.warning, dark.status.warning);
+        assert_eq!(light.text.warning, hex(0x9a6700));
     }
 
     #[test]

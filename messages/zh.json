@@ -128,6 +128,7 @@
     "saveFailure": "无法保存会话排序。"
   },
   "board": {
+    "hookServerUnavailable": "hook 服务器（端口 {port}）未运行，任务状态变更和通知无法送达。",
     "noProjectsSelected": "未选择项目",
     "filterStatus": {
       "todo": "待办",
@@ -717,7 +718,21 @@
       "promptPrevious": "上一个问题",
       "promptNext": "下一个问题",
       "promptTextEntered": "这是直接输入的内容。如需修改，请在终端中编辑。",
-      "promptHiddenOptions": "窗格太矮，还有未显示的选项。其余选项请在终端中查看。"
+      "promptHiddenOptions": "窗格太矮，还有未显示的选项。其余选项请在终端中查看。",
+      "agentSettings": "代理设置",
+      "agentSettingsLoading": "正在加载设置…",
+      "agentModel": "模型",
+      "agentDefaultModel": "默认模型",
+      "agentDefaultModelDescription": "使用 CLI 设置中的模型",
+      "agentThinking": "思考",
+      "agentMode": "模式",
+      "agentSearchModels": "搜索所有模型...",
+      "agentProviderModels": "{provider} 模型",
+      "agentBack": "返回",
+      "agentFast": "Fast",
+      "agentUltracode": "Ultracode",
+      "agentSettingsAppliesNext": "更改将从下一条消息开始生效。",
+      "agentSettingsError": "无法加载或更改代理设置。"
     },
     "backToBoard": "返回看板",
     "moveToTodo": "待办",
@@ -828,7 +843,9 @@
       "search": "搜索",
       "searchLabel": "搜索 AI 聊天",
       "searchPlaceholder": "搜索聊天...",
-      "providerFilterLabel": "筛选 {provider}",
+      "agentFilter": "代理筛选",
+      "allAgents": "所有代理",
+      "selectedAgents": "{count} 个代理",
       "selectSession": "从左侧列表选择 AI 会话。",
       "loadingDetail": "正在加载消息...",
       "detailError": "加载会话详情失败。",

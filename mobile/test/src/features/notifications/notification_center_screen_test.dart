@@ -1,5 +1,6 @@
 import 'package:kanvibe_mobile/src/features/notifications/domain/inbox_notification.dart';
 import 'package:kanvibe_mobile/src/features/notifications/presentation/sync_review_screen.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -96,6 +97,38 @@ void main() {
     expect(find.text('알림 설정'), findsOneWidget);
   });
 
+  testWidgets('알림 센터는 뒤 화면을 밀어 넣는 시트로 열리고 아래로 끌면 닫힌다', (tester) async {
+    final client = InboxDesktopClient();
+    client.notificationsByConnection[_connectionId] = [inboxNotice()];
+    await tester.binding.setSurfaceSize(phoneSize);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      wrapWithApp(const BoardScreen(), client: client, size: phoneSize),
+    );
+    await tester.pumpAndSettle();
+    final boardBefore = tester.getRect(find.byType(BoardScreen));
+
+    await tester.tap(find.byTooltip('알림'));
+    await tester.pumpAndSettle();
+
+    final route = ModalRoute.of(
+      tester.element(find.byType(NotificationCenterScreen)),
+    );
+    expect(route, isA<CupertinoSheetRoute<void>>());
+    final boardBehind = tester.getRect(find.byType(BoardScreen));
+    expect(boardBehind.width, lessThan(boardBefore.width));
+
+    final fetches = client.inboxFetches.length;
+    await tester.tap(find.byTooltip('새로고침'));
+    await tester.pumpAndSettle();
+    expect(client.inboxFetches.length, fetches + 1);
+
+    await tester.drag(find.text('알림 n1'), const Offset(0, 600));
+    await tester.pumpAndSettle();
+    expect(find.byType(NotificationCenterScreen), findsNothing);
+    expect(tester.getRect(find.byType(BoardScreen)), boardBefore);
+  });
+
   testWidgets('모두 읽음을 누르면 데스크톱의 알림과 헤더의 배지를 갱신한다', (tester) async {
     final client = InboxDesktopClient();
     client.notificationsByConnection[_connectionId] = [
@@ -174,6 +207,103 @@ void main() {
     expect(parse('')!.paneId, isNull);
     expect(parse(null)!.paneId, isNull);
     expect(parse(3)!.paneId, isNull);
+  });
+
+  test('알림 JSON의 taskContext는 상태 줄이 있을 때만 읽고 빈 값은 비운다', () {
+    InboxNotification parse(Object? taskContext) => InboxNotification.fromJson({
+      'id': 'n1',
+      'title': 't',
+      'body': 'b',
+      'taskId': 'task-1',
+      'isRead': false,
+      'createdAt': '2026-11-13T00:00:00Z',
+      'taskContext': taskContext,
+    })!;
+
+    final full = parse({
+      'sshHost': 'devbox',
+      'statusMessage': '알림 정리: review로 변경',
+      'description': '머신과 설명',
+      'lastAssistantMessage': '마쳤습니다',
+    });
+    expect(full.taskContext!.sshHost, 'devbox');
+    expect(full.taskContext!.statusMessage, '알림 정리: review로 변경');
+    expect(full.taskContext!.description, '머신과 설명');
+    expect(full.taskContext!.lastAssistantMessage, '마쳤습니다');
+    expect(full.asRead().taskContext, same(full.taskContext));
+    final local = parse({
+      'statusMessage': '상태',
+      'sshHost': '',
+      'description': '',
+    });
+    expect(local.taskContext!.sshHost, isNull);
+    expect(local.taskContext!.description, isNull);
+    expect(parse({'sshHost': 'devbox'}).taskContext, isNull);
+    expect(parse(null).taskContext, isNull);
+  });
+
+  testWidgets('작업 알림은 머신·상태·설명을 나눠 보이고 답변과 옛 본문은 4줄에서 자른다', (tester) async {
+    const surface = Size(400, 2400);
+    await tester.binding.setSurfaceSize(surface);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    String lines(String prefix, int count) =>
+        List.generate(count, (index) => '$prefix ${index + 1}번째 줄').join('\n');
+    InboxNotification notice(
+      String id, {
+      Map<String, Object?>? taskContext,
+      String body = '본문',
+    }) => InboxNotification.fromJson({
+      'id': id,
+      'title': '제목 $id',
+      'body': body,
+      'taskId': 'task-1',
+      'isRead': true,
+      'createdAt': '2026-11-13T00:00:00Z',
+      'taskContext': taskContext,
+    })!;
+    Map<String, Object?> context(String? sshHost, int answerLines) => {
+      'sshHost': sshHost,
+      'statusMessage': '알림 정리: review로 변경',
+      'description': '머신과 설명을 나눠 보인다',
+      'lastAssistantMessage': lines('답변', answerLines),
+    };
+    final client = InboxDesktopClient();
+    client.notificationsByConnection[_connectionId] = [
+      notice('remote-long', taskContext: context('devbox', 30)),
+      notice('local-short', taskContext: context(null, 4)),
+      notice('old-long', body: lines('옛 본문', 30)),
+      notice('old-short', body: lines('옛 본문', 4)),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          desktopClientProvider.overrideWithValue(client),
+          connectionStoreProvider.overrideWithValue(FakeConnectionStore()),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: const NotificationCenterScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    double rowHeight(String id) => tester
+        .getSize(
+          find.ancestor(
+            of: find.text('제목 $id'),
+            matching: find.byType(ListTile),
+          ),
+        )
+        .height;
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('devbox'), findsOneWidget);
+    expect(find.text('로컬'), findsOneWidget);
+    expect(find.text('알림 정리: review로 변경'), findsNWidgets(2));
+    expect(find.text('머신과 설명을 나눠 보인다'), findsNWidgets(2));
+    expect(rowHeight('remote-long'), rowHeight('local-short'));
+    expect(rowHeight('old-long'), rowHeight('old-short'));
+    expect(rowHeight('remote-long'), greaterThan(rowHeight('old-short')));
   });
 
   testWidgets('삭제된 태스크는 안내하고 알림함에 남는다', (tester) async {

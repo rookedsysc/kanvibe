@@ -20,6 +20,9 @@ pub(crate) fn configure_connection(connection: &Connection) -> DatabaseResult<()
     Ok(())
 }
 
+/// 채팅 탭의 에이전트 설정 컬럼. baseline 복구와 마이그레이션이 같은 정의를 쓴다
+pub(crate) const CHAT_TAB_AGENT_SETTINGS_COLUMN: &str = "agent_settings TEXT NOT NULL DEFAULT '{}'";
+
 fn ensure_columns(connection: &Connection) -> DatabaseResult<()> {
     let missing_column_definitions = [
         (
@@ -42,6 +45,11 @@ fn ensure_columns(connection: &Connection) -> DatabaseResult<()> {
             "pane_layout_configs",
             "panes",
             "panes TEXT NOT NULL DEFAULT '[]'",
+        ),
+        (
+            "chat_tabs",
+            "agent_settings",
+            CHAT_TAB_AGENT_SETTINGS_COLUMN,
         ),
     ];
     for (table_name, column_name, definition) in missing_column_definitions {
