@@ -247,6 +247,7 @@ impl RenderOnce for CodeCopyButton {
 
 #[cfg(test)]
 mod tests {
+    use super::markdown_table::MARKDOWN_TABLE_BODY_SELECTOR;
     use super::*;
     use kanvibe_markdown::Inline;
 
@@ -375,6 +376,58 @@ mod tests {
             gpui_kit::base::TextSelection::selected_text(window, cx)
         });
         assert_eq!(after, selected);
+    }
+
+    #[gpui_kit::test]
+    fn a_table_wider_than_the_message_scrolls_sideways_instead_of_clipping(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let long_cell =
+            "Deployment에 값 자체를 넣고 main에 머지한 뒤 Argo CD sync로 새 파드를 띄웁니다";
+        let content = format!(
+            "| 항목 | Helm values | ConfigMap |\n| --- | --- | --- |\n| 반영 | {long_cell} | {long_cell} |"
+        );
+        let (_view, cx) = open_message(cx, &content);
+        let before = cx
+            .debug_bounds(MARKDOWN_TABLE_BODY_SELECTOR)
+            .expect("표 본체");
+        assert!(
+            f32::from(before.size.width) > 600.0,
+            "표 본체가 칸 너비(600px)에 묶여 넘친 열이 스크롤 범위에 들지 않는다: {before:?}"
+        );
+
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: before.origin + gpui_kit::point(px(100.0), px(10.0)),
+            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(-200.0), px(0.0))),
+            ..Default::default()
+        });
+        let after = cx
+            .debug_bounds(MARKDOWN_TABLE_BODY_SELECTOR)
+            .expect("표 본체");
+        assert_eq!(after.origin.x, before.origin.x - px(200.0));
+    }
+
+    #[gpui_kit::test]
+    fn a_vertical_wheel_over_a_wide_table_does_not_slide_it_sideways(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let long_cell =
+            "Deployment에 값 자체를 넣고 main에 머지한 뒤 Argo CD sync로 새 파드를 띄웁니다";
+        let content = format!("| A | B |\n| --- | --- |\n| {long_cell} | {long_cell} |");
+        let (_view, cx) = open_message(cx, &content);
+        let before = cx
+            .debug_bounds(MARKDOWN_TABLE_BODY_SELECTOR)
+            .expect("표 본체");
+
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: before.origin + gpui_kit::point(px(100.0), px(10.0)),
+            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(-120.0))),
+            ..Default::default()
+        });
+        let after = cx
+            .debug_bounds(MARKDOWN_TABLE_BODY_SELECTOR)
+            .expect("표 본체");
+        assert_eq!(after.origin.x, before.origin.x);
     }
 
     #[test]
