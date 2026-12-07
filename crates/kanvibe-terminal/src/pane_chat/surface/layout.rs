@@ -7,10 +7,12 @@ use kanvibe_process::worktree::quote_for_posix_shell;
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::tmux_batch::{build_tmux_batch_command, split_tmux_batch_output};
 use super::{PaneChatSurfaceError, PaneChatSurfaceReader, js_number};
 use crate::pane_mirror::{
-    MirrorPane, build_tmux_list_named_mirror_panes_command, build_zellij_read_viewport_command,
-    parse_tmux_named_mirror_pane_list, parse_zellij_mirror_pane_list,
+    MirrorPane, build_tmux_list_mirror_panes_command, build_tmux_list_pane_titles_command,
+    build_zellij_read_viewport_command, parse_tmux_named_mirror_pane_list,
+    parse_zellij_mirror_pane_list,
 };
 use crate::terminal_registry::HerdrSurfaceBounds;
 
@@ -91,23 +93,29 @@ fn read_tmux_panes(
 ) -> Result<LayoutPanes, PaneChatSurfaceError> {
     let task = &surface.task;
     let session_name = task.session_name.as_deref().unwrap_or_default();
-    let output = reader.run(
-        task,
-        &build_tmux_list_named_mirror_panes_command(session_name),
-    )?;
     let format = "#{window_id}\t#{window_zoomed_flag}\t#{window_width}\t#{window_height}\t#{status-position}\t#{status}";
-    let viewport = reader.run(
-        task,
-        &format!(
-            "tmux display-message -p -t {} {}",
-            quote_for_posix_shell(&surface.pane_id),
-            quote_for_posix_shell(format)
-        ),
-    )?;
+    let viewport_command = format!(
+        "tmux display-message -p -t {} {}",
+        quote_for_posix_shell(&surface.pane_id),
+        quote_for_posix_shell(format)
+    );
+    let batch = build_tmux_batch_command(&[
+        &build_tmux_list_mirror_panes_command(session_name),
+        &build_tmux_list_pane_titles_command(session_name),
+        &viewport_command,
+    ]);
+    let mut sections = split_tmux_batch_output(&reader.run(task, &batch)?).into_iter();
+    let (Some(mirror_panes), Some(pane_titles), Some(viewport)) =
+        (sections.next(), sections.next(), sections.next())
+    else {
+        return Ok(None);
+    };
     let Some(window) = TmuxWindowViewport::parse(&viewport) else {
         return Ok(None);
     };
-    let window_panes: Vec<MirrorPane> = parse_tmux_named_mirror_pane_list(&output)
+    // 제목 줄은 머리 표시로 pane 목록 줄과 구별되므로 두 조회 결과를 이어 붙여 그대로 가른다
+    let named_mirror_panes = format!("{mirror_panes}\n{pane_titles}");
+    let window_panes: Vec<MirrorPane> = parse_tmux_named_mirror_pane_list(&named_mirror_panes)
         .into_iter()
         .filter(|pane| window.tab_id.as_deref() == Some(pane.tab_id.as_str()))
         .collect();

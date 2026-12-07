@@ -287,6 +287,133 @@ fn reads_draft_taller_than_twelve_rows() {
     );
 }
 
+/// 공유 데몬으로 뜬 Codex 0.174.0이 입력란 위아래에 긋는 가로선
+fn composer_rule() -> String {
+    "─".repeat(40)
+}
+
+#[test]
+fn shared_daemon_empty_composer_between_rules_is_ready() {
+    let rows = [
+        "                ⚠ weekly limit: only 1% left · /status".to_string(),
+        composer_rule(),
+        "› Ask Codex to do anything".to_string(),
+        composer_rule(),
+        "  GPT-6-Luna high · /repo".to_string(),
+        format!("{HINT_ROW}          ⚠ 3 warnings · f2 to view"),
+    ];
+
+    assert!(is_codex_main_composer_ready(&rows, 2));
+}
+
+#[test]
+fn shared_daemon_reads_thread_footer_below_rule() {
+    let rows = [
+        composer_rule(),
+        "› Ask Codex to do anything".to_string(),
+        composer_rule(),
+        footer(DISPLAYED_THREAD),
+        HINT_ROW.to_string(),
+    ];
+
+    assert_eq!(
+        read_codex_display(&rows, 1, true),
+        display("", Some(DISPLAYED_THREAD))
+    );
+}
+
+#[test]
+fn shared_daemon_reads_footer_below_draft_above_warning_badge() {
+    let rows = [
+        composer_rule(),
+        "› draft line one".to_string(),
+        "  second".to_string(),
+        composer_rule(),
+        footer(DISPLAYED_THREAD),
+        "                    ⚠ 3 warnings · f2 to view".to_string(),
+    ];
+
+    assert_eq!(
+        read_codex_display(&rows, 2, false),
+        display("draft line one\nsecond", Some(DISPLAYED_THREAD))
+    );
+}
+
+#[test]
+fn rule_typed_inside_draft_is_not_the_composer_border() {
+    let rows = [
+        "› Ask Codex to do anything".to_string(),
+        format!("  {}", composer_rule()),
+        footer(DISPLAYED_THREAD),
+        HINT_ROW.to_string(),
+    ];
+
+    assert!(!is_codex_main_composer_ready(&rows, 0));
+    assert_eq!(read_codex_display(&rows, 0, true).unwrap().thread_id, None);
+}
+
+#[test]
+fn empty_composer_skips_added_decoration_rows() {
+    let rows = [
+        "› Ask Codex to do anything".to_string(),
+        String::new(),
+        composer_rule(),
+        "  GPT-6-Luna high · /repo".to_string(),
+        footer(DISPLAYED_THREAD),
+        composer_rule(),
+        HINT_ROW.to_string(),
+        "                    ⚠ 3 warnings · f2 to view".to_string(),
+        composer_rule(),
+    ];
+
+    assert!(is_codex_main_composer_ready(&rows, 0));
+    assert_eq!(
+        read_codex_display(&rows, 0, true),
+        display("", Some(DISPLAYED_THREAD))
+    );
+}
+
+#[test]
+fn empty_composer_refuses_two_thread_rows() {
+    let rows = [
+        "› Ask Codex to do anything".to_string(),
+        composer_rule(),
+        footer(DISPLAYED_THREAD),
+        footer(OTHER_THREAD),
+        HINT_ROW.to_string(),
+    ];
+
+    assert!(is_codex_main_composer_ready(&rows, 0));
+    assert_eq!(read_codex_display(&rows, 0, true).unwrap().thread_id, None);
+}
+
+#[test]
+fn draft_skips_rule_rows_but_keeps_blank_draft_line() {
+    let below_rules = [
+        "› draft".to_string(),
+        String::new(),
+        composer_rule(),
+        composer_rule(),
+        footer(DISPLAYED_THREAD),
+        "                    ⚠ 3 warnings · f2 to view".to_string(),
+    ];
+    let below_blanks = [
+        "› draft".to_string(),
+        String::new(),
+        String::new(),
+        footer(DISPLAYED_THREAD),
+    ];
+
+    let cases: [&[String]; 2] = [&below_rules, &below_blanks];
+    for rows in cases {
+        assert_eq!(
+            read_codex_display(rows, 0, false),
+            display("draft\n", Some(DISPLAYED_THREAD)),
+            "{rows:?}"
+        );
+    }
+}
+
 #[test]
 fn returns_nothing_when_first_row_scrolled_out() {
     assert_eq!(
@@ -354,7 +481,7 @@ fn empty_composer_thread_needs_exact_layout() {
         ],
         vec![&thread, "  ⌃c quit"],
         vec![&thread, HINT_ROW, "  more"],
-        vec!["", &thread, HINT_ROW],
+        vec!["• Working (3s • esc to interrupt)", &thread, HINT_ROW],
     ];
     for rows_below in cases {
         let mut rows = vec!["› Ask Codex to do anything", ""];

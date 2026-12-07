@@ -62,10 +62,16 @@ impl BoardView {
         theme: &ThemeTokens,
         task: &KanbanTask,
     ) -> Option<AnyElement> {
-        let task_panes = filter_panes_by_worktree(
-            &self.live_sessions.running_panes,
-            task.worktree_path.as_deref(),
-        );
+        // 원격 pane도 함께 오므로, 경로가 같아도 다른 호스트의 pane은 이 카드 것이 아니다
+        let task_host = task.ssh_host.as_deref().filter(|host| !host.is_empty());
+        let host_panes: Vec<RunningAgentPane> = self
+            .live_sessions
+            .running_panes
+            .iter()
+            .filter(|pane| pane.ssh_host.as_deref() == task_host)
+            .cloned()
+            .collect();
+        let task_panes = filter_panes_by_worktree(&host_panes, task.worktree_path.as_deref());
         if task_panes.is_empty() {
             return None;
         }

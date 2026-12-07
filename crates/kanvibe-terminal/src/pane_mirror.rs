@@ -95,7 +95,7 @@ pub fn parse_tmux_named_mirror_pane_list(output: &str) -> Vec<MirrorPane> {
 const TMUX_PANE_TITLE_LINE_MARKER: &str = "kanvibe-pane-title";
 
 /// pane 목록과 같은 exec에 이어 붙여 읽는 pane 제목. 제목을 붙이지 않은 pane은 tmux가 호스트 이름을 제목으로 둔다
-fn build_tmux_list_pane_titles_command(session_name: &str) -> String {
+pub fn build_tmux_list_pane_titles_command(session_name: &str) -> String {
     let format = format!(
         "{TMUX_PANE_TITLE_LINE_MARKER}\t#{{pane_id}}\t#{{host}}\t#{{host_short}}\t#{{pane_title}}"
     );
