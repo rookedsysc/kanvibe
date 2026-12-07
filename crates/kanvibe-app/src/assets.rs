@@ -18,14 +18,12 @@ pub mod icon_paths {
     pub const MONITOR: &str = "icons/kanvibe/monitor.svg";
     /// `ProjectSelector`·`DesktopFilter`의 12px 펼침 표시
     pub const CHEVRON_DOWN_SMALL: &str = "icons/kanvibe/chevron-down-small.svg";
-    /// 채팅 도구 묶음 머리줄(Paseo `Wrench`)
-    pub const WRENCH: &str = "icons/kanvibe/wrench.svg";
-    /// 채팅 도구 카드의 접힌 표시
+    /// 채팅 도구 묶음·도구 카드·생각 줄의 꺾쇠. 펼친 정도만큼 돌려 그린다
     pub const CHEVRON_RIGHT: &str = "icons/kanvibe/chevron-right.svg";
-    /// 채팅 도구 카드의 펼친 표시
-    pub const CHEVRON_DOWN: &str = "icons/kanvibe/chevron-down.svg";
     /// 실패한 도구 호출
     pub const CIRCLE_ALERT: &str = "icons/kanvibe/circle-alert.svg";
+    /// 채팅 생각 줄과 "생각 N초"
+    pub const BRAIN: &str = "icons/kanvibe/brain.svg";
 }
 
 /// AI provider 색 아이콘(TS `AiProviderIcon`, `@lobehub/icons-static-svg`). 색이 있어 `svg()`가 아니라 `img()`로 그린다
@@ -45,7 +43,7 @@ pub mod image_paths {
     pub const LOGO_INVERTED: &str = "branding/kanvibe-logo-inverted.png";
 }
 
-const BUNDLED_ASSETS: [(&str, &[u8]); 17] = [
+const BUNDLED_ASSETS: [(&str, &[u8]); 16] = [
     (
         icon_paths::FOLDER_PLUS,
         include_bytes!("../assets/icons/folder-plus.svg"),
@@ -68,20 +66,16 @@ const BUNDLED_ASSETS: [(&str, &[u8]); 17] = [
         include_bytes!("../assets/icons/chevron-down-small.svg"),
     ),
     (
-        icon_paths::WRENCH,
-        include_bytes!("../assets/icons/wrench.svg"),
-    ),
-    (
         icon_paths::CHEVRON_RIGHT,
         include_bytes!("../assets/icons/chevron-right.svg"),
     ),
     (
-        icon_paths::CHEVRON_DOWN,
-        include_bytes!("../assets/icons/chevron-down.svg"),
-    ),
-    (
         icon_paths::CIRCLE_ALERT,
         include_bytes!("../assets/icons/circle-alert.svg"),
+    ),
+    (
+        icon_paths::BRAIN,
+        include_bytes!("../assets/icons/brain.svg"),
     ),
     (
         provider_icon_paths::CLAUDE,

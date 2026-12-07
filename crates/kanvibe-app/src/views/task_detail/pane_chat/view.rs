@@ -1,7 +1,10 @@
 //! pane 하나의 채팅 화면(TS `PaneChatView`). 그 pane의 CLI 상태를 주기적으로 읽어 대화·선택 화면·입력창을 그리고,
 //! 동작은 확인된 같은 CLI 대상(대상 토큰)에만 보낸다. 숨겨진 동안에는 읽지 않고, 다시 보이면 대상을 새로 확인한 뒤에만 입력을 받는다.
 
-use std::collections::HashSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, ScrollHandle, Task, Window,
@@ -18,8 +21,11 @@ use super::preferences::PaneChatPreferences;
 use super::prompt_card::PromptCardState;
 use super::render::{OlderPageScrollAnchor, TranscriptFollowInputs};
 use super::session::ChatSession;
+use super::text_reveal::TextReveals;
 use super::transcript::TranscriptPages;
 use super::visible_transcript::{VisibleTranscript, VisibleTranscriptInputs};
+use crate::components::motion::{CollapseMotion, OpennessTransition};
+use crate::components::spinner::is_spinner_animated;
 use crate::components::text_context_menu::OpenTextMenu;
 use crate::qa::perf_markers::{ScreenPaintMarks, mark_screen_phase};
 use crate::render_cache::KeyedRenderCache;
@@ -73,7 +79,16 @@ pub struct PaneChatView {
     pub(super) older_page_scroll_anchor: Option<OlderPageScrollAnchor>,
     /// "현재 CLI 화면" 펼침
     pub(super) is_screen_open: bool,
-    pub(super) open_disclosures: HashSet<String>,
+    /// 사용자가 누른 펼침 줄의 선택(펼침 `true`). 누른 적 없는 줄은 기본값을 따른다
+    pub(super) disclosure_choices: HashMap<String, bool>,
+    /// 펼침 줄별 접힘·펼침 전환. 그리기는 `&self`로 돌아 내부 가변성으로 둔다
+    pub(super) disclosure_motions: RefCell<HashMap<String, CollapseMotion>>,
+    /// 채팅을 연 뒤 새로 도착한 답변의 글 풀기
+    pub(super) text_reveals: RefCell<TextReveals>,
+    /// 대화 모양 스켈레톤을 보인 뒤 대화가 처음 나타난 시각. 대화가 흐릿하게 나타난다
+    pub(super) transcript_fade_started_at: Option<Instant>,
+    /// 대화를 받는 동안 스켈레톤을 그렸다
+    pub(super) was_skeleton_shown: bool,
     /// 펼친 도구 묶음별 스크롤
     pub(super) tool_run_scrolls: super::tool_cards::ToolRunScrolls,
     /// 원문을 복사한 메시지. 한 번 복사하면 `복사됨`으로 남는다
@@ -149,7 +164,11 @@ impl PaneChatView {
             transcript_scroll: ScrollHandle::new(),
             older_page_scroll_anchor: None,
             is_screen_open: false,
-            open_disclosures: HashSet::new(),
+            disclosure_choices: HashMap::new(),
+            disclosure_motions: RefCell::default(),
+            text_reveals: RefCell::default(),
+            transcript_fade_started_at: None,
+            was_skeleton_shown: false,
             tool_run_scrolls: Default::default(),
             copied_messages: HashSet::new(),
             working_seconds: None,
@@ -350,6 +369,7 @@ impl PaneChatView {
         self.is_detached = false;
         self.older_page_scroll_anchor = None;
         self.is_first_paint_limited = true;
+        self.text_reveals.borrow_mut().reset();
         self.model_picker = None;
         self.agent_settings_sheet = None;
         self.reveal_outcome = None;
@@ -439,10 +459,40 @@ impl PaneChatView {
         cx.notify();
     }
 
-    pub fn toggle_disclosure(&mut self, key: &str, cx: &mut Context<Self>) {
-        if !self.open_disclosures.remove(key) {
-            self.open_disclosures.insert(key.to_string());
-        }
+    /// 펼침 줄을 누른 결과를 남긴다. `is_open`은 누르기 전에 보이던 상태다
+    pub fn toggle_disclosure(&mut self, key: &str, is_open: bool, cx: &mut Context<Self>) {
+        self.disclosure_choices.insert(key.to_string(), !is_open);
         cx.notify();
+    }
+
+    /// 펼침 줄이 펼쳐져 있는지. 누른 적이 있으면 그 선택, 아니면 기본값(진행 중 묶음은 펼침)이다
+    pub(super) fn is_disclosure_open(&self, key: &str, default_open: bool) -> bool {
+        self.disclosure_choices
+            .get(key)
+            .copied()
+            .unwrap_or(default_open)
+    }
+
+    /// 지금 열림 정도와 내용 높이 칸. 열림 상태가 바뀌면 `duration` 동안 움직이고, 처음 보는 줄은 그 상태로 바로 그린다
+    pub(super) fn disclosure_openness(
+        &self,
+        key: &str,
+        is_open: bool,
+        duration: Duration,
+        cx: &App,
+    ) -> (f32, Rc<Cell<f32>>) {
+        let now = cx.background_executor().now();
+        let mut motions = self.disclosure_motions.borrow_mut();
+        let motion = motions
+            .entry(key.to_string())
+            .or_insert_with(|| CollapseMotion::settled(is_open));
+        match is_spinner_animated(cx) {
+            true => motion.transition.retarget(is_open, now, duration),
+            false => motion.transition = OpennessTransition::settled(is_open),
+        }
+        (
+            motion.transition.openness_at(now),
+            motion.content_height.clone(),
+        )
     }
 }
