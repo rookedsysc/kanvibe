@@ -385,7 +385,7 @@ fn tool_card_detail(
                 .child(SelectableRichText::new(
                     SharedString::from(format!("tool-card-text-{key}")),
                     spans,
-                    theme.brand.muted.into(),
+                    theme.brand.text_selection.into(),
                 )),
         )
         .child(qa_target)
