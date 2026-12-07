@@ -129,6 +129,7 @@
     "saveFailure": "세션 정렬을 저장하지 못했습니다."
   },
   "board": {
+    "hookServerUnavailable": "hook 서버(포트 {port})가 꺼져 있어 작업 상태 변경과 알림이 전달되지 않습니다.",
     "noProjectsSelected": "선택한 프로젝트 없음",
     "filterStatus": {
       "todo": "할 일",

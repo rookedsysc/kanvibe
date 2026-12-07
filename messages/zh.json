@@ -128,6 +128,7 @@
     "saveFailure": "无法保存会话排序。"
   },
   "board": {
+    "hookServerUnavailable": "hook 服务器（端口 {port}）未运行，任务状态变更和通知无法送达。",
     "noProjectsSelected": "未选择项目",
     "filterStatus": {
       "todo": "待办",
