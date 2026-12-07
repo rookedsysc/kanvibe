@@ -32,6 +32,8 @@ pub mod icon_paths {
 pub mod provider_icon_paths {
     pub const CLAUDE: &str = "icons/providers/claude-color.svg";
     pub const CODEX: &str = "icons/providers/codex-color.svg";
+    /// 흰 바탕 사각형을 뺀 한 색 로고. 글자색으로 칠하는 자리(에이전트 설정)에 쓴다
+    pub const CODEX_MONO: &str = "icons/providers/codex-mono.svg";
     pub const GEMINI: &str = "icons/providers/gemini-color.svg";
     pub const OPENCODE: &str = "icons/providers/opencode.svg";
 }
@@ -43,7 +45,7 @@ pub mod image_paths {
     pub const LOGO_INVERTED: &str = "branding/kanvibe-logo-inverted.png";
 }
 
-const BUNDLED_ASSETS: [(&str, &[u8]); 16] = [
+const BUNDLED_ASSETS: [(&str, &[u8]); 17] = [
     (
         icon_paths::FOLDER_PLUS,
         include_bytes!("../assets/icons/folder-plus.svg"),
@@ -90,6 +92,10 @@ const BUNDLED_ASSETS: [(&str, &[u8]); 16] = [
         include_bytes!("../assets/icons/providers/codex-color.svg"),
     ),
     (
+        provider_icon_paths::CODEX_MONO,
+        include_bytes!("../assets/icons/providers/codex-mono.svg"),
+    ),
+    (
         provider_icon_paths::GEMINI,
         include_bytes!("../assets/icons/providers/gemini-color.svg"),
     ),
@@ -119,7 +125,17 @@ gpui_kit::assets::icon_assets!(
         Keyboard,
         PanelsTopLeft,
         Monitor,
-        ListFilter
+        ListFilter,
+        Shield,
+        ShieldCheck,
+        ShieldPlus,
+        ShieldOff,
+        ShieldEllipsis,
+        Brain,
+        Zap,
+        Workflow,
+        X,
+        ChevronUp
     ]
 );
 
@@ -186,6 +202,19 @@ mod tests {
             "icons/panels-top-left.svg",
             "icons/monitor.svg",
             "icons/list-filter.svg",
+            "icons/shield.svg",
+            "icons/shield-check.svg",
+            "icons/shield-plus.svg",
+            "icons/shield-off.svg",
+            "icons/shield-ellipsis.svg",
+            "icons/brain.svg",
+            "icons/zap.svg",
+            "icons/workflow.svg",
+            "icons/x.svg",
+            "icons/chevron-up.svg",
+            "icons/chevron-right.svg",
+            "icons/chevron-down.svg",
+            "icons/arrow-left.svg",
             "icons/bot.svg",
         ] {
             let bytes = assets.load(path).expect("asset lookup").expect(path);

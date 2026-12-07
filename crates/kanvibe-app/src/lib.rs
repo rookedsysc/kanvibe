@@ -163,14 +163,10 @@ fn init_app_with_desktop(
         platform: services.shortcut_platform,
         capturing_windows: Default::default(),
     });
-    // New chat 채팅 탭의 CLI는 터미널과 같은 좁힌 환경으로 띄운다
-    let chat_tabs = services.runtime().map(|runtime| {
-        ChatTabRegistry::with_local_processes(
-            runtime.database().clone(),
-            runtime.terminal_environment().shell_environment.clone(),
-            runtime.ai_session_host().clone(),
-        )
-    });
+    // New chat 채팅 탭은 모바일 서버와 같은 런타임 인스턴스를 써서 어느 쪽에서 시작한 대화든 이어진다
+    let chat_tabs = services
+        .runtime()
+        .map(|runtime| ChatTabRegistry::new(runtime.chat_tabs().clone()));
     cx.set_global(services);
     if let Some(chat_tabs) = chat_tabs {
         cx.set_global(chat_tabs);

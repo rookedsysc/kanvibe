@@ -27,7 +27,7 @@ impl Migration {
 }
 
 /// TS `MIGRATIONS` 배열과 같은 순서. 이미 timestamp 오름차순이다
-pub static MIGRATIONS: [Migration; 19] = [
+pub static MIGRATIONS: [Migration; 20] = [
     Migration {
         name: "InitialSchema1770854400000",
         up: steps::initial_schema,
@@ -103,6 +103,10 @@ pub static MIGRATIONS: [Migration; 19] = [
     Migration {
         name: "AddChatTabs1796688000000",
         up: steps::add_chat_tabs,
+    },
+    Migration {
+        name: "AddChatTabAgentSettings1796774400000",
+        up: steps::add_chat_tab_agent_settings,
     },
 ];
 

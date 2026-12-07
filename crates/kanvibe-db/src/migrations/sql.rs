@@ -134,6 +134,7 @@ pub(super) const CREATE_CHAT_TABS: &str = r#"CREATE TABLE IF NOT EXISTS "chat_ta
       "title" TEXT NOT NULL DEFAULT '',
       "position" INTEGER NOT NULL,
       "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "agent_settings" TEXT NOT NULL DEFAULT '{}',
       FOREIGN KEY ("task_id") REFERENCES "kanban_tasks"("id") ON DELETE CASCADE
     )"#;
 

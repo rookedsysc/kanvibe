@@ -10,6 +10,7 @@
 //!
 //! 모든 함수는 부수효과가 없다. 실제 실행은 모바일 브리지 서비스가 맡는다.
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use kanvibe_ai::javascript::{
@@ -48,6 +49,9 @@ pub struct MirrorPane {
     pub top: i64,
     pub width: i64,
     pub height: i64,
+    /// 사용자가 붙인 pane 이름. 멀티플렉서가 스스로 붙인 기본 이름이면 `None`이다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// 이름을 마지막 필드에 두고 탭 문자로 구분한다.
@@ -64,6 +68,70 @@ pub fn build_tmux_list_mirror_panes_command(session_name: &str) -> String {
         "tmux list-panes -s -t {target} -F {}",
         quote_for_posix_shell(TMUX_MIRROR_PANE_FORMAT)
     )
+}
+
+/// pane 목록에 사용자가 붙인 pane 이름까지 한 번의 실행으로 읽는다
+pub fn build_tmux_list_named_mirror_panes_command(session_name: &str) -> String {
+    format!(
+        "{} && {}",
+        build_tmux_list_mirror_panes_command(session_name),
+        build_tmux_list_pane_titles_command(session_name)
+    )
+}
+
+/// [`build_tmux_list_named_mirror_panes_command`]의 출력. 이름을 붙이지 않은 pane은 `title`이 없다
+pub fn parse_tmux_named_mirror_pane_list(output: &str) -> Vec<MirrorPane> {
+    let (mirror_output, titles) = split_tmux_pane_titles(output);
+    parse_tmux_mirror_pane_list(&mirror_output)
+        .into_iter()
+        .map(|pane| MirrorPane {
+            title: titles.get(&pane.id).cloned(),
+            ..pane
+        })
+        .collect()
+}
+
+/// tmux pane 제목 줄의 머리. 같은 출력에 섞인 pane 목록 줄과 구별한다
+const TMUX_PANE_TITLE_LINE_MARKER: &str = "kanvibe-pane-title";
+
+/// pane 목록과 같은 exec에 이어 붙여 읽는 pane 제목. 제목을 붙이지 않은 pane은 tmux가 호스트 이름을 제목으로 둔다
+fn build_tmux_list_pane_titles_command(session_name: &str) -> String {
+    let format = format!(
+        "{TMUX_PANE_TITLE_LINE_MARKER}\t#{{pane_id}}\t#{{host}}\t#{{host_short}}\t#{{pane_title}}"
+    );
+    format!(
+        "tmux list-panes -s -t {} -F {}",
+        quote_for_posix_shell(session_name),
+        quote_for_posix_shell(&format)
+    )
+}
+
+/// 제목 줄을 걷어 낸 pane 목록 출력과, 호스트 이름이 아닌 제목만 담은 pane별 제목
+fn split_tmux_pane_titles(output: &str) -> (String, HashMap<String, String>) {
+    let mut mirror_lines = Vec::new();
+    let mut titles = HashMap::new();
+    for line in output.split('\n') {
+        let Some(rest) = line
+            .strip_suffix('\r')
+            .unwrap_or(line)
+            .strip_prefix(TMUX_PANE_TITLE_LINE_MARKER)
+            .and_then(|rest| rest.strip_prefix('\t'))
+        else {
+            mirror_lines.push(line);
+            continue;
+        };
+        let mut fields = rest.splitn(4, '\t');
+        let (Some(pane_id), Some(host), Some(host_short), Some(title)) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let is_default_title = title.is_empty() || title == host || title == host_short;
+        if !is_default_title {
+            titles.insert(pane_id.to_string(), title.to_string());
+        }
+    }
+    (mirror_lines.join("\n"), titles)
 }
 
 /// 모바일 viewport로 바꾸기 전 tmux window의 크기·배치·크기 정책·확대 여부
@@ -241,6 +309,7 @@ impl PaneGeometry {
             top: self.top,
             width: self.width,
             height: self.height,
+            title: None,
         }
     }
 }
@@ -657,12 +726,30 @@ fn parse_zellij_mirror_pane_entry(entry: &Value) -> Option<MirrorPane> {
         .get("tab_name")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    Some(geometry.into_mirror_pane(
+    let pane = geometry.into_mirror_pane(
         format_zellij_pane_id(&template_string(entry.get("id"))),
         tab_id,
         tab_name.to_string(),
         zellij_pane_command(entry).to_string(),
-    ))
+    );
+    Some(MirrorPane {
+        title: zellij_pane_title(entry),
+        ..pane
+    })
+}
+
+/// 이름을 붙이지 않은 zellij pane은 `Pane #1`이나 실행 명령을 제목으로 둔다. 그런 기본 제목은 이름으로 보지 않는다
+fn zellij_pane_title(entry: &Value) -> Option<String> {
+    let title = entry.get("title")?.as_str()?;
+    let command = entry
+        .get("terminal_command")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let is_numbered_default = title.strip_prefix("Pane #").is_some_and(|number| {
+        !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+    });
+    let is_command_title = !command.is_empty() && command.starts_with(title);
+    (!title.is_empty() && !is_numbered_default && !is_command_title).then(|| title.to_string())
 }
 
 /// 명령이 비어 있는 pane은 기본 셸이라 zellij가 붙인 제목을 대신 보여 준다

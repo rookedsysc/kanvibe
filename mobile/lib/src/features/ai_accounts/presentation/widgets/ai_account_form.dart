@@ -11,6 +11,7 @@ import 'usage_provider_card.dart';
 import '../../application/ai_accounts_controller.dart';
 import '../../domain/ai_account.dart';
 import 'ai_request_failure.dart';
+import '../../../../common/constants/app_theme.dart';
 
 class AiAccountForm extends ConsumerStatefulWidget {
   const AiAccountForm({
@@ -230,13 +231,15 @@ class _AiAccountFormState extends ConsumerState<AiAccountForm> {
       title: Text(context.tr('AI 계정 추가')),
       content: SingleChildScrollView(child: form),
       actions: [
-        TextButton(
+        OutlinedButton(
+          style: dialogCancelButtonStyle(context),
           onPressed: action.isLoading
               ? null
               : () => Navigator.of(context).pop(),
           child: Text(context.tr('취소')),
         ),
         FilledButton(
+          style: dialogConfirmButtonStyle,
           onPressed: disabled ? null : _submit,
           child: Text(
             action.isLoading ? context.tr('추가하는 중…') : context.tr('추가하고 로그인'),

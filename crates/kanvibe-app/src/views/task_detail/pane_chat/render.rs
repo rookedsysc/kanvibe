@@ -10,6 +10,7 @@ use gpui_kit::{
 use kanvibe_ai::message_instructions::is_ai_instruction_message;
 use kanvibe_ai::pane_chat::snapshot::{PaneChatTranscriptStatus, get_pane_chat_prompt_dialog_key};
 
+use super::agent_settings_sheet::AGENT_SETTINGS_WIDTH;
 use super::view::{PERF_SCREEN, PaneChatView};
 use super::visible_transcript::{VisibleTranscript, VisibleTranscriptInputs};
 use super::widgets::view_button;
@@ -306,7 +307,15 @@ impl PaneChatView {
         );
         let picker = self
             .render_model_picker(theme, window, cx)
-            .map(|dialog| model_picker_slot(padding, dialog));
+            .map(|dialog| (dialog, MODEL_PICKER_WIDTH))
+            .or_else(|| {
+                // 빈 대화에서는 입력창이 가운데라 위 공간이 좁아 에이전트 설정은 pane 전체 높이에 띄운다(render 참고)
+                (!is_new)
+                    .then(|| self.render_agent_settings_sheet(theme, window, cx))
+                    .flatten()
+                    .map(|dialog| (dialog, AGENT_SETTINGS_WIDTH))
+            })
+            .map(|(dialog, width)| model_picker_slot(padding, width, dialog));
         let jump = self.is_detached.then(|| self.render_jump(theme, cx));
         div()
             .relative()
@@ -367,6 +376,11 @@ impl Render for PaneChatView {
         let section_height = self.composer.section_height.clone();
         let composer = self.render_composer(&theme, padding, window, cx);
         let text_menu = self.render_text_menu(&theme, window, cx);
+        let transcript_area = self.render_transcript_area(&theme, padding, window, cx);
+        let new_conversation_sheet = is_new
+            .then(|| self.render_agent_settings_sheet(&theme, window, cx))
+            .flatten()
+            .map(|dialog| agent_settings_overlay(padding, dialog));
         div()
             .id("pane-chat")
             .track_focus(&self.focus_handle)
@@ -390,7 +404,7 @@ impl Render for PaneChatView {
                 .size_full(),
             )
             .children(self.render_alerts(&theme, cx))
-            .child(self.render_transcript_area(&theme, padding, window, cx))
+            .child(transcript_area)
             .children(
                 prompt
                     .as_ref()
@@ -407,6 +421,7 @@ impl Render for PaneChatView {
                     .child(composer)
             }))
             .children(is_new.then(|| div().flex_1()))
+            .children(new_conversation_sheet)
             .children(text_menu)
     }
 }
@@ -443,15 +458,30 @@ fn transcript_scroll(
 }
 
 /// 모델 팝오버 자리(`absolute inset-y-2 left-8 w-80`, 아래쪽 정렬)
-fn model_picker_slot(padding: gpui_kit::Pixels, dialog: AnyElement) -> gpui_kit::Div {
+const MODEL_PICKER_WIDTH: f32 = 320.0;
+
+fn model_picker_slot(padding: gpui_kit::Pixels, width: f32, dialog: AnyElement) -> gpui_kit::Div {
     div()
         .absolute()
         .top(spacing(2.0))
         .bottom(spacing(2.0))
         .left(padding)
-        .w(px(320.0))
+        .w(px(width))
         .flex()
         .items_end()
+        .child(dialog)
+}
+
+/// 빈 대화의 에이전트 설정 자리. 입력창 위 공간이 좁아 pane 전체 높이 안에서 세로 가운데에 띄운다
+fn agent_settings_overlay(padding: gpui_kit::Pixels, dialog: AnyElement) -> gpui_kit::Div {
+    div()
+        .absolute()
+        .top(spacing(2.0))
+        .bottom(spacing(2.0))
+        .left(padding)
+        .w(px(AGENT_SETTINGS_WIDTH))
+        .flex()
+        .items_center()
         .child(dialog)
 }
 

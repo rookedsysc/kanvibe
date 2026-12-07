@@ -4,6 +4,7 @@
 //! 그 위에 모바일 업무 계층(`kanvibe-mobile`)만 얹는다. GPUI 앱도 같은 조립을 쓰도록 공개한다.
 
 mod bridge_impl;
+mod chat_tabs;
 mod dates;
 mod errors;
 mod feature_calls;
@@ -49,6 +50,8 @@ pub struct DesktopServices {
     pub mirror: Arc<PaneMirror>,
     /// 런타임의 pane chat(데스크톱 채팅 화면과 같은 인스턴스)
     pane_chat: Arc<PaneChatRuntime>,
+    /// 모바일 소켓마다 채팅 탭 변화를 받는 작업
+    chat_tab_subscriptions: chat_tabs::ChatTabSubscriptions,
 }
 
 impl DesktopServices {
@@ -70,6 +73,7 @@ impl DesktopServices {
             features: build_features(&runtime, &mirror),
             ai: build_ai(&runtime),
             pane_chat: Arc::clone(runtime.pane_chat()),
+            chat_tab_subscriptions: chat_tabs::ChatTabSubscriptions::default(),
             lan_usage: Arc::new(LanPlaintextUsage::new(
                 runtime.database().clone(),
                 cfg!(windows),

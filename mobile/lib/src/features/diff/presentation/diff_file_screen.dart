@@ -41,11 +41,13 @@ class _DiffFileScreenState extends ConsumerState<DiffFileScreen> {
       builder: (context) => AlertDialog(
         title: Text(context.tr('저장하지 않은 변경을 버릴까요?')),
         actions: [
-          TextButton(
+          OutlinedButton(
+            style: dialogCancelButtonStyle(context),
             onPressed: () => Navigator.pop(context, false),
             child: Text(context.tr('계속 편집')),
           ),
           FilledButton(
+            style: dialogConfirmButtonStyle,
             onPressed: () => Navigator.pop(context, true),
             child: Text(context.tr('변경 버리기')),
           ),
