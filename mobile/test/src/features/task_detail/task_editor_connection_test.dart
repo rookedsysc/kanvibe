@@ -121,7 +121,7 @@ Future<void> _confirmColor(WidgetTester tester) async {
   await tester.tap(
     find.descendant(
       of: find.byType(AlertDialog),
-      matching: find.widgetWithText(TextButton, '저장'),
+      matching: find.widgetWithText(FilledButton, '저장'),
     ),
   );
   await tester.pumpAndSettle();

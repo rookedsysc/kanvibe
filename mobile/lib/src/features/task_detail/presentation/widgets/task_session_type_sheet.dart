@@ -8,6 +8,7 @@ import '../../../../common/providers.dart';
 import '../../../task_create/domain/session_type.dart';
 import '../../application/task_mutation.dart';
 import 'busy_button_label.dart';
+import '../../../../common/constants/app_theme.dart';
 
 /// 태스크의 터미널 세션 종류를 바꾸는 시트.
 ///
@@ -110,11 +111,13 @@ class _TaskSessionTypeSheetState extends ConsumerState<TaskSessionTypeSheet> {
             context.tr('남겨 두면 데스크탑 백그라운드에서 계속 실행됩니다.'),
       ),
       actions: [
-        TextButton(
+        OutlinedButton(
+          style: dialogCancelButtonStyle(context),
           onPressed: () => Navigator.of(dialogContext).pop(false),
           child: Text(context.tr('남겨 두기')),
         ),
         FilledButton(
+          style: dialogConfirmButtonStyle,
           onPressed: () => Navigator.of(dialogContext).pop(true),
           child: Text(context.tr('닫기')),
         ),

@@ -51,6 +51,7 @@ import 'widgets/task_dock_details.dart';
 import 'widgets/task_session_type_sheet.dart';
 import 'widgets/task_status_sheet.dart';
 import 'widgets/terminal_chrome_header.dart';
+import '../../../common/constants/app_theme.dart';
 
 enum TaskDockTab {
   overview('개요', Icons.info_outline),
@@ -415,7 +416,8 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
         title: Text(context.tr(title)),
         content: Text(context.tr(message)),
         actions: [
-          TextButton(
+          OutlinedButton(
+            style: dialogCancelButtonStyle(context),
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(context.tr('취소')),
           ),

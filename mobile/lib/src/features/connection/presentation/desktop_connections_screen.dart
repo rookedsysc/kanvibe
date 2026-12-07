@@ -67,11 +67,13 @@ class _DesktopConnectionsScreenState
             onFieldSubmitted: (value) => Navigator.of(context).pop(value),
           ),
           actions: [
-            TextButton(
+            OutlinedButton(
+              style: dialogCancelButtonStyle(context),
               onPressed: () => Navigator.of(context).pop(),
               child: Text(context.tr('취소')),
             ),
-            TextButton(
+            FilledButton(
+              style: dialogConfirmButtonStyle,
               onPressed: () => Navigator.of(context).pop(name),
               child: Text(context.tr('저장')),
             ),
@@ -99,11 +101,13 @@ class _DesktopConnectionsScreenState
           context.tr('이 PC의 연결 정보를 삭제합니다. 다시 연결하려면 PC에서 새 코드를 받아야 합니다.'),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
+            style: dialogCancelButtonStyle(context),
             onPressed: () => Navigator.of(context).pop(false),
             child: Text(context.tr('취소')),
           ),
           TextButton(
+            style: dialogDangerButtonStyle(context),
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(context.tr('삭제')),
           ),

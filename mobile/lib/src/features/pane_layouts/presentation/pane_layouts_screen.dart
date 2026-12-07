@@ -7,6 +7,7 @@ import '../../../common/network/desktop_connection.dart';
 import '../../board/domain/board_project.dart';
 import '../application/pane_layout_controller.dart';
 import '../domain/pane_layout.dart';
+import '../../../common/constants/app_theme.dart';
 
 class PaneLayoutsScreen extends ConsumerStatefulWidget {
   const PaneLayoutsScreen({super.key});
@@ -78,11 +79,13 @@ class _PaneLayoutsScreenState extends ConsumerState<PaneLayoutsScreen> {
         title: Text(context.tr('레이아웃 설정을 삭제할까요?')),
         content: Text(context.tr('프로젝트 설정을 삭제하면 글로벌 기본값을 사용합니다.')),
         actions: [
-          TextButton(
+          OutlinedButton(
+            style: dialogCancelButtonStyle(context),
             onPressed: () => Navigator.pop(context, false),
             child: Text(context.tr('취소')),
           ),
           FilledButton(
+            style: dialogConfirmButtonStyle,
             onPressed: () => Navigator.pop(context, true),
             child: Text(context.tr('삭제')),
           ),

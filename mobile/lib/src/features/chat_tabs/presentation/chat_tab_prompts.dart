@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../common/constants/app_colors.dart';
 import '../../../common/l10n/app_localizations.dart';
 import '../domain/chat_tab.dart';
+import '../../../common/constants/app_theme.dart';
 
 /// 탭 줄의 `+`로 만들 탭
 enum NewTabKind { shell, chat }
@@ -55,7 +56,8 @@ Future<bool> confirmChatTabClose(BuildContext context, ChatTab tab) async {
         ),
       ),
       actions: [
-        TextButton(
+        OutlinedButton(
+          style: dialogCancelButtonStyle(context),
           onPressed: () => Navigator.of(dialogContext).pop(false),
           child: Text(dialogContext.tr('취소')),
         ),

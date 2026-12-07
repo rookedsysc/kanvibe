@@ -19,6 +19,12 @@ abstract final class AppSizes {
   static const radiusMd = 6.0;
   static const radiusLg = 8.0;
 
+  /// 대화상자 패널. 데스크톱 대화상자의 `rounded-xl`(10px)과 같다
+  static const radiusDialog = 10.0;
+
+  /// 대화상자 최대 너비. 데스크톱 `max-w-md`(448px)와 같다
+  static const dialogMaxWidth = 448.0;
+
   /// 설정 화면처럼 묶음 카드로 읽혀야 하는 표면
   static const radiusCard = 16.0;
 

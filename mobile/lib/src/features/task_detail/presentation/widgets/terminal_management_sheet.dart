@@ -6,6 +6,7 @@ import '../../../../common/providers.dart';
 import '../../../task_create/domain/session_type.dart';
 import '../../application/terminal_management_controller.dart';
 import '../../domain/mirror_pane.dart';
+import '../../../../common/constants/app_theme.dart';
 
 class TerminalManagementSheet extends ConsumerWidget {
   const TerminalManagementSheet({
@@ -49,11 +50,13 @@ class TerminalManagementSheet extends ConsumerWidget {
           onFieldSubmitted: (value) => Navigator.pop(context, value),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
+            style: dialogCancelButtonStyle(context),
             onPressed: () => Navigator.pop(context),
             child: Text(context.tr('취소')),
           ),
           FilledButton(
+            style: dialogConfirmButtonStyle,
             onPressed: () => Navigator.pop(context, draftName),
             child: Text(context.tr('변경')),
           ),

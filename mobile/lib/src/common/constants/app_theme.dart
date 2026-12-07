@@ -78,6 +78,35 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.dark]) {
         borderSide: const BorderSide(color: AppColors.brandPrimary, width: 2),
       ),
     ),
+    // 대화상자는 데스크톱 대화상자와 같은 모양을 쓴다. 표면색 패널에 기본 테두리를 두르고,
+    // 제목은 굵은 18px, 설명은 보조 글자색 14px로 둔다. Material 기본값의 보랏빛 바탕과 큰 둥근 모서리는 앱의 다른 표면과 어긋난다
+    dialogTheme: DialogThemeData(
+      backgroundColor: palette.bgSurface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSizes.radiusDialog),
+        side: BorderSide(color: palette.borderDefault),
+      ),
+      // 내용 폭에 맞춰 줄어들면 입력칸이 좁아진다. 데스크톱처럼 최대 너비까지 가로를 채운다
+      constraints: const BoxConstraints.tightFor(
+        width: AppSizes.dialogMaxWidth,
+      ),
+      insetPadding: const EdgeInsets.symmetric(
+        horizontal: AppSizes.p16,
+        vertical: AppSizes.p24,
+      ),
+      titleTextStyle: TextStyle(
+        fontSize: 18,
+        height: 1.5,
+        fontWeight: FontWeight.w600,
+        color: palette.textPrimary,
+      ),
+      contentTextStyle: TextStyle(
+        fontSize: 14,
+        height: 1.5,
+        color: palette.textSecondary,
+      ),
+    ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size.fromHeight(AppSizes.minTouchTarget),
@@ -90,6 +119,30 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.dark]) {
     ),
   );
 }
+
+/// 대화상자 버튼 줄의 취소 버튼. 데스크톱 대화상자처럼 테두리만 두른 보조 버튼으로 그린다
+ButtonStyle dialogCancelButtonStyle(BuildContext context) =>
+    OutlinedButton.styleFrom(
+      minimumSize: const Size(64, AppSizes.minTouchTarget),
+      foregroundColor: context.colors.textSecondary,
+      side: BorderSide(color: context.colors.borderDefault),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSizes.radiusMd),
+      ),
+    );
+
+/// 대화상자 버튼 줄의 확인 버튼. 테마의 [FilledButton]은 가로를 꽉 채우므로,
+/// 그대로 두면 버튼 줄이 넘쳐 확인 버튼이 취소 아래로 내려간다. 글자 너비만 차지하게 한다
+final dialogConfirmButtonStyle = FilledButton.styleFrom(
+  minimumSize: const Size(64, AppSizes.minTouchTarget),
+);
+
+/// 대화상자 버튼 줄의 되돌릴 수 없는 확인 버튼(삭제 등). 데스크톱 Danger 버튼처럼 빨간 글자만 쓴다
+ButtonStyle dialogDangerButtonStyle(BuildContext context) =>
+    TextButton.styleFrom(
+      minimumSize: const Size(64, AppSizes.minTouchTarget),
+      foregroundColor: Theme.of(context).colorScheme.error,
+    );
 
 /// 식별자와 터미널에 쓰는 고정폭 스타일
 TextStyle monoStyle({

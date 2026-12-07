@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kanvibe_mobile/src/common/constants/app_theme.dart';
 import 'package:kanvibe_mobile/src/common/network/desktop_connection.dart';
 import 'package:kanvibe_mobile/src/common/providers.dart';
 import 'package:kanvibe_mobile/src/features/connection/domain/saved_connections.dart';
@@ -49,8 +50,9 @@ void main() {
               ),
             ),
           ],
-          child: const MaterialApp(
-            home: Scaffold(
+          child: MaterialApp(
+            theme: buildAppTheme(),
+            home: const Scaffold(
               body: TerminalManagementSheet(
                 taskId: 'task',
                 selectedPaneId: '%1',
@@ -136,8 +138,9 @@ void main() {
               ),
             ),
           ],
-          child: const MaterialApp(
-            home: Scaffold(
+          child: MaterialApp(
+            theme: buildAppTheme(),
+            home: const Scaffold(
               body: TerminalManagementSheet(
                 taskId: 'task',
                 selectedPaneId: '%1',
@@ -166,6 +169,11 @@ void main() {
             .text,
         'api',
       );
+      // 앱 테마의 FilledButton은 가로를 꽉 채운다. 대화상자에서 그대로 쓰면 변경 버튼이 취소 아래로 밀려난다
+      final cancel = tester.getRect(find.widgetWithText(OutlinedButton, '취소'));
+      final confirm = tester.getRect(find.widgetWithText(FilledButton, '변경'));
+      expect(confirm.center.dy, cancel.center.dy);
+      expect(confirm.left, greaterThan(cancel.right));
       await tester.enterText(field, ' api server ');
       await tester.tap(find.widgetWithText(FilledButton, '변경'));
       await tester.pumpAndSettle();

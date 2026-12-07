@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../common/l10n/app_localizations.dart';
 import '../../data/task_details_api.dart';
 import '../../../../common/providers.dart';
+import '../../../../common/constants/app_theme.dart';
 
 Future<bool> confirmDoneTransition(
   BuildContext context,
@@ -71,13 +72,15 @@ Future<bool> confirmDoneTransition(
               ],
             ),
             actions: [
-              TextButton(
+              OutlinedButton(
+                style: dialogCancelButtonStyle(context),
                 onPressed: saving
                     ? null
                     : () => Navigator.pop(dialogContext, false),
                 child: Text(context.tr('취소')),
               ),
               FilledButton(
+                style: dialogConfirmButtonStyle,
                 onPressed: saving
                     ? null
                     : () async {
