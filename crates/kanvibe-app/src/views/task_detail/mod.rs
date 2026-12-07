@@ -61,9 +61,9 @@ use crate::components::terminal_tabs::{
 };
 use crate::components::terminal_view::{TerminalPane, TerminalPaneEvent, TerminalTarget};
 use crate::shortcuts::{
-    OpenCreateTask, OpenTaskDetailDockItem, RunTerminalTabCommand, SendTerminalPrefix,
-    ShortcutState, TASK_DETAIL_KEY_CONTEXT, ToggleTaskDetailUsage, ToggleTerminalChat,
-    ToggleTerminalKeyboardFocus,
+    OpenCreateTask, OpenTaskDetailDockItem, OpenTaskInIdea, OpenTaskInVsCode, OpenTaskPullRequest,
+    RunTerminalTabCommand, SendTerminalPrefix, ShortcutState, TASK_DETAIL_KEY_CONTEXT,
+    ToggleTaskDetailUsage, ToggleTerminalChat, ToggleTerminalKeyboardFocus,
 };
 use crate::theme::{ThemeTokens, radius, spacing};
 use crate::views::ScreenContext;
@@ -836,6 +836,17 @@ impl Render for TaskDetailView {
             .on_action(cx.listener(|view, _: &ToggleTaskDetailUsage, window, cx| {
                 view.run_dock_command(DockCommand::TogglePanel(DetailPanel::Usage), window, cx)
             }))
+            .on_action(cx.listener(|view, _: &OpenTaskPullRequest, window, cx| {
+                view.open_pull_request(window, cx)
+            }))
+            .on_action(
+                cx.listener(|view, _: &OpenTaskInVsCode, window, cx| {
+                    view.open_in_vscode(window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|view, _: &OpenTaskInIdea, window, cx| view.open_in_idea(window, cx)),
+            )
             .on_action(cx.listener(|view, _: &ToggleTerminalChat, window, cx| {
                 view.toggle_pane_chat(window, cx)
             }))

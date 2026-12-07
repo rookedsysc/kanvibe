@@ -123,7 +123,7 @@ fn baselines_databases_created_by_the_legacy_bootstrap() {
         ]
     );
     let names = migration_names(&connection);
-    assert_eq!(names.len(), 20);
+    assert_eq!(names.len(), 21);
     assert_eq!(names[0], "InitialSchema1770854400000");
 }
 
@@ -211,7 +211,7 @@ fn backfills_older_legacy_columns_before_baselining() {
         )
         .unwrap();
     assert_eq!(empty_columns, [None, None, None, None]);
-    assert_eq!(migration_names(&connection).len(), 20);
+    assert_eq!(migration_names(&connection).len(), 21);
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn runs_all_migrations_for_a_fresh_database_file() {
             .iter()
             .any(|name| name == "UQ_kanban_tasks_branch_name")
     );
-    assert_eq!(migration_names(&connection).len(), 20);
+    assert_eq!(migration_names(&connection).len(), 21);
 
     connection
         .execute_batch(
@@ -510,7 +510,7 @@ fn reopening_a_migrated_database_runs_nothing_again() {
         super::run_pending_migrations(&connection).unwrap(),
         Vec::<&str>::new()
     );
-    assert_eq!(migration_names(&connection).len(), 20);
+    assert_eq!(migration_names(&connection).len(), 21);
 }
 
 #[test]
@@ -539,4 +539,113 @@ fn chat_tabs_made_before_agent_settings_gain_the_column_with_empty_settings() {
         r#"SELECT "agent_settings" FROM "chat_tabs" WHERE "id" = 'tab-1'"#,
     );
     assert_eq!(stored, ["{}"]);
+}
+
+fn create_tasks_with_memo(connection: &Connection, rows: &str) {
+    connection
+        .execute_batch(&format!(
+            r#"CREATE TABLE "kanban_tasks" ("id" TEXT PRIMARY KEY NOT NULL, "description" TEXT,
+                 "memo" TEXT NOT NULL DEFAULT '');
+               INSERT INTO "kanban_tasks" ("id", "description", "memo") VALUES {rows};"#
+        ))
+        .unwrap();
+}
+
+fn task_descriptions(connection: &Connection) -> Vec<(String, Option<String>)> {
+    query_pairs(
+        connection,
+        r#"SELECT "id", "description" FROM "kanban_tasks" ORDER BY "id""#,
+    )
+}
+
+#[test]
+fn moving_memo_fills_an_empty_description_and_drops_the_column() {
+    let fixture = DatabaseFixture::new();
+    let connection = fixture.raw_connection();
+    create_tasks_with_memo(
+        &connection,
+        "('task-blank', '  ', '메모만'), ('task-null', NULL, '링크')",
+    );
+
+    steps::move_task_memo_to_description(&connection).unwrap();
+
+    assert_eq!(
+        task_descriptions(&connection),
+        [
+            ("task-blank".to_string(), Some("메모만".to_string())),
+            ("task-null".to_string(), Some("링크".to_string())),
+        ]
+    );
+    assert!(
+        !column_names(&connection, "kanban_tasks")
+            .unwrap()
+            .iter()
+            .any(|name| name == "memo")
+    );
+}
+
+#[test]
+fn moving_memo_appends_it_after_an_existing_description_with_a_blank_line() {
+    let fixture = DatabaseFixture::new();
+    let connection = fixture.raw_connection();
+    create_tasks_with_memo(&connection, "('task-both', 'A', 'B')");
+
+    steps::move_task_memo_to_description(&connection).unwrap();
+
+    assert_eq!(
+        task_descriptions(&connection),
+        [("task-both".to_string(), Some("A\n\nB".to_string()))]
+    );
+}
+
+#[test]
+fn moving_a_whitespace_only_memo_leaves_the_description_alone() {
+    let fixture = DatabaseFixture::new();
+    let connection = fixture.raw_connection();
+    create_tasks_with_memo(
+        &connection,
+        "('task-empty', NULL, ''), ('task-spaces', 'A', '  ')",
+    );
+
+    steps::move_task_memo_to_description(&connection).unwrap();
+
+    assert_eq!(
+        task_descriptions(&connection),
+        [
+            ("task-empty".to_string(), None),
+            ("task-spaces".to_string(), Some("A".to_string())),
+        ]
+    );
+}
+
+#[test]
+fn moving_memo_does_nothing_on_a_table_without_the_column() {
+    let fixture = DatabaseFixture::new();
+    let connection = fixture.raw_connection();
+    connection
+        .execute_batch(
+            r#"CREATE TABLE "kanban_tasks" ("id" TEXT PRIMARY KEY NOT NULL, "description" TEXT);
+               INSERT INTO "kanban_tasks" ("id", "description") VALUES ('task-1', 'A');"#,
+        )
+        .unwrap();
+
+    steps::move_task_memo_to_description(&connection).unwrap();
+
+    assert_eq!(
+        task_descriptions(&connection),
+        [("task-1".to_string(), Some("A".to_string()))]
+    );
+}
+
+#[test]
+fn a_fresh_database_never_gains_a_memo_column() {
+    let fixture = DatabaseFixture::new();
+    let database = fixture.open_app_database();
+
+    assert!(
+        !column_names(&database.connection(), "kanban_tasks")
+            .unwrap()
+            .iter()
+            .any(|name| name == "memo")
+    );
 }

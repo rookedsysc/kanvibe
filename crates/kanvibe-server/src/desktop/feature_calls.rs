@@ -31,25 +31,6 @@ fn spread<T: Serialize>(value: T) -> BridgeResult<Map<String, Value>> {
 impl DesktopServices {
     pub(super) fn run_feature_call(&self, call: FeatureCall) -> BridgeResult<Map<String, Value>> {
         match call {
-            FeatureCall::TaskMemo { task_id } => {
-                let memo =
-                    kanvibe_db::repositories::task_memo::read(self.runtime.database(), &task_id)
-                        .map_err(|error| BridgeError::Internal(error.to_string()))?
-                        .ok_or_else(missing_task)?;
-                field("memo", memo)
-            }
-            FeatureCall::SaveTaskMemo { task_id, memo } => {
-                if !kanvibe_db::repositories::task_memo::save(
-                    self.runtime.database(),
-                    &task_id,
-                    &memo,
-                )
-                .map_err(|error| BridgeError::Internal(error.to_string()))?
-                {
-                    return Err(missing_task());
-                }
-                field("memo", memo)
-            }
             FeatureCall::TaskHooks { task_id } => {
                 let hooks = self
                     .runtime

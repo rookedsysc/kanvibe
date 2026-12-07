@@ -130,6 +130,6 @@ impl TaskDetailView {
                 cx,
             );
         }
-        self.begin_description_edit(false, window, cx);
+        self.begin_description_edit(window, cx);
     }
 }
