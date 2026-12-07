@@ -285,6 +285,7 @@ impl DeliveryContext {
             locale: "ko".to_string(),
             pane_id: payload.pane_id.clone(),
             last_assistant_message: payload.last_assistant_message.clone(),
+            ssh_host: payload.ssh_host.clone(),
         });
         let mut event = TaskStatusChangedEvent {
             event_id: uuid::Uuid::new_v4().to_string(),

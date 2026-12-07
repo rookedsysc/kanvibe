@@ -68,6 +68,7 @@ use revision_tracked::RevisionTracked;
 pub use services::{BoardServiceFailure, BoardSnapshot, BoardViewMode};
 use services::{BoardServices, board_services};
 pub use snapshot_session::forget_board_snapshot;
+pub(crate) use task_card::desktop_line;
 use text_field::{BoardTextField, TextFieldEvent};
 
 /// 첫 조회가 이 시간보다 오래 걸리면 지연 안내를 띄운다(TS `INITIAL_DESKTOP_LOAD_TIMEOUT_MS`)

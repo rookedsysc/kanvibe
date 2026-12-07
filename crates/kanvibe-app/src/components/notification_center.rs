@@ -16,7 +16,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Subscription, Task, Window, deferred, div, px, svg,
 };
 use kanvibe_domain::i18n::{Locale, Translator};
-use kanvibe_domain::notifications::AppNotification;
+use kanvibe_domain::notifications::{AppNotification, TaskStatusNotificationContext};
 
 use crate::app_events::{
     AppEvents, NotificationsChanged, activate_notification, notify_notifications_changed,
@@ -36,8 +36,8 @@ use crate::notifications::{NotificationCenter, reload_notification_center, unrea
 use crate::qa::targets::{qa_button_layer, qa_text_layer};
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 use crate::views::WindowNavigator;
-use crate::views::board::inline_load_error;
 use crate::views::board::services::{BoardServices, board_services, detach_setting_save};
+use crate::views::board::{desktop_line, inline_load_error};
 use crate::views::locale_shell::background_sync::{BackgroundSyncStore, background_sync_store};
 use crate::views::locale_shell::sync_review::{BackgroundSyncReviewStore, sync_review_store};
 use crate::window_open::{
@@ -52,8 +52,10 @@ const PANEL_RADIUS: f32 = 11.0;
 /// 제목줄의 "모두 읽음" 테두리 버튼 높이
 const HEADER_BUTTON_HEIGHT: f32 = 30.0;
 const PANEL_VIEWPORT_HEIGHT_FRACTION: f32 = 0.8;
-/// 알림 본문은 이 줄 수까지만 보이고 나머지는 `…`로 줄인다. 전문은 작업을 열어 확인한다
+/// 알림 본문(작업 상태 알림은 에이전트의 마지막 답변)은 이 줄 수까지만 보이고 나머지는 `…`로 줄인다. 전문은 작업을 열어 확인한다
 const NOTIFICATION_BODY_MAX_LINES: usize = 4;
+/// 작업 설명은 이 줄 수까지만 보인다. 답변보다 짧게 잘라 머신·상태 줄과 함께 한눈에 들어오게 한다
+const NOTIFICATION_DESCRIPTION_MAX_LINES: usize = 2;
 
 /// 최신 알림이 위로(`createdAt` 내림차순)
 pub fn newest_first(notifications: &[AppNotification]) -> Vec<AppNotification> {
@@ -958,19 +960,54 @@ impl NotificationCenterButton {
                                             .child(format_date_time(&notification.created_at)),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .mt(spacing(1.0))
-                                    .line_clamp(NOTIFICATION_BODY_MAX_LINES)
-                                    .text_ellipsis()
-                                    .text_scale(text_scale::XS)
-                                    .text_color(theme.text.muted)
-                                    .child(notification.body.clone()),
-                            ),
+                            .child(self.render_notification_text(theme, notification)),
                     ),
             )
             .child(qa_text_layer("button", &notification.body));
         selectable_row(theme, row, is_highlighted).into_any_element()
+    }
+
+    /// 작업 상태 알림은 머신·상태·설명·답변 줄로 나눠, 답변이 길어도 머신과 설명이 잘리지 않게 한다. 옛 알림은 본문만 그린다
+    fn render_notification_text(
+        &self,
+        theme: &ThemeTokens,
+        notification: &AppNotification,
+    ) -> AnyElement {
+        let Some(task_context) = notification.task_context.as_ref() else {
+            return notification_text_line(theme, &notification.body, NOTIFICATION_BODY_MAX_LINES)
+                .into_any_element();
+        };
+        let machine = self.notification_machine_label(task_context);
+        div()
+            .mt(spacing(1.0))
+            .flex()
+            .flex_col()
+            .child(desktop_line(theme, machine))
+            .child(notification_text_line(
+                theme,
+                &task_context.status_message,
+                1,
+            ))
+            .children(task_context.description.as_deref().map(|description| {
+                notification_text_line(theme, description, NOTIFICATION_DESCRIPTION_MAX_LINES)
+            }))
+            .children(
+                task_context
+                    .last_assistant_message
+                    .as_deref()
+                    .map(|message| {
+                        notification_text_line(theme, message, NOTIFICATION_BODY_MAX_LINES)
+                    }),
+            )
+            .into_any_element()
+    }
+
+    /// 원격 작업은 호스트 별칭, 로컬 작업은 "로컬". 보드 카드의 머신 줄과 같은 이름을 쓴다
+    fn notification_machine_label(&self, task_context: &TaskStatusNotificationContext) -> String {
+        task_context
+            .ssh_host
+            .clone()
+            .unwrap_or_else(|| Translator::new(self.locale, "common").translate("local"))
     }
 
     /// 백그라운드 동기화 칸(TS `BackgroundSyncStatus`)
@@ -1274,12 +1311,24 @@ fn sync_failed_badge(theme: &ThemeTokens, label: &str) -> impl IntoElement + use
         .child(qa_text_layer("status", label))
 }
 
+/// 알림의 글 한 덩어리. `line_clamp`만으로는 줄바꿈(`\n`)을 줄로 세지 않아 `text_ellipsis`를 함께 준다
+fn notification_text_line(theme: &ThemeTokens, text: &str, max_lines: usize) -> gpui_kit::Div {
+    div()
+        .mt(spacing(1.0))
+        .line_clamp(max_lines)
+        .text_ellipsis()
+        .text_scale(text_scale::XS)
+        .text_color(theme.text.muted)
+        .child(text.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn notification(id: &str, created_at: &str, is_read: bool) -> AppNotification {
         AppNotification {
+            task_context: None,
             pane_id: None,
             id: id.into(),
             title: id.into(),

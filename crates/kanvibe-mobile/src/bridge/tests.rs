@@ -325,6 +325,7 @@ fn change_listener_sees_completed_saves_until_unsubscribed() {
             );
         }));
     let payload = |title: &str| DesktopNotificationPayload {
+        task_context: None,
         pane_id: None,
         title: title.to_string(),
         body: "본문".to_string(),

@@ -123,6 +123,7 @@ impl NotificationFixture {
 
 fn status_change(new_status: &str) -> TaskStatusChangedPayload {
     TaskStatusChangedPayload {
+        ssh_host: None,
         pane_id: None,
         last_assistant_message: None,
         project_name: "kanvibe".to_string(),

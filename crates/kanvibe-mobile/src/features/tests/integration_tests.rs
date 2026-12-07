@@ -411,6 +411,7 @@ fn reading_task_notifications_leaves_other_tasks_unread() {
         fixture
             .notifications
             .create_notification(&DesktopNotificationPayload {
+                task_context: None,
                 pane_id: None,
                 title: "fixture".to_string(),
                 body: body.to_string(),

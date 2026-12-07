@@ -5,6 +5,7 @@ use crate::notifications::{
     AppNotificationAction, BackgroundSyncFailurePayload, BackgroundSyncPulledTaskPayload,
     BackgroundSyncReviewPayload, DesktopNotificationPayload, HookTunnelFailedPayload,
     HookTunnelFailureKind, HookTunnelRecoveredPayload, PulledTaskStatus,
+    TaskStatusNotificationContext,
 };
 
 /// 알림 locale은 `en-US`처럼 지역이 붙어 올 수 있어 앞부분만 본다. 모르는 값은 한국어로 보낸다.
@@ -172,6 +173,8 @@ pub struct TaskStatusNotification {
     pub pane_id: Option<String>,
     /// 상태를 알린 에이전트의 마지막 답변. 설명 다음 줄에 붙인다
     pub last_assistant_message: Option<String>,
+    /// 작업이 도는 원격 호스트 별칭. 없으면 로컬 머신이다
+    pub ssh_host: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,26 +195,17 @@ pub struct PreparedNotification {
 pub fn build_task_status_notification(payload: &TaskStatusNotification) -> PreparedNotification {
     let locale = notification_locale(&payload.locale);
     let title = format!("{} — {}", payload.project_name, payload.branch_name);
-    let mut body_lines = vec![format_status_changed(
-        locale,
-        &payload.task_title,
-        &payload.new_status,
-    )];
-    if let Some(description) = payload
-        .description
-        .as_deref()
-        .filter(|text| !text.is_empty())
-    {
-        body_lines.push(description.to_string());
-    }
-    if let Some(last_assistant_message) = payload
-        .last_assistant_message
-        .as_deref()
-        .filter(|text| !text.is_empty())
-    {
-        body_lines.push(last_assistant_message.to_string());
-    }
-    let body = body_lines.join("\n");
+    let task_context = TaskStatusNotificationContext {
+        ssh_host: non_empty_text(&payload.ssh_host),
+        status_message: format_status_changed(locale, &payload.task_title, &payload.new_status),
+        description: non_empty_text(&payload.description),
+        last_assistant_message: non_empty_text(&payload.last_assistant_message),
+    };
+    let body = std::iter::once(task_context.status_message.as_str())
+        .chain(task_context.description.as_deref())
+        .chain(task_context.last_assistant_message.as_deref())
+        .collect::<Vec<_>>()
+        .join("\n");
 
     PreparedNotification {
         desktop_payload: DesktopNotificationPayload {
@@ -226,10 +220,15 @@ pub fn build_task_status_notification(payload: &TaskStatusNotification) -> Prepa
             )),
             action: None,
             pane_id: payload.pane_id.clone(),
+            task_context: Some(task_context),
         },
         title,
         body,
     }
+}
+
+fn non_empty_text(text: &Option<String>) -> Option<String> {
+    text.clone().filter(|text| !text.is_empty())
 }
 
 /// hook이 보낸 작업 ID에 해당하는 작업이 없을 때의 알림. 사유는 지금 `task-not-found` 하나뿐이다
@@ -246,6 +245,7 @@ pub fn build_hook_status_target_missing_notification(
 
     PreparedNotification {
         desktop_payload: DesktopNotificationPayload {
+            task_context: None,
             pane_id: None,
             title: title.clone(),
             body: body.clone(),
@@ -293,6 +293,7 @@ fn build_hook_tunnel_notification(
     locale_text: &str,
 ) -> DesktopNotificationPayload {
     DesktopNotificationPayload {
+        task_context: None,
         pane_id: None,
         title: format!("{ssh_host} — {title}"),
         body,
@@ -415,6 +416,7 @@ pub fn build_background_sync_review_notification(
 
     PreparedNotification {
         desktop_payload: DesktopNotificationPayload {
+            task_context: None,
             pane_id: None,
             title: title.clone(),
             body: body.clone(),
@@ -446,6 +448,7 @@ mod tests {
     #[test]
     fn task_status_notification_has_a_stable_path_and_dedupe_key() {
         let notification = build_task_status_notification(&TaskStatusNotification {
+            ssh_host: None,
             pane_id: None,
             last_assistant_message: None,
             project_name: "kanvibe".into(),
@@ -464,13 +467,14 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&notification.desktop_payload).unwrap(),
-            r#"{"title":"kanvibe — fix/session-prompt","body":"세션 프롬프트 회귀: review로 변경\n원격 sshHost 전달 누락 수정","taskId":"task-1","locale":"fr-FR","relativePath":"/fr-FR/task/task-1","dedupeKey":"task-status:task-1:review"}"#
+            r#"{"title":"kanvibe — fix/session-prompt","body":"세션 프롬프트 회귀: review로 변경\n원격 sshHost 전달 누락 수정","taskId":"task-1","locale":"fr-FR","relativePath":"/fr-FR/task/task-1","dedupeKey":"task-status:task-1:review","taskContext":{"statusMessage":"세션 프롬프트 회귀: review로 변경","description":"원격 sshHost 전달 누락 수정"}}"#
         );
     }
 
     #[test]
     fn task_status_notification_puts_the_last_answer_after_the_description() {
         let notification = build_task_status_notification(&TaskStatusNotification {
+            ssh_host: None,
             pane_id: None,
             last_assistant_message: Some("테스트를 모두 통과했습니다.".into()),
             project_name: "kanvibe".into(),
@@ -487,6 +491,36 @@ mod tests {
             "세션 프롬프트 회귀: review로 변경\n원격 sshHost 전달 누락 수정\n테스트를 모두 통과했습니다."
         );
         assert_eq!(notification.desktop_payload.body, notification.body);
+    }
+
+    #[test]
+    fn task_status_notification_keeps_machine_description_and_answer_apart_from_the_body() {
+        let notification = build_task_status_notification(&TaskStatusNotification {
+            ssh_host: Some("devbox".into()),
+            pane_id: None,
+            last_assistant_message: Some("테스트를 모두 통과했습니다.".into()),
+            project_name: "kanvibe".into(),
+            branch_name: "fix/session-prompt".into(),
+            task_title: "세션 프롬프트 회귀".into(),
+            description: Some(String::new()),
+            new_status: "review".into(),
+            task_id: "task-1".into(),
+            locale: "ko".into(),
+        });
+
+        assert_eq!(
+            notification.desktop_payload.task_context,
+            Some(TaskStatusNotificationContext {
+                ssh_host: Some("devbox".into()),
+                status_message: "세션 프롬프트 회귀: review로 변경".into(),
+                description: None,
+                last_assistant_message: Some("테스트를 모두 통과했습니다.".into()),
+            })
+        );
+        assert_eq!(
+            notification.body,
+            "세션 프롬프트 회귀: review로 변경\n테스트를 모두 통과했습니다."
+        );
     }
 
     #[test]
