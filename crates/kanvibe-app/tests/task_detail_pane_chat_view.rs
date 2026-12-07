@@ -845,6 +845,19 @@ fn hidden_pane_keeps_its_draft_and_pauses_polling(cx: &mut TestAppContext) {
     );
 }
 
+// 답을 기다리는 동안 다른 앱을 보고 있어도, 화면에 보이는 대화는 계속 따라간다
+#[gpui::test]
+fn visible_chat_keeps_polling_while_the_window_is_inactive(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(snapshot("process-a"));
+    let (_view, cx) = open_view(cx, &backend, None, None);
+    cx.deactivate_window();
+    settle(cx);
+    let reads = backend.call_count(SNAPSHOT);
+    advance(cx, 6_000);
+    assert!(backend.call_count(SNAPSHOT) > reads);
+}
+
 #[gpui::test]
 fn returning_from_the_terminal_rechecks_the_pane_before_accepting_input(cx: &mut TestAppContext) {
     init(cx);
