@@ -85,11 +85,13 @@ fn task_pane_tabs_read_only_the_pane_and_tab_lists() {
                     provider: AiSessionProvider::Claude,
                     session_id: "exact-session".into()
                 }),
+                label: None,
             },
             HerdrTaskPaneTab {
                 pane_id: "w1:p2".into(),
                 tab_id: "w1:t2".into(),
-                agent_session: None
+                agent_session: None,
+                label: None,
             },
         ]
     );

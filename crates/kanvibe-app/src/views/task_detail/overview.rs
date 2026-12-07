@@ -22,7 +22,7 @@ use crate::components::TailwindText;
 use crate::locale_format::format_date;
 use crate::polled_value::{PollingSubscription, start_polling};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
-use crate::theme::{ThemeTokens, radius, spacing, text_scale};
+use crate::theme::{ThemeTokens, project_name_color, radius, spacing, text_scale};
 use crate::views::settings::service_call::{call_service, failure};
 use crate::windows::{TaskNavigationRequest, navigate_to_task_detail};
 
@@ -387,7 +387,10 @@ impl TaskDetailView {
             .child(
                 pill(
                     theme.tag.project.background,
-                    gpui_kit::rgb(0xffffff),
+                    project_name_color(
+                        &super::saved_project_color(project),
+                        theme.tag.project.background,
+                    ),
                     project.name.clone(),
                 )
                 .max_w(px(PROJECT_BADGE_MAX_WIDTH))

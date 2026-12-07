@@ -13,6 +13,10 @@ pub enum IconName {
     SortLines,
     Monitor,
     ChevronDownSmall,
+    Wrench,
+    ChevronRight,
+    ChevronDown,
+    CircleAlert,
 }
 
 impl IconName {
@@ -24,6 +28,10 @@ impl IconName {
             Self::SortLines => icon_paths::SORT_LINES,
             Self::Monitor => icon_paths::MONITOR,
             Self::ChevronDownSmall => icon_paths::CHEVRON_DOWN_SMALL,
+            Self::Wrench => icon_paths::WRENCH,
+            Self::ChevronRight => icon_paths::CHEVRON_RIGHT,
+            Self::ChevronDown => icon_paths::CHEVRON_DOWN,
+            Self::CircleAlert => icon_paths::CIRCLE_ALERT,
         }
     }
 }

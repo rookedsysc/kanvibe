@@ -90,7 +90,7 @@ impl TaskDetailView {
         body.into_any_element()
     }
 
-    fn begin_description_edit(
+    pub(super) fn begin_description_edit(
         &mut self,
         is_memo: bool,
         window: &mut Window,

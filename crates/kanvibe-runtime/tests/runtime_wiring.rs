@@ -137,6 +137,8 @@ fn hook_status_update_is_accepted_only_with_the_task_token() {
         .unwrap()
         .to_string();
     let input = HookStatusInput {
+        pane_id: None,
+        last_assistant_message: None,
         task_id: task.id.clone(),
         status: "PROGRESS".into(),
         agent_session: None,

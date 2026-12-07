@@ -460,8 +460,12 @@ fn only_http_target_urls_reach_curl_and_options_or_files_are_skipped() {
     assert!(curl_log.contains("task-http"));
 }
 
-/// 가짜 curl이 받은 -d 본문을 파일로 남기도록 한 hook을 stdin 본문과 함께 실행하고, 보낸 JSON과 hook PID를 돌려준다
-fn run_metadata_hook(provider: ShellHookAgentProvider, payload: &Value) -> (Value, u32) {
+/// 가짜 curl이 받은 -d 본문을 파일로 남기도록 한 hook을 stdin 본문과 멀티플렉서 환경과 함께 실행하고, 보낸 JSON과 hook PID를 돌려준다
+fn run_metadata_hook(
+    provider: ShellHookAgentProvider,
+    payload: &Value,
+    multiplexer_environment: &[(&str, &str)],
+) -> (Value, u32) {
     let directory = tempfile::tempdir().unwrap();
     git(&["init", "-q"], directory.path());
     let capture = directory.path().join("payload.json");
@@ -474,6 +478,9 @@ fn run_metadata_hook(provider: ShellHookAgentProvider, payload: &Value) -> (Valu
     .join("\n");
     let mut environment = narrow_test_environment(directory.path());
     environment.insert("KANVIBE_QA_CAPTURE".into(), capture.display().to_string());
+    for (name, value) in multiplexer_environment {
+        environment.insert((*name).into(), (*value).into());
+    }
     let mut child = std::process::Command::new("bash")
         .args(["-c", &script])
         .current_dir(directory.path())
@@ -509,7 +516,7 @@ fn hooks_forward_stdin_and_sender_pid_and_drain_oversized_input() {
         };
         let payload = json!({ "session_id": "session-hook", "cwd": "/work", "transcript_path": "/safe/한글.jsonl", "prompt": prompt });
 
-        let (posted, process_id) = run_metadata_hook(provider, &payload);
+        let (posted, process_id) = run_metadata_hook(provider, &payload, &[]);
 
         assert_eq!(posted["taskId"], "task-hook");
         assert_eq!(posted["status"], "progress");
@@ -527,4 +534,37 @@ fn hooks_forward_stdin_and_sender_pid_and_drain_oversized_input() {
             );
         }
     }
+}
+
+#[test]
+fn hooks_send_the_multiplexer_pane_in_the_task_detail_pane_id_shape() {
+    type MultiplexerEnvironment<'a> = &'a [(&'a str, &'a str)];
+    let payload = json!({ "session_id": "session-hook", "cwd": "/work" });
+    let cases: [(MultiplexerEnvironment, Option<&str>); 6] = [
+        (&[("TMUX_PANE", "%3"), ("ZELLIJ_PANE_ID", "9")], Some("%3")),
+        (&[("ZELLIJ_PANE_ID", "5")], Some("terminal_5")),
+        (&[("HERDR_PANE_ID", "w3D:p1R")], Some("w3D:p1R")),
+        (&[], None),
+        (&[("TMUX_PANE", "")], None),
+        // JSON 문자열을 깨뜨릴 수 있는 값은 보내지 않는다
+        (&[("TMUX_PANE", "%3\",\"taskId\":\"other")], None),
+    ];
+    for (environment, expected) in cases {
+        let (posted, _) = run_metadata_hook(ShellHookAgentProvider::Claude, &payload, environment);
+
+        assert_eq!(posted["taskId"], "task-hook", "{environment:?}");
+        assert_eq!(posted["paneId"].as_str(), expected, "{environment:?}");
+    }
+}
+
+#[test]
+fn pane_metadata_check_marks_hooks_without_pane_for_reinstall() {
+    let updater = review_updater();
+    let legacy_updater =
+        updater
+            .replacen(TERMINAL_PANE_METADATA, "", 1)
+            .replacen("${KANVIBE_PANE_JSON}}", "}", 1);
+
+    assert!(has_shell_kanvibe_terminal_pane_metadata(&updater));
+    assert!(!has_shell_kanvibe_terminal_pane_metadata(&legacy_updater));
 }

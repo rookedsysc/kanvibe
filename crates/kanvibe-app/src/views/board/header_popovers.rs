@@ -22,10 +22,15 @@ use super::services::detach_setting_save;
 use super::task_card::project_marker;
 use super::task_filters::{ProjectDisplay, desktop_key, pick_available_desktops};
 use crate::components::dialog::MODAL_LAYER_PRIORITY;
+use crate::components::list_popup::{
+    ENTER_KEY_SYMBOL, popup_list_padding, popup_search_field, selectable_row, selected_row_key,
+    shortcut_hint_footer,
+};
 use crate::components::popover::POPOVER_LAYER_PRIORITY;
 use crate::components::{TailwindText, box_shadows, fade};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer, qa_text_layer};
-use crate::theme::{ThemeTokens, radius, spacing, text_scale};
+use crate::theme::{ThemeTokens, project_name_color, radius, spacing, text_scale};
+use crate::views::task_detail::saved_project_color;
 
 pub(super) const MAX_VISIBLE_CHIPS: usize = 2;
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -131,6 +136,10 @@ pub(super) fn desktop_filter_label(view: &BoardView, labels: &HeaderLabels) -> S
 }
 
 /// 트리거 오른쪽 끝에 맞춰 아래로 펼친다(`absolute right-0 mt-1`)
+/// 프로젝트 필터 팝오버 폭과 안내 줄 높이
+const PROJECT_FILTER_WIDTH: f32 = 280.0;
+const PROJECT_FILTER_FOOTER_HEIGHT: f32 = 32.0;
+
 fn right_aligned_popover(panel: impl IntoElement) -> AnyElement {
     div()
         .absolute()
@@ -149,7 +158,7 @@ fn right_aligned_popover(panel: impl IntoElement) -> AnyElement {
         .into_any_element()
 }
 
-fn popover_shell(theme: &ThemeTokens) -> gpui_kit::Div {
+pub(super) fn popover_shell(theme: &ThemeTokens) -> gpui_kit::Div {
     div()
         .occlude()
         .rounded(radius::MD)
@@ -288,7 +297,7 @@ fn checkbox(
 }
 
 /// `h-3.5 w-3.5 rounded-sm border border-border-strong`, 고르면 글자색 체크
-fn desktop_checkbox(theme: &ThemeTokens, is_checked: bool) -> gpui_kit::Div {
+pub(super) fn desktop_checkbox(theme: &ThemeTokens, is_checked: bool) -> gpui_kit::Div {
     div()
         .size(px(14.0))
         .flex_none()
@@ -330,7 +339,12 @@ impl BoardView {
 
     pub(super) fn render_project_chips(&self, theme: &ThemeTokens) -> impl IntoElement + use<> {
         let (visible_names, hidden_count) = self.selected_project_chips();
-        let chip = |label: String| {
+        let name_colors = self
+            .selected_project_displays()
+            .into_iter()
+            .map(|display| project_name_color(&display.color(), theme.background.surface))
+            .collect::<Vec<_>>();
+        let chip = |label: String, text_color: gpui_kit::Rgba| {
             div()
                 .relative()
                 .min_w_0()
@@ -340,7 +354,7 @@ impl BoardView {
                 .px(px(4.))
                 .text_scale(text_scale::XS)
                 .css_weight(500)
-                .text_color(theme.brand.accent_text)
+                .text_color(text_color)
                 .child(div().truncate().child(label.clone()))
                 .child(qa_text_layer("status", &label))
         };
@@ -349,8 +363,16 @@ impl BoardView {
             .min_w_0()
             .items_center()
             .gap(px(2.))
-            .children(visible_names.into_iter().map(chip))
-            .children((hidden_count > 0).then(|| chip(format!("+{hidden_count}")).flex_none()))
+            .children(
+                visible_names
+                    .into_iter()
+                    .zip(name_colors)
+                    .map(|(name, text_color)| chip(name, text_color)),
+            )
+            .children(
+                (hidden_count > 0)
+                    .then(|| chip(format!("+{hidden_count}"), theme.brand.accent_text).flex_none()),
+            )
     }
 
     pub(super) fn render_project_filter_popover(
@@ -405,58 +427,54 @@ impl BoardView {
             .role(gpui_kit::Role::CheckBox)
             .aria_label(all_label.clone())
             .aria_toggled(all_checked.into())
-            .relative()
             .flex()
             .items_center()
             .gap(px(8.))
-            .px(px(12.))
-            .py(px(6.))
+            .text_scale(text_scale::SM)
+            .text_color(theme.text.primary)
             .cursor_pointer()
-            .bg(if highlight == 0 {
-                fade(theme.brand.primary, 0.1)
-            } else {
-                theme.background.surface
-            })
             .on_click(cx.listener(|this, _, _, cx| this.toggle_all_projects(cx)))
             .child(checkbox(theme, all_checked, 16., radius::BASE))
             .child(all_label.clone())
+            .child(selected_row_key(theme, ENTER_KEY_SYMBOL, highlight == 0))
             .child(qa_target_layer(QaTargetDescription {
                 role: "option",
                 name: all_label.clone().into(),
                 text: all_label.into(),
             }));
+        let all = selectable_row(theme, all, highlight == 0);
+        let labels = Translator::new(self.locale(), "board");
+        let selected_count = self
+            .filters
+            .selected_project_ids
+            .as_ref()
+            .map_or(self.filterable_projects().len(), |ids| ids.len());
+        let footer = shortcut_hint_footer(theme, &labels.translate("projectFilterHint"))
+            .h(px(PROJECT_FILTER_FOOTER_HEIGHT))
+            .child(div().ml_auto().child(labels.translate_with(
+                "projectFilterSelectedCount",
+                &[("count", &selected_count.to_string())],
+            )));
         let panel = popover_shell(theme)
             .id("board-project-filter-panel")
-            .w(spacing(64.0))
+            .w(px(PROJECT_FILTER_WIDTH))
             .mt(px(4.0))
+            .rounded(radius::LG)
+            .overflow_hidden()
             .on_mouse_down_out(cx.listener(Self::close_popover_on_outside_press))
+            .child(popup_search_field(theme, self.project_search.clone(), true))
             .child(
-                div()
-                    .p(spacing(2.0))
-                    .border_b_1()
-                    .border_color(theme.border.default)
-                    .child(
-                        div()
-                            .px(spacing(2.0))
-                            .py(spacing(1.0))
-                            .h(px(30.0))
-                            .rounded(radius::BASE)
-                            .border_1()
-                            .border_color(theme.brand.primary)
-                            .bg(theme.background.page)
-                            .text_scale(text_scale::SM)
-                            .child(self.project_search.clone()),
-                    ),
+                popup_list_padding(
+                    div()
+                        .id("board-project-options")
+                        .max_h(spacing(48.0))
+                        .overflow_y_scroll()
+                        .track_scroll(&self.project_options_scroll),
+                )
+                .child(all)
+                .children(rows),
             )
-            .child(
-                div()
-                    .id("board-project-options")
-                    .max_h(spacing(48.0))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.project_options_scroll)
-                    .child(all)
-                    .children(rows),
-            );
+            .child(footer);
         deferred(gpui_kit::anchored().snap_to_window().child(panel))
             .with_priority(POPOVER_LAYER_PRIORITY)
             .into_any_element()
@@ -476,7 +494,9 @@ impl BoardView {
             .as_ref()
             .is_none_or(|ids| ids.contains(&project.id));
         let project_id = project.id.clone();
-        let hover_background = theme.background.page;
+        let project_color = display
+            .map(ProjectDisplay::color)
+            .unwrap_or_else(|| saved_project_color(project));
         let row = div()
             .id(gpui_kit::SharedString::from(format!(
                 "project-option-{}",
@@ -485,12 +505,9 @@ impl BoardView {
             .role(gpui_kit::Role::CheckBox)
             .aria_label(project.name.clone())
             .aria_toggled(is_checked.into())
-            .relative()
             .flex()
             .items_center()
             .gap(spacing(2.0))
-            .px(spacing(3.0))
-            .py(spacing(2.0))
             .text_scale(text_scale::SM)
             .text_color(theme.text.primary)
             .cursor_pointer()
@@ -512,6 +529,7 @@ impl BoardView {
                     .flex()
                     .min_w_0()
                     .truncate()
+                    .text_color(project_name_color(&project_color, theme.background.surface))
                     .child(project.name.clone())
                     .children(project.ssh_host.as_ref().map(|host| {
                         div()
@@ -520,17 +538,13 @@ impl BoardView {
                             .child(format!("({host})"))
                     })),
             )
+            .child(selected_row_key(theme, ENTER_KEY_SYMBOL, is_highlighted))
             .child(qa_target_layer(QaTargetDescription {
                 role: "option",
                 name: project.name.clone().into(),
                 text: project.name.clone().into(),
             }));
-        if is_highlighted {
-            row.bg(fade(theme.brand.primary, 0.1)).into_any_element()
-        } else {
-            row.hover(move |style| style.bg(hover_background))
-                .into_any_element()
-        }
+        selectable_row(theme, row, is_highlighted).into_any_element()
     }
 
     fn all_projects_checked(&self) -> bool {

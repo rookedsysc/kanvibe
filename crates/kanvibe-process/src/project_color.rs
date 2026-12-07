@@ -11,6 +11,13 @@ const SRGB_LUMINANCE_WEIGHTS: [f64; 3] = [0.2126, 0.7152, 0.0722];
 const DARK_TEXT_LUMINANCE: f64 = 0.0092;
 const WHITE_TEXT_LUMINANCE: f64 = 1.0;
 
+/// 형식이 깨진 프로젝트 색을 대신하는 기본 파랑(보드 카드 `parse_project_color`와 같은 값)
+const DEFAULT_PROJECT_RGB: [u8; 3] = [0x93, 0xC5, 0xFD];
+/// 본문 글자가 배경에서 읽히는 WCAG AA 최소 대비
+const MINIMUM_TEXT_CONTRAST: f64 = 4.5;
+/// 밝은 배경에서 프로젝트 이름 색을 한 번에 어둡게 낮추는 비율
+const DARKEN_STEP: f64 = 0.05;
+
 /// 프로젝트명으로 결정론적 해시 색상을 고른다. JS처럼 UTF-16 단위를 32비트 정수로 접는다
 pub fn compute_project_color(project_name: &str) -> &'static str {
     let hash = project_name.encode_utf16().fold(0_i32, |hash, code_unit| {
@@ -44,23 +51,50 @@ fn contrast_ratio(luminance_a: f64, luminance_b: f64) -> f64 {
     (lighter + 0.05) / (darker + 0.05)
 }
 
+fn relative_luminance(rgb: [u8; 3]) -> f64 {
+    rgb.iter()
+        .zip(SRGB_LUMINANCE_WEIGHTS)
+        .map(|(channel, weight)| to_linear_channel(*channel) * weight)
+        .sum()
+}
+
+/// 검은 글자가 흰 글자보다 더 잘 읽히는 배경이면 밝은 배경으로 본다
+fn is_light_background(background_luminance: f64) -> bool {
+    contrast_ratio(background_luminance, DARK_TEXT_LUMINANCE)
+        >= contrast_ratio(background_luminance, WHITE_TEXT_LUMINANCE)
+}
+
 /// 사용자가 어떤 색을 지정하든 이니셜이 읽히도록 배경 휘도에 따라 검정·흰색 글자를 고른다.
 /// `#RRGGBB`가 아니면 어두운 글자를 돌려준다.
 pub fn readable_text_color(background_color: &str) -> &'static str {
     let Some(rgb) = parse_hex_color(background_color) else {
         return TEXT_ON_LIGHT_BACKGROUND;
     };
-    let background_luminance: f64 = rgb
-        .iter()
-        .zip(SRGB_LUMINANCE_WEIGHTS)
-        .map(|(channel, weight)| to_linear_channel(*channel) * weight)
-        .sum();
-    if contrast_ratio(background_luminance, DARK_TEXT_LUMINANCE)
-        >= contrast_ratio(background_luminance, WHITE_TEXT_LUMINANCE)
-    {
+    if is_light_background(relative_luminance(rgb)) {
         TEXT_ON_LIGHT_BACKGROUND
     } else {
         TEXT_ON_DARK_BACKGROUND
+    }
+}
+
+/// 프로젝트 이름을 프로젝트 색 글자로 그릴 때 쓸 색.
+/// 어두운 배경에서는 프로젝트 색을 그대로 쓴다. 파스텔 기본색은 밝은 배경에서 읽히지 않으므로, 밝은 배경에서
+/// 대비가 4.5:1에 못 미치면 세 채널을 같은 비율로 낮춰 색 계열은 유지한 채 읽힐 때까지 어둡게 만든다.
+/// 저장된 색은 바꾸지 않는 그리기 전용 값이며, `#RRGGBB`가 아니면 기본 파랑에서 시작한다
+pub fn readable_project_name_color(project_color: &str, background_rgb: [u8; 3]) -> [u8; 3] {
+    let project_rgb = parse_hex_color(project_color).unwrap_or(DEFAULT_PROJECT_RGB);
+    let background_luminance = relative_luminance(background_rgb);
+    if !is_light_background(background_luminance) {
+        return project_rgb;
+    }
+    let mut brightness = 1.0;
+    loop {
+        let darkened = project_rgb.map(|channel| (f64::from(channel) * brightness).round() as u8);
+        let contrast = contrast_ratio(relative_luminance(darkened), background_luminance);
+        if contrast >= MINIMUM_TEXT_CONTRAST || brightness <= 0.0 {
+            return darkened;
+        }
+        brightness = (brightness - DARKEN_STEP).max(0.0);
     }
 }
 
@@ -148,5 +182,73 @@ mod tests {
     #[test]
     fn surrounding_spaces_are_ignored() {
         assert_eq!(readable_text_color("  #000000  "), "#FFFFFF");
+    }
+
+    const WHITE_RGB: [u8; 3] = [0xFF, 0xFF, 0xFF];
+    const LIGHT_PAGE_RGB: [u8; 3] = [0xF7, 0xF8, 0xFA];
+    const DARK_SURFACE_RGB: [u8; 3] = [0x11, 0x12, 0x16];
+    const NEUTRAL_BADGE_RGB: [u8; 3] = [0x20, 0x26, 0x32];
+
+    fn contrast_between(foreground: [u8; 3], background: [u8; 3]) -> f64 {
+        contrast_ratio(
+            relative_luminance(foreground),
+            relative_luminance(background),
+        )
+    }
+
+    #[test]
+    fn project_names_keep_their_color_on_dark_backgrounds() {
+        for color in PRESET_COLORS {
+            for background in [DARK_SURFACE_RGB, NEUTRAL_BADGE_RGB] {
+                assert_eq!(
+                    readable_project_name_color(color, background),
+                    parse_hex_color(color).unwrap()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pastel_project_names_darken_until_readable_on_light_backgrounds() {
+        for color in PRESET_COLORS {
+            for background in [WHITE_RGB, LIGHT_PAGE_RGB] {
+                let readable = readable_project_name_color(color, background);
+
+                assert_ne!(readable, parse_hex_color(color).unwrap(), "{color}");
+                assert!(
+                    contrast_between(readable, background) >= MINIMUM_TEXT_CONTRAST,
+                    "{color} → {readable:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn darkened_project_names_keep_their_hue() {
+        // 노랑은 빨강·초록 채널이 크고 파랑이 작은 색으로 남는다
+        let [red, green, blue] = readable_project_name_color("#FDE047", WHITE_RGB);
+
+        assert!(red > blue && green > blue, "{red} {green} {blue}");
+        assert!(red > 0x40);
+    }
+
+    #[test]
+    fn already_dark_project_colors_stay_on_light_backgrounds() {
+        assert_eq!(
+            readable_project_name_color("#1D4ED8", WHITE_RGB),
+            [0x1D, 0x4E, 0xD8]
+        );
+    }
+
+    #[test]
+    fn malformed_project_colors_start_from_the_default_blue() {
+        assert_eq!(
+            readable_project_name_color("red", DARK_SURFACE_RGB),
+            DEFAULT_PROJECT_RGB
+        );
+        assert!(
+            contrast_between(readable_project_name_color("", WHITE_RGB), WHITE_RGB)
+                >= MINIMUM_TEXT_CONTRAST
+        );
     }
 }

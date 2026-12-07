@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, AppContext, Context, Div, Entity, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Rgba, StatefulInteractiveElement, Styled, Window, div, img, px, rgb,
+    ParentElement, Rgba, StatefulInteractiveElement, Styled, Window, canvas, div, img, px, rgb,
 };
 use kanvibe_domain::i18n::Translator;
 use kanvibe_domain::task::{KanbanTask, TaskPriority};
@@ -20,12 +20,12 @@ use super::count_up::CountUpNumber;
 use super::icons::{BoardIcon, board_icon};
 use super::keyboard::FindField;
 use super::task_filters::{ProjectDisplay, is_inherited_priority, resolve_effective_priority};
-use crate::components::{TailwindText, box_shadows, fade};
+use crate::components::{TailwindText, box_shadows, fade, tint};
 use crate::qa::targets::{
     QaTargetBehavior, QaTargetDescription, qa_target_layer, qa_target_layer_with,
 };
 use crate::text_baseline::{TextFamily, baseline_lift};
-use crate::theme::{ColorPair, ThemeTokens, radius, spacing, text_scale};
+use crate::theme::{ColorPair, ThemeTokens, project_name_color, radius, spacing, text_scale};
 use crate::views::task_detail::project_icon::data_url_image;
 
 /// 카드 그리기에 필요한 값
@@ -127,6 +127,24 @@ pub(super) fn project_marker(display: &ProjectDisplay, size: f32) -> AnyElement 
             },
         ))
         .into_any_element()
+}
+
+/// `project · …`처럼 프로젝트 이름으로 시작하는 한 줄 글자. 앞의 프로젝트 이름 구간만 프로젝트 색 글자로 칠한다
+pub(super) fn project_prefixed_text(
+    text: String,
+    project: Option<&ProjectDisplay>,
+    background: Rgba,
+) -> gpui_kit::StyledText {
+    let project_highlight = project
+        .filter(|display| !display.name.is_empty() && text.starts_with(&display.name))
+        .map(|display| {
+            let style = gpui_kit::HighlightStyle {
+                color: Some(project_name_color(&display.color(), background).into()),
+                ..gpui_kit::HighlightStyle::default()
+            };
+            (0..display.name.len(), style)
+        });
+    gpui_kit::StyledText::new(text).with_highlights(project_highlight)
 }
 
 /// 찾기 바가 고른 글자 구간을 선택 색으로 칠한다(TS `window.find`의 선택 강조)
@@ -282,6 +300,29 @@ fn diff_stats_badge(
     )
 }
 
+/// 작업이 도는 머신 줄. 칸반 카드와 작업 상세 왼쪽 목록이 같은 모양으로 쓴다
+pub(super) fn desktop_line(theme: &ThemeTokens, desktop: String) -> AnyElement {
+    div()
+        .relative()
+        .flex()
+        .items_start()
+        .gap(px(6.))
+        .text_size(px(11.))
+        .line_height(px(16.))
+        .text_color(theme.text.secondary)
+        .child(
+            gpui_kit::svg()
+                .path(crate::assets::icon_paths::MONITOR)
+                .mt(px(1.))
+                .size(px(13.))
+                .flex_none()
+                .text_color(theme.text.muted),
+        )
+        .child(div().min_w_0().child(desktop.clone()))
+        .child(badge_label_layer("status", "desktop", &desktop))
+        .into_any_element()
+}
+
 fn unread_badge(
     theme: &ThemeTokens,
     unread_count: usize,
@@ -425,7 +466,24 @@ fn card_qa_target(task: &KanbanTask, focus_handle: gpui_kit::FocusHandle) -> imp
     )
 }
 
+/// 포커스 카드 배경에 섞는 brand 비율
+const FOCUSED_CARD_TINT: f32 = 0.08;
+
 impl BoardView {
+    /// 그린 카드의 창 좌표를 남기는 투명 층. 포커스 이동·찾기가 화면 밖 카드로 스크롤할 때 읽는다
+    fn card_bounds_recorder(&self, task_id: &str) -> impl IntoElement + use<> {
+        let card_bounds = self.card_bounds.clone();
+        let task_id = task_id.to_string();
+        canvas(
+            move |bounds, _, _| {
+                card_bounds.borrow_mut().insert(task_id, bounds);
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+    }
+
     pub(super) fn render_task_card(
         &mut self,
         theme: &ThemeTokens,
@@ -439,6 +497,11 @@ impl BoardView {
         let is_saving_move = matches!(input.move_state, Some(TaskMoveState::Saving));
         let focus_handle = self.card_focus_handle(&task.id, cx);
         let is_focused = focus_handle.is_focused(window);
+        let card_background = if theme.mode == crate::theme::ThemeMode::Dark {
+            rgb(0x1b1c20)
+        } else {
+            theme.background.surface
+        };
         let mut card = div()
             .id(gpui_kit::SharedString::from(format!(
                 "task-card-{}",
@@ -455,24 +518,25 @@ impl BoardView {
             } else {
                 theme.border.default
             })
-            .bg(if theme.mode == crate::theme::ThemeMode::Dark {
-                rgb(0x1b1c20)
-            } else {
-                theme.background.surface
-            })
+            .bg(card_background)
             .line_height(px(16.))
             .p(px(11.0))
             .flex()
             .flex_col()
             .gap(px(7.0))
             .cursor_pointer()
+            .child(self.card_bounds_recorder(&task.id))
             .children(self.task_card_content(theme, &input))
             .child(card_qa_target(task, focus_handle.clone()));
         if is_focused {
             card = card
-                .border_color(theme.border.brand)
-                .bg(fade(theme.background.surface, 0.9))
-                .shadow(box_shadows(&theme.shadow.kanban_task_focus));
+                .border_color(theme.brand.primary)
+                .bg(tint(
+                    card_background,
+                    theme.brand.primary,
+                    FOCUSED_CARD_TINT,
+                ))
+                .shadow(box_shadows(&theme.shadow.keyboard_focus));
         } else {
             let hover_background = fade(theme.background.surface, 0.7);
             card = card.hover(move |style| style.bg(hover_background));
@@ -491,17 +555,26 @@ impl BoardView {
         elements
     }
 
+    /// 읽지 않은 알림이 있는 작업에만 붙는 배지. 칸반 카드와 작업 상세 왼쪽 목록이 같이 쓴다
+    pub(super) fn task_unread_badge(
+        &self,
+        theme: &ThemeTokens,
+        unread_count: usize,
+    ) -> Option<impl IntoElement + use<>> {
+        (unread_count > 0).then(|| {
+            let unread_label = Translator::new(self.locale(), "common")
+                .translate_with("unreadCount", &[("count", &unread_count.to_string())]);
+            unread_badge(theme, unread_count, unread_label)
+        })
+    }
+
     pub(super) fn task_card_content(
         &self,
         theme: &ThemeTokens,
         input: &TaskCardInput,
     ) -> Vec<AnyElement> {
         let task = input.task;
-        let unread = (input.unread_count > 0).then(|| {
-            let unread_label = Translator::new(self.locale(), "common")
-                .translate_with("unreadCount", &[("count", &input.unread_count.to_string())]);
-            unread_badge(theme, input.unread_count, unread_label)
-        });
+        let unread = self.task_unread_badge(theme, input.unread_count);
         let mut content = Vec::new();
         let title = div()
             .relative()
@@ -569,7 +642,10 @@ impl BoardView {
                         div()
                             .truncate()
                             .text_size(px(12.))
-                            .text_color(theme.text.secondary)
+                            .text_color(project_name_color(
+                                &display.color(),
+                                theme.background.surface,
+                            ))
                             .child(self.find_highlighted(
                                 &task.id,
                                 FindField::ProjectName,
@@ -614,27 +690,7 @@ impl BoardView {
         let desktop = host
             .map(str::to_owned)
             .unwrap_or_else(|| Translator::new(self.locale(), "common").translate("local"));
-        content.push(
-            div()
-                .relative()
-                .flex()
-                .items_start()
-                .gap(px(6.))
-                .text_size(px(11.))
-                .line_height(px(16.))
-                .text_color(theme.text.secondary)
-                .child(
-                    gpui_kit::svg()
-                        .path(crate::assets::icon_paths::MONITOR)
-                        .mt(px(1.))
-                        .size(px(13.))
-                        .flex_none()
-                        .text_color(theme.text.muted),
-                )
-                .child(div().min_w_0().child(desktop.clone()))
-                .child(badge_label_layer("status", "desktop", &desktop))
-                .into_any_element(),
-        );
+        content.push(desktop_line(theme, desktop));
         content
     }
 

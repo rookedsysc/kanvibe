@@ -55,6 +55,7 @@ Map<String, dynamic> taskNotification({
   String connectionId = '127.0.0.1:9736',
   String taskId = 'a',
   String eventId = 'event-a',
+  String? paneId,
 }) => {
   'type': 'task-status-changed',
   'eventId': eventId,
@@ -64,4 +65,5 @@ Map<String, dynamic> taskNotification({
   'body': '작업이 검토 대기 상태가 되었습니다.',
   'status': 'review',
   'createdAt': '2026-10-23T01:00:00.000Z',
+  'paneId': ?paneId,
 };

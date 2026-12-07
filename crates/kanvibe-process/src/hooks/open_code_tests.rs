@@ -433,6 +433,46 @@ fn treats_an_old_transport_version_plugin_as_needing_reinstall() {
 }
 
 #[test]
+fn treats_a_plugin_that_does_not_send_its_pane_as_needing_reinstall() {
+    let fixture = OpenCodeFixture::new();
+    fixture.setup("task-1", "http://localhost:3000").unwrap();
+    let plugin_path = fixture.path(".opencode/plugins/kanvibe-plugin.ts");
+    assert!(fixture.status(Some("task-1")).has_terminal_pane_metadata);
+    std::fs::write(
+        &plugin_path,
+        fixture
+            .plugin_content()
+            .replacen(", paneId: KANVIBE_TERMINAL_PANE_ID", "", 1),
+    )
+    .unwrap();
+
+    let status = fixture.status(Some("task-1"));
+
+    assert!(!status.has_terminal_pane_metadata);
+    assert!(!status.is_installed);
+}
+
+#[test]
+fn treats_a_plugin_that_does_not_send_the_last_answer_as_needing_reinstall() {
+    let fixture = OpenCodeFixture::new();
+    fixture.setup("task-1", "http://localhost:3000").unwrap();
+    let plugin_path = fixture.path(".opencode/plugins/kanvibe-plugin.ts");
+    assert!(fixture.status(Some("task-1")).has_last_assistant_message);
+    std::fs::write(
+        &plugin_path,
+        fixture
+            .plugin_content()
+            .replacen(", lastAssistantMessage }", " }", 1),
+    )
+    .unwrap();
+
+    let status = fixture.status(Some("task-1"));
+
+    assert!(!status.has_last_assistant_message);
+    assert!(!status.is_installed);
+}
+
+#[test]
 fn does_not_treat_a_legacy_status_md_plugin_as_installed() {
     let fixture = OpenCodeFixture::new();
     fixture.setup("task-1", "http://localhost:3000").unwrap();

@@ -25,6 +25,7 @@ use crate::components::TailwindText;
 use crate::components::terminal_view::paint::{PaneHeaders, pane_header_height};
 use crate::qa::perf_markers::mark_screen_phase;
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
+use crate::views::task_detail::show_alert;
 
 const LAYOUT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1_000);
 /// 실행 명령을 알려 주지 않는 PTY는 활성 pane만 점검한다. 연결 신호와 직접 전환은 이 간격을 기다리지 않는다.
@@ -184,6 +185,7 @@ pub struct PaneChatLayer {
     _read: Option<Task<()>>,
     _poll_timer: Option<Task<()>>,
     _switch: Option<Task<()>>,
+    _rename: Option<Task<()>>,
     _modes: Option<Task<()>>,
     _terminal_prefixes: Option<Task<()>>,
     _connection_signals: Option<Task<()>>,
@@ -241,6 +243,7 @@ impl PaneChatLayer {
             _read: None,
             _poll_timer: None,
             _switch: None,
+            _rename: None,
             _modes: None,
             _terminal_prefixes: None,
             _connection_signals: None,
@@ -835,6 +838,40 @@ impl PaneChatLayer {
         self.focus_pane(&pane, window, cx);
     }
 
+    /// 활성 pane과 그 pane에 붙은 이름. 배치를 읽기 전이면 `None`이다
+    pub fn active_pane_name(&self) -> Option<(String, Option<String>)> {
+        let layout = self.layout.as_ref()?;
+        let active = layout.active_pane_id.as_deref()?;
+        let pane = layout.panes.iter().find(|pane| pane.id == active)?;
+        Some((pane.id.clone(), pane.title.clone()))
+    }
+
+    /// 활성 pane의 멀티플렉서 이름을 바꾸고 배치를 다시 읽어 머리글에 반영한다. 실패하면 알린다
+    pub fn rename_active_pane(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((pane_id, _)) = self.active_pane_name() else {
+            return;
+        };
+        let request = self.client.rename_pane(&self.task_id, &pane_id, &name, cx);
+        self._rename = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = request.await;
+            let _ = this.update_in(cx, |layer, window, cx| match result {
+                Ok(true) => layer.load_layout(true, window, cx),
+                Ok(false) => {}
+                Err(error) => {
+                    let message = layer
+                        .translator
+                        .translate_with("paneChat.renameFailed", &[("reason", &error.message)]);
+                    show_alert(&message, window, cx);
+                }
+            });
+        }));
+    }
+
     /// 채팅 pane을 터미널로 돌린다. 런타임의 활성 pane을 그 pane으로 되돌린 뒤에만 채팅을 걷고, 실패하면 채팅을 둔 채 알린다
     pub fn close_pane(&mut self, pane_id: String, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_visible || self.is_toggle_pending {
@@ -1271,7 +1308,7 @@ impl PaneChatLayer {
                     .provider
                     .or(foreground)
                     .or_else(|| chat.as_ref()?.read(cx).snapshot()?.provider);
-                let title = provider
+                let default_title = provider
                     .map(|agent| agent.label().to_owned())
                     .unwrap_or_else(|| self.translator.translate("paneChat.shell"));
                 let mode = self.translator.translate(if chat.is_some() {
@@ -1285,7 +1322,8 @@ impl PaneChatLayer {
                     PaneHeader {
                         id: &pane.id,
                         number: index + 1,
-                        title,
+                        name: pane.title.clone(),
+                        title: default_title,
                         mode,
                         selected: selected == Some(&pane.id),
                         provider,

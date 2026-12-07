@@ -53,6 +53,17 @@ pub(super) const ENSURE_BASE_TABLES: &str = r#"
       FOREIGN KEY (task_id) REFERENCES kanban_tasks(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS "chat_tabs" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "task_id" TEXT NOT NULL,
+      "provider" TEXT NOT NULL,
+      "conversation_id" TEXT,
+      "title" TEXT NOT NULL DEFAULT '',
+      "position" INTEGER NOT NULL,
+      "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY ("task_id") REFERENCES "kanban_tasks"("id") ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS app_settings (
       id TEXT PRIMARY KEY NOT NULL,
       key TEXT NOT NULL UNIQUE,

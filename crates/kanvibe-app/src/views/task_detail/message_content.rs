@@ -21,7 +21,7 @@ use kanvibe_ai::types::AiMessageRole;
 use kanvibe_domain::i18n::Translator;
 use kanvibe_markdown::{Block, Segment};
 
-pub(super) use markdown_view::highlighted_code_spans;
+pub(super) use markdown_view::{CODE_FONT_SIZE, highlighted_code_spans, syntax_color};
 
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::theme::{ThemeTokens, radius, spacing};

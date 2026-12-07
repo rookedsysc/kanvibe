@@ -7,6 +7,7 @@ InboxNotification inboxNotice({
   String id = 'n1',
   String? taskId = 'task-1',
   bool isRead = false,
+  String? paneId,
 }) => InboxNotification(
   id: id,
   title: '알림 $id',
@@ -14,6 +15,7 @@ InboxNotification inboxNotice({
   taskId: taskId,
   isRead: isRead,
   createdAt: DateTime.utc(2026, 11, 1, 8),
+  paneId: paneId,
 );
 
 class InboxDesktopClient extends FakeDesktopClient {

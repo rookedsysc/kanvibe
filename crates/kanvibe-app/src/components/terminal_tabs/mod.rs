@@ -100,7 +100,7 @@ impl TerminalTabsState {
         Some(self.tabs[target].id.clone())
     }
 
-    /// `Mod+Alt+{n}`의 n-1 번째 탭
+    /// `Mod+{n}`의 n-1 번째 탭
     pub fn tab_id_at(&self, position: usize) -> Option<String> {
         self.tabs.get(position).map(|tab| tab.id.clone())
     }
@@ -125,6 +125,8 @@ pub enum TerminalTabsEvent {
     RenameEnded,
     /// 닫으려던 탭이 마지막 탭이라 창까지 닫아야 한다
     WindowCloseRequested,
+    /// 채팅 탭을 보는 중에 터미널 탭을 눌렀다. 화면은 본문을 터미널로 돌린다
+    TerminalReselected,
 }
 
 /// 작업 하나의 터미널 탭. 화면이 작업마다 하나씩 만들고, 버리면 진행 중인 조회·명령도 함께 멈춘다
@@ -139,6 +141,10 @@ pub struct TerminalTabsController {
     should_poll: bool,
     is_refresh_queued: bool,
     is_closing_tab: bool,
+    /// 같은 줄의 채팅 탭을 골라 터미널이 보이지 않는 중. 활성 터미널 탭의 선택 표시를 내린다
+    is_selection_elsewhere: bool,
+    /// 터미널 탭 바로 뒤에 붙여 그리는 다른 탭 줄(채팅 탭)
+    trailing_tabs: Option<gpui_kit::AnyView>,
     _poll: Option<Task<()>>,
     _refresh: Option<Task<()>>,
     _command: Option<Task<()>>,
@@ -159,6 +165,8 @@ impl TerminalTabsController {
             should_poll: false,
             is_refresh_queued: false,
             is_closing_tab: false,
+            is_selection_elsewhere: false,
+            trailing_tabs: None,
             _poll: None,
             _refresh: None,
             _command: None,
@@ -173,6 +181,21 @@ impl TerminalTabsController {
 
     pub fn state(&self) -> &TerminalTabsState {
         &self.state
+    }
+
+    pub fn set_selection_elsewhere(
+        &mut self,
+        is_selection_elsewhere: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_selection_elsewhere != is_selection_elsewhere {
+            self.is_selection_elsewhere = is_selection_elsewhere;
+            cx.notify();
+        }
+    }
+
+    pub fn set_trailing_tabs(&mut self, trailing_tabs: gpui_kit::AnyView) {
+        self.trailing_tabs = Some(trailing_tabs);
     }
 
     /// 탭 이름 입력란이 열려 있는지. 막 연 입력란은 아직 그려지지 않아 화면이 포커스를 빼앗지 않게 묻는다

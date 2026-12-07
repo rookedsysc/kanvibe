@@ -25,6 +25,7 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use kanvibe_ai::codex_app_server::UnixSocketForwarder;
 use kanvibe_domain::task::SessionType;
 use kanvibe_domain::terminal_tabs::TerminalTab;
 use kanvibe_process::exec::ShellCommandRunner;
@@ -167,7 +168,7 @@ pub trait RemoteHostPty: crate::pty::PtyProcess {
     fn close_session(&self) -> Result<(), String>;
 }
 
-/// daemon이 로컬로 이어 준 Unix 소켓. 값을 버리거나 `close`하면 포워딩을 닫는다
+/// daemon이나 ssh 터널이 로컬로 이어 준 Unix 소켓. 값을 버리거나 `close`하면 포워딩을 닫는다
 pub trait RemoteHostSocketForward: Send + Sync {
     fn socket_path(&self) -> String;
     fn close(&self) -> Result<(), String>;
@@ -210,6 +211,8 @@ pub struct TerminalRegistryDependencies {
     pub herdr: Arc<dyn HerdrSessions>,
     pub herdr_relays: Arc<dyn HerdrClientRelayFactory>,
     pub remote_hosts: Arc<dyn RemoteHostConnections>,
+    /// daemon이 없는 원격 호스트의 Herdr 서버 소켓을 ssh 터널로 로컬에 잇는다
+    pub socket_forwarder: Arc<dyn UnixSocketForwarder>,
     pub events: Arc<dyn TerminalEventSink>,
 }
 

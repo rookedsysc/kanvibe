@@ -15,7 +15,7 @@ use kanvibe_services::desktop_notification::{DesktopNotificationPresenter, Notif
 
 use crate::app_events::RuntimeEvent;
 use crate::services::AppServices;
-use crate::windows::{TaskNavigationOutcome, TaskNavigationRequest, navigate_to_task_detail};
+use crate::windows::{TaskNavigationOutcome, TaskNavigationRequest, navigate_to_notified_task};
 
 /// 알림 센터 버튼 배지가 담을 수 있는 가장 큰 수. 넘으면 `9+`로 줄인다
 const MAX_BADGE_COUNT: usize = 9;
@@ -66,33 +66,62 @@ pub fn unread_badge_label(unread_count: usize) -> Option<String> {
     }
 }
 
-/// OS 알림 클릭이 앱으로 돌아올 때 다시 읽는 표식. `tag`에 locale과 작업 ID를 담는다
+/// OS 알림 클릭이 앱으로 돌아올 때 다시 읽는 표식. `tag`에 locale과 작업 ID, 알면 pane ID를 담는다
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskNotificationTarget {
     pub task_id: String,
     pub locale: Locale,
+    pub pane_id: Option<String>,
 }
 
-const TASK_TAG_PREFIX: &str = "kanvibe-task";
+const TASK_TAG_PREFIX: &str = "kanvibe-task:";
+/// pane을 아는 알림의 tag. 옛 tag(`kanvibe-task:`)를 읽는 앱과 섞이지 않도록 접두사를 따로 둔다
+const TASK_PANE_TAG_PREFIX: &str = "kanvibe-task-pane:";
 
 impl TaskNotificationTarget {
+    /// pane ID에는 `:`와 `%`가 들어가므로(herdr `w1:p2`, tmux `%3`) 퍼센트 인코딩해 구분자와 섞이지 않게 한다
     pub fn to_tag(&self) -> String {
-        format!(
-            "{TASK_TAG_PREFIX}:{}:{}",
-            self.locale.as_str(),
-            self.task_id
-        )
+        let locale = self.locale.as_str();
+        match &self.pane_id {
+            Some(pane_id) => {
+                let encoded_pane: String =
+                    form_urlencoded::byte_serialize(pane_id.as_bytes()).collect();
+                format!(
+                    "{TASK_PANE_TAG_PREFIX}{locale}:{encoded_pane}:{}",
+                    self.task_id
+                )
+            }
+            None => format!("{TASK_TAG_PREFIX}{locale}:{}", self.task_id),
+        }
     }
 
-    /// `kanvibe-task:<locale>:<taskId>`. 작업 ID에 `:`가 있어도 locale 뒤 전체를 ID로 본다
+    /// `kanvibe-task:<locale>:<taskId>` 또는 `kanvibe-task-pane:<locale>:<인코딩한 paneId>:<taskId>`.
+    /// 작업 ID에 `:`가 있어도 앞 구분자 뒤 전체를 ID로 본다
     pub fn parse_tag(tag: &str) -> Option<Self> {
-        let rest = tag.strip_prefix(TASK_TAG_PREFIX)?.strip_prefix(':')?;
-        let (locale, task_id) = rest.split_once(':')?;
+        if let Some(rest) = tag.strip_prefix(TASK_PANE_TAG_PREFIX) {
+            let (locale, rest) = rest.split_once(':')?;
+            let (encoded_pane, task_id) = rest.split_once(':')?;
+            let pane_id = decode_tag_pane(encoded_pane).filter(|pane_id| !pane_id.is_empty())?;
+            return Self::from_parts(locale, task_id, Some(pane_id));
+        }
+        let (locale, task_id) = tag.strip_prefix(TASK_TAG_PREFIX)?.split_once(':')?;
+        Self::from_parts(locale, task_id, None)
+    }
+
+    fn from_parts(locale: &str, task_id: &str, pane_id: Option<String>) -> Option<Self> {
         (!task_id.is_empty()).then(|| Self {
             task_id: task_id.to_string(),
             locale: notification_locale(locale),
+            pane_id,
         })
     }
+}
+
+fn decode_tag_pane(encoded_pane: &str) -> Option<String> {
+    let query = format!("pane={encoded_pane}");
+    form_urlencoded::parse(query.as_bytes())
+        .next()
+        .map(|(_, pane_id)| pane_id.into_owned())
 }
 
 /// OS 알림을 띄우는 쪽. 시험에서는 가짜 구현으로 바꾼다
@@ -107,6 +136,7 @@ impl OsNotificationBackend for GpuiSystemNotificationBackend {
     fn show(&self, payload: &DesktopNotificationPayload, cx: &mut App) {
         let tag = notification_tag(
             payload.task_id.as_deref(),
+            payload.pane_id.as_deref(),
             &payload.locale,
             payload.dedupe_key.as_deref().unwrap_or_default(),
         );
@@ -156,12 +186,20 @@ impl DesktopNotificationPresenter for ForegroundNotificationPresenter {
     }
 }
 
-/// 작업 알림이면 작업 상세로 돌아올 tag를, 아니면 중복 제거 키를 tag로 쓴다
-fn notification_tag(task_id: Option<&str>, locale: &str, dedupe_key: &str) -> String {
+/// 작업 알림이면 작업 상세(알면 그 pane)로 돌아올 tag를, 아니면 중복 제거 키를 tag로 쓴다
+fn notification_tag(
+    task_id: Option<&str>,
+    pane_id: Option<&str>,
+    locale: &str,
+    dedupe_key: &str,
+) -> String {
     match task_id {
         Some(task_id) => TaskNotificationTarget {
             task_id: task_id.to_string(),
             locale: notification_locale(locale),
+            pane_id: pane_id
+                .filter(|pane_id| !pane_id.is_empty())
+                .map(str::to_string),
         }
         .to_tag(),
         None => dedupe_key.to_string(),
@@ -176,6 +214,7 @@ pub fn show_runtime_notification(
 ) {
     let tag = notification_tag(
         notification.task_id.as_deref(),
+        notification.pane_id.as_deref(),
         &notification.locale,
         &notification.dedupe_key,
     );
@@ -190,7 +229,7 @@ pub fn show_runtime_notification(
     });
 }
 
-/// OS 알림을 눌렀을 때 읽음으로 표시하고 작업 상세로 보낸다. 같은 작업 창이 열려 있으면 그 창을 앞으로 가져온다.
+/// OS 알림을 눌렀을 때 읽음으로 표시하고 작업 상세(알면 그 pane)로 보낸다. 같은 작업 창이 열려 있으면 그 창을 앞으로 가져온다.
 pub fn handle_system_notification_response(
     response: &SystemNotificationResponse,
     cx: &mut App,
@@ -203,8 +242,9 @@ pub fn handle_system_notification_response(
         on_click();
     }
     let target = TaskNotificationTarget::parse_tag(&response.tag)?;
-    Some(navigate_to_task_detail(
+    Some(navigate_to_notified_task(
         &target.task_id,
+        target.pane_id.as_deref(),
         target.locale,
         TaskNavigationRequest::default(),
         cx,
@@ -259,6 +299,7 @@ mod tests {
         let target = TaskNotificationTarget {
             task_id: "task:1".into(),
             locale: Locale::En,
+            pane_id: None,
         };
         assert_eq!(
             TaskNotificationTarget::parse_tag(&target.to_tag()),
@@ -269,5 +310,44 @@ mod tests {
             Some(Locale::Ko)
         );
         assert_eq!(TaskNotificationTarget::parse_tag("other:ko:t1"), None);
+    }
+
+    #[test]
+    fn pane_tags_round_trip_and_old_task_tags_still_open_the_task() {
+        for pane_id in ["%3", "terminal_5", "w1:p2"] {
+            let target = TaskNotificationTarget {
+                task_id: "task:1".into(),
+                locale: Locale::Ko,
+                pane_id: Some(pane_id.into()),
+            };
+            let tag = target.to_tag();
+            assert!(tag.starts_with("kanvibe-task-pane:ko:"), "{tag}");
+            assert_eq!(TaskNotificationTarget::parse_tag(&tag), Some(target));
+        }
+        assert_eq!(
+            TaskNotificationTarget::parse_tag("kanvibe-task:ko:task-1"),
+            Some(TaskNotificationTarget {
+                task_id: "task-1".into(),
+                locale: Locale::Ko,
+                pane_id: None,
+            })
+        );
+        assert_eq!(
+            TaskNotificationTarget::parse_tag("kanvibe-task-pane:ko::task-1"),
+            None
+        );
+    }
+
+    #[test]
+    fn notification_tags_carry_the_pane_only_for_task_notifications() {
+        assert_eq!(
+            notification_tag(Some("task-1"), Some("%3"), "en", "key"),
+            "kanvibe-task-pane:en:%253:task-1"
+        );
+        assert_eq!(
+            notification_tag(Some("task-1"), Some(""), "en", "key"),
+            "kanvibe-task:en:task-1"
+        );
+        assert_eq!(notification_tag(None, Some("%3"), "en", "key"), "key");
     }
 }

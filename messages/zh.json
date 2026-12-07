@@ -19,6 +19,7 @@
     "unreadCount": "未读 {count} 条",
     "notificationFilterAll": "全部",
     "notificationFilterUnread": "未读",
+    "notificationHint": "↑↓ 移动 · Enter 打开任务 · Space 标为已读 · Esc 关闭",
     "notificationTaskMissingTitle": "找不到任务",
     "notificationTaskMissingBody": "此通知对应的任务已被删除或已不存在。",
     "goBack": "返回",
@@ -139,7 +140,7 @@
     "allStatusesLabel": "所有状态",
     "headerUsage": {
       "previous": "上次 {value}",
-      "period": "5小时用量",
+      "period": "用量",
       "loading": "加载中",
       "disconnected": "未连接",
       "noLimit": "无5小时限额",
@@ -159,6 +160,8 @@
     "title": "",
     "newTask": "+ 新任务",
     "allProjects": "所有项目",
+    "projectFilterHint": "Enter 选择 · Esc 关闭",
+    "projectFilterSelectedCount": "已选 {count} 个",
     "desktopFilter": "桌面筛选",
     "allDesktops": "所有桌面",
     "selectedDesktops": "{count} 个桌面",
@@ -438,8 +441,9 @@
     "keyboardSection": "键盘",
     "vimModeEnabled": "Vim 风格看板控制",
     "vimModeEnabledDescription": "在看板中启用 h/j/k/l 焦点移动、n 新建任务、dd 删除和 :move status 命令。关闭后仍可使用方向键移动。",
+    "codexShimEnabled": "自动连接 Codex 对话",
+    "codexShimEnabledDescription": "在新打开的终端中运行 codex 时会经过 KanVibe 包装器，聊天视图无需“显示对话 ID”即可接上该对话。带权限选项的运行不使用共享守护进程。已打开的终端不受影响。",
     "aiAccountsLink": "AI 账号",
-    "shortcutsLink": "快捷键设置",
     "shortcuts": {
       "fixed": {
         "cardVertical": "此列中的上一个或下一个卡片",
@@ -468,7 +472,11 @@
       "graphKeys": "智能体会话固定按键 · 移动、预览与缩放",
       "apply": "保存",
       "defaultLabel": "默认值",
-      "contexts": {"global": "全局", "board": "看板", "taskDetail": "任务详情" },
+      "contexts": {
+        "global": "全局",
+        "board": "看板",
+        "taskDetail": "任务详情"
+      },
       "search": "搜索命令或快捷键",
       "reserved": "此组合键由系统保留",
       "title": "快捷键",
@@ -550,7 +558,14 @@
     "syncNoChanges": "同步完成：无变更",
     "syncBoardUpdated": "同步完成：已更新看板",
     "syncReviewNeeded": "同步完成：有需要确认的项目",
-    "syncFailed": "同步失败：{reason}"
+    "syncFailed": "同步失败：{reason}",
+    "renamePaneLabel": "重命名窗格",
+    "renameTabLabel": "重命名终端标签页",
+    "renameTitleLabel": "修改任务标题",
+    "renameDescriptionLabel": "编辑任务描述",
+    "renameHint": "Enter 保存 · Esc 取消",
+    "newChatLabel": "新聊天 — 为此任务打开 Claude 或 Codex 对话",
+    "newChatNeedsTask": "新聊天 — 请打开任务或选择卡片"
   },
   "workspace": {
     "revealCurrentTask": "定位当前任务",
@@ -611,6 +626,7 @@
     "recentActivity": "近期活动",
     "paneRouteUnavailable": "无法找到请求的终端窗口或窗格。",
     "paneRouteRetry": "无法打开请求的终端。请重试。",
+    "notificationPaneUnavailable": "找不到发送此通知的窗格，已打开任务终端。",
     "findPullRequest": "查找拉取请求",
     "memo": "备注",
     "memoTooLong": "最多输入 16,000 个字符，不可包含 NUL。",
@@ -627,6 +643,7 @@
       "usage": "用量"
     },
     "paneChat": {
+      "renameFailed": "无法重命名窗格：{reason}",
       "shell": "Shell",
       "chatMode": "聊天",
       "terminalMode": "终端",
@@ -846,6 +863,32 @@
           "too-large": "文件超过 1MB，无法预览。",
           "unreadable": "无法读取文件。"
         }
+      },
+      "toolCallGroup": {
+        "thought": "思考",
+        "editedFiles": {
+          "one": "编辑了 {count} 个文件",
+          "other": "编辑了 {count} 个文件"
+        },
+        "commands": {
+          "one": "运行了 {count} 条命令",
+          "other": "运行了 {count} 条命令"
+        },
+        "readFiles": {
+          "one": "读取了 {count} 个文件",
+          "other": "读取了 {count} 个文件"
+        },
+        "searches": {
+          "one": "搜索了 {count} 次",
+          "other": "搜索了 {count} 次"
+        },
+        "otherTools": {
+          "one": "使用了 {count} 个其他工具",
+          "other": "使用了 {count} 个其他工具"
+        },
+        "joinTwo": "{first}，{second}",
+        "joinMany": "{rest}，{last}",
+        "separator": "，"
       }
     },
     "priority": "优先级",
@@ -1007,5 +1050,17 @@
     "addFailed": "无法添加账户：{reason}",
     "removing": "正在删除…",
     "removeFailed": "无法删除账户：{reason}"
+  },
+  "chatTab": {
+    "allow": "允许",
+    "deny": "拒绝",
+    "newChat": "新聊天",
+    "close": "关闭聊天标签",
+    "closeWhileWorkingTitle": "正在生成回复",
+    "closeWhileWorkingBody": "关闭标签会停止当前回复。要关闭吗？",
+    "closeConfirm": "关闭",
+    "cancel": "取消",
+    "providerLabel": "CLI",
+    "providerLocked": "聊天开始后不能更换 CLI"
   }
 }

@@ -546,7 +546,7 @@ mod tests {
     #[test]
     fn tab_number_shortcuts_return_the_position_without_hitting_the_dock() {
         for index in TERMINAL_TAB_SHORTCUT_INDEXES {
-            let mac_event = key_event(&index.to_string(), "meta+alt");
+            let mac_event = key_event(&index.to_string(), "meta");
             assert_eq!(tab_position_for(&mac_event, MAC), Some(index));
             assert_eq!(dock_index_for(&mac_event, MAC), None);
         }
@@ -554,15 +554,15 @@ mod tests {
 
     #[test]
     fn dock_number_input_is_not_a_tab_number() {
-        let dock_event = key_event("1", "ctrl");
+        let dock_event = key_event("1", "ctrl+alt");
 
         assert_eq!(dock_index_for(&dock_event, LINUX), Some(1));
         assert_eq!(tab_position_for(&dock_event, LINUX), None);
     }
 
     #[test]
-    fn macos_dock_input_without_option_is_not_a_tab_number() {
-        let dock_event = key_event("1", "meta");
+    fn macos_dock_input_with_option_is_not_a_tab_number() {
+        let dock_event = key_event("1", "meta+alt");
 
         assert_eq!(dock_index_for(&dock_event, MAC), Some(1));
         assert_eq!(tab_position_for(&dock_event, MAC), None);
@@ -570,8 +570,8 @@ mod tests {
 
     #[test]
     fn transitions_resolve_tab_numbers() {
-        let command_id = ShortcutBindings::defaults()
-            .find_command_for_transition(&key_down("3", "ctrl+alt"), LINUX);
+        let command_id =
+            ShortcutBindings::defaults().find_command_for_transition(&key_down("3", "ctrl"), LINUX);
 
         assert_eq!(
             command_id.and_then(ShortcutCommandId::terminal_tab_position),
@@ -581,8 +581,8 @@ mod tests {
 
     #[test]
     fn dock_matcher_returns_the_dock_number() {
-        assert_eq!(dock_index_for(&key_event("4", "meta"), MAC), Some(4));
-        assert_eq!(dock_index_for(&key_event("4", "ctrl"), LINUX), Some(4));
+        assert_eq!(dock_index_for(&key_event("4", "meta+alt"), MAC), Some(4));
+        assert_eq!(dock_index_for(&key_event("4", "ctrl+alt"), LINUX), Some(4));
         assert_eq!(dock_index_for(&key_event("4", "alt"), LINUX), None);
     }
 
@@ -606,7 +606,7 @@ mod tests {
     #[test]
     fn number_shortcut_carries_the_tab_position() {
         assert_eq!(
-            tab_command_for_transition(&key_down("3", "meta+alt"), MAC, true),
+            tab_command_for_transition(&key_down("3", "meta"), MAC, true),
             Some(TerminalTabShortcutCommand::GoToTab { position: 3 })
         );
     }
@@ -680,7 +680,7 @@ mod tests {
     #[test]
     fn event_path_resolves_tab_numbers_and_window_close() {
         assert_eq!(
-            tab_command_for_event(&key_event("2", "ctrl+alt"), LINUX, true),
+            tab_command_for_event(&key_event("2", "ctrl"), LINUX, true),
             Some(TerminalTabShortcutCommand::GoToTab { position: 2 })
         );
         assert_eq!(
@@ -706,15 +706,16 @@ mod tests {
     #[test]
     fn usage_shortcut_does_not_overlap_the_dock() {
         assert!(!TASK_DETAIL_DOCK_SHORTCUT_INDEXES.contains(&0));
-        assert_eq!(dock_index_for(&key_event("0", "ctrl"), LINUX), None);
+        assert_eq!(dock_index_for(&key_event("0", "ctrl+alt"), LINUX), None);
     }
 
     #[test]
     fn usage_shortcut_does_not_overlap_tab_numbers() {
         let command_id =
-            ShortcutBindings::defaults().find_command_for_event(&key_event("0", "ctrl+alt"), LINUX);
+            ShortcutBindings::defaults().find_command_for_event(&key_event("0", "ctrl"), LINUX);
 
-        assert_ne!(command_id, Some(ShortcutCommandId::TaskDetailUsage));
+        assert_eq!(command_id, Some(ShortcutCommandId::TaskDetailUsage));
+        assert!(!TERMINAL_TAB_SHORTCUT_INDEXES.contains(&0));
     }
 
     #[test]
@@ -760,10 +761,10 @@ mod tests {
 
         assert_eq!(dock_item_ids, TASK_DETAIL_DOCK_ITEM_IDS.map(Some));
         assert_eq!(
-            dock_index_for(&key_event(&dock_count.to_string(), "ctrl"), LINUX),
+            dock_index_for(&key_event(&dock_count.to_string(), "ctrl+alt"), LINUX),
             Some(8)
         );
-        let beyond_last = key_event(&(dock_count + 1).to_string(), "ctrl");
+        let beyond_last = key_event(&(dock_count + 1).to_string(), "ctrl+alt");
         assert_eq!(
             ShortcutBindings::defaults().find_command_for_event(&beyond_last, LINUX),
             None
@@ -795,7 +796,7 @@ mod tests {
             command_id.and_then(ShortcutCommandId::task_detail_dock_index),
             Some(4)
         );
-        assert_eq!(dock_index_for(&key_event("4", "ctrl"), LINUX), Some(4));
+        assert_eq!(dock_index_for(&key_event("4", "ctrl+alt"), LINUX), Some(4));
     }
 
     #[test]

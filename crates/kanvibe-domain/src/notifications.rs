@@ -117,6 +117,9 @@ pub struct AppNotification {
         with = "crate::json_presence"
     )]
     pub action: Option<Option<AppNotificationAction>>,
+    /// 알림을 띄운 hook의 멀티플렉서 pane. 누르면 task와 함께 이 pane으로 간다. 옛 알림과 pane 없는 알림에는 필드가 없다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane_id: Option<String>,
 }
 
 /// hook 터널을 잇지 못한 이유의 갈래(TS `HookTunnelFailedPayload.kind`). 갈래마다 확인할 곳이 다르다
@@ -175,6 +178,8 @@ pub struct DesktopNotificationPayload {
     pub dedupe_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<AppNotificationAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane_id: Option<String>,
 }
 
 #[cfg(test)]
@@ -189,6 +194,17 @@ mod tests {
 
         assert_eq!(notifications[0].action, Some(None));
         assert_eq!(notifications[1].action, None);
+        assert_eq!(serde_json::to_string(&notifications).unwrap(), stored);
+    }
+
+    #[test]
+    fn stored_notifications_keep_the_pane_and_old_ones_stay_without_it() {
+        let stored = r#"[{"id":"a","title":"t","body":"b","taskId":"task-1","relativePath":"/ko/task/task-1","locale":"ko","isRead":false,"createdAt":"2026-12-06T00:00:00.000Z","dedupeKey":"k","action":null,"paneId":"%3"},{"id":"b","title":"t","body":"b","taskId":"task-1","relativePath":"/ko/task/task-1","locale":"ko","isRead":false,"createdAt":"2026-12-06T00:00:00.000Z","dedupeKey":"k"}]"#;
+
+        let notifications: Vec<AppNotification> = serde_json::from_str(stored).unwrap();
+
+        assert_eq!(notifications[0].pane_id.as_deref(), Some("%3"));
+        assert_eq!(notifications[1].pane_id, None);
         assert_eq!(serde_json::to_string(&notifications).unwrap(), stored);
     }
 }

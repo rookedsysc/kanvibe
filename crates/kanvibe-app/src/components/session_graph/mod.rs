@@ -16,9 +16,10 @@ use crate::components::session_sort_picker::SessionSortPicker;
 use crate::polled_value::{PollingSubscription, start_polling};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::services::AppServices;
-use crate::theme::ThemeTokens;
+use crate::theme::{ThemeTokens, project_name_color};
 use crate::views::task_detail::{ai_provider_icon::ai_provider_icon, project_icon::data_url_image};
 use gpui_kit::StatefulInteractiveElement;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
     IntoElement, MouseButton, MouseMoveEvent, ParentElement, PathBuilder, Point, Render,
@@ -664,7 +665,17 @@ impl SessionGraph {
             if let Some(icon) = node.icon.as_ref().and_then(|url| data_url_image(url)) {
                 header = header.child(img(icon).size(px(16. * z)));
             }
-            header = header.child(div().flex_1().min_w_0().child(node.title.clone()));
+            let title_color = node
+                .project_color
+                .as_deref()
+                .map(|color| project_name_color(color, theme.background.surface));
+            header = header.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .when_some(title_color, |title, color| title.text_color(color))
+                    .child(node.title.clone()),
+            );
             if !node.children.is_empty() {
                 header = header.child(disclosure.clone());
             }

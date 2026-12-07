@@ -104,6 +104,7 @@ pub(super) fn build_remote_tmux_bootstrap_command(
                     should_attach_after_bootstrap,
                     should_skip_user_config_file,
                     should_enable_clipboard,
+                    pane_shell_path: None,
                 },
             )
         };

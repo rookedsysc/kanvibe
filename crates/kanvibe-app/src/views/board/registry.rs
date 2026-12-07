@@ -5,7 +5,7 @@
 
 use gpui_kit::{
     AnyElement, Context, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels,
-    StatefulInteractiveElement, Styled, Window, anchored, deferred, div, point, px,
+    Rgba, StatefulInteractiveElement, Styled, Window, anchored, deferred, div, point, px,
 };
 use kanvibe_domain::i18n::Translator;
 use kanvibe_domain::project::Project;
@@ -17,10 +17,12 @@ use super::header::{qa_button_layer, qa_text_layer};
 use super::icons::{BoardIcon, board_icon};
 use super::registry_actions::RegistryState;
 use super::task_card::project_marker;
+use super::task_filters::ProjectDisplay;
 use crate::components::dialog::MODAL_LAYER_PRIORITY;
 use crate::components::{TailwindText, box_shadows};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
-use crate::theme::{ThemeTokens, radius, spacing, text_scale};
+use crate::theme::{ThemeTokens, project_name_color, radius, spacing, text_scale};
+use crate::views::task_detail::saved_project_color;
 
 /// 등록 폼 대화상자의 최대 폭.
 const REGISTRY_WIDTH: f32 = 760.0;
@@ -959,6 +961,13 @@ impl BoardView {
             .filter(|icon| !icon.is_empty())
             .and(display)
             .map(|display| project_marker(display, 14.0));
+        let name_color = project_name_color(
+            &display
+                .map(ProjectDisplay::color)
+                .unwrap_or_else(|| saved_project_color(project)),
+            theme.background.surface,
+        );
+        let summary = project_summary(theme, project, icon, name_color, stack_actions);
         let delete = &self.registry.delete;
         let is_deleting = delete
             .pending
@@ -1066,18 +1075,17 @@ impl BoardView {
             .px(px(16.))
             .py(px(14.))
             .child(
-                row.child(project_summary(theme, project, icon, stack_actions))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_none()
-                            .flex_wrap()
-                            .gap(px(6.0))
-                            .items_center()
-                            .child(open_board)
-                            .child(self.edit_project_button(theme, labels, project, cx))
-                            .child(delete_button),
-                    ),
+                row.child(summary).child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .flex_wrap()
+                        .gap(px(6.0))
+                        .items_center()
+                        .child(open_board)
+                        .child(self.edit_project_button(theme, labels, project, cx))
+                        .child(delete_button),
+                ),
             )
             .children(failure_banner)
             .into_any_element()
@@ -1088,6 +1096,7 @@ fn project_summary(
     theme: &ThemeTokens,
     project: &Project,
     icon: Option<AnyElement>,
+    name_color: Rgba,
     stack_actions: bool,
 ) -> impl IntoElement {
     let summary = div().min_w_0();
@@ -1109,7 +1118,7 @@ fn project_summary(
                 .gap(px(6.0))
                 .text_scale(text_scale::SM)
                 .css_weight(500)
-                .text_color(theme.text.primary)
+                .text_color(name_color)
                 .children(icon)
                 .child(div().min_w_0().truncate().child(project.name.clone()))
                 .child(qa_text_layer("listitem", &project.name)),

@@ -19,6 +19,7 @@
     "unreadCount": "{count} unread",
     "notificationFilterAll": "All",
     "notificationFilterUnread": "Unread",
+    "notificationHint": "↑↓ Navigate · Enter Open task · Space Mark read · Esc Close",
     "notificationTaskMissingTitle": "Task not found",
     "notificationTaskMissingBody": "This notification targets a task that has already been deleted or no longer exists.",
     "goBack": "Go back",
@@ -140,7 +141,7 @@
     "allStatusesLabel": "All statuses",
     "headerUsage": {
       "previous": "Last {value}",
-      "period": "5h usage",
+      "period": "Usage",
       "loading": "Loading",
       "disconnected": "Disconnected",
       "noLimit": "No 5h limit",
@@ -160,6 +161,8 @@
     "title": "",
     "newTask": "+ New Task",
     "allProjects": "All Projects",
+    "projectFilterHint": "Enter Toggle · Esc Close",
+    "projectFilterSelectedCount": "{count} selected",
     "desktopFilter": "Desktop filter",
     "allDesktops": "All desktops",
     "selectedDesktops": "{count} desktops",
@@ -439,8 +442,9 @@
     "keyboardSection": "Keyboard",
     "vimModeEnabled": "Vim-style board controls",
     "vimModeEnabledDescription": "Enable h/j/k/l focus movement, n for a new task, dd delete, and :move status commands on the board. Arrow keys stay available when this is off.",
+    "codexShimEnabled": "Connect Codex chats automatically",
+    "codexShimEnabledDescription": "In newly opened terminals, codex runs through a KanVibe wrapper so pane chat follows the conversation without \"Show conversation ID\". Runs with permission options start without the shared daemon. Terminals that are already open keep the old behavior.",
     "aiAccountsLink": "AI accounts",
-    "shortcutsLink": "Keyboard shortcuts",
     "shortcuts": {
       "fixed": {
         "cardVertical": "Previous or next card in this column",
@@ -469,7 +473,11 @@
       "graphKeys": "Agent Sessions fixed keys · move, preview and zoom",
       "apply": "Save",
       "defaultLabel": "Default",
-      "contexts": {"global": "Global", "board": "Board", "taskDetail": "Task detail" },
+      "contexts": {
+        "global": "Global",
+        "board": "Board",
+        "taskDetail": "Task detail"
+      },
       "search": "Search commands or shortcuts",
       "reserved": "Reserved by the system",
       "title": "Keyboard shortcuts",
@@ -551,7 +559,14 @@
     "syncNoChanges": "Sync complete: no changes",
     "syncBoardUpdated": "Sync complete: board updated",
     "syncReviewNeeded": "Sync complete: items need review",
-    "syncFailed": "Sync failed: {reason}"
+    "syncFailed": "Sync failed: {reason}",
+    "renamePaneLabel": "Rename pane",
+    "renameTabLabel": "Rename terminal tab",
+    "renameTitleLabel": "Rename task title",
+    "renameDescriptionLabel": "Edit task description",
+    "renameHint": "Enter save · Esc cancel",
+    "newChatLabel": "New chat — open a Claude or Codex chat for this task",
+    "newChatNeedsTask": "New chat — open a task or select a card"
   },
   "workspace": {
     "revealCurrentTask": "Reveal current task",
@@ -612,6 +627,7 @@
     "recentActivity": "Recent activity",
     "paneRouteUnavailable": "The requested terminal window or pane is unavailable.",
     "paneRouteRetry": "Could not open the requested terminal. Try again.",
+    "notificationPaneUnavailable": "The pane that sent this notification is gone, so the task terminal was opened.",
     "findPullRequest": "Find pull request",
     "memo": "Memo",
     "memoTooLong": "Enter up to 16,000 characters without NUL.",
@@ -628,6 +644,7 @@
       "usage": "Usage"
     },
     "paneChat": {
+      "renameFailed": "Could not rename the pane: {reason}",
       "shell": "Shell",
       "chatMode": "Chat",
       "terminalMode": "Terminal",
@@ -878,6 +895,32 @@
           "too-large": "The file is larger than 1 MB, so it cannot be previewed.",
           "unreadable": "Could not read the file."
         }
+      },
+      "toolCallGroup": {
+        "thought": "Thought",
+        "editedFiles": {
+          "one": "edited {count} file",
+          "other": "edited {count} files"
+        },
+        "commands": {
+          "one": "ran {count} command",
+          "other": "ran {count} commands"
+        },
+        "readFiles": {
+          "one": "read {count} file",
+          "other": "read {count} files"
+        },
+        "searches": {
+          "one": "searched {count} time",
+          "other": "searched {count} times"
+        },
+        "otherTools": {
+          "one": "used {count} other tool",
+          "other": "used {count} other tools"
+        },
+        "joinTwo": "{first} and {second}",
+        "joinMany": "{rest}, and {last}",
+        "separator": ", "
       }
     },
     "priority": "Priority",
@@ -1039,5 +1082,17 @@
     "addFailed": "Could not add the account: {reason}",
     "removing": "Removing…",
     "removeFailed": "Could not remove the account: {reason}"
+  },
+  "chatTab": {
+    "allow": "Allow",
+    "deny": "Deny",
+    "newChat": "New chat",
+    "close": "Close chat tab",
+    "closeWhileWorkingTitle": "A response is in progress",
+    "closeWhileWorkingBody": "Closing the tab stops the current response. Close it?",
+    "closeConfirm": "Close",
+    "cancel": "Cancel",
+    "providerLabel": "CLI",
+    "providerLocked": "The CLI is fixed once the chat starts"
   }
 }

@@ -15,18 +15,24 @@ use kanvibe_services::kanban::TasksByStatus;
 use super::BoardView;
 use super::board_model::{ProjectCatalog, column, root_priorities};
 use super::column::{status_dot_color, status_label};
-use super::header::{HeaderLabels, qa_button_layer, qa_text_layer};
+use super::header::{
+    HeaderLabels, chevron, qa_button_layer, qa_text_layer, tool_icon, toolbar_button,
+};
+use super::header_popovers::{desktop_checkbox, popover_shell};
 use super::task_filters::{
     BoardSortContext, build_project_filter_set, is_on_desktops, matches_project_filter,
     pick_available_desktops, sort_tasks_for_board,
 };
 use crate::components::TailwindText;
+use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::routes::AppRoute;
 use crate::text_collation::LocaleCollator;
 use crate::theme::{ThemeMode, ThemeTokens, radius, spacing, text_scale};
 use crate::views::task_detail::TaskDetailView;
 
 pub(super) const LIST_SPLIT_WIDTH: f32 = 768.0;
+
+const STATUS_FILTER_ICON: &str = "icons/list-filter.svg";
 
 const WORKSPACE_STATUS_ORDER: [TaskStatus; 5] = [
     TaskStatus::Progress,
@@ -35,6 +41,31 @@ const WORKSPACE_STATUS_ORDER: [TaskStatus; 5] = [
     TaskStatus::Pending,
     TaskStatus::Done,
 ];
+
+/// 상태 필터 칩과 체크 행이 함께 쓰는 요소 ID. 상태가 없으면 "모든 상태"다
+fn status_filter_element_id(status: Option<TaskStatus>) -> gpui_kit::SharedString {
+    format!(
+        "workspace-status-{}",
+        status.map(|s| s.as_str()).unwrap_or("all")
+    )
+    .into()
+}
+
+/// 고른 상태 옆에 붙는 선택 순서 배지
+fn status_selection_order_badge(theme: &ThemeTokens, position: usize) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .min_w(px(15.))
+        .h(px(16.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(theme.border.default)
+        .bg(crate::components::fade(theme.brand.accent_text, 0.16))
+        .text_scale(text_scale::PX_11)
+        .child(position.to_string())
+}
 
 fn workspace_rail_color(mode: ThemeMode, status: TaskStatus) -> Rgba {
     let (dark, light) = match status {
@@ -441,6 +472,7 @@ impl BoardView {
             window.request_animation_frame();
             anchor
         });
+        let lookups = self.card_lookups();
         let mut groups = Vec::new();
         for tasks in listed.chunk_by(|a, b| a.status == b.status) {
             let status = tasks[0].status;
@@ -467,11 +499,12 @@ impl BoardView {
                             .child(label)
                             .child(tasks.len().to_string()),
                     )
-                    .children(
-                        tasks.iter().map(|task| {
-                            self.render_workspace_card(theme, task, anchor.as_ref(), cx)
-                        }),
-                    )
+                    .children(tasks.iter().map(|task| {
+                        let unread_count = lookups
+                            .as_ref()
+                            .map_or(0, |lookups| lookups.unread_count(&task.id));
+                        self.render_workspace_card(theme, task, unread_count, anchor.as_ref(), cx)
+                    }))
                     .into_any_element(),
             );
         }
@@ -680,28 +713,29 @@ impl BoardView {
             None => Translator::new(self.locale(), "board").translate("allStatusesLabel"),
         };
         let open = self.open_popover == Some(super::HeaderPopover::StatusFilter);
-        let button = div()
-            .id("workspace-status-picker")
-            .relative()
-            .tab_index(0)
-            .cursor_pointer()
-            .rounded(radius::MD)
-            .h(px(29.))
-            .px(px(8.))
-            .bg(theme.background.surface)
-            .text_color(theme.text.primary)
+        let is_filtered = !selected.is_empty();
+        let button = toolbar_button("workspace-status-picker", &label, theme)
+            .flex_none()
+            .aria_expanded(open)
+            .when(open, |button| {
+                button
+                    .border_color(theme.brand.primary)
+                    .child(self.popover_trigger_bounds.layer())
+            })
+            .when(is_filtered, |button| {
+                button.text_color(theme.brand.accent_text)
+            })
             .on_click(cx.listener(|this, _, window, cx| {
                 this.toggle_popover(super::HeaderPopover::StatusFilter, window, cx)
             }))
-            .when(open, |button| {
-                button.child(self.popover_trigger_bounds.layer())
-            })
+            .child(tool_icon(STATUS_FILTER_ICON, theme.text.secondary))
             .child(summary.clone())
+            .child(chevron(theme))
             .child(qa_button_layer(&label, &summary));
         let panel = open.then(|| {
             gpui_kit::deferred(
                 gpui_kit::anchored().snap_to_window().child(
-                    div()
+                    popover_shell(theme)
                         .id("workspace-status-options")
                         .mt(px(4.))
                         .track_focus(&self.popover_focus)
@@ -712,14 +746,9 @@ impl BoardView {
                             }
                         }))
                         .on_mouse_down_out(cx.listener(Self::close_popover_on_outside_press))
-                        .occlude()
-                        .w(px(184.))
-                        .rounded(radius::MD)
-                        .border_1()
-                        .border_color(theme.border.default)
-                        .bg(theme.background.surface)
-                        .p(px(4.))
-                        .child(self.status_choices(theme, true, cx)),
+                        .w(spacing(56.0))
+                        .p(spacing(1.0))
+                        .children(self.status_filter_options(theme, cx)),
                 ),
             )
             .with_priority(2)
@@ -727,43 +756,91 @@ impl BoardView {
         div().relative().child(button).children(panel)
     }
 
-    pub(super) fn render_status_filter(
+    /// 작업 목록 상태 필터의 체크 행. "모든 상태"는 고른 상태가 없을 때 체크되고, 고른 상태에는 목록에 놓일 순서를 붙인다
+    fn status_filter_options(
         &self,
         theme: &ThemeTokens,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        self.status_choices(theme, false, cx)
+    ) -> Vec<AnyElement> {
+        let column_labels = Translator::new(self.locale(), "board.filterStatus");
+        let all_statuses_label =
+            Translator::new(self.locale(), "board").translate("allStatusesLabel");
+        let hover_background = theme.background.page;
+        std::iter::once(None)
+            .chain(TASK_STATUS_ORDER.into_iter().map(Some))
+            .map(|status| {
+                let rank = self.status_selection_rank(status);
+                let label = status
+                    .map(|s| status_label(&column_labels, s))
+                    .unwrap_or_else(|| all_statuses_label.clone());
+                let is_checked =
+                    rank.is_some() || (status.is_none() && self.filters.statuses.is_empty());
+                let ring = crate::components::focus_ring(theme);
+                div()
+                    .id(status_filter_element_id(status))
+                    .role(gpui_kit::Role::CheckBox)
+                    .aria_label(match rank {
+                        Some(rank) => format!("{label} {rank}"),
+                        None => label.clone(),
+                    })
+                    .aria_toggled(is_checked.into())
+                    .tab_index(0)
+                    .focus_visible(move |style| style.shadow(ring))
+                    .relative()
+                    .flex()
+                    .min_h(spacing(9.0))
+                    .w_full()
+                    .items_center()
+                    .gap(spacing(3.0))
+                    .rounded(radius::BASE)
+                    .px(spacing(2.0))
+                    .py(px(6.0))
+                    .text_scale(text_scale::SM)
+                    .text_color(theme.text.primary)
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(hover_background))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.toggle_board_status(status, cx)),
+                    )
+                    .child(desktop_checkbox(theme, is_checked))
+                    .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+                    .children(rank.map(|position| status_selection_order_badge(theme, position)))
+                    .child(qa_target_layer(QaTargetDescription {
+                        role: "checkbox",
+                        name: label.clone().into(),
+                        text: label.into(),
+                    }))
+                    .into_any_element()
+            })
+            .collect()
     }
 
-    fn status_choices(
+    /// 고른 상태 중 몇 번째로 골랐는지. 목록은 이 순서로 상태 그룹을 놓는다
+    fn status_selection_rank(&self, status: Option<TaskStatus>) -> Option<usize> {
+        status
+            .and_then(|value| self.filters.statuses.iter().position(|s| *s == value))
+            .map(|index| index + 1)
+    }
+
+    pub(super) fn render_status_filter(
         &self,
         theme: &ThemeTokens,
-        vertical: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let column_labels = Translator::new(self.locale(), "board.filterStatus");
         let statuses = std::iter::once(None)
             .chain(TASK_STATUS_ORDER.into_iter().map(Some))
             .map(|status| {
-                let rank = status
-                    .and_then(|value| self.filters.statuses.iter().position(|s| *s == value))
-                    .map(|i| i + 1);
+                let rank = self.status_selection_rank(status);
                 let label = status
                     .map(|s| status_label(&column_labels, s))
                     .unwrap_or_else(|| {
-                        Translator::new(self.locale(), "board").translate(if vertical {
-                            "allStatusesLabel"
-                        } else {
-                            "allTasksLabel"
-                        })
+                        Translator::new(self.locale(), "board").translate("allTasksLabel")
                     });
                 let is_active =
                     rank.is_some() || (status.is_none() && self.filters.statuses.is_empty());
                 let chip = div()
-                    .id(gpui_kit::SharedString::from(format!(
-                        "workspace-status-{}",
-                        status.map(|s| s.as_str()).unwrap_or("all")
-                    )))
+                    .id(status_filter_element_id(status))
                     .role(gpui_kit::Role::Button)
                     .aria_label(match rank {
                         Some(rank) => format!("{label} {rank}"),
@@ -781,8 +858,8 @@ impl BoardView {
                     .items_center()
                     .gap(px(6.0))
                     .rounded(radius::MD)
-                    .h(px(if vertical { 34. } else { 28. }))
-                    .px(px(if vertical || is_active { 8. } else { 8.5 }))
+                    .h(px(28.))
+                    .px(px(if is_active { 8. } else { 8.5 }))
                     .py(spacing(1.0))
                     .text_scale(text_scale::XS)
                     .css_weight(500)
@@ -790,24 +867,9 @@ impl BoardView {
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.toggle_board_status(status, cx)),
                     )
-                    .children((!vertical && status.is_none() && is_active).then_some("✓"))
+                    .children((status.is_none() && is_active).then_some("✓"))
                     .child(label.clone())
-                    .children(vertical.then(|| div().flex_1()))
-                    .children((vertical && status.is_none() && is_active).then_some("✓"))
-                    .children(rank.map(|position| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .min_w(px(15.))
-                            .h(px(16.))
-                            .rounded(px(4.))
-                            .border_1()
-                            .border_color(theme.border.default)
-                            .bg(crate::components::fade(theme.brand.accent_text, 0.16))
-                            .text_scale(text_scale::PX_11)
-                            .child(position.to_string())
-                    }))
+                    .children(rank.map(|position| status_selection_order_badge(theme, position)))
                     .child(qa_button_layer(&label, &label));
                 if is_active {
                     chip.bg(crate::components::fade(theme.brand.accent_text, 0.16))
@@ -818,21 +880,24 @@ impl BoardView {
                     chip.text_color(theme.text.secondary)
                 }
             });
-        {
-            let list = div().flex();
-            if vertical { list.flex_col() } else { list }
-        }
-        .gap(px(if vertical { 0. } else { 5. }))
-        .children(statuses)
+        div().flex().gap(px(5.)).children(statuses)
     }
 
     fn render_workspace_card(
         &mut self,
         theme: &ThemeTokens,
         task: &KanbanTask,
+        unread_count: usize,
         anchor: Option<&ScrollAnchor>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // 로컬 작업은 머신 줄 없이 두고 원격 작업만 호스트를 보인다
+        let remote_host = self
+            .board
+            .as_ref()
+            .and_then(|board| board.catalog.task_host(task))
+            .map(str::to_owned);
+        let unread = self.task_unread_badge(theme, unread_count);
         let project = task
             .project_id
             .as_ref()
@@ -876,10 +941,19 @@ impl BoardView {
             .child(qa_text_layer("link", &title))
             .child(
                 div()
-                    .relative()
-                    .text_scale(text_scale::SM)
-                    .child(title.clone())
-                    .child(qa_text_layer("text", &title)),
+                    .flex()
+                    .items_start()
+                    .gap(px(5.))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .text_scale(text_scale::SM)
+                            .child(title.clone())
+                            .child(qa_text_layer("text", &title)),
+                    )
+                    .children(unread),
             )
             .children((!subtitle.is_empty()).then(|| {
                 div()
@@ -896,10 +970,15 @@ impl BoardView {
                             .truncate()
                             .text_color(theme.text.muted)
                             .text_scale(text_scale::XS)
-                            .child(subtitle),
+                            .child(super::task_card::project_prefixed_text(
+                                subtitle,
+                                project,
+                                theme.background.surface,
+                            )),
                     )
                     .children(project.map(|display| qa_text_layer("text", &display.name)))
-            }));
+            }))
+            .children(remote_host.map(|host| super::task_card::desktop_line(theme, host)));
         if selected {
             row.bg(theme.brand.subtle)
                 .child(qa_text_layer("current", &title))

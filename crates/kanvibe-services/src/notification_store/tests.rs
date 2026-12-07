@@ -39,6 +39,7 @@ impl NotificationListStorage for MemoryStorage {
 
 fn notification(id: &str, task_id: Option<&str>, is_read: bool) -> AppNotification {
     AppNotification {
+        pane_id: None,
         id: id.into(),
         title: "title".into(),
         body: "body".into(),
@@ -69,6 +70,7 @@ fn payload(
     dedupe_key: Option<&str>,
 ) -> DesktopNotificationPayload {
     DesktopNotificationPayload {
+        pane_id: None,
         title: title.into(),
         body: "새 이벤트".into(),
         task_id: task_id.map(str::to_string),

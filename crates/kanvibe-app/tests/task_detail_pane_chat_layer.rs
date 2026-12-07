@@ -1191,7 +1191,7 @@ fn retrying_an_inactive_terminal_header_keeps_its_original_target(cx: &mut TestA
 }
 
 #[gpui::test]
-fn tab_keeps_focus_and_focused_pane_controls_accept_enter_and_space(cx: &mut TestAppContext) {
+fn tab_navigation_selects_a_sibling_and_activates_its_chat_button(cx: &mut TestAppContext) {
     init(cx);
     let backend = backend(&saved_modes(), false);
     let (window, layer) = cx.update(|cx| {
@@ -1215,20 +1215,15 @@ fn tab_keeps_focus_and_focused_pane_controls_accept_enter_and_space(cx: &mut Tes
     let cx = &mut VisualTestContext::from_window(window, cx);
     cx.update(|w, _| w.activate_window());
     set_layer_visible(&layer, cx, true);
-    let original_focus = cx.update(|window, cx| window.focused(cx));
-    press_key(cx, "tab");
-    assert_eq!(cx.update(|window, cx| window.focused(cx)), original_focus);
     for _ in 0..3 {
-        cx.update(|window, cx| window.focus_next(cx));
-        settle(cx);
+        press_key(cx, "tab");
     }
     press_key(cx, "enter");
     assert_eq!(
         backend.last_call(FOCUS),
         Some(vec![json!("task-1"), json!("%2")])
     );
-    cx.update(|window, cx| window.focus_next(cx));
-    settle(cx);
+    press_key(cx, "tab");
     press_key(cx, "space");
     assert!(is_visible(&layer, cx, "%2"));
     assert!(!is_opened(&layer, cx, "%1"));

@@ -116,6 +116,7 @@ fn sample_values() -> SettingsValues {
         is_sidebar_default_collapsed: false,
         default_session_type: SessionType::Herdr,
         is_vim_mode_enabled: true,
+        is_codex_shim_enabled: true,
         notifications: NotificationPreferences {
             is_enabled: true,
             enabled_statuses: vec!["progress".into(), "pending".into(), "review".into()],

@@ -372,11 +372,11 @@ mod tests {
             let shortcut = terminal_tab_shortcut(index);
             assert_eq!(
                 format_shortcut_for_display(&shortcut, MAC),
-                format!("Cmd+Option+{index}")
+                format!("Cmd+{index}")
             );
             assert_eq!(
                 format_shortcut_for_display(&shortcut, LINUX),
-                format!("Ctrl+Alt+{index}")
+                format!("Ctrl+{index}")
             );
             assert!(!match_shortcut_event(
                 &key_event(&index.to_string(), "meta+shift"),
@@ -461,24 +461,30 @@ mod tests {
     }
 
     #[test]
-    fn dock_shortcuts_use_mod_and_a_number() {
+    fn dock_shortcuts_use_mod_alt_and_a_number() {
         assert_eq!(TASK_DETAIL_DOCK_SHORTCUT_INDEXES, [1, 2, 3, 4, 5, 6, 7, 8]);
         let first_dock = task_detail_dock_shortcut(1);
-        assert_eq!(format_shortcut_for_display(&first_dock, MAC), "Cmd+1");
-        assert_eq!(format_shortcut_for_display(&first_dock, LINUX), "Ctrl+1");
+        assert_eq!(
+            format_shortcut_for_display(&first_dock, MAC),
+            "Cmd+Option+1"
+        );
+        assert_eq!(
+            format_shortcut_for_display(&first_dock, LINUX),
+            "Ctrl+Alt+1"
+        );
 
         assert!(match_shortcut_event(
-            &key_event("1", "meta"),
+            &key_event("1", "meta+alt"),
             &first_dock,
             MAC
         ));
         assert!(match_shortcut_event(
-            &key_event("1", "ctrl"),
+            &key_event("1", "ctrl+alt"),
             &first_dock,
             LINUX
         ));
         assert!(!match_shortcut_event(
-            &key_event("1", "meta+alt"),
+            &key_event("1", "meta"),
             &first_dock,
             MAC
         ));

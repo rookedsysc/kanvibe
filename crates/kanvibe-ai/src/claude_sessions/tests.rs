@@ -384,6 +384,54 @@ mod history_readers {
     }
 
     #[test]
+    fn bash_tool_use_and_its_result_become_one_shell_card() {
+        use crate::types::{ToolActivityKind, ToolStatus};
+
+        let (_directory, home) = temp_home();
+        let cwd = format!("{home}/repo__worktrees/task");
+        let file = session_file_for(&home, &cwd, "claude-session.jsonl");
+        let event = |minute: u32, role: &str, content: Value| {
+            json!({"type":role,"sessionId":"claude-session","cwd":cwd,
+                "timestamp":format!("2026-01-01T00:0{minute}:00.000Z"),
+                "message":{"role":role,"content":content}})
+        };
+        write_json_lines(
+            &file,
+            &[
+                event(
+                    1,
+                    "assistant",
+                    json!([{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]),
+                ),
+                event(
+                    2,
+                    "user",
+                    json!([{"type":"tool_result","tool_use_id":"t1","content":"a.rs\nb.rs"}]),
+                ),
+            ],
+        );
+        let context = context_for(local_host(&home), &cwd);
+
+        let detail =
+            read_claude_session_detail(&context, "claude-session", Some(&file), None, Some(20))
+                .unwrap()
+                .expect("the fixture contains the requested Claude session");
+
+        let cards: Vec<_> = detail
+            .messages
+            .iter()
+            .filter(|row| row.role == AiMessageRole::Tool)
+            .collect();
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].tool_status, Some(ToolStatus::Completed));
+        let activity = cards[0].tool_activity.as_ref().expect("셸 호출의 구조");
+        assert_eq!(activity.kind, ToolActivityKind::Shell);
+        assert_eq!(activity.commands, vec!["ls".to_string()]);
+        let output_start = activity.output_start.expect("결과 위치");
+        assert_eq!(&cards[0].full_text[output_start..], "a.rs\nb.rs");
+    }
+
+    #[test]
     fn classifies_user_system_assistant_and_tool_results() {
         let (_directory, home) = temp_home();
         let worktree_path = format!("{home}/repo__worktrees/task");

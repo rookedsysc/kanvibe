@@ -91,6 +91,8 @@ pub(super) struct HerdrPane {
     pub agent_session_id: Option<Value>,
     pub pane_id: String,
     pub tab_id: Option<String>,
+    /// `herdr pane rename`으로 붙인 이름. 이름을 붙이지 않은 pane에는 없다
+    pub label: Option<String>,
     /// 작업 경로가 사라져 복원하지 못한 pane에만 있다. 이런 pane에는 터미널도 scroll도 없다
     pub restore_error: Option<String>,
     pub scroll: Option<HerdrScroll>,

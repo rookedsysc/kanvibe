@@ -59,34 +59,82 @@ fn shared_space_connects_through_the_client_relay_and_closes_it_with_the_pty() {
         // Then
         let (upstream_socket_path, workspace_id) = harness.relays.created()[0].clone();
         assert_eq!(workspace_id, "w1");
-        let args = harness.ptys.request(0).args;
-        let launched = args.join(" ");
+        let launched = harness.ptys.request(0).args.join(" ");
         assert!(launched.contains("HERDR_CLIENT_SOCKET_PATH="), "{launched}");
         assert!(!launched.contains("--session 'kanvibe'"));
-        let forwarding_directory = std::path::Path::new(&upstream_socket_path)
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        if is_remote {
-            for forwarding_arg in ["-L", "-R", "ExitOnForwardFailure=yes"] {
-                assert!(
-                    args.iter().any(|arg| arg == forwarding_arg),
-                    "{forwarding_arg}"
-                );
-            }
-            assert!(upstream_socket_path.ends_with("/upstream"));
-            assert!(forwarding_directory.exists());
-        } else {
-            assert_eq!(
-                upstream_socket_path,
-                "/config/herdr/sessions/kanvibe/herdr.sock"
-            );
-        }
+        let expected_upstream = match is_remote {
+            true => FORWARDED_SOCKET_PATH,
+            false => "/config/herdr/sessions/kanvibe/herdr.sock",
+        };
+        assert_eq!(upstream_socket_path, expected_upstream);
         harness.registry.kill_all_terminal_sessions();
         assert_eq!(relay.close_count(), 1);
-        // 원격 ssh 포워딩용 임시 디렉터리는 PTY와 함께 지운다
-        assert!(!is_remote || !forwarding_directory.exists());
+        // 원격 서버 소켓 터널은 PTY와 함께 닫는다
+        assert_eq!(
+            harness.socket_forwarder.closed_count(),
+            usize::from(is_remote)
+        );
     }
+}
+
+#[test]
+fn remote_shared_space_without_daemon_runs_the_local_herdr_client_over_an_ssh_socket_tunnel() {
+    // Given
+    let harness = Harness::new();
+    let relay = FakeRelay::new("/tmp/proxy/client");
+    harness.relays.queue(&relay);
+
+    // When
+    attach_task_a_shared_space(&harness, true);
+
+    // Then
+    assert_eq!(
+        harness.socket_forwarder.forwarded(),
+        vec![(
+            "host".to_string(),
+            "/config/herdr/sessions/kanvibe/herdr.sock".to_string()
+        )]
+    );
+    let request = harness.ptys.request(0);
+    assert_eq!(request.program, "/bin/zsh");
+    assert_eq!(request.args[0], "-c");
+    assert!(
+        request.args[1].contains("HERDR_CLIENT_SOCKET_PATH='/tmp/proxy/client'"),
+        "{}",
+        request.args[1]
+    );
+    assert!(!request.args.iter().any(|arg| arg == "-R" || arg == "-L"));
+}
+
+#[test]
+fn remote_shared_space_fails_without_a_pty_when_the_ssh_socket_tunnel_fails() {
+    // Given
+    let harness = Harness::new();
+    let relay = FakeRelay::new("/tmp/proxy/client");
+    harness.relays.queue(&relay);
+    *harness.socket_forwarder.failure.lock().unwrap() = Some("ssh 연결 거부".to_string());
+    let mut request = remote_request(
+        "task-a",
+        None,
+        "host",
+        SessionType::Herdr,
+        "kanvibe:task-a",
+        Some("/work"),
+    );
+    request.ssh_config = ssh_config("host", "host", 22, "user", "/key");
+
+    // When
+    let attachment = harness.attach_remote(request, &FakeClient::new());
+
+    // Then
+    let error = attachment.unwrap_err();
+    assert!(
+        error.contains("host의 Herdr 서버 소켓을 로컬로 잇지 못했습니다"),
+        "{error}"
+    );
+    assert!(error.contains("ssh 연결 거부"), "{error}");
+    assert_eq!(harness.ptys.count(), 0);
+    assert!(harness.relays.created().is_empty());
 }
 
 #[test]

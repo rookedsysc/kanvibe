@@ -47,6 +47,14 @@ impl HookBackend for DesktopHookBackend {
             task_id: read_hook_text(body, "taskId"),
             status: read_hook_text(body, "status"),
             agent_session: body.get("agentSession").cloned(),
+            pane_id: body
+                .get("paneId")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            last_assistant_message: body
+                .get("lastAssistantMessage")
+                .and_then(Value::as_str)
+                .map(str::to_string),
         };
         match self.runtime.hook_status().update_hook_task_status(
             &input,

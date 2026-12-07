@@ -123,6 +123,8 @@ impl NotificationFixture {
 
 fn status_change(new_status: &str) -> TaskStatusChangedPayload {
     TaskStatusChangedPayload {
+        pane_id: None,
+        last_assistant_message: None,
         project_name: "kanvibe".to_string(),
         branch_name: "feat/mobile".to_string(),
         task_title: "모바일 구현".to_string(),
@@ -192,6 +194,49 @@ fn long_unicode_text_fits_the_fcm_limit_and_matches_the_socket_event() {
             .unwrap()
             .contains("한글")
     );
+}
+
+#[test]
+fn a_status_change_from_a_hook_pane_sends_that_pane_to_socket_and_push() {
+    let relay = ok_relay();
+    let registry = FakeRegistry {
+        subscriptions: vec![subscriptions()[0].clone()],
+        ..FakeRegistry::default()
+    };
+    let fixture = fixture(Arc::new(registry), Some(&relay));
+
+    fixture
+        .board
+        .broadcast_task_status_changed(TaskStatusChangedPayload {
+            pane_id: Some("%3".to_string()),
+            ..status_change("review")
+        });
+    wait_until("중계 요청", || relay.received().len() == 1);
+
+    assert_eq!(fixture.events()[0]["paneId"], "%3");
+    assert_eq!(relay.received()[0].body["data"]["paneId"], "%3");
+}
+
+#[test]
+fn a_status_change_with_the_last_answer_sends_it_in_the_socket_and_push_body() {
+    let relay = ok_relay();
+    let registry = FakeRegistry {
+        subscriptions: vec![subscriptions()[0].clone()],
+        ..FakeRegistry::default()
+    };
+    let fixture = fixture(Arc::new(registry), Some(&relay));
+
+    fixture
+        .board
+        .broadcast_task_status_changed(TaskStatusChangedPayload {
+            last_assistant_message: Some("작업을 마쳤습니다.".to_string()),
+            ..status_change("review")
+        });
+    wait_until("중계 요청", || relay.received().len() == 1);
+
+    let socket_body = fixture.events()[0]["body"].as_str().unwrap().to_string();
+    assert!(socket_body.ends_with("\n작업을 마쳤습니다."));
+    assert_eq!(relay.received()[0].body["data"]["body"], socket_body);
 }
 
 #[test]

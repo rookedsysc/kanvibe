@@ -23,10 +23,14 @@ use crate::app_events::{
 };
 use crate::assets::icon_paths;
 use crate::components::dialog::modal_layer;
+use crate::components::list_popup::{
+    popup_close_button, popup_header, popup_icon_button, popup_list_padding, selectable_row,
+    shortcut_hint_footer,
+};
 use crate::components::popover::POPOVER_LAYER_PRIORITY;
 use crate::components::spinner::{is_spinner_animated, spinner_ring};
 use crate::components::toast::ToastKind;
-use crate::components::{FocusRing, TailwindText, fade};
+use crate::components::{TailwindText, box_shadows, fade};
 use crate::locale_format::format_date_time;
 use crate::notifications::{NotificationCenter, reload_notification_center, unread_badge_label};
 use crate::qa::targets::{qa_button_layer, qa_text_layer};
@@ -39,10 +43,14 @@ use crate::views::locale_shell::sync_review::{BackgroundSyncReviewStore, sync_re
 use crate::window_open::{
     resolve_navigation_target_window, should_keep_current_route_for_notification_activation,
 };
-use crate::windows::{TaskNavigationRequest, WindowRegistry, navigate_to_task_detail};
+use crate::windows::{TaskNavigationRequest, WindowRegistry, navigate_to_notified_task};
 
 /// 데스크톱 알림 대화상자의 폭.
 const PANEL_WIDTH: f32 = 470.0;
+/// 목록 팝업들과 같은 모서리
+const PANEL_RADIUS: f32 = 11.0;
+/// 제목줄의 "모두 읽음" 테두리 버튼 높이
+const HEADER_BUTTON_HEIGHT: f32 = 30.0;
 const PANEL_VIEWPORT_HEIGHT_FRACTION: f32 = 0.8;
 
 /// 최신 알림이 위로(`createdAt` 내림차순)
@@ -88,8 +96,6 @@ pub struct NotificationCenterButton {
     _load: Task<()>,
     /// 저장된 안읽음만 보기 읽기. 그 전에 사용자가 고르면 버린다(사용자가 고른 값이 이긴다)
     _unread_only_load: Task<()>,
-    /// 단축키로 열었으면 패널에 키보드 포커스 링을 그린다(Chromium `:focus-visible`)
-    is_keyboard_opened: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -129,7 +135,6 @@ impl NotificationCenterButton {
             load_failure: None,
             _load: Task::ready(()),
             _unread_only_load: Task::ready(()),
-            is_keyboard_opened: false,
             _subscriptions: subscriptions,
         };
         button.load_notifications(cx);
@@ -184,14 +189,7 @@ impl NotificationCenterButton {
         self.missing_task_notification.clone()
     }
 
-    /// 단축키(`Mod+Shift+I`)로 연다. 키보드로 열었으므로 포커스 링을 그린다
-    pub fn toggle_by_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.toggle(window, cx);
-        self.is_keyboard_opened = self.is_open;
-    }
-
     pub fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.is_keyboard_opened = false;
         if self.is_open {
             self.close(window, cx);
             return;
@@ -370,7 +368,13 @@ impl NotificationCenterButton {
                 origin_window: Some(window_handle.window_id()),
                 should_open_new_window,
             };
-            navigate_to_task_detail(task_id, locale, request, cx);
+            navigate_to_notified_task(
+                task_id,
+                notification.pane_id.as_deref(),
+                locale,
+                request,
+                cx,
+            );
             return;
         }
         let open_windows = open_window_paths(cx);
@@ -664,16 +668,6 @@ impl NotificationCenterButton {
             .id("notification-panel")
             .track_focus(&self.panel_focus)
             .on_key_down(cx.listener(Self::handle_panel_key))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    // 패널 안을 누르면 포커스가 눌린 버튼으로 옮겨 가 패널의 키보드 포커스 링이 사라진다
-                    if this.is_keyboard_opened {
-                        this.is_keyboard_opened = false;
-                        cx.notify();
-                    }
-                }),
-            )
             .occlude()
             .relative()
             .w(px(PANEL_WIDTH).min(viewport.width - px(32.)))
@@ -681,22 +675,31 @@ impl NotificationCenterButton {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(radius::XL)
-            .when_focus_ring(self.is_keyboard_opened, theme)
+            .rounded(px(PANEL_RADIUS))
+            .border_1()
+            .border_color(theme.border.default)
+            .shadow(box_shadows(&theme.shadow.lg))
             .bg(theme.background.surface)
             .child(self.render_header(theme, &labels, unread_count, cx))
+            .child(self.render_filter_tabs(theme, &labels, unread_count, cx))
             .child(self.render_background_sync_status(theme, cx))
             .children(mark_all_failure)
             .children(load_failure)
             .child(
-                div()
-                    .id("notification-rows")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.notification_rows_scroll)
-                    .children(rows),
+                popup_list_padding(
+                    div()
+                        .id("notification-rows")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.notification_rows_scroll),
+                )
+                .children(rows),
             )
+            .child(shortcut_hint_footer(
+                theme,
+                &labels.translate("notificationHint"),
+            ))
             .child(qa_text_layer("dialog", &labels.translate("notifications")));
         let backdrop = div()
             .id("notification-backdrop")
@@ -741,6 +744,68 @@ impl NotificationCenterButton {
         } else {
             "markAllRead"
         });
+        let hover_background = theme.background.page;
+        let mark_all = div()
+            .id("notification-mark-all")
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(HEADER_BUTTON_HEIGHT))
+            .px(px(11.))
+            .rounded(radius::LG)
+            .border_1()
+            .border_color(theme.border.default)
+            .text_scale(text_scale::XS)
+            .css_weight(500)
+            .text_color(theme.text.secondary)
+            .cursor_pointer()
+            .hover(move |style| style.bg(hover_background))
+            .on_click(cx.listener(|this, _, _, cx| this.mark_all_notifications_read(cx)))
+            .child(mark_all_label.clone())
+            .child(qa_button_layer(&mark_all_label, &mark_all_label));
+        let mark_all = if self.is_marking_all_read {
+            mark_all.opacity(0.6)
+        } else {
+            mark_all
+        };
+        let settings = popup_icon_button(
+            theme,
+            "notification-settings",
+            svg()
+                .path(icon_paths::SETTINGS)
+                .size(px(16.))
+                .text_color(theme.text.muted),
+            &labels.translate("settings"),
+            cx.listener(|this, _, window, cx| {
+                this.close(window, cx);
+                let nav = this.navigator.clone();
+                cx.defer(move |cx| nav.navigate("/settings", cx));
+            }),
+        );
+        let close = popup_close_button(
+            theme,
+            "notification-close",
+            &labels.translate("close"),
+            cx.listener(|this, _, window, cx| this.close(window, cx)),
+        );
+        popup_header(
+            theme,
+            labels.translate("notifications"),
+            Some(summary),
+            vec![mark_all.into_any_element(), settings.into_any_element()],
+            close,
+        )
+    }
+
+    /// 전체/안읽음 탭. 고른 탭은 중립 버튼색으로 칠한다(brand는 행 선택에만 쓴다)
+    fn render_filter_tabs(
+        &self,
+        theme: &ThemeTokens,
+        labels: &Translator,
+        unread_count: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let is_unread_only = self.is_unread_only;
         let tab = |id: &'static str, label: String, count: Option<usize>, is_selected: bool| {
             let base = div()
@@ -766,104 +831,44 @@ impl NotificationCenterButton {
                 }))
                 .child(qa_button_layer(&label, &label));
             if is_selected {
-                base.bg(theme.brand.primary).text_color(theme.text.inverse)
+                base.bg(theme.button_neutral.base)
+                    .text_color(theme.text.inverse)
             } else {
-                base.text_color(theme.text.secondary)
+                base.text_color(theme.text.muted)
             }
         };
-        let settings_label = labels.translate("settings");
-        let settings = div()
-            .id("notification-settings")
-            .relative()
-            .cursor_pointer()
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.close(window, cx);
-                let nav = this.navigator.clone();
-                cx.defer(move |cx| nav.navigate("/settings", cx));
-            }))
-            .child(settings_label.clone())
-            .child(qa_button_layer(&settings_label, &settings_label));
-        let close_label = labels.translate("close");
-        let close = div()
-            .id("notification-close")
-            .relative()
-            .cursor_pointer()
-            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
-            .child("×")
-            .child(qa_button_layer(&close_label, ""));
-        let mark_all = div()
-            .id("notification-mark-all")
-            .relative()
-            .text_scale(text_scale::XS)
-            .text_color(theme.text.secondary)
-            .cursor_pointer()
-            .on_click(cx.listener(|this, _, _, cx| this.mark_all_notifications_read(cx)))
-            .child(mark_all_label.clone())
-            .child(qa_button_layer(&mark_all_label, &mark_all_label));
-        let mark_all = if self.is_marking_all_read {
-            mark_all.opacity(0.6)
-        } else {
-            mark_all
-        };
         div()
-            .border_b_1()
-            .border_color(theme.border.default)
+            .flex()
             .px(spacing(4.0))
-            .py(spacing(3.0))
+            .pt(spacing(3.0))
+            .pb(spacing(1.0))
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .justify_between()
+                    .gap(px(2.0))
+                    .rounded(radius::LG)
+                    .border_1()
+                    .border_color(theme.border.default)
+                    .bg(theme.background.page)
+                    .p(px(2.0))
                     .child(
-                        div()
-                            .child(
-                                div()
-                                    .text_scale(text_scale::SM)
-                                    .css_weight(600)
-                                    .text_color(theme.text.primary)
-                                    .child(labels.translate("notifications")),
-                            )
-                            .child(
-                                div()
-                                    .text_scale(text_scale::XS)
-                                    .text_color(theme.text.muted)
-                                    .child(summary),
-                            ),
-                    )
-                    .child(settings)
-                    .child(mark_all)
-                    .child(close),
-            )
-            .child(
-                div().mt(spacing(3.0)).flex().child(
-                    div()
-                        .flex()
-                        .gap(px(2.0))
-                        .rounded(radius::LG)
-                        .bg(theme.background.page)
-                        .p(px(2.0))
-                        .child(
-                            tab(
-                                "notification-filter-all",
-                                labels.translate("notificationFilterAll"),
-                                None,
-                                !is_unread_only,
-                            )
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.set_unread_only(false, cx)),
-                            ),
+                        tab(
+                            "notification-filter-all",
+                            labels.translate("notificationFilterAll"),
+                            None,
+                            !is_unread_only,
                         )
-                        .child(
-                            tab(
-                                "notification-filter-unread",
-                                labels.translate("notificationFilterUnread"),
-                                Some(unread_count),
-                                is_unread_only,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| this.set_unread_only(true, cx))),
-                        ),
-                ),
+                        .on_click(cx.listener(|this, _, _, cx| this.set_unread_only(false, cx))),
+                    )
+                    .child(
+                        tab(
+                            "notification-filter-unread",
+                            labels.translate("notificationFilterUnread"),
+                            Some(unread_count),
+                            is_unread_only,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.set_unread_only(true, cx))),
+                    ),
             )
     }
 
@@ -875,13 +880,6 @@ impl NotificationCenterButton {
         is_highlighted: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let background = if is_highlighted {
-            fade(theme.brand.primary, 0.1)
-        } else if notification.is_read {
-            theme.background.surface
-        } else {
-            fade(theme.brand.primary, 0.05)
-        };
         let is_opening = self.opening_notification_id.as_deref() == Some(notification.id.as_str());
         let marker = if is_opening {
             div()
@@ -891,34 +889,30 @@ impl NotificationCenterButton {
                 .child(spinner_ring(theme.text.muted, is_spinner_animated(cx)))
                 .into_any_element()
         } else {
-            let dot_color = if notification.is_read {
-                theme.border.default
-            } else {
-                theme.brand.primary
-            };
-            div()
-                .mt(spacing(1.0))
-                .size(px(10.0))
+            let dot = div()
+                .mt(px(6.0))
+                .size(px(8.0))
                 .flex_none()
-                .rounded(radius::FULL)
-                .bg(dot_color)
-                .into_any_element()
+                .rounded(radius::FULL);
+            if notification.is_read {
+                dot.border(px(1.5)).border_color(theme.border.strong)
+            } else {
+                dot.bg(theme.brand.primary)
+            }
+            .into_any_element()
+        };
+        let (title_weight, title_color) = if notification.is_read {
+            (500, theme.text.secondary)
+        } else {
+            (600, theme.text.primary)
         };
         let clicked = notification.clone();
-        let hover_background = theme.background.page;
-        div()
+        let row = div()
             .id(SharedString::from(format!(
                 "notification-{}",
                 notification.id
             )))
-            .relative()
             .w_full()
-            .border_b_1()
-            .border_color(theme.border.subtle)
-            .px(spacing(4.0))
-            .py(spacing(3.0))
-            .bg(background)
-            .hover(move |style| style.bg(hover_background))
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 if this.highlighted_index != index {
@@ -950,8 +944,8 @@ impl NotificationCenterButton {
                                     .child(
                                         div()
                                             .text_scale(text_scale::SM)
-                                            .css_weight(500)
-                                            .text_color(theme.text.primary)
+                                            .css_weight(title_weight)
+                                            .text_color(title_color)
                                             .child(notification.title.clone()),
                                     )
                                     .child(
@@ -966,13 +960,13 @@ impl NotificationCenterButton {
                                 div()
                                     .mt(spacing(1.0))
                                     .text_scale(text_scale::XS)
-                                    .text_color(theme.text.secondary)
+                                    .text_color(theme.text.muted)
                                     .child(notification.body.clone()),
                             ),
                     ),
             )
-            .child(qa_text_layer("button", &notification.body))
-            .into_any_element()
+            .child(qa_text_layer("button", &notification.body));
+        selectable_row(theme, row, is_highlighted).into_any_element()
     }
 
     /// 백그라운드 동기화 칸(TS `BackgroundSyncStatus`)
@@ -1013,10 +1007,13 @@ impl NotificationCenterButton {
             .is_running()
             .then(|| sync_progress(theme, &sync, &labels));
         div()
-            .border_b_1()
+            .mx(spacing(3.0))
+            .mt(spacing(2.0))
+            .mb(px(6.0))
+            .rounded(radius::LG)
+            .border_1()
             .border_color(theme.border.default)
-            .bg(fade(theme.brand.primary, 0.05))
-            .px(spacing(4.0))
+            .px(px(14.0))
             .py(spacing(3.0))
             .child(
                 div()
@@ -1279,6 +1276,7 @@ mod tests {
 
     fn notification(id: &str, created_at: &str, is_read: bool) -> AppNotification {
         AppNotification {
+            pane_id: None,
             id: id.into(),
             title: id.into(),
             body: String::new(),

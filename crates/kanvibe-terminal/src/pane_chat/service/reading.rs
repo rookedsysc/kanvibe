@@ -26,6 +26,10 @@ use super::{
     PaneChatError, PaneChatReadOptions, PaneChatReading, PaneChatService, input_error, lock,
 };
 use crate::pane_chat::surface::PaneChatSurface;
+use crate::pane_mirror::{
+    build_herdr_rename_pane_command, build_tmux_rename_pane_command,
+    build_zellij_rename_pane_command,
+};
 
 /// 구독 감시가 읽은 결과를 같은 pane의 데스크톱·HTTP 조회가 재사용하는 최대 경과 시간. 구독 감시가 pane을 다시 읽는 주기와 같다
 const SHARED_READING_MAX_AGE_MS: f64 = 1_000.0;
@@ -476,6 +480,41 @@ impl PaneChatService {
                 quote_for_posix_shell(pane_id)
             ),
             None => return Err(PaneChatError::TargetChanged),
+        };
+        self.exec_probe(&command, task.ssh_host())?;
+        Ok(())
+    }
+
+    /// 멀티플렉서 pane 이름을 바꾼다. 이름이 없는 plain 터미널과 사라진 pane은 거절한다
+    pub fn rename_pane_chat_pane(
+        &self,
+        task_id: &str,
+        pane_id: &str,
+        name: &str,
+    ) -> Result<(), PaneChatError> {
+        let name = name.trim();
+        if task_id.is_empty() || pane_id.is_empty() || name.is_empty() {
+            return Err(input_error("태스크, pane, 이름이 올바르지 않습니다."));
+        }
+        let surface = self
+            .surfaces
+            .read_pane_chat_surface(task_id, Some(pane_id), false)?
+            .filter(|surface| surface.pane_id == pane_id)
+            .ok_or(PaneChatError::TargetChanged)?;
+        let task = &surface.task;
+        let session_name = task.session_name.as_deref().unwrap_or_default();
+        let command = match task.session_type {
+            Some(SessionType::Tmux) => build_tmux_rename_pane_command(pane_id, name),
+            Some(SessionType::Zellij) => {
+                build_zellij_rename_pane_command(session_name, pane_id, name)
+            }
+            Some(SessionType::Herdr) => {
+                build_herdr_rename_pane_command(session_name, pane_id, name)
+                    .map_err(PaneChatError::Other)?
+            }
+            Some(SessionType::Terminal) | None => {
+                return Err(input_error("이름을 붙일 수 없는 터미널입니다."));
+            }
         };
         self.exec_probe(&command, task.ssh_host())?;
         Ok(())

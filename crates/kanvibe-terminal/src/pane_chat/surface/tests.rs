@@ -276,6 +276,7 @@ fn layout_pane(id: &str, tab_id: &str, bounds: (i64, i64, i64, i64)) -> PaneChat
             width,
             height,
         }),
+        title: None,
     }
 }
 
@@ -308,6 +309,7 @@ fn herdr_pane(pane_id: &str, tab_id: &str) -> HerdrTaskPaneTab {
         pane_id: pane_id.to_string(),
         tab_id: tab_id.to_string(),
         agent_session: None,
+        label: None,
     }
 }
 
@@ -382,6 +384,7 @@ fn plain_terminal_layout_fills_requested_tab_without_cell_geometry() {
                 provider: None,
                 tab_id: "term-b".to_string(),
                 bounds: None,
+                title: None,
             }],
         }
     );
@@ -517,6 +520,84 @@ fn zellij_layout_does_not_cover_visible_floating_plugin_with_tiled_chat() {
     respond_with_zellij(&harness, panes, tabs);
 
     assert_eq!(harness.layout(None), unavailable());
+}
+
+#[test]
+fn tmux_layout_reads_pane_names_but_not_the_host_name_default() {
+    let harness = Harness::new();
+    harness.respond_with_attached_client(|command| {
+        if command.contains("#{pane_title}") {
+            return [
+                "kanvibe-pane-title\t%2\thost.local\thost\tapi server",
+                "kanvibe-pane-title\t%3\thost.local\thost\thost.local",
+            ]
+            .join("\n");
+        }
+        if command.contains("#{pane_left}") {
+            return [
+                "%2\t@1\tclaude\t0\t0\t40\t24\tfirst",
+                "%3\t@1\tcodex\t41\t0\t59\t24\tfirst",
+            ]
+            .join("\n");
+        }
+        if command.starts_with("tmux list-panes") {
+            return "%2\t200\t1\t0\n%3\t300\t1\t1".to_string();
+        }
+        "@1\t0\t100\t24\tbottom\ton".to_string()
+    });
+
+    let titles: Vec<Option<String>> = harness
+        .layout(None)
+        .panes
+        .into_iter()
+        .map(|pane| pane.title)
+        .collect();
+
+    assert_eq!(titles, [Some("api server".to_string()), None]);
+}
+
+#[test]
+fn zellij_layout_reads_pane_names_but_not_numbered_or_command_defaults() {
+    let harness = Harness::new();
+    harness.set_session_type(SessionType::Zellij);
+    let panes = json!([
+        { "id": 2, "is_plugin": false, "is_focused": true, "tab_id": 1, "title": "Pane #2", "pane_x": 0, "pane_y": 0, "pane_columns": 30, "pane_rows": 24 },
+        { "id": 3, "is_plugin": false, "tab_id": 1, "title": "codex", "terminal_command": "codex --yolo", "pane_x": 31, "pane_y": 0, "pane_columns": 30, "pane_rows": 24 },
+        { "id": 4, "is_plugin": false, "tab_id": 1, "title": "api server", "pane_x": 62, "pane_y": 0, "pane_columns": 30, "pane_rows": 24 },
+    ]);
+    let tabs = json!([{ "tab_id": 1, "active": true, "are_floating_panes_visible": false }]);
+    respond_with_zellij(&harness, panes, tabs);
+
+    let titles: Vec<Option<String>> = harness
+        .layout(None)
+        .panes
+        .into_iter()
+        .map(|pane| pane.title)
+        .collect();
+
+    assert_eq!(titles, [None, None, Some("api server".to_string())]);
+}
+
+#[test]
+fn herdr_layout_reads_the_pane_label() {
+    let harness = Harness::new();
+    let layout = json!({ "area": { "x": 0, "y": 0, "width": 100, "height": 23 }, "focused_pane_id": "w1:p1", "zoomed": false, "panes": [
+        { "pane_id": "w1:p1", "rect": { "x": 0, "y": 0, "width": 49, "height": 23 } },
+        { "pane_id": "w1:p2", "rect": { "x": 50, "y": 0, "width": 50, "height": 23 } },
+    ] });
+    prepare_herdr_layout(&harness, "w1:p1", layout);
+    let mut named = herdr_pane("w1:p2", "w1:t1");
+    named.label = Some("api server".to_string());
+    *harness.herdr.panes.lock().unwrap() = vec![herdr_pane("w1:p1", "w1:t1"), named];
+
+    let titles: Vec<Option<String>> = harness
+        .layout(None)
+        .panes
+        .into_iter()
+        .map(|pane| pane.title)
+        .collect();
+
+    assert_eq!(titles, [None, Some("api server".to_string())]);
 }
 
 /// Herdr 태스크 client가 `w1:p*` pane을 보고 있고, 화면 영역은 (26, 1)부터 100x23이다
