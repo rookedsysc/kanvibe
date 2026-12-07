@@ -1921,6 +1921,7 @@ fn detail_list_shows_a_new_notification_beside_the_task_title(cx: &mut TestAppCo
         runtime
             .notification_store()
             .create_notification(&kanvibe_domain::notifications::DesktopNotificationPayload {
+                pane_id: None,
                 title: "원격 작업".into(),
                 body: "Review 상태로 바뀌었습니다".into(),
                 task_id: Some(target.id.clone()),
