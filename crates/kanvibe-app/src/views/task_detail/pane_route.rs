@@ -346,6 +346,7 @@ mod tests {
                 tab_id: tab_id.into(),
                 provider: None,
                 bounds: None,
+                title: None,
             }],
         }
     }
