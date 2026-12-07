@@ -71,6 +71,20 @@ fn open_fixture() -> RegistryFixture {
     }
 }
 
+/// 이 기기의 Codex 모델 캐시 대신 쓰는 고정 목록
+fn fixed_catalogs() -> ChatCatalogReader {
+    Arc::new(|provider| match provider {
+        ChatProvider::Claude => claude_agent_catalog(),
+        ChatProvider::Codex => parse_codex_agent_catalog(&json!({
+            "models": [{
+                "slug": "gpt-6.2-sol", "display_name": "GPT-6.2-Sol", "visibility": "list",
+                "supported_reasoning_levels": [{ "effort": "low" }, { "effort": "high" }],
+                "service_tiers": [{ "id": "priority" }],
+            }],
+        })),
+    })
+}
+
 /// 이전 대화 기록이 없는 CLI
 fn no_history() -> ChatHistoryReader {
     Arc::new(|_provider, _cwd, _conversation_id| Ok(Vec::new()))
@@ -108,7 +122,7 @@ fn message_texts(registry: &ChatTabRegistry, tab_id: &str) -> Vec<String> {
 
 /// 파이프 반대편에서 `codex app-server`처럼 대화를 열고 turn을 받아 준다
 fn fake_codex(spawned_in: Arc<Mutex<Vec<PathBuf>>>) -> ChatSpawner {
-    Arc::new(move |_provider, cwd, _resume| {
+    Arc::new(move |_provider, cwd, _resume, _settings| {
         spawned_in.lock().unwrap().push(cwd.to_path_buf());
         let (engine_stdout, mut server_writer) = std::io::pipe()?;
         let (server_reader, engine_stdin) = std::io::pipe()?;
@@ -148,6 +162,7 @@ fn the_first_message_starts_the_cli_in_the_worktree_and_saves_the_conversation()
         fixture.database.clone(),
         fake_codex(spawned_in.clone()),
         no_history(),
+        fixed_catalogs(),
     );
     let tab = registry.create_tab(&fixture.task_id).unwrap();
     assert_eq!(
@@ -188,6 +203,7 @@ fn a_started_tab_keeps_its_cli_and_closing_removes_the_row() {
         fixture.database.clone(),
         fake_codex(Arc::new(Mutex::new(Vec::new()))),
         no_history(),
+        fixed_catalogs(),
     );
     let tab = registry.create_tab(&fixture.task_id).unwrap();
     registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
@@ -211,6 +227,7 @@ fn a_change_reaches_only_the_watchers_of_that_task() {
         fixture.database.clone(),
         fake_codex(Arc::new(Mutex::new(Vec::new()))),
         no_history(),
+        fixed_catalogs(),
     );
     let tab = registry.create_tab(&fixture.task_id).unwrap();
     registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
@@ -236,7 +253,7 @@ type ChatLaunches = Arc<Mutex<Vec<(ChatProvider, Option<String>)>>>;
 
 /// 파이프 반대편에서 `claude -p` stream-json처럼 제어 채널을 열고 받은 사용자 메시지를 남긴다
 fn fake_claude(launches: ChatLaunches, received: Arc<Mutex<Vec<Value>>>) -> ChatSpawner {
-    Arc::new(move |provider, _cwd, resume| {
+    Arc::new(move |provider, _cwd, resume, _settings| {
         launches
             .lock()
             .unwrap()
@@ -280,6 +297,7 @@ fn a_saved_claude_tab_starts_claude_with_its_session_to_continue() {
         fixture.database.clone(),
         fake_claude(launches.clone(), received.clone()),
         no_history(),
+        fixed_catalogs(),
     );
     let tab = registry.create_tab(&fixture.task_id).unwrap();
     chat_tabs::update_chat_tab_conversation(&fixture.database.connection(), &tab.id, "session-3")
@@ -339,6 +357,7 @@ fn a_reopened_tab_shows_its_saved_conversation_once_before_the_new_messages() {
         fixture.database.clone(),
         fake_codex(Arc::new(Mutex::new(Vec::new()))),
         saved_history(reads.clone()),
+        fixed_catalogs(),
     );
     let tab = registry.create_tab(&fixture.task_id).unwrap();
     registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
@@ -374,6 +393,7 @@ fn sending_first_in_a_reopened_tab_still_keeps_the_earlier_conversation() {
         fixture.database.clone(),
         fake_codex(Arc::new(Mutex::new(Vec::new()))),
         saved_history(reads.clone()),
+        fixed_catalogs(),
     );
     let tab = registry.create_tab(&fixture.task_id).unwrap();
     registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
@@ -396,6 +416,7 @@ fn a_conversation_started_in_this_run_is_not_read_back_from_its_file() {
         fixture.database.clone(),
         fake_codex(Arc::new(Mutex::new(Vec::new()))),
         saved_history(reads.clone()),
+        fixed_catalogs(),
     );
     let tab = registry.create_tab(&fixture.task_id).unwrap();
     registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
@@ -417,6 +438,7 @@ fn creating_or_closing_a_tab_tells_the_other_screens_of_that_task() {
         fixture.database.clone(),
         fake_codex(Arc::new(Mutex::new(Vec::new()))),
         no_history(),
+        fixed_catalogs(),
     );
     let signals = Arc::new(Mutex::new(0));
     let counted = signals.clone();
@@ -438,4 +460,86 @@ fn creating_or_closing_a_tab_tells_the_other_screens_of_that_task() {
         2,
         "다른 화면에서 닫은 탭이 사라져야 한다"
     );
+}
+
+/// 띄울 때 넘긴 에이전트 설정을 남기고 나머지는 `inner`에 맡긴다
+fn recording_settings(inner: ChatSpawner, seen: Arc<Mutex<Vec<ChatAgentSettings>>>) -> ChatSpawner {
+    Arc::new(move |provider, cwd, resume, settings| {
+        seen.lock().unwrap().push(settings.clone());
+        inner(provider, cwd, resume, settings)
+    })
+}
+
+#[test]
+fn agent_settings_are_validated_saved_and_passed_to_the_cli_launch() {
+    let fixture = open_fixture();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let registry = ChatTabRegistry::new(
+        fixture.database.clone(),
+        recording_settings(fake_codex(Arc::new(Mutex::new(Vec::new()))), seen.clone()),
+        no_history(),
+        fixed_catalogs(),
+    );
+    let tab = registry.create_tab(&fixture.task_id).unwrap();
+    registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
+    let chosen = ChatAgentSettings {
+        model: Some("gpt-6.2-sol".into()),
+        effort: Some("high".into()),
+        mode: Some("full-access".into()),
+        is_fast: true,
+        is_ultracode: true,
+    };
+
+    let saved = registry.set_agent_settings(&tab.id, &chosen).unwrap();
+    registry.send(&tab.id, "ls").unwrap();
+
+    assert!(
+        !saved.is_ultracode,
+        "Codex에는 ultracode가 없어 끈 채로 저장한다"
+    );
+    assert_eq!(
+        registry.find_tab(&tab.id).unwrap().unwrap().agent_settings,
+        saved
+    );
+    assert_eq!(*seen.lock().unwrap(), std::slice::from_ref(&saved));
+    let rejected = ChatAgentSettings {
+        model: Some("--dangerously-skip-permissions".into()),
+        ..ChatAgentSettings::default()
+    };
+    assert!(registry.set_agent_settings(&tab.id, &rejected).is_err());
+    assert_eq!(
+        registry.find_tab(&tab.id).unwrap().unwrap().agent_settings,
+        saved,
+        "거절한 값은 저장하지 않는다"
+    );
+}
+
+#[test]
+fn switching_the_cli_before_the_first_message_clears_the_other_clis_settings() {
+    let fixture = open_fixture();
+    let registry = ChatTabRegistry::new(
+        fixture.database.clone(),
+        fake_codex(Arc::new(Mutex::new(Vec::new()))),
+        no_history(),
+        fixed_catalogs(),
+    );
+    let tab = registry.create_tab(&fixture.task_id).unwrap();
+    let opus = ChatAgentSettings {
+        model: Some("opus".into()),
+        mode: Some("plan".into()),
+        ..ChatAgentSettings::default()
+    };
+    registry.set_agent_settings(&tab.id, &opus).unwrap();
+
+    registry.set_provider(&tab.id, ChatProvider::Codex).unwrap();
+
+    assert_eq!(
+        registry.find_tab(&tab.id).unwrap().unwrap().agent_settings,
+        ChatAgentSettings::default()
+    );
+    let state = registry.agent_settings_state(&tab.id).unwrap();
+    assert_eq!(state.provider, ChatProvider::Codex);
+    assert!(state.can_change_provider);
+    assert_eq!(state.catalogs[0].provider, ChatProvider::Claude);
+    assert_eq!(state.catalogs[1].models[0].id, "gpt-6.2-sol");
 }

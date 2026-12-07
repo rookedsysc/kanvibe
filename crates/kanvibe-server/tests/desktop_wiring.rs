@@ -192,6 +192,42 @@ fn chat_tabs_opened_from_mobile_reach_the_desktop_registry_and_back() {
         .unwrap();
     assert_eq!(changed["tab"]["provider"], "codex");
 
+    let full_access = kanvibe_domain::chat_tabs::ChatAgentSettings {
+        mode: Some("full-access".into()),
+        ..Default::default()
+    };
+    let saved = services
+        .run_mobile_feature(FeatureCall::SetChatTabAgentSettings {
+            task_id: task_id.clone(),
+            tab_id: tab_id.clone(),
+            settings: full_access,
+        })
+        .expect("대화 전 탭의 권한 모드 변경");
+    assert_eq!(saved["settings"]["mode"], "full-access");
+    assert_eq!(saved["provider"], "codex");
+    let providers: Vec<&Value> = saved["catalogs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|catalog| &catalog["provider"])
+        .collect();
+    assert_eq!(providers, [&json!("claude"), &json!("codex")]);
+    let unknown_mode = services.run_mobile_feature(FeatureCall::SetChatTabAgentSettings {
+        task_id: task_id.clone(),
+        tab_id: tab_id.clone(),
+        settings: kanvibe_domain::chat_tabs::ChatAgentSettings {
+            mode: Some("plan".into()),
+            ..Default::default()
+        },
+    });
+    assert!(
+        matches!(
+            unknown_mode,
+            Err(kanvibe_server::bridge::BridgeError::Feature { status: 409, .. })
+        ),
+        "Codex에 없는 모드는 이유와 함께 거절한다: {unknown_mode:?}"
+    );
+
     let listed = services
         .run_mobile_feature(FeatureCall::ChatTabs {
             task_id: task_id.clone(),
@@ -199,6 +235,7 @@ fn chat_tabs_opened_from_mobile_reach_the_desktop_registry_and_back() {
         .unwrap();
     assert_eq!(listed["tabs"][0]["id"], tab_id.as_str());
     assert_eq!(listed["tabs"][0]["isWorking"], false);
+    assert_eq!(listed["tabs"][0]["agentSettings"]["mode"], "full-access");
     assert_eq!(listed["defaultProvider"], "claude");
 
     let chat = services

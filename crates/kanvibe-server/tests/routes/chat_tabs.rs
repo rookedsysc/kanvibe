@@ -1,6 +1,6 @@
 //! New chat 채팅 탭 경로와 변화 구독 명령. 경로는 기능 호출 하나로만 바뀌고, 본문 검증은 서비스보다 먼저 한다.
 
-use kanvibe_domain::chat_tabs::ChatProvider;
+use kanvibe_domain::chat_tabs::{ChatAgentSettings, ChatProvider};
 use kanvibe_server::bridge::{BridgeError, FeatureCall};
 use serde_json::json;
 
@@ -17,6 +17,9 @@ async fn each_chat_tab_route_becomes_one_feature_call() {
         HttpCall::get(tab),
         HttpCall::new("PATCH", tab).json(&json!({ "provider": "codex" })),
         HttpCall::new("DELETE", tab),
+        HttpCall::get(&format!("{tab}/agent-settings")),
+        HttpCall::new("PUT", &format!("{tab}/agent-settings"))
+            .json(&json!({ "model": "opus", "mode": "plan", "isFast": true })),
         HttpCall::new("POST", &format!("{tab}/prompt")).json(&json!({ "text": "ls 실행해" })),
         HttpCall::new("POST", &format!("{tab}/interrupt")),
         HttpCall::new("POST", &format!("{tab}/approval"))
@@ -46,6 +49,20 @@ async fn each_chat_tab_route_becomes_one_feature_call() {
                 task_id: task_id(),
                 tab_id: tab_id()
             },
+            FeatureCall::ChatTabAgentSettings {
+                task_id: task_id(),
+                tab_id: tab_id()
+            },
+            FeatureCall::SetChatTabAgentSettings {
+                task_id: task_id(),
+                tab_id: tab_id(),
+                settings: ChatAgentSettings {
+                    model: Some("opus".into()),
+                    mode: Some("plan".into()),
+                    is_fast: true,
+                    ..ChatAgentSettings::default()
+                }
+            },
             FeatureCall::SendChatTabPrompt {
                 task_id: task_id(),
                 tab_id: tab_id(),
@@ -73,6 +90,11 @@ async fn malformed_chat_tab_bodies_are_rejected_before_delegation() {
         (
             HttpCall::new("PATCH", tab).json(&json!({ "provider": "gemini" })),
             "CLI 값이 올바르지 않습니다",
+        ),
+        (
+            HttpCall::new("PUT", &format!("{tab}/agent-settings"))
+                .json(&json!({ "isFast": "yes" })),
+            "에이전트 설정 값이 올바르지 않습니다",
         ),
         (
             HttpCall::new("POST", &format!("{tab}/prompt")).json(&json!({ "text": "   " })),

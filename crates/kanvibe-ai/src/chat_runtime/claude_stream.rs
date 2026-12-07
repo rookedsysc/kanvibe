@@ -12,8 +12,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
+use kanvibe_domain::chat_tabs::ChatAgentSettings;
 use serde_json::{Value, json};
 
+use super::agent_settings::{claude_settings_arguments, claude_settings_requests};
 use super::{
     ApprovalDecision, ChatApproval, ChatChangeSignal, ChatEngine, ChatProcessIo, ChatRunError,
     ChatRunState, ConversationSignal, preview_message, received_timestamp,
@@ -33,8 +35,11 @@ const DENIED_MESSAGE: &str = "The user denied this tool use.";
 
 type PendingReplies = HashMap<String, mpsc::Sender<Result<Value, ChatRunError>>>;
 
-/// 작업 폴더에서 실행할 `claude`의 인자. 저장된 세션이면 그 세션을 잇는다
-pub fn claude_launch_arguments(resume_session_id: Option<&str>) -> Vec<String> {
+/// 작업 폴더에서 실행할 `claude`의 인자. 저장된 세션이면 그 세션을 잇고, 탭의 에이전트 설정을 함께 넘긴다
+pub fn claude_launch_arguments(
+    resume_session_id: Option<&str>,
+    settings: &ChatAgentSettings,
+) -> Vec<String> {
     let mut arguments: Vec<String> = [
         "-p",
         "--input-format",
@@ -50,6 +55,7 @@ pub fn claude_launch_arguments(resume_session_id: Option<&str>) -> Vec<String> {
     if let Some(session_id) = resume_session_id {
         arguments.extend(["--resume".to_string(), session_id.to_string()]);
     }
+    arguments.extend(claude_settings_arguments(settings));
     arguments
 }
 
@@ -77,13 +83,18 @@ struct SessionState {
     /// 화면에 보낸 허용 요청 ID → 허용할 때 그대로 돌려줄 도구 입력
     approval_inputs: HashMap<String, Value>,
     is_disconnected: bool,
+    /// CLI에 이미 적용된 에이전트 설정. 처음에는 실행 인자로 넘긴 값이다
+    applied_settings: ChatAgentSettings,
+    /// 사용자가 고른 설정. 다음 메시지 앞에서 `applied_settings`와 다른 값만 제어 요청으로 보낸다
+    desired_settings: ChatAgentSettings,
 }
 
 impl ClaudeStreamEngine {
-    /// 읽기 스레드를 띄운다. 제어 채널은 첫 전송 때 연다
+    /// 읽기 스레드를 띄운다. 제어 채널은 첫 전송 때 연다. `launch_settings`는 실행 인자로 넘긴 에이전트 설정이다
     pub fn start(
         io: ChatProcessIo,
         resume_session_id: Option<String>,
+        launch_settings: ChatAgentSettings,
         on_change: ChatChangeSignal,
         on_conversation: ConversationSignal,
     ) -> Self {
@@ -92,6 +103,8 @@ impl ClaudeStreamEngine {
                 conversation_id: resume_session_id,
                 ..ChatRunState::default()
             },
+            applied_settings: launch_settings.clone(),
+            desired_settings: launch_settings,
             ..SessionState::default()
         };
         let shared = Arc::new(Shared {
@@ -169,6 +182,10 @@ impl ChatEngine for ClaudeStreamEngine {
         (self.shared.on_change)();
         Ok(())
     }
+
+    fn set_agent_settings(&self, settings: &ChatAgentSettings) {
+        self.shared.session().desired_settings = settings.clone();
+    }
 }
 
 impl Shared {
@@ -210,12 +227,35 @@ impl Shared {
 
     fn write_user_message(&self, text: &str) -> Result<(), ChatRunError> {
         self.ensure_initialized()?;
+        self.apply_pending_settings();
         self.write(&json!({
             "type": "user",
             "message": { "role": "user", "content": [{ "type": "text", "text": text }] },
             "parent_tool_use_id": null,
             "session_id": "",
         }))
+    }
+
+    /// 대화 중에 바꾼 설정을 메시지보다 먼저 CLI에 보낸다. CLI가 거절한 설정은 이유를 보이고, 메시지는 그대로 보낸다.
+    /// 거절한 설정을 다음 메시지마다 다시 보내지 않도록 적용한 것으로 둔다
+    fn apply_pending_settings(&self) {
+        let (applied, desired) = {
+            let session = self.session();
+            (
+                session.applied_settings.clone(),
+                session.desired_settings.clone(),
+            )
+        };
+        let failures: Vec<String> = claude_settings_requests(&applied, &desired)
+            .into_iter()
+            .filter_map(|request| self.control_request(request).err())
+            .map(|error| error.to_string())
+            .collect();
+        let mut session = self.session();
+        session.applied_settings = desired;
+        if !failures.is_empty() {
+            session.run.error = Some(format!("설정을 바꾸지 못했습니다: {}", failures.join(", ")));
+        }
     }
 
     fn ensure_initialized(&self) -> Result<(), ChatRunError> {

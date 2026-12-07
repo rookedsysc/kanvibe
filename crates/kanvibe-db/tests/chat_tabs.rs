@@ -5,7 +5,7 @@ use std::path::Path;
 
 use kanvibe_db::repositories::{chat_tabs, tasks};
 use kanvibe_db::{Database, DatabaseLocation};
-use kanvibe_domain::chat_tabs::ChatProvider;
+use kanvibe_domain::chat_tabs::{ChatAgentSettings, ChatProvider};
 
 /// TS 앱이 만든 DB 복사본. 작업 세 개가 들어 있다
 fn open_reference_database() -> (tempfile::TempDir, Database) {
@@ -84,4 +84,27 @@ fn deleting_a_chat_tab_or_its_task_removes_the_row() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn agent_settings_start_empty_and_survive_a_reload() {
+    let (_directory, database) = open_reference_database();
+    let (task_id, _) = first_two_task_ids(&database);
+    let connection = database.connection();
+    let tab = chat_tabs::insert_chat_tab(&connection, &task_id, ChatProvider::Claude).unwrap();
+    assert_eq!(tab.agent_settings, ChatAgentSettings::default());
+
+    let chosen = ChatAgentSettings {
+        model: Some("opus".into()),
+        effort: Some("max".into()),
+        mode: Some("bypassPermissions".into()),
+        is_fast: true,
+        is_ultracode: true,
+    };
+    chat_tabs::update_chat_tab_agent_settings(&connection, &tab.id, &chosen).unwrap();
+
+    let reloaded = chat_tabs::find_chat_tab(&connection, &tab.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(reloaded.agent_settings, chosen);
 }

@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use kanvibe_domain::chat_tabs::ChatProvider;
+use kanvibe_domain::chat_tabs::{ChatAgentSettings, ChatProvider};
 use serde_json::{Map, Value};
 
 /// 라우트가 오류 이름으로 가려 응답을 고르던 TS 예외들. 메시지와 사유는 TS 문구 그대로다
@@ -253,6 +253,17 @@ pub enum FeatureCall {
         task_id: String,
         tab_id: String,
         provider: ChatProvider,
+    },
+    /// 탭의 에이전트 설정과 두 CLI의 고를 수 있는 모델·권한 모드
+    ChatTabAgentSettings {
+        task_id: String,
+        tab_id: String,
+    },
+    /// 대화 중에도 받아들이고 다음 메시지부터 적용한다
+    SetChatTabAgentSettings {
+        task_id: String,
+        tab_id: String,
+        settings: ChatAgentSettings,
     },
     CloseChatTab {
         task_id: String,

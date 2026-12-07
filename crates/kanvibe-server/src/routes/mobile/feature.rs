@@ -52,6 +52,8 @@ enum FeatureKind {
     CreateChatTab,
     ChatTabSnapshot,
     ChatTabProvider,
+    ChatTabAgentSettings,
+    SetChatTabAgentSettings,
     CloseChatTab,
     ChatTabPrompt,
     ChatTabInterrupt,
@@ -321,6 +323,18 @@ static FEATURE_ROUTES: &[FeatureRoute] = &[
         None,
     ),
     route(
+        Method::GET,
+        "/api/mobile/tasks/*/chat-tabs/*/agent-settings",
+        FeatureKind::ChatTabAgentSettings,
+        None,
+    ),
+    route(
+        Method::PUT,
+        "/api/mobile/tasks/*/chat-tabs/*/agent-settings",
+        FeatureKind::SetChatTabAgentSettings,
+        DEFAULT,
+    ),
+    route(
         Method::POST,
         "/api/mobile/tasks/*/chat-tabs/*/prompt",
         FeatureKind::ChatTabPrompt,
@@ -541,6 +555,16 @@ fn build_feature_call(
                 .and_then(Value::as_str)
                 .and_then(ChatProvider::parse)
                 .ok_or_else(|| invalid("CLI 값이 올바르지 않습니다"))?,
+        },
+        FeatureKind::ChatTabAgentSettings => FeatureCall::ChatTabAgentSettings {
+            task_id: next_id(),
+            tab_id: next_id(),
+        },
+        FeatureKind::SetChatTabAgentSettings => FeatureCall::SetChatTabAgentSettings {
+            task_id: next_id(),
+            tab_id: next_id(),
+            settings: serde_json::from_value(body)
+                .map_err(|_| invalid("에이전트 설정 값이 올바르지 않습니다"))?,
         },
         FeatureKind::CloseChatTab => FeatureCall::CloseChatTab {
             task_id: next_id(),

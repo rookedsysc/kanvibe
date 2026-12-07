@@ -8,6 +8,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use kanvibe_ai::chat_runtime::agent_settings::{
+    ChatAgentCatalog, ChatAgentSettingsState, claude_agent_catalog, parse_codex_agent_catalog,
+};
 use kanvibe_ai::chat_runtime::claude_stream::{ClaudeStreamEngine, claude_launch_arguments};
 use kanvibe_ai::chat_runtime::codex_stdio::CodexStdioEngine;
 use kanvibe_ai::chat_runtime::history::read_conversation_history;
@@ -19,7 +22,7 @@ use kanvibe_ai::types::{AggregatedAiMessage, AiSessionReaderContext};
 use kanvibe_db::Database;
 use kanvibe_db::app_settings_service::AppSettingsService;
 use kanvibe_db::repositories::{chat_tabs, projects, tasks};
-use kanvibe_domain::chat_tabs::{ChatProvider, ChatTab};
+use kanvibe_domain::chat_tabs::{ChatAgentSettings, ChatProvider, ChatTab};
 use kanvibe_domain::platform::ShortcutPlatform;
 use kanvibe_process::shell_environment::ShellEnvironment;
 
@@ -35,9 +38,15 @@ pub struct SpawnedChat {
     pub child: Option<Child>,
 }
 
-/// 제공자·작업 폴더·이어 갈 대화 ID를 받아 CLI를 띄운다
-pub type ChatSpawner =
-    Arc<dyn Fn(ChatProvider, &Path, Option<&str>) -> std::io::Result<SpawnedChat> + Send + Sync>;
+/// 제공자·작업 폴더·이어 갈 대화 ID·에이전트 설정을 받아 CLI를 띄운다
+pub type ChatSpawner = Arc<
+    dyn Fn(ChatProvider, &Path, Option<&str>, &ChatAgentSettings) -> std::io::Result<SpawnedChat>
+        + Send
+        + Sync,
+>;
+
+/// 제공자의 고를 수 있는 모델과 권한 모드. Codex 목록은 계정 기준 모델 캐시에서 읽는다
+pub type ChatCatalogReader = Arc<dyn Fn(ChatProvider) -> ChatAgentCatalog + Send + Sync>;
 
 /// 제공자·작업 폴더·대화 ID로 그 대화의 이전 메시지를 오래된 것부터 읽는다
 pub type ChatHistoryReader = Arc<
@@ -53,6 +62,7 @@ struct RegistryInner {
     database: Arc<Database>,
     spawner: ChatSpawner,
     history_reader: ChatHistoryReader,
+    catalog_reader: ChatCatalogReader,
     sessions: Mutex<HashMap<String, Arc<ChatTabSession>>>,
     /// 다시 연 탭에서 읽어 둔 이전 대화. 탭마다 한 번만 읽는다
     histories: Mutex<HashMap<String, Arc<Vec<AggregatedAiMessage>>>>,
@@ -126,12 +136,14 @@ impl ChatTabRegistry {
         database: Arc<Database>,
         spawner: ChatSpawner,
         history_reader: ChatHistoryReader,
+        catalog_reader: ChatCatalogReader,
     ) -> Self {
         Self {
             inner: Arc::new(RegistryInner {
                 database,
                 spawner,
                 history_reader,
+                catalog_reader,
                 sessions: Mutex::new(HashMap::new()),
                 histories: Mutex::new(HashMap::new()),
                 listeners: Mutex::new(Vec::new()),
@@ -148,16 +160,26 @@ impl ChatTabRegistry {
         environment: ShellEnvironment,
         session_host: SessionHost,
     ) -> Self {
-        let spawner: ChatSpawner = Arc::new(move |provider, cwd, resume_conversation_id| {
-            spawn_local_chat(provider, cwd, resume_conversation_id, &environment)
-        });
+        let home = environment.get("HOME").cloned();
+        let spawner: ChatSpawner =
+            Arc::new(move |provider, cwd, resume_conversation_id, settings| {
+                spawn_local_chat(
+                    provider,
+                    cwd,
+                    resume_conversation_id,
+                    settings,
+                    &environment,
+                )
+            });
+        let catalog_reader: ChatCatalogReader =
+            Arc::new(move |provider| read_local_catalog(provider, home.as_deref()));
         let history_reader: ChatHistoryReader = Arc::new(move |provider, cwd, conversation_id| {
             let task_directory = cwd.to_string_lossy();
             let context = AiSessionReaderContext::new(session_host.clone(), Some(&task_directory));
             read_conversation_history(&context, provider, conversation_id)
                 .map_err(|error| error.to_string())
         });
-        Self::new(database, spawner, history_reader)
+        Self::new(database, spawner, history_reader, catalog_reader)
     }
 
     /// 작업의 탭 줄 맨 뒤에 새 채팅 탭을 만든다. 제공자는 마지막으로 쓴 CLI다.
@@ -181,7 +203,8 @@ impl ChatTabRegistry {
         Ok(chat_tabs::find_chat_tab(&connection, tab_id)?)
     }
 
-    /// 첫 메시지 전에만 바꿀 수 있다. 대화가 시작된 탭은 그 CLI에 묶인다
+    /// 첫 메시지 전에만 바꿀 수 있다. 대화가 시작된 탭은 그 CLI에 묶인다.
+    /// 고른 모델·모드는 다른 CLI에서 쓸 수 없어 CLI 기본값으로 되돌린다
     pub fn set_provider(&self, tab_id: &str, provider: ChatProvider) -> Result<(), ChatTabError> {
         let tab = self.require_tab(tab_id)?;
         if tab.conversation_id.is_some() || lock(&self.inner.sessions).contains_key(tab_id) {
@@ -191,9 +214,61 @@ impl ChatTabRegistry {
         }
         let connection = self.inner.database.connection();
         chat_tabs::update_chat_tab_provider(&connection, tab_id, provider)?;
+        if tab.provider != provider {
+            chat_tabs::update_chat_tab_agent_settings(
+                &connection,
+                tab_id,
+                &ChatAgentSettings::default(),
+            )?;
+        }
         drop(connection);
         self.notify(&tab.task_id);
         Ok(())
+    }
+
+    /// 제공자의 고를 수 있는 모델과 권한 모드. Codex 목록은 파일을 읽으므로 화면 스레드에서 부르지 않는다
+    pub fn agent_catalog(&self, provider: ChatProvider) -> ChatAgentCatalog {
+        (self.inner.catalog_reader)(provider)
+    }
+
+    /// 설정 시트가 그리는 탭의 설정과 두 CLI의 선택지
+    pub fn agent_settings_state(
+        &self,
+        tab_id: &str,
+    ) -> Result<ChatAgentSettingsState, ChatTabError> {
+        let tab = self.require_tab(tab_id)?;
+        let can_change_provider = tab.conversation_id.is_none() && self.session(tab_id).is_none();
+        Ok(ChatAgentSettingsState {
+            provider: tab.provider,
+            settings: tab.agent_settings,
+            can_change_provider,
+            catalogs: ChatProvider::ALL
+                .into_iter()
+                .map(|provider| self.agent_catalog(provider))
+                .collect(),
+        })
+    }
+
+    /// 탭의 모델·사고 강도·권한 모드·Fast·Ultracode를 바꾼다. 대화 중이면 다음 메시지부터 적용된다.
+    /// 목록에 없는 값은 거절하고, 그 모델이 받지 않는 Fast·Ultracode는 끈 채로 저장한다
+    pub fn set_agent_settings(
+        &self,
+        tab_id: &str,
+        settings: &ChatAgentSettings,
+    ) -> Result<ChatAgentSettings, ChatTabError> {
+        let tab = self.require_tab(tab_id)?;
+        let catalog = self.agent_catalog(tab.provider);
+        let validated = catalog
+            .validate(settings)
+            .map_err(|error| ChatTabError::new(error.0))?;
+        let connection = self.inner.database.connection();
+        chat_tabs::update_chat_tab_agent_settings(&connection, tab_id, &validated)?;
+        drop(connection);
+        if let Some(session) = self.session(tab_id) {
+            session.engine.set_agent_settings(&validated);
+        }
+        self.notify(&tab.task_id);
+        Ok(validated)
     }
 
     /// 프로세스를 멈추고 탭 행을 지운다. 대화 기록은 CLI의 기록 파일에 남는다.
@@ -361,13 +436,18 @@ impl ChatTabRegistry {
         self.restore_history_of(tab)?;
         let cwd = self.task_directory(&tab.task_id)?;
         let resume_conversation_id = tab.conversation_id.as_deref();
-        let spawned =
-            (self.inner.spawner)(tab.provider, &cwd, resume_conversation_id).map_err(|error| {
-                ChatTabError::new(format!(
-                    "{}을(를) 실행하지 못했습니다: {error}",
-                    tab.provider.as_str()
-                ))
-            })?;
+        let spawned = (self.inner.spawner)(
+            tab.provider,
+            &cwd,
+            resume_conversation_id,
+            &tab.agent_settings,
+        )
+        .map_err(|error| {
+            ChatTabError::new(format!(
+                "{}을(를) 실행하지 못했습니다: {error}",
+                tab.provider.as_str()
+            ))
+        })?;
         let engine = self.start_engine(tab, spawned.io, &cwd)?;
         let session = Arc::new(ChatTabSession {
             engine,
@@ -405,12 +485,14 @@ impl ChatTabRegistry {
                 io,
                 cwd.to_string_lossy().into_owned(),
                 tab.conversation_id.clone(),
+                tab.agent_settings.clone(),
                 on_change,
                 on_conversation,
             ))),
             ChatProvider::Claude => Ok(Arc::new(ClaudeStreamEngine::start(
                 io,
                 tab.conversation_id.clone(),
+                tab.agent_settings.clone(),
                 on_change,
                 on_conversation,
             ))),
@@ -475,6 +557,7 @@ fn spawn_local_chat(
     provider: ChatProvider,
     cwd: &Path,
     resume_conversation_id: Option<&str>,
+    settings: &ChatAgentSettings,
     environment: &ShellEnvironment,
 ) -> std::io::Result<SpawnedChat> {
     match provider {
@@ -482,10 +565,25 @@ fn spawn_local_chat(
             spawn_piped(Command::new("codex").arg("app-server"), cwd, environment)
         }
         ChatProvider::Claude => spawn_piped(
-            Command::new("claude").args(claude_launch_arguments(resume_conversation_id)),
+            Command::new("claude").args(claude_launch_arguments(resume_conversation_id, settings)),
             cwd,
             environment,
         ),
+    }
+}
+
+/// Claude 목록은 CLI 별칭이라 고정이다. Codex 모델 캐시를 읽지 못하면(로그인 전 등) 모델 없이 권한 모드만 준다
+fn read_local_catalog(provider: ChatProvider, home: Option<&str>) -> ChatAgentCatalog {
+    match provider {
+        ChatProvider::Claude => claude_agent_catalog(),
+        ChatProvider::Codex => {
+            let cache = home
+                .map(|home| Path::new(home).join(".codex").join("models_cache.json"))
+                .and_then(|cache_path| std::fs::read_to_string(cache_path).ok())
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or_default();
+            parse_codex_agent_catalog(&cache)
+        }
     }
 }
 

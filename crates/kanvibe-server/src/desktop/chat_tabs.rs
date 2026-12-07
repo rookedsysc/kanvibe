@@ -101,6 +101,21 @@ impl DesktopServices {
                 let tab = require_tab(registry, &task_id, &tab_id)?;
                 Ok(single("tab", tab_json(registry, &tab)))
             }
+            FeatureCall::ChatTabAgentSettings { task_id, tab_id } => {
+                require_tab(registry, &task_id, &tab_id)?;
+                agent_settings_json(registry, &tab_id)
+            }
+            FeatureCall::SetChatTabAgentSettings {
+                task_id,
+                tab_id,
+                settings,
+            } => {
+                require_tab(registry, &task_id, &tab_id)?;
+                registry
+                    .set_agent_settings(&tab_id, &settings)
+                    .map_err(from_chat_tab)?;
+                agent_settings_json(registry, &tab_id)
+            }
             FeatureCall::CloseChatTab { task_id, tab_id } => {
                 require_tab(registry, &task_id, &tab_id)?;
                 registry.close_tab(&tab_id).map_err(from_chat_tab)?;
@@ -188,7 +203,22 @@ fn tab_json(registry: &ChatTabRegistry, tab: &ChatTab) -> Value {
         "conversationId": tab.conversation_id,
         "position": tab.position,
         "isWorking": registry.is_working(&tab.id),
+        "agentSettings": tab.agent_settings,
     })
+}
+
+/// 탭의 설정과 두 CLI의 선택지. 첫 메시지 전에는 다른 CLI의 모델을 골라 CLI를 바꿀 수 있어 둘 다 준다
+fn agent_settings_json(
+    registry: &ChatTabRegistry,
+    tab_id: &str,
+) -> BridgeResult<Map<String, Value>> {
+    let state = registry
+        .agent_settings_state(tab_id)
+        .map_err(from_chat_tab)?;
+    match json!(state) {
+        Value::Object(result) => Ok(result),
+        _ => unreachable!("구조체는 객체로 직렬화된다"),
+    }
 }
 
 /// 메시지는 pane chat 대화와 같이 최신순으로 넘긴다

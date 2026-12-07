@@ -92,6 +92,8 @@ impl DesktopServices {
             | FeatureCall::CreateChatTab { .. }
             | FeatureCall::ChatTabSnapshot { .. }
             | FeatureCall::SetChatTabProvider { .. }
+            | FeatureCall::ChatTabAgentSettings { .. }
+            | FeatureCall::SetChatTabAgentSettings { .. }
             | FeatureCall::CloseChatTab { .. }
             | FeatureCall::SendChatTabPrompt { .. }
             | FeatureCall::InterruptChatTab { .. }
