@@ -80,7 +80,7 @@ fn start_app(
     cx: &mut gpui_kit::App,
 ) -> anyhow::Result<()> {
     kanvibe_app::init_desktop_app(launch, plan, cx)?;
-    let window_handle = open_app_window(&launch.initial_route, launch.window_size, cx)?;
+    let window_handle = open_app_window(&launch.initial_route, launch.window_size, None, cx)?;
     mark_startup_phase("window_opened");
     if is_perf_markers_enabled {
         install_perf_markers(window_handle, cx)?;
