@@ -149,7 +149,7 @@ impl MessageContent {
         SelectableRichText::new(
             ElementId::Name(format!("{}/plain", self.scope).into()),
             spans,
-            self.theme.brand.muted.into(),
+            self.theme.brand.text_selection.into(),
         )
     }
 }
@@ -428,6 +428,41 @@ mod tests {
             .debug_bounds(MARKDOWN_TABLE_BODY_SELECTOR)
             .expect("표 본체");
         assert_eq!(after.origin.x, before.origin.x);
+    }
+
+    #[gpui_kit::test]
+    fn copying_across_formatted_paragraphs_keeps_their_order(cx: &mut gpui_kit::TestAppContext) {
+        let content = "일반 **굵게** 줄\n\n`UserSetting` 코드와 *기울임* 줄\n\n세 번째 줄\n\n**네 번째** 줄\n\n`다섯` 번째 줄\n\n마지막 평범한 줄";
+        let (_view, cx) = open_message(cx, content);
+        for _ in 0..3 {
+            cx.update(|window, cx| {
+                let _ = window.draw(cx);
+            });
+        }
+        let modifiers = gpui_kit::Modifiers::default();
+        cx.simulate_mouse_down(
+            gpui_kit::point(px(1.0), px(10.0)),
+            gpui_kit::MouseButton::Left,
+            modifiers,
+        );
+        cx.simulate_mouse_move(
+            gpui_kit::point(px(590.0), px(400.0)),
+            Some(gpui_kit::MouseButton::Left),
+            modifiers,
+        );
+        cx.simulate_mouse_up(
+            gpui_kit::point(px(590.0), px(400.0)),
+            gpui_kit::MouseButton::Left,
+            modifiers,
+        );
+        let selected = cx.update(|window, cx| {
+            let _ = window.draw(cx);
+            gpui_kit::base::TextSelection::selected_text(window, cx)
+        });
+        assert_eq!(
+            selected,
+            "일반 굵게 줄\nUserSetting 코드와 기울임 줄\n세 번째 줄\n네 번째 줄\n다섯 번째 줄\n마지막 평범한 줄"
+        );
     }
 
     #[gpui_kit::test]

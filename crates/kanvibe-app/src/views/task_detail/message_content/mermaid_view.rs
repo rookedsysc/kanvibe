@@ -210,7 +210,7 @@ fn render_fallback(diagram: &MermaidDiagram, theme: &ThemeTokens) -> impl IntoEl
         .child(SelectableRichText::new(
             ElementId::Name(format!("{}/mermaid-code-{}", diagram.scope, diagram.index).into()),
             spans,
-            theme.brand.muted.into(),
+            theme.brand.text_selection.into(),
         ))
 }
 
