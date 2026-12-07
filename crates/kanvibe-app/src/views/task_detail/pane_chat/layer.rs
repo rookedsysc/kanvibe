@@ -22,6 +22,8 @@ use super::toggle::{PaneHeader, render_pane_header};
 use super::view::{PERF_SCREEN, PaneChatView, PaneChatViewEvent, PaneChatViewProps};
 use super::widgets::view_button;
 use crate::components::TailwindText;
+use crate::components::skeleton::skeleton_conversation;
+use crate::components::spinner::is_spinner_animated;
 use crate::components::terminal_view::paint::{PaneHeaders, pane_header_height};
 use crate::qa::perf_markers::mark_screen_phase;
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
@@ -1163,7 +1165,7 @@ impl PaneChatLayer {
 }
 
 impl PaneChatLayer {
-    fn render_loading(&self, theme: &ThemeTokens) -> AnyElement {
+    fn render_loading(&self, theme: &ThemeTokens, is_animated: bool) -> AnyElement {
         let title = self
             .task_title
             .clone()
@@ -1198,11 +1200,14 @@ impl PaneChatLayer {
                 div()
                     .flex()
                     .flex_1()
-                    .items_center()
                     .justify_center()
-                    .text_scale(text_scale::SM)
-                    .text_color(theme.text.secondary)
-                    .child(self.translator.translate("paneChat.loading")),
+                    .px(spacing(4.0))
+                    .py(spacing(6.0))
+                    .child(div().w_full().max_w(px(768.0)).child(skeleton_conversation(
+                        theme,
+                        self.translator.translate("paneChat.loading"),
+                        is_animated,
+                    ))),
             )
             .into_any_element()
     }
@@ -1386,7 +1391,10 @@ impl Render for PaneChatLayer {
             .absolute()
             .inset_0()
             .overflow_hidden()
-            .children(self.is_loading_shown().then(|| self.render_loading(&theme)))
+            .children(
+                self.is_loading_shown()
+                    .then(|| self.render_loading(&theme, is_spinner_animated(cx))),
+            )
             .children(self.render_panes(&theme, cx))
             .children(self.render_alert(&theme, cx))
     }

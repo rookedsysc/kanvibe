@@ -23,6 +23,7 @@ mod render;
 pub mod session;
 pub mod suggestions;
 mod text_menu;
+mod text_reveal;
 mod toggle;
 mod tool_cards;
 mod transcript;

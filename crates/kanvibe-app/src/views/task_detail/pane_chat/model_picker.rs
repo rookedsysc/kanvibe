@@ -11,6 +11,8 @@ use kanvibe_ai::pane_chat::model_settings::{
 
 use super::view::PaneChatView;
 use crate::components::TailwindText;
+use crate::components::skeleton::skeleton_list;
+use crate::components::spinner::is_spinner_animated;
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 
@@ -280,9 +282,10 @@ impl PaneChatView {
         let picker = self.model_picker.as_ref()?;
         let title = self.translator.translate("paneChat.model");
         let body = match picker.settings.as_ref() {
-            None => vec![status_text(
+            None => vec![skeleton_list(
                 theme,
                 self.translator.translate("paneChat.loading"),
+                is_spinner_animated(cx),
             )],
             Some(settings) => self.render_model_settings(theme, picker, settings, cx),
         };
@@ -750,16 +753,6 @@ fn fast_switch(theme: &ThemeTokens, is_fast: bool, label: String) -> StatefulDiv
             name: label.into(),
             text: String::new().into(),
         }))
-}
-
-fn status_text(theme: &ThemeTokens, text: String) -> AnyElement {
-    div()
-        .px(spacing(4.0))
-        .py(spacing(5.0))
-        .text_scale(text_scale::SM)
-        .text_color(theme.text.secondary)
-        .child(text)
-        .into_any_element()
 }
 
 /// TS `m3 8 3 3 7-7` 체크 표시
