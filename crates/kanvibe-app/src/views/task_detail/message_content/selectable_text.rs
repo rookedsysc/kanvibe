@@ -127,6 +127,7 @@ impl Element for SelectableRichText {
             .prepaint(global_id, inspector_id, bounds, &mut (), window, cx);
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         let registration = TextSelectionRegistration::new(hitbox.clone(), bounds)
+            .with_document_order(reading_order(bounds.origin))
             .with_text_bounds(vec![bounds])
             .with_rendered_element(handle, window, cx);
         handle.register(registration, window, cx);
@@ -136,7 +137,7 @@ impl Element for SelectableRichText {
     fn paint(
         &mut self,
         global_id: Option<&GlobalElementId>,
-        inspector_id: Option<&InspectorElementId>,
+        _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         handle: &mut Self::RequestLayoutState,
         hitbox: &mut Self::PrepaintState,
@@ -152,18 +153,16 @@ impl Element for SelectableRichText {
             )],
             cx,
         );
+        // 인라인 코드·형광처럼 배경이 있는 구간도 고른 범위가 보이도록 글자 배경 위, 글자 아래에 칠한다
+        layout
+            .paint_background(window, cx)
+            .expect("prepaint를 거친 글자 배치를 그린다");
         for range in projection.ranges().iter().flatten().cloned() {
             paint_selection(&layout, range, self.selection_color, window);
         }
-        self.styled_text.paint(
-            global_id,
-            inspector_id,
-            bounds,
-            &mut (),
-            &mut (),
-            window,
-            cx,
-        );
+        layout
+            .paint_foreground(window, cx)
+            .expect("prepaint를 거친 글자 배치를 그린다");
         if let Some(global_id) = global_id {
             self.paint_links(global_id, hitbox, window);
         }
@@ -215,6 +214,20 @@ impl SelectableRichText {
             }
         });
     }
+}
+
+/// 창에서 위에서 아래로, 같은 높이면 왼쪽에서 오른쪽으로 읽는 순서. gpui-base는 이 값으로 끌어 고른 범위에 드는
+/// 글자 요소를 정하고 복사할 조각을 잇는다. 정하지 않으면 모두 0이라 조각이 등록표 순서로 이어져 문단이 뒤섞인다.
+/// 이 요소를 담는 대화·미리보기 화면은 가상 목록 없이 모든 행을 매 프레임 배치하므로, 요소들은 같은 프레임의 좌표로
+/// 비교된다
+fn reading_order(origin: Point<Pixels>) -> u64 {
+    (screen_axis_key(origin.y) << 32) | screen_axis_key(origin.x)
+}
+
+/// 창 위·왼쪽 밖(음수 좌표)도 순서를 지키도록 0이 가운데 오게 옮긴 32비트 값
+fn screen_axis_key(value: Pixels) -> u64 {
+    let centered = f32::from(value).round() as i64 + (1_i64 << 31);
+    centered.clamp(0, i64::from(u32::MAX)) as u64
 }
 
 /// 고른 구간 뒤에 배경을 칠한다(gpui-base `SelectableText`와 같은 줄 단위 사각형)

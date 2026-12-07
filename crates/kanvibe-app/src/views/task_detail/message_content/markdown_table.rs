@@ -15,8 +15,11 @@ use super::markdown_inline::{InlinePiece, InlineStyle, inline_pieces};
 use super::markdown_view::{MarkdownContext, render_blocks};
 use crate::theme::spacing;
 
-/// 칸 좌우 안쪽 여백 합(`px-3`)과 테두리
-const CELL_HORIZONTAL_EXTRA: f32 = 24.0 + 1.0;
+/// 칸 좌우 안쪽 여백 합(`px-3`)과 좌우 테두리. 칸 폭은 테두리까지 포함하므로 하나만 빼면 가장 긴 줄이 1px 모자라
+/// 마지막 글자가 다음 줄로 넘어간다
+const CELL_HORIZONTAL_EXTRA: f32 = 24.0 + 2.0;
+/// 테스트가 표 본체의 위치(가로 스크롤 반영)를 찾는 키. 테스트 빌드에서만 기록된다
+pub(super) const MARKDOWN_TABLE_BODY_SELECTOR: &str = "markdown-table-body";
 
 #[derive(IntoElement)]
 pub struct MarkdownTable {
@@ -206,7 +209,12 @@ fn runs_for_range(
 impl RenderOnce for MarkdownTable {
     fn render(self, window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let widths = self.column_widths(window);
-        let mut table = div().flex().flex_col().min_w_full();
+        // 너비는 틀을 채우고(`min-w-full`), 열 폭 합이 더 넓으면 그만큼 넓어져(`w-max`) 틀의 스크롤 범위가 된다
+        let mut table = div()
+            .flex()
+            .flex_col()
+            .min_w(px(widths.iter().sum::<f32>()))
+            .debug_selector(|| MARKDOWN_TABLE_BODY_SELECTOR.into());
         let captions = self.table.captions.iter().enumerate();
         for (index, caption) in captions.clone().filter(|(_, caption)| !caption.is_below) {
             table = table.child(self.render_caption(caption, index));
@@ -223,6 +231,12 @@ impl RenderOnce for MarkdownTable {
             table = table.child(self.render_caption(caption, index));
         }
         let id = SharedString::from(format!("{}/{}table", self.context.scope, self.path));
-        div().id(id).w_full().overflow_x_scroll().child(table)
+        // 세로 휠은 대화 스크롤에 두고 표는 가로 입력(트랙패드·Shift+휠)으로만 넘긴다(브라우저 `overflow-x: auto`)
+        div()
+            .id(id)
+            .w_full()
+            .overflow_x_scroll()
+            .restrict_scroll_to_axis()
+            .child(table)
     }
 }
