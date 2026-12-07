@@ -1,5 +1,6 @@
 import 'package:kanvibe_mobile/src/features/notifications/domain/inbox_notification.dart';
 import 'package:kanvibe_mobile/src/features/notifications/presentation/sync_review_screen.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -94,6 +95,38 @@ void main() {
     expect(find.text('알림이 없습니다.'), findsOneWidget);
     expect(find.text('알림 센터'), findsOneWidget);
     expect(find.text('알림 설정'), findsOneWidget);
+  });
+
+  testWidgets('알림 센터는 뒤 화면을 밀어 넣는 시트로 열리고 아래로 끌면 닫힌다', (tester) async {
+    final client = InboxDesktopClient();
+    client.notificationsByConnection[_connectionId] = [inboxNotice()];
+    await tester.binding.setSurfaceSize(phoneSize);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      wrapWithApp(const BoardScreen(), client: client, size: phoneSize),
+    );
+    await tester.pumpAndSettle();
+    final boardBefore = tester.getRect(find.byType(BoardScreen));
+
+    await tester.tap(find.byTooltip('알림'));
+    await tester.pumpAndSettle();
+
+    final route = ModalRoute.of(
+      tester.element(find.byType(NotificationCenterScreen)),
+    );
+    expect(route, isA<CupertinoSheetRoute<void>>());
+    final boardBehind = tester.getRect(find.byType(BoardScreen));
+    expect(boardBehind.width, lessThan(boardBefore.width));
+
+    final fetches = client.inboxFetches.length;
+    await tester.tap(find.byTooltip('새로고침'));
+    await tester.pumpAndSettle();
+    expect(client.inboxFetches.length, fetches + 1);
+
+    await tester.drag(find.text('알림 n1'), const Offset(0, 600));
+    await tester.pumpAndSettle();
+    expect(find.byType(NotificationCenterScreen), findsNothing);
+    expect(tester.getRect(find.byType(BoardScreen)), boardBefore);
   });
 
   testWidgets('모두 읽음을 누르면 데스크톱의 알림과 헤더의 배지를 갱신한다', (tester) async {
