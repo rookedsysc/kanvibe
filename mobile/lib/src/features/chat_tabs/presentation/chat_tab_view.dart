@@ -166,7 +166,9 @@ class _ProviderChooser extends StatelessWidget {
         for (final provider in ChatTabProvider.values) ...[
           Semantics(
             identifier: 'chat-tab-provider-${provider.name}',
+            // 선택 표시는 칩 배경으로 충분하다. 체크 표시를 켜 두면 CLI 색 점 위에 겹쳐 그려진다
             child: ChoiceChip(
+              showCheckmark: false,
               avatar: CircleAvatar(
                 radius: 4,
                 backgroundColor: chatTabProviderColor(provider),

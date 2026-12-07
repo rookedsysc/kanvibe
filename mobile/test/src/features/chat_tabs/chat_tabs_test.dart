@@ -279,6 +279,13 @@ void main() {
     testWidgets('첫 메시지 전에는 CLI를 고를 수 있고, 보내면 데스크탑 CLI로 전달한다', (tester) async {
       final desktop = await openDraft(tester);
       expect(find.bySemanticsIdentifier('chat-tab-provider-claude'), findsOne);
+      // 선택된 칩에 체크 표시가 그려지면 CLI 색 점을 덮는다
+      expect(
+        tester
+            .widgetList<ChoiceChip>(find.byType(ChoiceChip))
+            .every((chip) => chip.showCheckmark == false),
+        isTrue,
+      );
       expect(find.text('Claude에게 첫 메시지를 보내 대화를 시작하세요.'), findsOne);
 
       await tester.enterText(find.byType(TextField), 'ls 실행해');
