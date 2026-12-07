@@ -120,6 +120,24 @@ pub struct AppNotification {
     /// 알림을 띄운 hook의 멀티플렉서 pane. 누르면 task와 함께 이 pane으로 간다. 옛 알림과 pane 없는 알림에는 필드가 없다
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pane_id: Option<String>,
+    /// 작업 상태 알림을 머신·설명·답변 줄로 나눠 그릴 내용. 옛 알림과 작업 상태가 아닌 알림에는 없어 본문만 그린다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_context: Option<TaskStatusNotificationContext>,
+}
+
+/// 작업 상태 알림에서 본문과 따로 보여 줄 내용. 본문이 길어도 머신과 설명은 잘리지 않게 줄을 나눈다
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskStatusNotificationContext {
+    /// 작업이 도는 원격 호스트 별칭. 없으면 로컬 머신이다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_host: Option<String>,
+    /// "작업 제목: 상태로 변경" 줄
+    pub status_message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_assistant_message: Option<String>,
 }
 
 /// hook 터널을 잇지 못한 이유의 갈래(TS `HookTunnelFailedPayload.kind`). 갈래마다 확인할 곳이 다르다
@@ -180,6 +198,8 @@ pub struct DesktopNotificationPayload {
     pub action: Option<AppNotificationAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pane_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_context: Option<TaskStatusNotificationContext>,
 }
 
 #[cfg(test)]

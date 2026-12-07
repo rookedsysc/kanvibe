@@ -215,6 +215,7 @@ mod tests {
             "icons/chevron-right.svg",
             "icons/chevron-down.svg",
             "icons/arrow-left.svg",
+            "icons/bot.svg",
         ] {
             let bytes = assets.load(path).expect("asset lookup").expect(path);
             assert!(

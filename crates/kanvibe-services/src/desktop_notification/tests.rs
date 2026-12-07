@@ -98,6 +98,7 @@ fn counting_callbacks() -> (NotificationDeliveryCallbacks, Arc<AtomicUsize>) {
 
 fn task_payload() -> DesktopNotificationPayload {
     DesktopNotificationPayload {
+        task_context: None,
         pane_id: None,
         title: "title".into(),
         body: "body".into(),
@@ -111,6 +112,7 @@ fn task_payload() -> DesktopNotificationPayload {
 
 fn status_changed(new_status: &str) -> BoardEvent {
     BoardEvent::TaskStatusChanged(TaskStatusChangedPayload {
+        ssh_host: None,
         pane_id: None,
         last_assistant_message: None,
         project_name: "kanvibe".into(),
