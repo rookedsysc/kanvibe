@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kanvibe_mobile/src/common/constants/app_colors.dart';
 import 'package:kanvibe_mobile/src/common/constants/app_theme.dart';
 import 'package:kanvibe_mobile/src/common/network/desktop_socket_events.dart';
 import 'package:kanvibe_mobile/src/common/providers.dart';
 import 'package:kanvibe_mobile/src/features/board/domain/board_task.dart';
 import 'package:kanvibe_mobile/src/features/board/domain/task_status.dart';
 import 'package:kanvibe_mobile/src/features/chat_tabs/application/chat_tabs_controller.dart';
+import 'package:kanvibe_mobile/src/features/chat_tabs/domain/chat_agent_settings.dart';
 import 'package:kanvibe_mobile/src/features/chat_tabs/domain/chat_tab.dart';
 import 'package:kanvibe_mobile/src/features/chat_tabs/presentation/chat_tab_view.dart';
 import 'package:kanvibe_mobile/src/features/task_detail/domain/mirror_pane.dart';
@@ -26,7 +28,91 @@ class _ChatDesktop {
   var isWorking = false;
   Map<String, dynamic>? approval;
   final messages = <Map<String, dynamic>>[];
+  var agentSettings = <String, dynamic>{
+    'model': null,
+    'effort': null,
+    'mode': null,
+    'isFast': false,
+    'isUltracode': false,
+  };
   var _nextId = 1;
+
+  /// 데스크탑 `agent_settings_json`과 같은 모양. Claude 모델 둘과 Codex 모델 하나만 둔다
+  Map<String, dynamic> _agentSettingsJson(Map<String, dynamic> tab) => {
+    'success': true,
+    'provider': tab['provider'],
+    'settings': agentSettings,
+    'canChangeProvider': tab['conversationId'] == null,
+    'catalogs': [
+      {
+        'provider': 'claude',
+        'models': [
+          {
+            'id': 'opus',
+            'label': 'Opus',
+            'description': 'Most capable for complex work',
+            'effortLevels': [
+              {'id': 'low', 'label': 'Low'},
+              {'id': 'high', 'label': 'High'},
+              {'id': 'max', 'label': 'Max'},
+            ],
+            'defaultEffort': null,
+            'supportsFast': true,
+            'supportsUltracode': true,
+          },
+          {
+            'id': 'haiku',
+            'label': 'Haiku',
+            'description': 'Fastest for quick answers',
+            'effortLevels': [
+              {'id': 'low', 'label': 'Low'},
+            ],
+            'defaultEffort': null,
+            'supportsFast': false,
+            'supportsUltracode': true,
+          },
+        ],
+        'modes': [
+          {
+            'id': 'default',
+            'label': 'Always ask',
+            'description': 'Ask before tools',
+            'isDangerous': false,
+          },
+          {
+            'id': 'bypassPermissions',
+            'label': 'Bypass',
+            'description': 'Skip all permission prompts',
+            'isDangerous': true,
+          },
+        ],
+      },
+      {
+        'provider': 'codex',
+        'models': [
+          {
+            'id': 'gpt-6.2-sol',
+            'label': 'GPT-6.2-Sol',
+            'description': 'Fast, go-to model',
+            'effortLevels': [
+              {'id': 'medium', 'label': 'Medium'},
+            ],
+            'defaultEffort': 'medium',
+            'supportsFast': false,
+            'supportsUltracode': false,
+          },
+        ],
+        'modes': [
+          {
+            'id': 'auto',
+            'label': 'Default permissions',
+            'description': 'Ask before risky actions',
+            'isDangerous': false,
+          },
+        ],
+      },
+    ],
+  };
 
   Map<String, dynamic> _tabJson(Map<String, dynamic> tab) => {
     ...tab,
@@ -70,6 +156,10 @@ class _ChatDesktop {
       };
     }
     final tab = tabs.firstWhere((entry) => entry['id'] == segments[3]);
+    if (segments.length == 5 && segments[4] == 'agent-settings') {
+      if (method == 'PUT') agentSettings = {...body!};
+      return _agentSettingsJson(tab);
+    }
     if (segments.length == 5) {
       switch (segments[4]) {
         case 'prompt':
@@ -313,6 +403,92 @@ void main() {
       expect(
         desktop.requests,
         contains('POST tasks/task-1/chat-tabs/chat-1/interrupt'),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('설정 시트에서 고른 모드·사고 강도·Fast와 다른 CLI의 모델을 데스크탑에 보낸다', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+      final desktop = _ChatDesktop()
+        ..tabs.add({
+          'id': 'chat-1',
+          'taskId': 'task-1',
+          'provider': 'claude',
+          'title': '',
+          'conversationId': null,
+        });
+      const tab = ChatTab(
+        id: 'chat-1',
+        taskId: 'task-1',
+        provider: ChatTabProvider.claude,
+        title: '',
+        agentSettings: ChatAgentSettings(),
+      );
+      await _pumpView(tester, _clientFor(desktop), tab);
+      String lastSettingsBody(String key) {
+        final index = desktop.requests.lastIndexOf(
+          'PUT tasks/task-1/chat-tabs/chat-1/agent-settings',
+        );
+        expect(index, isNot(-1));
+        return '${desktop.bodies[index]![key]}';
+      }
+
+      await tester.tap(find.bySemanticsIdentifier('chat-tab-agent-settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('에이전트 설정'), findsOne);
+      expect(
+        find.descendant(
+          of: find.bySemanticsIdentifier('chat-agent-model-row'),
+          matching: find.text('기본 모델'),
+        ),
+        findsOne,
+      );
+      // 위험한 모드는 경고 색으로 구분한다
+      final bypass = tester.widget<Text>(find.text('Bypass'));
+      expect(bypass.style?.color, AppPalette.dark.warningText);
+
+      await tester.tap(find.text('Bypass'));
+      await tester.pumpAndSettle();
+      expect(lastSettingsBody('mode'), 'bypassPermissions');
+
+      await tester.tap(find.text('Fast'));
+      await tester.pumpAndSettle();
+      expect(lastSettingsBody('isFast'), 'true');
+
+      // 사고 슬라이더의 맨 오른쪽 칸은 Max다
+      tester.widget<Slider>(find.byType(Slider)).onChanged!(2);
+      await tester.pumpAndSettle();
+      expect(lastSettingsBody('effort'), 'max');
+      expect(find.text('Max'), findsWidgets);
+
+      // 첫 메시지 전에는 다른 CLI의 모델을 고르면 CLI부터 바꾸고 그 모델만 남긴다
+      await tester.tap(find.bySemanticsIdentifier('chat-agent-model-row'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsIdentifier('chat-agent-provider-codex'), findsOne);
+      await tester.enterText(
+        find.bySemanticsIdentifier('chat-agent-model-search'),
+        'sol',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Opus'), findsNothing);
+      await tester.tap(find.text('GPT-6.2-Sol'));
+      await tester.pumpAndSettle();
+      expect(desktop.requests, contains('PATCH tasks/task-1/chat-tabs/chat-1'));
+      expect(desktop.tabs.single['provider'], 'codex');
+      expect(lastSettingsBody('model'), 'gpt-6.2-sol');
+      expect(lastSettingsBody('mode'), 'null');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('설정을 모르는 데스크탑의 탭에는 설정 버튼이 없다', (tester) async {
+      await openDraft(tester);
+      expect(
+        find.bySemanticsIdentifier('chat-tab-agent-settings'),
+        findsNothing,
       );
       await tester.pumpWidget(const SizedBox.shrink());
     });

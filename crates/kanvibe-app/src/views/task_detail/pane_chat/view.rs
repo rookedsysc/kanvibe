@@ -10,6 +10,7 @@ use kanvibe_ai::pane_chat::snapshot::PaneChatSnapshot;
 use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_domain::i18n::Translator;
 
+use super::agent_settings_sheet::AgentSettingsSheet;
 use super::client::{PaneChatClient, PaneChatResult, RevealOutcome};
 use super::composer::ComposerState;
 use super::model_picker::ModelPickerState;
@@ -85,6 +86,8 @@ pub struct PaneChatView {
     pub(super) composer: ComposerState,
     pub(super) prompt_card: PromptCardState,
     pub(super) model_picker: Option<ModelPickerState>,
+    /// New chat 탭의 에이전트 설정 팝오버
+    pub(super) agent_settings_sheet: Option<AgentSettingsSheet>,
     /// 채팅 칸 안에서 우클릭으로 연 글자 메뉴
     pub(super) text_menu: Option<OpenTextMenu>,
     pub(super) text_menu_focus: FocusHandle,
@@ -161,6 +164,7 @@ impl PaneChatView {
             composer,
             prompt_card: PromptCardState::default(),
             model_picker: None,
+            agent_settings_sheet: None,
             text_menu: None,
             text_menu_focus: cx.focus_handle(),
             terminal_prefixes: Vec::new(),
@@ -355,6 +359,7 @@ impl PaneChatView {
         self.older_page_scroll_anchor = None;
         self.is_first_paint_limited = true;
         self.model_picker = None;
+        self.agent_settings_sheet = None;
         self.reveal_outcome = None;
         self.transcript_scroll.scroll_to_bottom();
     }

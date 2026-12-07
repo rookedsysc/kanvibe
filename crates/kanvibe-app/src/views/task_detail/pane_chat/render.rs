@@ -306,6 +306,7 @@ impl PaneChatView {
         );
         let picker = self
             .render_model_picker(theme, window, cx)
+            .or_else(|| self.render_agent_settings_sheet(theme, window, cx))
             .map(|dialog| model_picker_slot(padding, dialog));
         let jump = self.is_detached.then(|| self.render_jump(theme, cx));
         div()

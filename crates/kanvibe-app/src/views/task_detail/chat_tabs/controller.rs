@@ -2,6 +2,7 @@
 //! 고른 탭이 없으면 작업 상세는 터미널을 보인다. 창이 필요한 일(화면 만들기·포커스)은 그리기 전 `sync`에서 한다.
 
 use gpui_kit::{AppContext, Context, Entity, EventEmitter, Subscription, Task, Window};
+use kanvibe_ai::chat_runtime::agent_settings::ChatAgentCatalog;
 use kanvibe_domain::chat_tabs::{ChatProvider, ChatTab};
 use kanvibe_domain::i18n::{Locale, Translator};
 
@@ -225,7 +226,13 @@ impl ChatTabsController {
         let Ok((tab, state)) = registry.tab_state(tab_id) else {
             return;
         };
-        let initial_snapshot = chat_tab_snapshot(&tab, &state, self.translator);
+        // Codex 모델 목록은 파일을 읽어 화면 스레드에서는 비워 둔다. 버튼 글은 첫 갱신에서 모델 이름으로 바뀐다
+        let empty_catalog = ChatAgentCatalog {
+            provider: tab.provider,
+            models: Vec::new(),
+            modes: Vec::new(),
+        };
+        let initial_snapshot = chat_tab_snapshot(&tab, &state, &empty_catalog, self.translator);
         let props = PaneChatViewProps {
             client,
             task_id: self.task_id.clone(),

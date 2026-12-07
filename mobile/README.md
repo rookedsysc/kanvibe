@@ -202,6 +202,8 @@ KANVIBE_MOBILE_PUSH_RELAY_TOKEN='<relay-config-secret>' cargo run -p kanvibe-app
 
 데스크탑의 **New chat** 탭은 터미널 탭 뒤에 CLI 색 아이콘과 대화 제목(시작 전에는 `새 채팅`)으로 보인다. 탭 줄의 `+`에서 **셸 탭**과 **새 채팅**을 고르며, 새 채팅은 데스크탑이 마지막으로 쓴 CLI로 열리고 첫 메시지를 보내기 전까지만 Claude·Codex를 바꿀 수 있다. 채팅 탭은 터미널 없이 데스크탑 CLI와 대화하며, 허용 요청은 `허용`·`거절` 카드로, 응답 중에는 `중단` 버튼으로 보인다. 닫으면 확인을 받은 뒤 데스크탑 CLI를 멈춘다. 데스크탑 창과 앱은 같은 탭 목록(`kanvibe-services`의 `ChatTabRegistry`, `DesktopRuntime`이 하나만 소유)을 쓰므로 한쪽에서 만들거나 닫은 탭이 다른 쪽에도 보인다. API는 `/api/mobile/tasks/:taskId/chat-tabs`(`GET` 목록·`POST` 생성)와 `/chat-tabs/:tabId`(`GET` 대화·`PATCH` CLI·`DELETE` 닫기·`POST .../prompt`·`.../interrupt`·`.../approval`)이고, 변화는 소켓 명령 `set-chat-tab-subscription`(`taskIds`)으로 구독해 `chat-tabs-changed` 이벤트로 받는다. 구독을 모르는 데스크탑에서는 주기 조회로 동작하고, 경로를 모르는(404) 데스크탑에서는 채팅 탭을 숨기고 `+`가 바로 셸 탭을 만든다. 앱 쪽 코드는 `features/chat_tabs/`에 있다.
 
+입력창 위의 설정 버튼은 Paseo식 **에이전트 설정** 시트를 연다. 모델 줄을 누르면 Claude·Codex 묶음(접기, 아래 `모든 모델 검색...`)으로 모델을 고르고, 홈에서는 사고 강도 슬라이더, Fast·Ultracode 스위치(모델이 받을 때만), 권한 모드 목록(Bypass·Full access는 경고 색)을 바꾼다. 값은 데스크탑이 확인한 뒤에 반영되고 데스크탑 채팅 탭의 모델 버튼과 같은 값이다. 대화 중에 바꾼 값은 다음 메시지부터 적용되고, 다른 CLI의 모델은 첫 메시지 전에만 고를 수 있다(그때 CLI도 함께 바뀐다). API는 `/chat-tabs/:tabId/agent-settings`(`GET` 설정과 두 CLI의 선택지, `PUT` 변경)이고, 탭 목록의 `agentSettings`가 없는 데스크탑에서는 설정 버튼을 숨긴다.
+
 ## 원격 Herdr 터미널 연결
 
 A에 등록된 원격 B의 Herdr pane은 A의 인증된 TLS API로 연결 권한을 받은 뒤 B에 직접 연결한다. B의 포트에 닿지 않으면 같은 B 스트림을 A가 중계한다. 연결 뒤 전송한 키는 재접속 때 다시 보내지 않으며, 화면을 떠나거나 앱이 배경으로 가면 준비 중인 요청과 소켓도 취소한다.

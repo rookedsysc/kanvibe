@@ -1,5 +1,6 @@
 import '../../../common/network/desktop_client.dart';
 import '../../../common/network/desktop_connection.dart';
+import '../domain/chat_agent_settings.dart';
 import '../domain/chat_tab.dart';
 
 /// 데스크탑의 New chat 탭 경로(`/api/mobile/tasks/<작업>/chat-tabs`)
@@ -50,6 +51,31 @@ class ChatTabsRepository {
       _tabSegments(target),
       body: {'provider': provider.name},
     );
+  }
+
+  /// 탭의 에이전트 설정과 두 CLI의 선택지
+  Future<ChatAgentSettingsState> fetchAgentSettings(
+    DesktopConnection connection,
+    ChatTabTarget target,
+  ) async {
+    final envelope = await client.requestJson(connection, 'GET', [
+      ..._tabSegments(target),
+      'agent-settings',
+    ]);
+    return ChatAgentSettingsState.fromJson(envelope);
+  }
+
+  /// 설정을 바꾸고 데스크탑이 확인한 값을 돌려받는다. 대화 중이면 다음 메시지부터 적용된다
+  Future<ChatAgentSettingsState> updateAgentSettings(
+    DesktopConnection connection,
+    ChatTabTarget target,
+    ChatAgentSettings settings,
+  ) async {
+    final envelope = await client.requestJson(connection, 'PUT', [
+      ..._tabSegments(target),
+      'agent-settings',
+    ], body: settings.toJson());
+    return ChatAgentSettingsState.fromJson(envelope);
   }
 
   Future<void> closeTab(

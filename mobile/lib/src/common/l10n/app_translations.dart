@@ -1,5 +1,24 @@
 const appTranslations = <String, (String, String)>{
   // 데스크탑 New chat 채팅 탭
+  "에이전트 설정을 불러오지 못했습니다.": ("Could not load the agent settings.", "无法加载代理设置。"),
+  "에이전트 설정을 바꾸지 못했습니다.": ("Could not change the agent settings.", "无法更改代理设置。"),
+  "기본 모델": ("Default model", "默认模型"),
+  "에이전트 설정": ("Agent settings", "代理设置"),
+  "모델": ("Model", "模型"),
+  "더 빠른 속도로 응답합니다": ("Responds at a faster speed", "以更快的速度回复"),
+  "큰 작업은 워크플로를 계획해 나눠 맡깁니다": (
+    "Plans workflows for substantive tasks",
+    "为大型任务规划工作流",
+  ),
+  "모드": ("Mode", "模式"),
+  "설정 적용 중…": ("Applying settings…", "正在应用设置…"),
+  "바꾼 설정은 다음 메시지부터 적용됩니다.": (
+    "Changes apply from the next message.",
+    "更改将从下一条消息开始生效。",
+  ),
+  "사고": ("Thinking", "思考"),
+  "모든 모델 검색...": ("Search all models...", "搜索所有模型..."),
+  "CLI 설정의 모델을 씁니다": ("Uses the model from the CLI settings", "使用 CLI 设置中的模型"),
   "새 채팅": ("New chat", "新聊天"),
   "셸 탭": ("Shell tab", "Shell 标签页"),
   "터미널 없이 Claude·Codex와 대화합니다": (

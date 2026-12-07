@@ -12,7 +12,9 @@ import '../../chat_history/presentation/chat_message_tile.dart';
 import '../../chat_history/presentation/chat_transcript_rows.dart';
 import '../../pane_chat/presentation/pane_chat_transcript_list.dart';
 import '../application/chat_tabs_controller.dart';
+import '../domain/chat_agent_settings.dart';
 import '../domain/chat_tab.dart';
+import 'chat_agent_settings_sheet.dart';
 
 /// 탭과 CLI 선택 칩이 CLI를 구분하는 색. 데스크탑 채팅 탭의 아이콘 색과 같다
 Color chatTabProviderColor(ChatTabProvider provider) => switch (provider) {
@@ -126,6 +128,9 @@ class _ChatTabViewState extends ConsumerState<ChatTabView> {
           ),
         _ChatTabComposer(
           input: _input,
+          agentSettings: widget.tab.agentSettings,
+          onOpenAgentSettings: () =>
+              unawaited(showChatAgentSettingsSheet(context, widget.tab)),
           canSend: state.canSend,
           isWorking: snapshot.isWorking,
           canInterrupt: !state.isActing,
@@ -327,6 +332,8 @@ class _ApprovalCard extends StatelessWidget {
 class _ChatTabComposer extends StatelessWidget {
   const _ChatTabComposer({
     required this.input,
+    required this.agentSettings,
+    required this.onOpenAgentSettings,
     required this.canSend,
     required this.isWorking,
     required this.canInterrupt,
@@ -334,6 +341,10 @@ class _ChatTabComposer extends StatelessWidget {
     required this.onInterrupt,
   });
   final TextEditingController input;
+
+  /// 이 기능을 모르는 데스크탑이면 null이고, 설정 버튼을 숨긴다
+  final ChatAgentSettings? agentSettings;
+  final VoidCallback onOpenAgentSettings;
   final bool canSend;
   final bool isWorking;
   final bool canInterrupt;
@@ -350,60 +361,97 @@ class _ChatTabComposer extends StatelessWidget {
         AppSizes.p4,
         AppSizes.p8,
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Semantics(
-              identifier: 'chat-tab-input',
-              child: TextField(
-                controller: input,
-                minLines: 1,
-                maxLines: 6,
-                textInputAction: TextInputAction.newline,
-                decoration: InputDecoration(
-                  hintText: context.tr(
-                    isWorking ? '응답을 만드는 중입니다…' : '메시지를 입력하세요',
-                  ),
-                ),
-              ),
+          if (agentSettings case final settings?)
+            _AgentSettingsButton(
+              settings: settings,
+              onPressed: onOpenAgentSettings,
             ),
-          ),
-          if (isWorking)
-            Semantics(
-              identifier: 'chat-tab-interrupt',
-              child: IconButton(
-                tooltip: context.tr('중단'),
-                onPressed: canInterrupt ? onInterrupt : null,
-                icon: const Icon(Icons.stop_circle_outlined),
-                constraints: const BoxConstraints(
-                  minWidth: AppSizes.minTouchTarget,
-                  minHeight: AppSizes.minTouchTarget,
-                ),
-              ),
-            )
-          else
-            Semantics(
-              identifier: 'chat-tab-send',
-              child: ListenableBuilder(
-                listenable: input,
-                builder: (context, _) => IconButton(
-                  tooltip: context.tr('보내기'),
-                  onPressed: canSend && input.text.trim().isNotEmpty
-                      ? onSend
-                      : null,
-                  icon: const Icon(Icons.send),
-                  constraints: const BoxConstraints(
-                    minWidth: AppSizes.minTouchTarget,
-                    minHeight: AppSizes.minTouchTarget,
-                  ),
-                ),
-              ),
-            ),
+          _buildInputRow(context),
         ],
       ),
     ),
   );
+
+  Widget _buildInputRow(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.end,
+    children: [
+      Expanded(
+        child: Semantics(
+          identifier: 'chat-tab-input',
+          child: TextField(
+            controller: input,
+            minLines: 1,
+            maxLines: 6,
+            textInputAction: TextInputAction.newline,
+            decoration: InputDecoration(
+              hintText: context.tr(isWorking ? '응답을 만드는 중입니다…' : '메시지를 입력하세요'),
+            ),
+          ),
+        ),
+      ),
+      if (isWorking)
+        Semantics(
+          identifier: 'chat-tab-interrupt',
+          child: IconButton(
+            tooltip: context.tr('중단'),
+            onPressed: canInterrupt ? onInterrupt : null,
+            icon: const Icon(Icons.stop_circle_outlined),
+            constraints: const BoxConstraints(
+              minWidth: AppSizes.minTouchTarget,
+              minHeight: AppSizes.minTouchTarget,
+            ),
+          ),
+        )
+      else
+        Semantics(
+          identifier: 'chat-tab-send',
+          child: ListenableBuilder(
+            listenable: input,
+            builder: (context, _) => IconButton(
+              tooltip: context.tr('보내기'),
+              onPressed: canSend && input.text.trim().isNotEmpty
+                  ? onSend
+                  : null,
+              icon: const Icon(Icons.send),
+              constraints: const BoxConstraints(
+                minWidth: AppSizes.minTouchTarget,
+                minHeight: AppSizes.minTouchTarget,
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+/// 입력창 위의 설정 버튼. 대화 중에도 눌러 모델·사고 강도·권한 모드를 바꾼다
+class _AgentSettingsButton extends StatelessWidget {
+  const _AgentSettingsButton({required this.settings, required this.onPressed});
+  final ChatAgentSettings settings;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final model = settings.model ?? context.tr('기본 모델');
+    final label = [model, ?settings.effort].join(' · ');
+    return Semantics(
+      identifier: 'chat-tab-agent-settings',
+      button: true,
+      child: TextButton.icon(
+        style: TextButton.styleFrom(
+          foregroundColor: context.colors.textSecondary,
+          minimumSize: const Size(0, AppSizes.minTouchTarget),
+          padding: const EdgeInsets.symmetric(horizontal: AppSizes.p8),
+        ),
+        onPressed: onPressed,
+        icon: const Icon(Icons.tune, size: 18),
+        label: Text(label),
+      ),
+    );
+  }
 }
 
 class _ChatTabNotice extends StatelessWidget {

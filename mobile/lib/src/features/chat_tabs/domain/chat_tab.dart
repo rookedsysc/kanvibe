@@ -1,4 +1,5 @@
 import '../../chat_history/domain/chat_history.dart';
+import 'chat_agent_settings.dart';
 
 /// 채팅 탭이 띄우는 CLI. 첫 메시지를 보내기 전에만 바꿀 수 있다
 enum ChatTabProvider {
@@ -24,6 +25,7 @@ class ChatTab {
     required this.title,
     this.conversationId,
     this.isWorking = false,
+    this.agentSettings,
   });
 
   final String id;
@@ -35,6 +37,9 @@ class ChatTab {
   final String? conversationId;
   final bool isWorking;
 
+  /// 고른 모델·사고 강도·권한 모드. 이 기능을 모르는 데스크탑이면 null이고, 화면은 설정 버튼을 숨긴다
+  final ChatAgentSettings? agentSettings;
+
   /// 첫 메시지 전인 탭. 이때만 CLI를 바꿀 수 있다
   bool get isDraft => title.isEmpty && conversationId == null;
 
@@ -45,6 +50,12 @@ class ChatTab {
     title: value['title'] as String? ?? '',
     conversationId: value['conversationId'] as String?,
     isWorking: value['isWorking'] == true,
+    agentSettings: switch (value['agentSettings']) {
+      final Map<String, dynamic> settings => ChatAgentSettings.fromJson(
+        settings,
+      ),
+      _ => null,
+    },
   );
 }
 
