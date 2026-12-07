@@ -7,6 +7,7 @@ use kanvibe_process::worktree::quote_for_posix_shell;
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::tmux_batch::{build_tmux_batch_command, split_tmux_batch_output};
 use super::{PaneChatSurfaceError, PaneChatSurfaceReader, js_number};
 use crate::pane_mirror::{
     MirrorPane, build_tmux_list_mirror_panes_command, build_zellij_read_viewport_command,
@@ -89,19 +90,19 @@ fn read_tmux_panes(
     surface: &super::PaneChatSurface,
 ) -> Result<LayoutPanes, PaneChatSurfaceError> {
     let task = &surface.task;
-    let output = reader.run(
-        task,
-        &build_tmux_list_mirror_panes_command(task.session_name.as_deref().unwrap_or_default()),
-    )?;
+    let list_panes_command =
+        build_tmux_list_mirror_panes_command(task.session_name.as_deref().unwrap_or_default());
     let format = "#{window_id}\t#{window_zoomed_flag}\t#{window_width}\t#{window_height}\t#{status-position}\t#{status}";
-    let viewport = reader.run(
-        task,
-        &format!(
-            "tmux display-message -p -t {} {}",
-            quote_for_posix_shell(&surface.pane_id),
-            quote_for_posix_shell(format)
-        ),
-    )?;
+    let viewport_command = format!(
+        "tmux display-message -p -t {} {}",
+        quote_for_posix_shell(&surface.pane_id),
+        quote_for_posix_shell(format)
+    );
+    let batch = build_tmux_batch_command(&[&list_panes_command, &viewport_command]);
+    let mut sections = split_tmux_batch_output(&reader.run(task, &batch)?).into_iter();
+    let (Some(output), Some(viewport)) = (sections.next(), sections.next()) else {
+        return Ok(None);
+    };
     let Some(window) = TmuxWindowViewport::parse(&viewport) else {
         return Ok(None);
     };

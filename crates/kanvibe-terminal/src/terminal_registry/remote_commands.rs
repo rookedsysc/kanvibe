@@ -8,6 +8,7 @@ use kanvibe_process::worktree::{
     build_zellij_alive_session_check_command, quote_for_posix_shell,
 };
 
+use super::client_tty_report::build_client_tty_report_command;
 use crate::herdr::build_herdr_command;
 use crate::tmux_clipboard::build_tmux_user_clipboard_directive_test_command;
 
@@ -55,6 +56,7 @@ fn build_remote_plain_shell_command(worktree_path: Option<&str>) -> String {
 }
 
 /// 원격 tmux 세션에 붙는다. 세션이 있으면 상태바를 끄고 attach하고, 없으면 생성부터 attach까지를 tmux 호출 한 번으로 처리한다.
+/// 두 분기 모두 앞에서 tty를 알려, pane 채팅이 이 화면의 tmux client를 찾을 수 있게 한다.
 /// OSC 52 판정은 세션 생성 분기 안에서 원격 셸이 직접 한다. 미리 SSH로 물으면 재attach에도 왕복 지연이 붙기 때문이다
 fn build_remote_tmux_attach_command(
     session_name: &str,
@@ -70,6 +72,7 @@ fn build_remote_tmux_attach_command(
         &build_remote_interactive_shell_fallback_command(),
     );
     [
+        build_client_tty_report_command(),
         format!("if tmux has-session -t {quoted_session_name} 2>/dev/null; then"),
         format!(
             "{} 2>/dev/null;",

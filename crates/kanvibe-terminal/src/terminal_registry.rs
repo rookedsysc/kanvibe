@@ -7,6 +7,7 @@
 //! 클라이언트의 `is_open`·`send`·`buffered_amount`는 잠금 안에서 불리므로 레지스트리를 다시 부르면 안 된다.
 
 mod attach;
+mod client_tty_report;
 mod entry;
 mod flight;
 mod herdr_client;
@@ -276,6 +277,8 @@ pub struct TaskTerminalAttachment {
     pub pid: u32,
     pub session_type: SessionType,
     pub session_name: String,
+    /// 원격 셸이 attach 직전에 알린 tty. 원격에서는 `pid`가 ssh PID라 tmux client를 이 값으로 찾는다
+    pub reported_client_tty: Option<String>,
 }
 
 /// terminal 세션 탭의 지금 화면(TS `readLocalTerminalTabSnapshot`)
@@ -747,6 +750,7 @@ impl TerminalRegistry {
             pid: entry.pty.pid(),
             session_type: entry.session_type,
             session_name: entry.session_name.clone(),
+            reported_client_tty: entry.output.reported_client_tty(),
         })
     }
 
