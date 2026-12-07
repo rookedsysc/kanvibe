@@ -5072,6 +5072,29 @@ fn task_opened_with_shift_enter_returns_to_a_board_with_the_parent_filters(
 }
 
 #[gpui::test]
+fn filters_survive_opening_a_task_and_returning_in_the_same_window(cx: &mut TestAppContext) {
+    let mut board = board_filtered_to_remote_progress(cx);
+    let before = window_count(&mut board);
+
+    board.click(role_name("link", "원격 진행"));
+    assert!(board.current_path().starts_with("/ko/task/"));
+    board.click(role_name("button", "보드로 돌아가기"));
+    let app_window = board.app_window.clone();
+    board.view = board.cx.update(|_, cx| {
+        app_window
+            .read(cx)
+            .screen()
+            .clone()
+            .downcast::<BoardView>()
+            .expect("board route renders the board")
+    });
+    board.draw();
+
+    assert_eq!(window_count(&mut board), before);
+    assert_only_remote_progress_is_shown(&mut board);
+}
+
+#[gpui::test]
 fn child_window_filters_change_without_touching_the_parent(cx: &mut TestAppContext) {
     let mut board = board_filtered_to_remote_progress(cx);
     let before = window_count(&mut board);
