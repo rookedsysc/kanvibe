@@ -37,7 +37,7 @@ pub struct MarkdownContext {
 
 impl MarkdownContext {
     pub fn selection_color(&self) -> Hsla {
-        self.theme.brand.muted.into()
+        self.theme.brand.text_selection.into()
     }
 
     fn id(&self, path: &str) -> ElementId {

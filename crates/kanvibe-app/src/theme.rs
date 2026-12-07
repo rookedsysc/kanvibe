@@ -115,6 +115,8 @@ pub struct BrandColors {
     pub active: Rgba,
     pub subtle: Rgba,
     pub muted: Rgba,
+    /// 대화 본문처럼 읽기만 하는 글자에서 끌어 고른 범위의 배경
+    pub text_selection: Rgba,
 }
 
 /// 작업 도구와 터미널 창 탭의 서로 다른 선택 표시를 그리는 색.
@@ -377,6 +379,8 @@ impl ThemeTokens {
             active: hex(0x0052D9),
             subtle: rgba_css(0, 100, 255, 0.16),
             muted: rgba_css(0, 100, 255, 0.24),
+            // `muted`(24%)는 어두운 바탕에서 고른 범위가 거의 보이지 않아 더 진하게 칠한다
+            text_selection: rgba_css(0, 100, 255, 0.5),
         };
         let text = TextColors {
             primary: hex(0xf3f4f7),
@@ -438,6 +442,7 @@ impl ThemeTokens {
             active: hex(0x0044B8),
             subtle: hex(0xEAF2FF),
             muted: hex(0xD6E6FF),
+            text_selection: hex(0xD6E6FF),
         };
         let text = TextColors {
             primary: hex(0x17181c),
