@@ -20,6 +20,7 @@ use kanvibe_app::shortcuts::ShortcutState;
 use kanvibe_app::views::board::{BoardView, BoardViewMode};
 use kanvibe_app::views::locale_shell::LocaleShell;
 use kanvibe_app::views::locale_shell::background_sync::background_sync_store;
+use kanvibe_app::windows::WindowRegistry;
 use kanvibe_db::Database;
 use kanvibe_db::repositories::app_settings::save_app_setting;
 use kanvibe_db::repositories::projects::{NewProject, insert_project};
@@ -4971,6 +4972,140 @@ fn shift_enter_on_a_card_opens_the_detail_in_a_new_window(cx: &mut TestAppContex
     board.keys("shift-enter");
     assert_eq!(window_count(&mut board), before + 1);
     assert_eq!(board.current_path(), "/ko");
+}
+
+/// 원격 진행 작업만 보이도록 상태와 데스크톱을 거른 보드. 로컬·원격 할 일 카드는 걸러진다
+fn board_filtered_to_remote_progress(cx: &mut TestAppContext) -> Board {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    std::mem::forget(dir);
+    let local = project(&database, "local-app", None);
+    let remote = project(&database, "remote-app", Some("devbox"));
+    task(&database, "로컬 할 일", TaskStatus::Todo, |task| {
+        task.project_id = Some(local.id.clone())
+    });
+    task(&database, "원격 할 일", TaskStatus::Todo, |task| {
+        task.project_id = Some(remote.id.clone())
+    });
+    task(&database, "원격 진행", TaskStatus::Progress, |task| {
+        task.project_id = Some(remote.id.clone())
+    });
+    let mut board = open_board(cx, "/ko");
+    board.click(role_name("button", "진행 중"));
+    board.click(role_name("button", "데스크톱 필터"));
+    board.click(role_name("checkbox", "devbox"));
+    board.keys("escape");
+    assert_only_remote_progress_is_shown(&mut board);
+    board
+}
+
+fn assert_only_remote_progress_is_shown(board: &mut Board) {
+    assert!(board.has_text("원격 진행"));
+    assert!(!board.has_text("원격 할 일") && !board.has_text("로컬 할 일"));
+}
+
+/// 부모 창에서 새로 열린 창을 보드 대역으로 감싼다. 새 창이 작업 상세면 그 창에서 보드로 간다
+fn open_child_board(parent: &mut Board, windows_before: usize) -> Board {
+    let parent_window = parent
+        .cx
+        .update(|window, _| window.window_handle().window_id());
+    let windows = parent.cx.update(|_, cx| cx.windows());
+    assert_eq!(windows.len(), windows_before + 1, "a child window opens");
+    let child_window = windows
+        .into_iter()
+        .find(|window| window.window_id() != parent_window)
+        .expect("child window");
+    let app_window = parent.cx.update(|_, cx| {
+        cx.global::<WindowRegistry>()
+            .view_for(child_window.window_id())
+            .and_then(|view| view.upgrade())
+            .expect("child app window")
+    });
+    let mut visual = VisualTestContext::from_window(child_window, &parent.cx);
+    visual.run_until_parked();
+    visual.update(|_, cx| app_window.update(cx, |app_window, cx| app_window.navigate("/ko", cx)));
+    let (view, shell) = visual.update(|_, cx| {
+        let app_window = app_window.read(cx);
+        let view = app_window
+            .screen()
+            .clone()
+            .downcast::<BoardView>()
+            .expect("board route renders the board");
+        (view, app_window.locale_shell().clone())
+    });
+    let mut child = Board {
+        view,
+        app_window,
+        shell,
+        cx: visual,
+    };
+    child.draw();
+    child
+}
+
+#[gpui::test]
+fn new_window_shortcut_opens_a_board_with_the_parent_filters(cx: &mut TestAppContext) {
+    let mut board = board_filtered_to_remote_progress(cx);
+    let before = window_count(&mut board);
+
+    board.keys("ctrl-shift-n");
+
+    let mut child = open_child_board(&mut board, before);
+    assert_only_remote_progress_is_shown(&mut child);
+}
+
+#[gpui::test]
+fn task_opened_with_shift_enter_returns_to_a_board_with_the_parent_filters(
+    cx: &mut TestAppContext,
+) {
+    let mut board = board_filtered_to_remote_progress(cx);
+    // 필터 칩이 가져간 포커스를 보드가 다시 잡도록 다른 화면에 다녀온 뒤 카드로 내려간다
+    board.return_to_board_via("/ko/pane-layout");
+    assert_only_remote_progress_is_shown(&mut board);
+    let before = window_count(&mut board);
+
+    focus_first_card(&mut board);
+    board.keys("shift-enter");
+
+    let mut child = open_child_board(&mut board, before);
+    assert_only_remote_progress_is_shown(&mut child);
+}
+
+#[gpui::test]
+fn filters_survive_opening_a_task_and_returning_in_the_same_window(cx: &mut TestAppContext) {
+    let mut board = board_filtered_to_remote_progress(cx);
+    let before = window_count(&mut board);
+
+    board.click(role_name("link", "원격 진행"));
+    assert!(board.current_path().starts_with("/ko/task/"));
+    board.click(role_name("button", "보드로 돌아가기"));
+    let app_window = board.app_window.clone();
+    board.view = board.cx.update(|_, cx| {
+        app_window
+            .read(cx)
+            .screen()
+            .clone()
+            .downcast::<BoardView>()
+            .expect("board route renders the board")
+    });
+    board.draw();
+
+    assert_eq!(window_count(&mut board), before);
+    assert_only_remote_progress_is_shown(&mut board);
+}
+
+#[gpui::test]
+fn child_window_filters_change_without_touching_the_parent(cx: &mut TestAppContext) {
+    let mut board = board_filtered_to_remote_progress(cx);
+    let before = window_count(&mut board);
+    board.keys("ctrl-shift-n");
+    let mut child = open_child_board(&mut board, before);
+
+    child.click(role_name("button", "진행 중"));
+    assert!(child.has_text("원격 할 일"));
+
+    board.draw();
+    assert_only_remote_progress_is_shown(&mut board);
 }
 
 #[gpui::test]

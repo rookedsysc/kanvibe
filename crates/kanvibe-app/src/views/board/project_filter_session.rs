@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use gpui_kit::{Context, Global, Window, WindowId};
+use gpui_kit::{App, Context, Global, Window, WindowId};
 
 use super::BoardView;
 
@@ -14,6 +14,7 @@ const PROJECTS_QUERY_KEY: &str = "projects";
 #[derive(Default)]
 struct ProjectFilterSessions(HashMap<WindowId, WindowFilters>);
 
+#[derive(Clone)]
 struct WindowFilters {
     projects: Option<Vec<String>>,
     desktops: Vec<String>,
@@ -24,6 +25,30 @@ impl Global for ProjectFilterSessions {}
 #[derive(Default)]
 struct StatusFilterSessions(HashMap<WindowId, Vec<kanvibe_domain::task::TaskStatus>>);
 impl Global for StatusFilterSessions {}
+
+/// 부모 창에서 연 새 창이 부모의 상태·프로젝트·데스크톱 필터를 이어받게 한다.
+/// 새 창 보드는 첫 렌더에서 창 기억을 읽으므로, 창을 그리기 전에 부모의 기억을 새 창 몫으로 복사해 둔다.
+/// 복사한 뒤에는 두 창의 필터가 따로 움직인다
+pub fn inherit_board_filters(parent_window: WindowId, child_window: WindowId, cx: &mut App) {
+    let parent_statuses = cx
+        .try_global::<StatusFilterSessions>()
+        .and_then(|sessions| sessions.0.get(&parent_window))
+        .cloned();
+    if let Some(statuses) = parent_statuses {
+        cx.default_global::<StatusFilterSessions>()
+            .0
+            .insert(child_window, statuses);
+    }
+    let parent_filters = cx
+        .try_global::<ProjectFilterSessions>()
+        .and_then(|sessions| sessions.0.get(&parent_window))
+        .cloned();
+    if let Some(filters) = parent_filters {
+        cx.default_global::<ProjectFilterSessions>()
+            .0
+            .insert(child_window, filters);
+    }
+}
 
 /// 쿼리의 `projects=a,b`를 ID 목록으로 읽는다
 pub(super) fn parse_selected_project_ids(search: &str) -> Option<Vec<String>> {
@@ -172,5 +197,51 @@ mod tests {
             search_with_selected_projects("taskKind=task&projects=p1", None),
             "taskKind=task"
         );
+    }
+
+    #[gpui_kit::gpui::test]
+    fn child_window_starts_with_the_parent_window_filters(cx: &mut gpui_kit::TestAppContext) {
+        use kanvibe_domain::task::TaskStatus;
+        let parent = WindowId::from(1);
+        let child = WindowId::from(2);
+        cx.update(|cx| {
+            cx.default_global::<StatusFilterSessions>()
+                .0
+                .insert(parent, vec![TaskStatus::Progress, TaskStatus::Review]);
+            cx.default_global::<ProjectFilterSessions>().0.insert(
+                parent,
+                WindowFilters {
+                    projects: Some(vec!["p1".into()]),
+                    desktops: vec!["dev-vm".into()],
+                },
+            );
+
+            inherit_board_filters(parent, child, cx);
+
+            assert_eq!(
+                cx.global::<StatusFilterSessions>().0.get(&child),
+                Some(&vec![TaskStatus::Progress, TaskStatus::Review])
+            );
+            let child_filters = &cx.global::<ProjectFilterSessions>().0[&child];
+            assert_eq!(child_filters.projects, Some(vec!["p1".to_string()]));
+            assert_eq!(child_filters.desktops, vec!["dev-vm".to_string()]);
+        });
+    }
+
+    #[gpui_kit::gpui::test]
+    fn child_of_an_unfiltered_window_starts_unfiltered(cx: &mut gpui_kit::TestAppContext) {
+        let parent = WindowId::from(1);
+        let child = WindowId::from(2);
+        cx.update(|cx| {
+            inherit_board_filters(parent, child, cx);
+
+            let has_status_filter = cx
+                .try_global::<StatusFilterSessions>()
+                .is_some_and(|sessions| sessions.0.contains_key(&child));
+            let has_project_filter = cx
+                .try_global::<ProjectFilterSessions>()
+                .is_some_and(|sessions| sessions.0.contains_key(&child));
+            assert!(!has_status_filter && !has_project_filter);
+        });
     }
 }
