@@ -10,6 +10,7 @@ use gpui_kit::{
     VisualTestContext,
 };
 use kanvibe_app::app_window::AppWindow;
+use kanvibe_app::desktop_process::HookServerHealth;
 use kanvibe_app::qa::faults::{FaultMode, ServiceFault};
 use kanvibe_app::qa::options::{DEFAULT_WINDOW_SIZE, LaunchOptions, QaOptions};
 use kanvibe_app::qa::targets::{DescribedTarget, QaTargetRegistry, TargetQuery};
@@ -663,6 +664,46 @@ fn failed_refresh_keeps_the_loaded_board_and_shows_a_banner(cx: &mut TestAppCont
             .find(text_contains("최신 데이터를 불러오지 못해"))
             .is_some()
     );
+}
+
+#[gpui::test]
+fn the_board_warns_while_the_hook_server_cannot_listen(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    task(&database, "보드 카드", TaskStatus::Todo, |_| {});
+    let mut board = open_board(cx, "/ko");
+    let warning = text_contains("상태 변경과 알림이 전달되지 않습니다");
+    assert!(board.find(warning.clone()).is_none());
+
+    board.cx.update(|_, cx| {
+        cx.set_global(HookServerHealth {
+            unavailable_port: Some(9736),
+        })
+    });
+    board.draw();
+
+    assert!(board.has_text("보드 카드"));
+    assert!(
+        board.find(warning.clone()).is_some(),
+        "hook 서버가 꺼져 있으면 경고를 띄운다"
+    );
+    let port_alert = TargetQuery::Described(DescribedTarget {
+        role: Some("alert".into()),
+        text: Some("9736".into()),
+        exact: Some(false),
+        ..DescribedTarget::default()
+    });
+    assert!(
+        board.find(port_alert).is_some(),
+        "경고는 꺼진 포트를 알린다"
+    );
+
+    board
+        .cx
+        .update(|_, cx| cx.set_global(HookServerHealth::default()));
+    board.draw();
+
+    assert!(board.find(warning).is_none(), "다시 들으면 경고가 사라진다");
 }
 
 #[gpui::test]

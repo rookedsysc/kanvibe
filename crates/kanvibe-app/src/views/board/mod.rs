@@ -372,6 +372,10 @@ impl BoardView {
                 Self::receive_header_usage,
             ),
         );
+        // hook 서버 경고는 서버 스레드가 포트를 잡거나 놓칠 때 바뀐다
+        view._app_event_subscriptions.push(
+            cx.observe_global::<crate::desktop_process::HookServerHealth>(|_, cx| cx.notify()),
+        );
         view.load_header_usage(None, true, cx);
         // 같은 창에서 보드로 돌아오면 마지막 데이터로 바로 그리고 뒤에서 새로 읽는다(TS route cache)
         match view.remembered_board_snapshot(cx) {

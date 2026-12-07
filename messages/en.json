@@ -129,6 +129,7 @@
     "saveFailure": "Could not save the session sort."
   },
   "board": {
+    "hookServerUnavailable": "The hook server (port {port}) is not running, so task status changes and notifications are not delivered.",
     "noProjectsSelected": "No projects selected",
     "filterStatus": {
       "todo": "To do",
