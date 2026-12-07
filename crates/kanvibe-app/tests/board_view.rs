@@ -1614,6 +1614,44 @@ fn notification_board(
     (board, database, card)
 }
 
+/// 본문 줄 수만 다른 알림 두 개를 연 알림 센터
+fn notification_board_with_line_counts(
+    cx: &mut TestAppContext,
+    short_body: &str,
+    long_body: &str,
+) -> Board {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    let card = task(&database, "알림 작업", TaskStatus::Todo, |_| {});
+    let notification = |id: &str, body: &str, created_at: &str| {
+        serde_json::json!({
+            "id": id, "title": id, "body": body, "taskId": card.id,
+            "relativePath": format!("/ko/task/{}", card.id), "locale": "ko", "isRead": false,
+            "createdAt": created_at, "dedupeKey": id
+        })
+    };
+    let list = serde_json::json!([
+        notification("short", short_body, "2026-01-15T02:20:00.000Z"),
+        notification("long0", long_body, "2026-01-15T02:57:00.000Z"),
+    ]);
+    save_app_setting(
+        &database.connection(),
+        "app_notifications",
+        &list.to_string(),
+    )
+    .unwrap();
+    std::mem::forget(dir);
+    let mut board = open_board(cx, "/ko");
+    board.cx.update(|window, cx| {
+        window.dispatch_action(
+            Box::new(kanvibe_app::shortcuts::ToggleNotificationCenter),
+            cx,
+        )
+    });
+    board.draw();
+    board
+}
+
 fn stored_notification_is_read(database: &Database, id: &str) -> bool {
     let stored = kanvibe_db::repositories::app_settings::find_app_setting(
         &database.connection(),
@@ -1633,6 +1671,27 @@ fn shortcut_opens_the_notification_panel(cx: &mut TestAppContext) {
     // The semantic layer is inside the two-pixel keyboard focus border.
     assert!((panel.size.height - viewport.height * 0.8).abs() <= gpui_kit::px(4.));
     assert!(board.has_text("새 알림"));
+}
+
+#[gpui::test]
+fn long_notification_body_stops_at_four_lines(cx: &mut TestAppContext) {
+    let numbered_lines = |count: usize| {
+        (1..=count)
+            .map(|line| format!("본문 {line}번째 줄"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let short_body = numbered_lines(4);
+    let long_body = numbered_lines(30);
+    let mut board = notification_board_with_line_counts(cx, &short_body, &long_body);
+
+    let short_row = board.find(role_name("button", &short_body)).unwrap();
+    let long_row = board.find(role_name("button", &long_body)).unwrap();
+
+    assert_eq!(
+        long_row.size.height, short_row.size.height,
+        "30줄 본문도 4줄 본문과 같은 높이에서 잘려야 한다"
+    );
 }
 
 #[gpui::test]

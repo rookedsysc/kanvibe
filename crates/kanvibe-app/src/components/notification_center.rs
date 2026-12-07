@@ -52,6 +52,8 @@ const PANEL_RADIUS: f32 = 11.0;
 /// 제목줄의 "모두 읽음" 테두리 버튼 높이
 const HEADER_BUTTON_HEIGHT: f32 = 30.0;
 const PANEL_VIEWPORT_HEIGHT_FRACTION: f32 = 0.8;
+/// 알림 본문은 이 줄 수까지만 보이고 나머지는 `…`로 줄인다. 전문은 작업을 열어 확인한다
+const NOTIFICATION_BODY_MAX_LINES: usize = 4;
 
 /// 최신 알림이 위로(`createdAt` 내림차순)
 pub fn newest_first(notifications: &[AppNotification]) -> Vec<AppNotification> {
@@ -959,6 +961,8 @@ impl NotificationCenterButton {
                             .child(
                                 div()
                                     .mt(spacing(1.0))
+                                    .line_clamp(NOTIFICATION_BODY_MAX_LINES)
+                                    .text_ellipsis()
                                     .text_scale(text_scale::XS)
                                     .text_color(theme.text.muted)
                                     .child(notification.body.clone()),
