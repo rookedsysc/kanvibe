@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use kanvibe_domain::notifications::{AppNotification, AppNotificationAction};
+use kanvibe_domain::notifications::{
+    AppNotification, AppNotificationAction, TaskStatusNotificationContext,
+};
 use kanvibe_domain::task::TaskStatus;
 use kanvibe_services::notification_store::NotificationChangeSubscription;
 use serde::Serialize;
@@ -26,6 +28,9 @@ pub struct MobileNotification {
     pub action_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pane_id: Option<String>,
+    /// 작업 상태 알림의 머신·상태 줄·설명·답변. 모바일 알림함이 줄을 나눠 그린다. 옛 알림에는 없다
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_context: Option<TaskStatusNotificationContext>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -56,6 +61,7 @@ fn to_mobile_notification(notification: AppNotification) -> MobileNotification {
         created_at: notification.created_at,
         action_type,
         pane_id: notification.pane_id,
+        task_context: notification.task_context,
     }
 }
 

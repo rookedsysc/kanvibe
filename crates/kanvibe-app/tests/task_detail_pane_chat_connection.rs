@@ -279,6 +279,20 @@ fn signals_during_a_read_add_exactly_one_follow_up_read(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn visible_chat_rereads_on_a_signal_while_the_window_is_inactive(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = FakeBackend::new();
+    backend.respond(SNAPSHOT, unconnected());
+    let (_view, cx) = open_view(cx, &backend, Some("%3"), None);
+    cx.deactivate_window();
+    settle(cx);
+    let reads = backend.call_count(SNAPSHOT);
+    backend.signal_connection("task-1");
+    settle(cx);
+    assert_eq!(backend.call_count(SNAPSHOT), reads + 1);
+}
+
+#[gpui::test]
 fn hidden_chat_ignores_signals(cx: &mut TestAppContext) {
     init(cx);
     let backend = FakeBackend::new();

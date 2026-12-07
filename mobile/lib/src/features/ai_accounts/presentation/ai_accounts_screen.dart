@@ -12,6 +12,7 @@ import 'widgets/ai_account_form.dart';
 import 'widgets/ai_request_failure.dart';
 import 'widgets/usage_account_card.dart';
 import 'widgets/usage_provider_card.dart';
+import '../../../common/constants/app_theme.dart';
 
 class AiAccountsScreen extends ConsumerWidget {
   const AiAccountsScreen({this.embedded = false, super.key});
@@ -94,11 +95,13 @@ class AiAccountsScreen extends ConsumerWidget {
           context.tr('PC의 CLI에서 로그아웃하고 KanVibe가 만든 계정 설정 폴더를 삭제합니다.'),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
+            style: dialogCancelButtonStyle(context),
             onPressed: () => Navigator.of(context).pop(false),
             child: Text(context.tr('취소')),
           ),
           TextButton(
+            style: dialogDangerButtonStyle(context),
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(context.tr('삭제')),
           ),

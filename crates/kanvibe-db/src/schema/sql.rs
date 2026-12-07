@@ -61,6 +61,7 @@ pub(super) const ENSURE_BASE_TABLES: &str = r#"
       "title" TEXT NOT NULL DEFAULT '',
       "position" INTEGER NOT NULL,
       "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "agent_settings" TEXT NOT NULL DEFAULT '{}',
       FOREIGN KEY ("task_id") REFERENCES "kanban_tasks"("id") ON DELETE CASCADE
     );
 

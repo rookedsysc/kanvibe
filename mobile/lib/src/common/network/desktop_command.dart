@@ -80,6 +80,12 @@ class DesktopCommand {
     'isEnabled': isEnabled,
   }, _lookupTimeout);
 
+  /// 채팅 탭이 바뀌면 `chat-tabs-changed`를 받을 작업 전체를 통째로 바꾼다. 빈 목록이면 전부 해제한다
+  factory DesktopCommand.setChatTabSubscription(List<String> taskIds) =>
+      DesktopCommand._('set-chat-tab-subscription', {
+        'taskIds': taskIds,
+      }, _lookupTimeout);
+
   final String name;
   final Map<String, Object?> fields;
 

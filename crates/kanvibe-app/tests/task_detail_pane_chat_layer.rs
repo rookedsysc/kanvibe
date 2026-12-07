@@ -196,6 +196,124 @@ fn saved_chat_pane_waits_as_terminal_until_its_cli_runs(cx: &mut TestAppContext)
     assert!(mode_calls(&backend).is_empty());
 }
 
+fn is_pane_loading(layer: &Entity<PaneChatLayer>, cx: &mut VisualTestContext, pane: &str) -> bool {
+    layer.read_with(cx, |layer, _| layer.is_pane_loading_shown(pane))
+}
+
+fn saved_chat(pane: &str) -> SavedModes {
+    let saved = saved_modes();
+    saved.lock().unwrap().insert(
+        "task-1".into(),
+        json!({ pane: true }).as_object().unwrap().clone(),
+    );
+    saved
+}
+
+#[gpui::test]
+fn saved_chat_pane_shows_loading_instead_of_the_terminal_until_its_chat_opens(
+    cx: &mut TestAppContext,
+) {
+    init(cx);
+    let backend = backend(&saved_chat("%1"), false);
+    let layout = backend.hold(LAYOUT);
+    let provider = backend.hold(PROVIDER);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    assert!(
+        is_loading(&layer, cx),
+        "배치를 읽는 동안 터미널 대신 로딩 화면"
+    );
+
+    layout.send(Ok(split("%1"))).unwrap();
+    settle(cx);
+    assert!(!is_loading(&layer, cx));
+    assert!(is_pane_loading(&layer, cx, "%1") && !is_opened(&layer, cx, "%1"));
+    assert!(
+        !is_pane_loading(&layer, cx, "%2"),
+        "채팅으로 두지 않은 pane은 터미널"
+    );
+
+    provider.send(Ok(json!("claude"))).unwrap();
+    settle(cx);
+    assert!(is_visible(&layer, cx, "%1") && !is_pane_loading(&layer, cx, "%1"));
+}
+
+#[gpui::test]
+fn saved_chat_pane_without_a_cli_drops_the_loading_screen_for_the_terminal(
+    cx: &mut TestAppContext,
+) {
+    init(cx);
+    let backend = backend(&saved_chat("%1"), false);
+    let provider = backend.hold(PROVIDER);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    assert!(is_pane_loading(&layer, cx, "%1"));
+
+    provider.send(Ok(Value::Null)).unwrap();
+    settle(cx);
+    assert!(!is_pane_loading(&layer, cx, "%1") && !is_opened(&layer, cx, "%1"));
+    advance_poll(cx);
+    assert!(
+        !is_pane_loading(&layer, cx, "%1"),
+        "다음 확인에서 다시 덮지 않는다"
+    );
+}
+
+#[gpui::test]
+fn saved_chat_pane_whose_conversation_cannot_connect_shows_the_terminal(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(&saved_chat("%1"), false);
+    backend.respond(SNAPSHOT, chat_state(false, Some("no-transcript")));
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    assert!(!is_pane_loading(&layer, cx, "%1") && !is_opened(&layer, cx, "%1"));
+}
+
+// 터미널 크기가 바뀐 뒤 배치를 다시 읽기 전에는 채팅 pane 자리를 잡지 못한다. 그 사이 터미널이 비치지 않게 로딩 화면으로 덮는다
+#[gpui::test]
+fn chat_pane_shows_loading_while_the_layout_lags_a_resized_terminal(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(&saved_chat("%1"), false);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    assert!(is_visible(&layer, cx, "%1") && !is_loading(&layer, cx));
+
+    layer.update_in(cx, |layer, window, cx| {
+        let mut narrowed_grid = grid();
+        narrowed_grid.columns = 30;
+        layer.set_visibility(true, Some(narrowed_grid), window, cx);
+    });
+    assert!(!is_visible(&layer, cx, "%1"));
+    assert!(
+        is_loading(&layer, cx),
+        "자리를 잡지 못한 채팅 pane은 터미널 대신 로딩 화면"
+    );
+
+    set_layer_visible(&layer, cx, true);
+    assert!(is_visible(&layer, cx, "%1") && !is_loading(&layer, cx));
+}
+
+// 터미널 크기가 바뀌면 다음 주기 조회를 기다리지 않고 배치를 바로 다시 읽어, 로딩 화면이 오래 남지 않게 한다
+#[gpui::test]
+fn resized_terminal_rereads_the_layout_without_waiting_for_the_next_poll(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(&saved_chat("%1"), false);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    let reads = backend.call_count(LAYOUT);
+    backend.respond(
+        LAYOUT,
+        json!({ "activePaneId": "%1", "panes": [
+            { "id": "%1", "tabId": "@1", "provider":"claude", "bounds": { "left": 0, "top": 0, "width": 14, "height": 24 } },
+            { "id": "%2", "tabId": "@1", "provider":"claude", "bounds": { "left": 15, "top": 0, "width": 15, "height": 24 } }] }),
+    );
+
+    layer.update_in(cx, |layer, window, cx| {
+        let mut narrowed_grid = grid();
+        narrowed_grid.columns = 30;
+        layer.set_visibility(true, Some(narrowed_grid), window, cx);
+    });
+    settle(cx);
+
+    assert_eq!(backend.call_count(LAYOUT), reads + 1);
+    assert!(is_visible(&layer, cx, "%1") && !is_loading(&layer, cx));
+}
+
 #[gpui::test]
 fn cli_first_screen_without_a_conversation_is_not_covered_until_it_can_connect(
     cx: &mut TestAppContext,

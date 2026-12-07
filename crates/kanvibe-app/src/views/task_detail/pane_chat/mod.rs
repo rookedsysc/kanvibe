@@ -3,6 +3,7 @@
 //! 같은 pane·같은 CLI 프로세스에만 넣는다. 모든 서비스 호출은 TS IPC 이름 그대로 [`backend`] 한 곳을 지난다.
 
 mod actions;
+mod agent_settings_sheet;
 mod attachments;
 pub mod backend;
 mod body;

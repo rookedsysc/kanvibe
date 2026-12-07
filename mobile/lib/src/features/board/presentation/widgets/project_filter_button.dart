@@ -270,6 +270,16 @@ class _ProjectFilterSheetState extends ConsumerState<_ProjectFilterSheet> {
                                 project.name,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
+                                // 기본 바텀시트 배경(surfaceContainerLow) 위에서 읽히는 프로젝트 색
+                                style: TextStyle(
+                                  color: projectNameColor(
+                                    project.name,
+                                    project.color,
+                                    Theme.of(context)
+                                        .colorScheme
+                                        .surfaceContainerLow,
+                                  ),
+                                ),
                               ),
                               subtitle: Text(
                                 [

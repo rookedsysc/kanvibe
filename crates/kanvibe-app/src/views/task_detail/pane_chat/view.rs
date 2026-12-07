@@ -10,6 +10,7 @@ use kanvibe_ai::pane_chat::snapshot::PaneChatSnapshot;
 use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_domain::i18n::Translator;
 
+use super::agent_settings_sheet::AgentSettingsSheet;
 use super::client::{PaneChatClient, PaneChatResult, RevealOutcome};
 use super::composer::ComposerState;
 use super::model_picker::ModelPickerState;
@@ -59,7 +60,6 @@ pub struct PaneChatView {
     pub(super) visible_transcript_cache:
         KeyedRenderCache<VisibleTranscriptInputs, VisibleTranscript>,
     pub(super) is_visible: bool,
-    pub(super) is_window_active: bool,
     pub(super) focus_handle: FocusHandle,
     pub(super) reveal_outcome: Option<RevealOutcome>,
     /// 대화를 위로 올려 최신 메시지를 따라가지 않는 중
@@ -85,6 +85,8 @@ pub struct PaneChatView {
     pub(super) composer: ComposerState,
     pub(super) prompt_card: PromptCardState,
     pub(super) model_picker: Option<ModelPickerState>,
+    /// New chat 탭의 에이전트 설정 팝오버
+    pub(super) agent_settings_sheet: Option<AgentSettingsSheet>,
     /// 채팅 칸 안에서 우클릭으로 연 글자 메뉴
     pub(super) text_menu: Option<OpenTextMenu>,
     pub(super) text_menu_focus: FocusHandle,
@@ -105,7 +107,6 @@ pub struct PaneChatView {
     _connection_signals: Option<Task<()>>,
     pub(super) _action: Option<Task<()>>,
     pub(super) _older: Option<Task<()>>,
-    _activation: Option<gpui_kit::Subscription>,
     _preferences: gpui_kit::Subscription,
 }
 
@@ -126,10 +127,6 @@ impl PaneChatView {
             window,
             cx,
         );
-        let activation = cx.observe_window_activation(window, |view, window, cx| {
-            view.is_window_active = window.is_window_active();
-            view.restart_reading(window, cx);
-        });
         let preferences = cx.observe(&props.preferences, |_, _, cx| cx.notify());
         // 화면이 닫히면 보내는 중이 아닌 초안의 올린 첨부를 서비스에서 지운다
         cx.on_release(|view, cx| view.discard_abandoned_drafts(cx))
@@ -144,7 +141,6 @@ impl PaneChatView {
             transcript: TranscriptPages::default(),
             visible_transcript_cache: KeyedRenderCache::default(),
             is_visible: true,
-            is_window_active: window.is_window_active(),
             focus_handle: cx.focus_handle(),
             reveal_outcome: None,
             is_detached: false,
@@ -161,6 +157,7 @@ impl PaneChatView {
             composer,
             prompt_card: PromptCardState::default(),
             model_picker: None,
+            agent_settings_sheet: None,
             text_menu: None,
             text_menu_focus: cx.focus_handle(),
             terminal_prefixes: Vec::new(),
@@ -175,7 +172,6 @@ impl PaneChatView {
             _connection_signals: None,
             _action: None,
             _older: None,
-            _activation: Some(activation),
             _preferences: preferences,
         };
         view.paint_marks.arm(PERF_SCREEN, "open");
@@ -205,10 +201,10 @@ impl PaneChatView {
         }));
     }
 
-    /// 보이지 않거나 창이 비활성이면 넘긴다. 다시 보이거나 창이 활성이 되면 어차피 새로 읽는다.
+    /// 보이지 않으면 넘긴다. 다시 보이면 어차피 새로 읽는다.
     /// 읽는 중이면 그 결과가 신호 전의 상태일 수 있으므로, 끝난 뒤 한 번만 더 읽는다
     fn handle_connection_signal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_visible || !self.is_window_active {
+        if !self.is_visible {
             return;
         }
         mark_screen_phase(PERF_SCREEN, "signal");
@@ -355,12 +351,14 @@ impl PaneChatView {
         self.older_page_scroll_anchor = None;
         self.is_first_paint_limited = true;
         self.model_picker = None;
+        self.agent_settings_sheet = None;
         self.reveal_outcome = None;
         self.transcript_scroll.scroll_to_bottom();
     }
 
+    /// 창이 비활성이어도 보이는 동안은 읽는다. 답을 기다리며 다른 앱을 보는 동안에도 대화가 따라와야 한다
     fn schedule_poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_visible || !self.is_window_active {
+        if !self.is_visible {
             return;
         }
         let delay = self.session.poll_delay();

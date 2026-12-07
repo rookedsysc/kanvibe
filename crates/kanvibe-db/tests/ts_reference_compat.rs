@@ -44,10 +44,11 @@ const CHAT_TABS_TABLE: &str = r#"CREATE TABLE "chat_tabs" (
       "title" TEXT NOT NULL DEFAULT '',
       "position" INTEGER NOT NULL,
       "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "agent_settings" TEXT NOT NULL DEFAULT '{}',
       FOREIGN KEY ("task_id") REFERENCES "kanban_tasks"("id") ON DELETE CASCADE
     )"#;
 
-/// 기대 DB에는 검수 대상인 네이티브 마이그레이션(메모, 채팅 탭)만 직접 적용한다.
+/// 기대 DB에는 검수 대상인 네이티브 마이그레이션(메모, 채팅 탭과 그 에이전트 설정)만 직접 적용한다.
 fn expected_native_schema(name: &str) -> (CopiedFixture, Connection) {
     let copy = copy_fixture(name);
     let db = Connection::open(&copy.location.database_path).unwrap();
@@ -58,7 +59,8 @@ fn expected_native_schema(name: &str) -> (CopiedFixture, Connection) {
     .unwrap();
     db.execute_batch(CHAT_TABS_TABLE).unwrap();
     db.execute_batch(
-        "INSERT INTO migrations(timestamp, name) VALUES(1796688000000, 'AddChatTabs1796688000000');",
+        "INSERT INTO migrations(timestamp, name) VALUES(1796688000000, 'AddChatTabs1796688000000');
+        INSERT INTO migrations(timestamp, name) VALUES(1796774400000, 'AddChatTabAgentSettings1796774400000');",
     )
     .unwrap();
     (copy, db)
@@ -150,7 +152,7 @@ fn rust_opens_the_ts_database_with_only_the_native_migrations() {
     let database = Database::open(&fixture.location).unwrap();
     let connection = database.connection();
 
-    assert_eq!(table_rows(&connection, "migrations").len(), 19);
+    assert_eq!(table_rows(&connection, "migrations").len(), 20);
     assert_eq!(all_rows(&connection), all_rows(&original));
     assert_eq!(schema_objects(&connection), schema_objects(&original));
 }

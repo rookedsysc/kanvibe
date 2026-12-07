@@ -243,3 +243,13 @@ pub(crate) fn add_chat_tabs(connection: &Connection) -> DatabaseResult<()> {
     connection.execute(sql::CREATE_CHAT_TABS, [])?;
     Ok(())
 }
+
+/// 채팅 탭마다 고른 모델·사고 강도·권한 모드. 앞 단계가 만든 표에는 이미 있어 건너뛴다
+pub(crate) fn add_chat_tab_agent_settings(connection: &Connection) -> DatabaseResult<()> {
+    add_column_if_missing(
+        connection,
+        "chat_tabs",
+        "agent_settings",
+        crate::schema::CHAT_TAB_AGENT_SETTINGS_COLUMN,
+    )
+}

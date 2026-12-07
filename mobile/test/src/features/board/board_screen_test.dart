@@ -330,6 +330,104 @@ void main() {
     });
   }
 
+  testWidgets('카드는 상태·수정 시각 대신 제목 옆 우선순위와 실행 머신을 표시한다', (tester) async {
+    await tester.binding.setSurfaceSize(phoneSize);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final board = boardWith(
+      progress: [
+        {
+          'id': 't2',
+          'title': '원격 작업',
+          'status': 'progress',
+          'projectId': 'p1',
+          'sshHost': 'devbox',
+          'priority': 'high',
+          'updatedAt': '2026-02-03T03:04:05Z',
+        },
+      ],
+    );
+    final client = FakeDesktopClient(board: board);
+    await tester.pumpWidget(
+      wrapWithApp(const BoardScreen(), client: client, size: phoneSize),
+    );
+    await tester.pumpAndSettle();
+
+    Finder inCard(String title, Finder matching) => find.descendant(
+      of: find
+          .ancestor(of: find.text(title), matching: find.byType(InkWell))
+          .first,
+      matching: matching,
+    );
+    expect(inCard('할 일 하나', find.text('로컬')), findsOneWidget);
+    expect(inCard('할 일 하나', find.text('할 일')), findsNothing);
+    await tester.ensureVisible(find.text('원격 작업'));
+    await tester.pumpAndSettle();
+    expect(inCard('원격 작업', find.text('devbox')), findsOneWidget);
+    expect(inCard('원격 작업', find.text('진행 중')), findsNothing);
+    expect(inCard('원격 작업', find.textContaining('03')), findsNothing);
+    final title = tester.getRect(find.text('원격 작업'));
+    final priority = tester.getRect(inCard('원격 작업', find.text('P1')));
+    expect(priority.left, greaterThan(title.right));
+    expect((priority.center.dy - title.center.dy).abs(), lessThan(12));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('리스트 레일 행은 미읽음 배지와 원격 작업의 머신 줄을 표시한다', (tester) async {
+    await tester.binding.setSurfaceSize(tabletSize);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = InboxDesktopClient(
+      board: boardWith(
+        progress: [
+          {
+            'id': 't2',
+            'title': '원격 작업',
+            'status': 'progress',
+            'projectId': 'p1',
+            'sshHost': 'devbox',
+          },
+        ],
+      ),
+    );
+    client.notificationsByConnection['127.0.0.1:9736'] = [
+      inboxNotice(taskId: 't1'),
+    ];
+    await tester.pumpWidget(
+      wrapWithApp(const BoardScreen(), client: client, size: tabletSize),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-list')));
+    await tester.pumpAndSettle();
+
+    final localRow = find.byKey(const ValueKey('list-task-t1'));
+    final remoteRow = find.byKey(const ValueKey('list-task-t2'));
+    expect(
+      find.descendant(
+        of: localRow,
+        matching: find.byKey(const ValueKey('list-task-unread-t1')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: localRow,
+        matching: find.byIcon(Icons.desktop_windows_outlined),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: remoteRow, matching: find.text('devbox')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: remoteRow,
+        matching: find.byKey(const ValueKey('list-task-unread-t2')),
+      ),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   for (final size in [phoneSize, tabletSize]) {
     testWidgets('태스크별 미읽음 알림 수를 표시한다: $size', (tester) async {
       await tester.binding.setSurfaceSize(size);

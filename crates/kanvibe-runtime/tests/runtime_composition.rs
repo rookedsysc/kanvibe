@@ -43,6 +43,7 @@ impl DesktopNotificationPresenter for RecordingPresenter {
 
 fn review_status_event() -> BoardEvent {
     BoardEvent::TaskStatusChanged(TaskStatusChangedPayload {
+        ssh_host: None,
         pane_id: None,
         last_assistant_message: None,
         project_name: "sample-app".into(),

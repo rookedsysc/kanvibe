@@ -27,6 +27,9 @@ pub struct TaskStatusChangedPayload {
     /// 상태를 알린 에이전트의 마지막 답변(맨 앞부터 4KiB). 답변을 주지 않는 hook과 hook이 아닌 변경에는 없다
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_assistant_message: Option<String>,
+    /// 작업이 도는 원격 호스트 별칭. 로컬 작업에는 없다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_host: Option<String>,
 }
 
 /// hook이 가리킨 task를 찾지 못했다. 이유는 TS처럼 `task-not-found` 하나뿐이다
@@ -293,6 +296,7 @@ mod tests {
 
     fn status_changed_payload(description: Option<&str>) -> TaskStatusChangedPayload {
         TaskStatusChangedPayload {
+            ssh_host: None,
             pane_id: None,
             last_assistant_message: None,
             project_name: "kanvibe".into(),

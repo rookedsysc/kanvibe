@@ -7,6 +7,7 @@
 pub mod attachment_content;
 pub mod background_task_sync;
 pub mod board_notifier;
+pub mod chat_tabs;
 pub mod desktop_notification;
 pub mod diff;
 pub mod error;

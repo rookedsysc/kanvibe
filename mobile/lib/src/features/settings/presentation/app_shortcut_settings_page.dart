@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/l10n/app_localizations.dart';
 import '../application/app_shortcuts.dart';
+import '../../../common/constants/app_theme.dart';
 
 const _focusedKeys = <(String, String, String)>[
   ('칸반', '열 안의 이전·다음 카드', '↑ / ↓'),
@@ -72,11 +73,13 @@ class _AppShortcutSettingsPageState
                 builder: (context) => AlertDialog(
                   title: Text(context.tr('앱 단축키를 모두 초기화할까요?')),
                   actions: [
-                    TextButton(
+                    OutlinedButton(
+                      style: dialogCancelButtonStyle(context),
                       onPressed: () => Navigator.pop(context, false),
                       child: Text(context.tr('취소')),
                     ),
                     FilledButton(
+                      style: dialogConfirmButtonStyle,
                       onPressed: () => Navigator.pop(context, true),
                       child: Text(context.tr('기본값 복원')),
                     ),
@@ -324,11 +327,13 @@ class _ChordRecorderState extends State<_ChordRecorder> {
             ),
           ),
           actions: [
-            TextButton(
+            OutlinedButton(
+              style: dialogCancelButtonStyle(context),
               onPressed: () => Navigator.pop(context),
               child: Text(context.tr('취소')),
             ),
             FilledButton(
+              style: dialogConfirmButtonStyle,
               onPressed: chord == null || reserved || conflict != null
                   ? null
                   : () => Navigator.pop(context, chord),

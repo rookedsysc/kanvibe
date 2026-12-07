@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use kanvibe_domain::chat_tabs::{ChatAgentSettings, ChatProvider};
 use serde_json::{Map, Value};
 
 /// 라우트가 오류 이름으로 가려 응답을 고르던 TS 예외들. 메시지와 사유는 TS 문구 그대로다
@@ -235,6 +236,60 @@ pub enum FeatureCall {
     MarkTaskNotificationsRead {
         task_id: String,
     },
+    /// New chat 채팅 탭 목록(`GET …/chat-tabs`)
+    ChatTabs {
+        task_id: String,
+    },
+    CreateChatTab {
+        task_id: String,
+    },
+    /// 탭 하나의 대화·작업 중 여부·허용 요청
+    ChatTabSnapshot {
+        task_id: String,
+        tab_id: String,
+    },
+    /// 첫 메시지 전에만 받아들인다
+    SetChatTabProvider {
+        task_id: String,
+        tab_id: String,
+        provider: ChatProvider,
+    },
+    /// 탭의 에이전트 설정과 두 CLI의 고를 수 있는 모델·권한 모드
+    ChatTabAgentSettings {
+        task_id: String,
+        tab_id: String,
+    },
+    /// 대화 중에도 받아들이고 다음 메시지부터 적용한다
+    SetChatTabAgentSettings {
+        task_id: String,
+        tab_id: String,
+        settings: ChatAgentSettings,
+    },
+    CloseChatTab {
+        task_id: String,
+        tab_id: String,
+    },
+    SendChatTabPrompt {
+        task_id: String,
+        tab_id: String,
+        text: String,
+    },
+    InterruptChatTab {
+        task_id: String,
+        tab_id: String,
+    },
+    AnswerChatTabApproval {
+        task_id: String,
+        tab_id: String,
+        approval_id: String,
+        is_allowed: bool,
+    },
+    /// 멀티플렉서 pane에 이름을 붙인다. 데스크탑 pane 머리글과 같은 이름이 된다
+    RenamePane {
+        task_id: String,
+        pane_id: String,
+        name: String,
+    },
 }
 
 /// pane chat 경로의 동작(`…/pane-chat/<action>`)
@@ -410,6 +465,9 @@ pub trait MobileBridge: MobileDeviceAccess {
         send: EventSink,
     ) -> BridgeResult<Value>;
     fn clear_pane_chat_subscriptions(&self, owner: u64);
+    /// 소켓 하나(`owner`)가 채팅 탭 변화를 받을 작업 전체를 바꾼다. 빈 목록이면 모두 푼다.
+    /// 탭이 바뀌면 `{type:"chat-tabs-changed", taskId}`를 보낸다
+    fn set_chat_tab_subscription(&self, owner: u64, task_ids: &[String], send: EventSink);
     fn get_pane_chat_modes(&self, task_id: &str) -> BridgeResult<Value>;
     fn set_pane_chat_mode(
         &self,
