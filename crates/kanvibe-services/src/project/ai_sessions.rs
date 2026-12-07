@@ -1,5 +1,8 @@
 //! task와 연결된 AI 세션 조회. task의 worktree(없으면 프로젝트 루트)와 프로젝트 호스트를 범위로 넘긴다.
 
+use std::collections::BTreeSet;
+use std::thread;
+
 use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_ai::types::{
     AgentCallGraph, AggregatedAiSessionDetail, AggregatedAiSessionsResult,
@@ -99,9 +102,37 @@ impl ProjectService {
         })
     }
 
-    /// 보드 배지가 쓰는 실행중 에이전트 pane. 카드마다 세션 파일을 뒤지지 않고 pane 조회 한 번으로 끝낸다
+    /// 보드 헤더·배지와 모바일이 쓰는 실행중 에이전트 pane. 카드마다 세션 파일을 뒤지지 않고 호스트마다 pane 조회 한 번으로 끝낸다.
+    /// 로컬과 프로젝트가 등록된 원격 호스트를 함께 읽되, 원격은 ssh 왕복이 길어 호스트마다 동시에 읽는다
     pub fn get_running_agent_panes(&self) -> Vec<RunningAgentPane> {
-        self.ai_sessions.running_agent_panes(None)
+        let remote_hosts = self.registered_remote_hosts();
+        thread::scope(|scope| {
+            let remote_lookups: Vec<_> = remote_hosts
+                .iter()
+                .map(|host| scope.spawn(move || self.ai_sessions.running_agent_panes(Some(host))))
+                .collect();
+            let mut panes = self.ai_sessions.running_agent_panes(None);
+            for lookup in remote_lookups {
+                panes.extend(lookup.join().unwrap_or_default());
+            }
+            panes
+        })
+    }
+
+    /// 프로젝트를 읽지 못하면 로컬 pane만 보인다
+    fn registered_remote_hosts(&self) -> BTreeSet<String> {
+        let projects = match self.get_all_projects() {
+            Ok(projects) => projects,
+            Err(error) => {
+                eprintln!("[ai-sessions] 원격 호스트 목록 조회 실패: {error}");
+                return BTreeSet::new();
+            }
+        };
+        projects
+            .into_iter()
+            .filter_map(|project| project.ssh_host)
+            .filter(|host| !host.is_empty())
+            .collect()
     }
 
     /// 세션 하나의 호출 그래프. 기록 전문을 훑으므로 상세보기를 열 때만 부른다

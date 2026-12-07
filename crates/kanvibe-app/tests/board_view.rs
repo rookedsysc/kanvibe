@@ -4168,6 +4168,85 @@ fn agents_in_another_worktree_are_not_shown(cx: &mut TestAppContext) {
     assert!(board.find(test_id("task-card-running-agents")).is_none());
 }
 
+fn remote_running_pane(provider: &str, window_id: &str, ssh_host: &str) -> serde_json::Value {
+    let mut pane = running_pane(provider, window_id);
+    pane["sshHost"] = serde_json::json!(ssh_host);
+    pane
+}
+
+#[gpui::test]
+fn agents_on_another_host_with_the_same_path_are_not_shown(cx: &mut TestAppContext) {
+    let (mut board, _card) = live_session_board(
+        cx,
+        "/repo/task",
+        serde_json::json!([remote_running_pane("claude", "@7", "build-host")]),
+    );
+    assert!(board.find(test_id("task-card-running-agents")).is_none());
+}
+
+#[gpui::test]
+fn remote_card_shows_agents_running_on_its_host(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    std::mem::forget(dir);
+    task(&database, "원격 카드", TaskStatus::Todo, |task| {
+        task.worktree_path = Some("/repo/task".into());
+        task.ssh_host = Some("build-host".into());
+    });
+    add_fault_before_open(
+        cx,
+        result_fault(
+            "project.getRunningAgentPanes",
+            serde_json::json!([
+                running_pane("codex", "@6"),
+                remote_running_pane("claude", "@7", "build-host")
+            ]),
+        ),
+    );
+    let mut board = open_board(cx, "/ko");
+    board.activate_window();
+    assert!(
+        board
+            .find(test_id_text("task-card-running-claude", "1"))
+            .is_some()
+    );
+    assert!(board.find(test_id("task-card-running-codex")).is_none());
+}
+
+#[gpui::test]
+fn task_detail_header_counts_running_agents_like_the_board(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    std::mem::forget(dir);
+    let card = task(&database, "세션 카드", TaskStatus::Progress, |task| {
+        task.worktree_path = Some("/repo/task".into());
+    });
+    add_fault_before_open(
+        cx,
+        result_fault(
+            "project.getRunningAgentPanes",
+            serde_json::json!([
+                running_pane("claude", "@7"),
+                remote_running_pane("codex", "@8", "build-host")
+            ]),
+        ),
+    );
+
+    let mut board = open_board(cx, "/ko");
+    board.activate_window();
+    assert!(board.has_role_name("button", "에이전트 세션 2"));
+
+    // 작업 상세는 같은 창에 새 셸을 띄운다. 그 셸의 헤더도 같은 수를 보여야 한다
+    let app_window = board.app_window.clone();
+    let task_path = format!("/ko/task/{}", card.id);
+    board.cx.update(|_, cx| {
+        app_window.update(cx, |app_window, cx| app_window.navigate(&task_path, cx))
+    });
+    board.draw();
+
+    assert!(board.has_role_name("button", "에이전트 세션 2"));
+}
+
 /// 키보드로 첫 카드에 포커스를 준다(포커스가 없을 때 ↓는 첫 카드로 들어간다)
 /// 시험 창은 활성 창이 아니라서 포커스 이벤트가 오지 않는다. 사용자가 보는 창처럼 먼저 활성으로 만든다
 fn focus_first_card(board: &mut Board) {

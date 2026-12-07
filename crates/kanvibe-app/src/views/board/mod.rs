@@ -820,6 +820,7 @@ impl Render for BoardView {
             };
             let content = if matches!(self.screen.route.route, AppRoute::TaskDetail { .. }) {
                 self.restore_project_filter_session(window, cx);
+                self.ensure_running_pane_poll(window, cx);
                 self.render_detail_workspace(detail, window, cx)
                     .into_any_element()
             } else if let Some(category) = category {
