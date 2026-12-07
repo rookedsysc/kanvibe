@@ -15,8 +15,9 @@ use super::markdown_inline::{InlinePiece, InlineStyle, inline_pieces};
 use super::markdown_view::{MarkdownContext, render_blocks};
 use crate::theme::spacing;
 
-/// 칸 좌우 안쪽 여백 합(`px-3`)과 테두리
-const CELL_HORIZONTAL_EXTRA: f32 = 24.0 + 1.0;
+/// 칸 좌우 안쪽 여백 합(`px-3`)과 좌우 테두리. 칸 폭은 테두리까지 포함하므로 하나만 빼면 가장 긴 줄이 1px 모자라
+/// 마지막 글자가 다음 줄로 넘어간다
+const CELL_HORIZONTAL_EXTRA: f32 = 24.0 + 2.0;
 /// 테스트가 표 본체의 위치(가로 스크롤 반영)를 찾는 키. 테스트 빌드에서만 기록된다
 pub(super) const MARKDOWN_TABLE_BODY_SELECTOR: &str = "markdown-table-body";
 

@@ -25,7 +25,7 @@ class HeaderUsageIndicators extends ConsumerWidget {
             builder: (context) {
               final provider = kind.name;
               final value = _label(context, kind, accounts, usage);
-              final label = '${kind.label} · ${context.tr('5시간 사용량')} · $value';
+              final label = '${kind.label} · ${context.tr('사용량')} · $value';
               final icon = SvgPicture.asset(
                 'assets/providers/$provider-color.svg',
                 width: 15,
@@ -111,9 +111,11 @@ class HeaderUsageIndicators extends ConsumerWidget {
     if (snapshot == null) {
       return context.tr(usage?.hasError == true ? '조회 실패' : '조회 중');
     }
-    final result = snapshot.sessionUsage(kind, accounts);
+    final result = snapshot.headerUsage(kind, accounts);
     if (result.percent case final value?) {
-      final percent = '${value.round()}%';
+      final percent = result.isWeekly
+          ? '${context.tr('7일')} ${value.round()}%'
+          : '${value.round()}%';
       return result.previous
           ? context.tr('이전 {value}', {'value': percent})
           : percent;

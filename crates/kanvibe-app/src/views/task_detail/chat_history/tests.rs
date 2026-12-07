@@ -208,7 +208,12 @@ fn additional_agents_get_their_own_filter_count_and_conversation() {
     state.finish_history_load(&request, Ok(result));
     let filters = state.provider_filters();
     assert!(filters.contains(&(AiSessionProvider::Hermes, 1)));
-    assert!(filters.contains(&(AiSessionProvider::Cursor, 0)));
+    assert!(
+        !filters
+            .iter()
+            .any(|(provider, _)| *provider == AiSessionProvider::Cursor),
+        "대화가 없는 에이전트는 메뉴에 두지 않는다"
+    );
     assert!(
         !filters
             .iter()
@@ -216,6 +221,54 @@ fn additional_agents_get_their_own_filter_count_and_conversation() {
     );
     state.toggle_provider(AiSessionProvider::Hermes);
     assert_eq!(titles(&state), ["Hermes answer"]);
+}
+
+#[test]
+fn agent_menu_counts_conversations_on_unread_pages_and_keeps_chosen_agents() {
+    let mut state = ChatHistoryState::default();
+    let request = state.begin_history_load("");
+    let mut result = page(
+        vec![session(
+            "claude-1",
+            AiSessionProvider::Claude,
+            Some("Claude answer"),
+            None,
+        )],
+        Some("20"),
+    );
+    for (provider, session_count) in [
+        (AiSessionProvider::Claude, 16),
+        (AiSessionProvider::Codex, 4),
+        (AiSessionProvider::Gemini, 0),
+    ] {
+        result.sources.push(AiSessionSourceStatus {
+            provider,
+            available: true,
+            session_count,
+            reason: None,
+        });
+    }
+    state.finish_history_load(&request, Ok(result));
+
+    assert_eq!(
+        state.provider_filters(),
+        [
+            (AiSessionProvider::Claude, 16),
+            (AiSessionProvider::Codex, 4)
+        ]
+    );
+
+    state.toggle_provider(AiSessionProvider::Gemini);
+    assert!(
+        state
+            .provider_filters()
+            .contains(&(AiSessionProvider::Gemini, 0)),
+        "골라 둔 에이전트는 대화가 없어도 메뉴에 남아 다시 풀 수 있다"
+    );
+
+    state.show_all_providers();
+    assert!(state.active_providers.is_empty());
+    assert_eq!(titles(&state), ["Claude answer"]);
 }
 
 #[test]

@@ -149,7 +149,7 @@ impl MessageContent {
         SelectableRichText::new(
             ElementId::Name(format!("{}/plain", self.scope).into()),
             spans,
-            self.theme.brand.muted.into(),
+            self.theme.brand.text_selection.into(),
         )
     }
 }
@@ -428,6 +428,75 @@ mod tests {
             .debug_bounds(MARKDOWN_TABLE_BODY_SELECTOR)
             .expect("표 본체");
         assert_eq!(after.origin.x, before.origin.x);
+    }
+
+    #[gpui_kit::test]
+    fn copying_across_formatted_paragraphs_keeps_their_order(cx: &mut gpui_kit::TestAppContext) {
+        let content = "일반 **굵게** 줄\n\n`UserSetting` 코드와 *기울임* 줄\n\n세 번째 줄\n\n**네 번째** 줄\n\n`다섯` 번째 줄\n\n마지막 평범한 줄";
+        let (_view, cx) = open_message(cx, content);
+        for _ in 0..3 {
+            cx.update(|window, cx| {
+                let _ = window.draw(cx);
+            });
+        }
+        let modifiers = gpui_kit::Modifiers::default();
+        cx.simulate_mouse_down(
+            gpui_kit::point(px(1.0), px(10.0)),
+            gpui_kit::MouseButton::Left,
+            modifiers,
+        );
+        cx.simulate_mouse_move(
+            gpui_kit::point(px(590.0), px(400.0)),
+            Some(gpui_kit::MouseButton::Left),
+            modifiers,
+        );
+        cx.simulate_mouse_up(
+            gpui_kit::point(px(590.0), px(400.0)),
+            gpui_kit::MouseButton::Left,
+            modifiers,
+        );
+        let selected = cx.update(|window, cx| {
+            let _ = window.draw(cx);
+            gpui_kit::base::TextSelection::selected_text(window, cx)
+        });
+        assert_eq!(
+            selected,
+            "일반 굵게 줄\nUserSetting 코드와 기울임 줄\n세 번째 줄\n네 번째 줄\n다섯 번째 줄\n마지막 평범한 줄"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn the_widest_cells_of_a_table_wider_than_the_message_stay_on_one_line(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let table = |row: &str| format!("| 작업 | 상위 항목 |\n| --- | --- |\n{row}");
+        let (view, cx) = open_message(cx, &table("| 짧은 작업 | A-1 |"));
+        let one_line_height = cx
+            .debug_bounds(MARKDOWN_TABLE_BODY_SELECTOR)
+            .expect("표 본체")
+            .size
+            .height;
+
+        view.update(cx, |view, cx| {
+            view.content = table(
+                "| Rate Limiter 배포 후 Vonage 경고 메일 지속 원인 및 API Key 유출 여부 확인 | \
+                 에픽: 1:1 채팅 및 알림 구조 개편 (진행중, 팬플러스) |",
+            );
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let wide = cx
+            .debug_bounds(MARKDOWN_TABLE_BODY_SELECTOR)
+            .expect("표 본체");
+        assert!(
+            f32::from(wide.size.width) > 600.0,
+            "표가 틀보다 넓어야 한다: {wide:?}"
+        );
+        let wide_height = wide.size.height;
+        assert_eq!(
+            wide_height, one_line_height,
+            "틀보다 넓은 표에서 가장 긴 칸의 끝 글자가 다음 줄로 넘어갔다"
+        );
     }
 
     #[test]

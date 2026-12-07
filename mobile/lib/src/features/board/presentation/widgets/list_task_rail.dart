@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../common/constants/app_theme.dart';
+import '../../../../common/constants/project_colors.dart';
 import '../../../../common/l10n/app_localizations.dart';
 import '../../data/board_snapshot.dart';
 import '../../domain/board_task.dart';
@@ -8,6 +9,7 @@ import '../../domain/task_status.dart';
 import 'board_status_filter.dart';
 import 'done_pagination_control.dart';
 import 'mobile_shell_theme.dart';
+import 'task_unread_badge.dart';
 
 class ListTaskRail extends StatelessWidget {
   const ListTaskRail({
@@ -62,9 +64,7 @@ class ListTaskRail extends StatelessWidget {
     };
     final style = Theme.of(context).textTheme;
     return ColoredBox(
-      color: Theme.of(context).brightness == Brightness.dark
-          ? const Color(0xff151619)
-          : Theme.of(context).colorScheme.surface,
+      color: _listBackgroundColor(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -198,10 +198,21 @@ class ListTaskRail extends StatelessWidget {
     );
   }
 
+  Color _listBackgroundColor(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xff151619)
+      : Theme.of(context).colorScheme.surface;
+
   Widget _taskRow(BuildContext context, BoardTask task) {
     final selected = selectedId == task.id;
     final theme = Theme.of(context);
-    final subtitle = [?task.projectName, ?task.branchName].join(' · ');
+    final rowColor = selected
+        ? theme.colorScheme.surfaceContainerHigh
+        : _listBackgroundColor(context);
+    final secondaryStyle = monoStyle(
+      fontSize: 10,
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     return Semantics(
       key: ValueKey('list-task-${task.id}'),
       identifier: 'list-task-${task.id}',
@@ -225,23 +236,78 @@ class ListTaskRail extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          task.title,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontSize: 13,
-                            height: 1.45,
-                            fontWeight: FontWeight.w600,
-                          ),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                task.title,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontSize: 13,
+                                  height: 1.45,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            TaskUnreadBadge(
+                              taskId: task.id,
+                              identifier: 'list-task-unread-${task.id}',
+                              iconSize: 16,
+                              leadingGap: 8,
+                            ),
+                          ],
                         ),
-                        if (subtitle.isNotEmpty) ...[
+                        if (task.projectName != null ||
+                            task.branchName != null) ...[
                           const SizedBox(height: 3),
-                          Text(
-                            subtitle,
+                          Text.rich(
+                            TextSpan(
+                              children: [
+                                if (task.projectName case final project?)
+                                  TextSpan(
+                                    text: project,
+                                    style: TextStyle(
+                                      color: projectNameColor(
+                                        project,
+                                        task.projectColor,
+                                        rowColor,
+                                      ),
+                                    ),
+                                  ),
+                                if (task.projectName != null &&
+                                    task.branchName != null)
+                                  const TextSpan(text: ' · '),
+                                if (task.branchName case final branch?)
+                                  TextSpan(text: branch),
+                              ],
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: monoStyle(
-                              fontSize: 10,
-                              color: theme.colorScheme.onSurfaceVariant,
+                            style: secondaryStyle,
+                          ),
+                        ],
+                        // 원격 작업만 머신 줄을 두어 로컬 작업의 행을 촘촘하게 유지한다
+                        if (task.isRemote) ...[
+                          const SizedBox(height: 3),
+                          Semantics(
+                            identifier: 'list-task-machine-${task.id}',
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.desktop_windows_outlined,
+                                  size: 12,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 5),
+                                Expanded(
+                                  child: Text(
+                                    task.sshHost!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: secondaryStyle,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],

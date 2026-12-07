@@ -47,6 +47,21 @@ class TerminalManagementRepository {
     );
   }
 
+  /// 멀티플렉서 pane에 이름을 붙인다. 데스크탑 pane 머리글에도 같은 이름이 보인다
+  Future<void> renamePane(
+    DesktopConnection connection,
+    String taskId,
+    String paneId,
+    String name,
+  ) async {
+    await client.requestJson(
+      connection,
+      'PATCH',
+      ['tasks', taskId, 'panes', paneId],
+      body: {'name': name},
+    );
+  }
+
   Future<void> move(
     DesktopConnection connection,
     String taskId,

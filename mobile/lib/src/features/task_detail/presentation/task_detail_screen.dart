@@ -25,12 +25,17 @@ import '../../../common/constants/app_colors.dart';
 import '../../board/presentation/widgets/mobile_shell_theme.dart';
 import '../../../common/constants/app_sizes.dart';
 import 'widgets/terminal_surface_bar.dart';
+import '../../../common/network/desktop_client.dart';
 import '../../../common/network/desktop_command.dart';
 import '../../../common/providers.dart';
 import '../../board/application/task_deletion.dart';
 import '../../board/domain/board_task.dart';
 import '../../board/domain/task_status.dart';
 import '../../chat_history/presentation/chat_history_screen.dart';
+import '../../chat_tabs/application/chat_tabs_controller.dart';
+import '../../chat_tabs/domain/chat_tab.dart';
+import '../../chat_tabs/presentation/chat_tab_prompts.dart';
+import '../../chat_tabs/presentation/chat_tab_view.dart';
 import '../application/task_mutation.dart';
 import '../../notifications/application/mobile_notification_controller.dart';
 import '../../pane_chat/application/pane_agent_watcher.dart';
@@ -46,6 +51,7 @@ import 'widgets/task_dock_details.dart';
 import 'widgets/task_session_type_sheet.dart';
 import 'widgets/task_status_sheet.dart';
 import 'widgets/terminal_chrome_header.dart';
+import '../../../common/constants/app_theme.dart';
 
 enum TaskDockTab {
   overview('개요', Icons.info_outline),
@@ -97,6 +103,9 @@ class TaskDetailScreen extends ConsumerStatefulWidget {
 class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     with WidgetsBindingObserver {
   String? _selectedPaneId;
+
+  /// 고른 데스크탑 New chat 탭. 있으면 터미널 대신 그 대화를 보인다
+  String? _selectedChatTabId;
   final _lastPaneByWindow = <(SessionType, String), String>{};
   final _commandDrafts =
       <(SessionType, String, String), TextEditingController>{};
@@ -316,6 +325,51 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     }
   }
 
+  /// 채팅 탭을 아는 데스크탑이면 셸 탭과 새 채팅 가운데 고르게 하고, 아니면 바로 셸 탭을 만든다
+  Future<void> _createTab({required bool canCreateChat}) async {
+    final kind = canCreateChat
+        ? await showNewTabKindSheet(context)
+        : NewTabKind.shell;
+    switch (kind) {
+      case NewTabKind.shell:
+        await _createTerminalTab();
+      case NewTabKind.chat:
+        await _createChatTab();
+      case null:
+        return;
+    }
+  }
+
+  Future<void> _createChatTab() async {
+    try {
+      final tab = await ref.read(chatTabsProvider(_task.id).notifier).create();
+      if (mounted) setState(() => _selectedChatTabId = tab.id);
+    } catch (_) {
+      _showNotice('새 채팅을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+    }
+  }
+
+  /// 데스크탑처럼 고른 탭을 닫으면 옆 채팅 탭으로, 없으면 터미널로 돌아간다
+  Future<void> _closeChatTab(List<ChatTab> tabs, ChatTab tab) async {
+    if (!await confirmChatTabClose(context, tab) || !mounted) return;
+    try {
+      await ref.read(chatTabsProvider(_task.id).notifier).close(tab.id);
+    } on DesktopRequestException catch (error) {
+      _showNotice(error.message ?? '채팅 탭을 닫지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+      return;
+    } catch (_) {
+      _showNotice('채팅 탭을 닫지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+      return;
+    }
+    if (!mounted || _selectedChatTabId != tab.id) return;
+    final remaining = tabs.where((entry) => entry.id != tab.id).toList();
+    final closedIndex = tabs.indexWhere((entry) => entry.id == tab.id);
+    final neighbor = remaining.isEmpty
+        ? null
+        : remaining[closedIndex.clamp(0, remaining.length - 1)];
+    setState(() => _selectedChatTabId = neighbor?.id);
+  }
+
   /// 닫아도 되는지 정한다. 실행 중인 프로세스가 있거나 조회가 실패하면 사용자에게 한 번 더 묻는다
   Future<bool> _confirmCloseTab(MirrorPane tab) async {
     final controller = ref.read(surfacesProvider(_task.id).notifier);
@@ -362,7 +416,8 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
         title: Text(context.tr(title)),
         content: Text(context.tr(message)),
         actions: [
-          TextButton(
+          OutlinedButton(
+            style: dialogCancelButtonStyle(context),
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(context.tr('취소')),
           ),
@@ -1088,6 +1143,18 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     final matchingIndex = tabs.indexWhere((pane) => pane.id == _selectedPaneId);
     final selected = tabs[matchingIndex < 0 ? 0 : matchingIndex];
     _lastPaneByWindow[(surfaces.sessionType, selected.tabId)] = selected.id;
+    final chatTabList =
+        ref.watch(chatTabsProvider(_task.id)).value ??
+        const ChatTabList.unsupported();
+    // 다른 기기에서 닫힌 채팅 탭을 고르고 있었으면 터미널을 보인다
+    final selectedChatTab = chatTabList.tabs
+        .where((tab) => tab.id == _selectedChatTabId)
+        .firstOrNull;
+    if (_selectedChatTabId != null && selectedChatTab == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _selectedChatTabId = null);
+      });
+    }
 
     return Column(
       children: [
@@ -1095,13 +1162,16 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
           branchLabel: _task.branchName ?? _task.projectName,
           surfaces: surfaces,
           selected: selected,
-          onWindowSelected: (window) => setState(
-            () => _selectedPaneId = _paneForWindow(
-              surfaces.sessionType,
-              window,
-            ).id,
-          ),
+          onWindowSelected: (window) => setState(() {
+            _selectedChatTabId = null;
+            _selectedPaneId = _paneForWindow(surfaces.sessionType, window).id;
+          }),
           onSelected: (pane) => setState(() => _selectedPaneId = pane.id),
+          chatTabs: chatTabList.tabs,
+          selectedChatTabId: selectedChatTab?.id,
+          onChatTabSelected: (tab) =>
+              setState(() => _selectedChatTabId = tab.id),
+          onChatTabClose: (tab) => _closeChatTab(chatTabList.tabs, tab),
           chatToggle: _PaneChatToggle(
             target: (taskId: _task.id, paneId: selected.id),
             isChatMode: _chatModePaneIds.contains(selected.id),
@@ -1115,7 +1185,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
               : _closeWindow,
           onCreate: isMutating || _closingWindow || _closingTab != null
               ? null
-              : _createTerminalTab,
+              : () => _createTab(canCreateChat: chatTabList.isSupported),
           // 탭이 하나뿐이면 세션이 끝나 버리므로 닫을 수 없다
           onClose:
               isMutating ||
@@ -1126,10 +1196,24 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
               : (tab) => _closeTab(tabs, tab),
         ),
         Expanded(
-          child: _buildSelectedSurface(
-            selected,
-            surfaces,
-            isMutating: isMutating,
+          // 채팅 탭을 보는 동안에도 터미널은 숨긴 채 남겨 돌아올 때 스트림을 다시 열지 않는다
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Offstage(
+                offstage: selectedChatTab != null,
+                child: _buildSelectedSurface(
+                  selected,
+                  surfaces,
+                  isMutating: isMutating,
+                ),
+              ),
+              if (selectedChatTab != null)
+                ChatTabView(
+                  key: ValueKey('chat-tab-view:${selectedChatTab.id}'),
+                  tab: selectedChatTab,
+                ),
+            ],
           ),
         ),
       ],
@@ -1170,6 +1254,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
     }
     final routeActive =
         _tab == TaskDockTab.terminal &&
+        _selectedChatTabId == null &&
         (ModalRoute.isCurrentOf(context) ?? true);
     final chatMode = _chatModePaneIds.contains(pane.id);
     return KeyedSubtree(

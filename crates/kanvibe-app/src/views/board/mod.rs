@@ -62,10 +62,13 @@ use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 use crate::views::ScreenContext;
 use board_model::{BoardFilters, DonePagination, ProjectCatalog, TaskDeletionState, TaskMoveState};
 pub use count_up::MotionPreference;
+pub(crate) use header::{chevron, tool_icon, toolbar_button};
+pub(crate) use header_popovers::{desktop_checkbox, popover_shell};
 use revision_tracked::RevisionTracked;
 pub use services::{BoardServiceFailure, BoardSnapshot, BoardViewMode};
 use services::{BoardServices, board_services};
 pub use snapshot_session::forget_board_snapshot;
+pub(crate) use task_card::desktop_line;
 use text_field::{BoardTextField, TextFieldEvent};
 
 /// 첫 조회가 이 시간보다 오래 걸리면 지연 안내를 띄운다(TS `INITIAL_DESKTOP_LOAD_TIMEOUT_MS`)

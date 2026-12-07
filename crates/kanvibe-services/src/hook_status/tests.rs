@@ -256,6 +256,7 @@ fn changes_the_task_status_by_id() {
     assert_eq!(
         fixture.status_changes(),
         [TaskStatusChangedPayload {
+            ssh_host: None,
             pane_id: None,
             last_assistant_message: None,
             project_name: "kanvibe".into(),
@@ -484,6 +485,37 @@ fn local_hook_metadata_binds_only_the_stored_task_scope() {
             metadata
         )]
     );
+}
+
+#[test]
+fn status_change_names_the_machine_the_task_runs_on() {
+    let fixture = fixture();
+    let remote_project = fixture.database.insert_project(NewProject {
+        ssh_host: Some("devbox".into()),
+        ..new_project("remote-repo", "/fixture/remote")
+    });
+    let remote_task = fixture.database.insert_task(task_in(
+        &remote_project,
+        "remote task",
+        TaskStatus::Progress,
+    ));
+    let local_task = fixture
+        .database
+        .insert_task(new_task("local task", TaskStatus::Progress));
+
+    fixture
+        .update(&remote_task.id, "review", None, Some(&["devbox"]))
+        .unwrap();
+    fixture
+        .update(&local_task.id, "review", None, None)
+        .unwrap();
+
+    let announced_hosts: Vec<Option<String>> = fixture
+        .status_changes()
+        .into_iter()
+        .map(|change| change.ssh_host)
+        .collect();
+    assert_eq!(announced_hosts, [Some("devbox".to_string()), None]);
 }
 
 #[test]

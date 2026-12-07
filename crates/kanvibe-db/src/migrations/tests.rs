@@ -123,7 +123,7 @@ fn baselines_databases_created_by_the_legacy_bootstrap() {
         ]
     );
     let names = migration_names(&connection);
-    assert_eq!(names.len(), 19);
+    assert_eq!(names.len(), 20);
     assert_eq!(names[0], "InitialSchema1770854400000");
 }
 
@@ -211,7 +211,7 @@ fn backfills_older_legacy_columns_before_baselining() {
         )
         .unwrap();
     assert_eq!(empty_columns, [None, None, None, None]);
-    assert_eq!(migration_names(&connection).len(), 19);
+    assert_eq!(migration_names(&connection).len(), 20);
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn runs_all_migrations_for_a_fresh_database_file() {
             .iter()
             .any(|name| name == "UQ_kanban_tasks_branch_name")
     );
-    assert_eq!(migration_names(&connection).len(), 19);
+    assert_eq!(migration_names(&connection).len(), 20);
 
     connection
         .execute_batch(
@@ -510,5 +510,33 @@ fn reopening_a_migrated_database_runs_nothing_again() {
         super::run_pending_migrations(&connection).unwrap(),
         Vec::<&str>::new()
     );
-    assert_eq!(migration_names(&connection).len(), 19);
+    assert_eq!(migration_names(&connection).len(), 20);
+}
+
+#[test]
+fn chat_tabs_made_before_agent_settings_gain_the_column_with_empty_settings() {
+    let fixture = DatabaseFixture::new();
+    let connection = fixture.raw_connection();
+    connection
+        .execute_batch(
+            r#"CREATE TABLE "kanban_tasks" ("id" TEXT PRIMARY KEY NOT NULL);
+               INSERT INTO "kanban_tasks" ("id") VALUES ('task-1');"#,
+        )
+        .unwrap();
+    super::steps::add_chat_tabs(&connection).unwrap();
+    connection
+        .execute_batch(
+            r#"ALTER TABLE "chat_tabs" DROP COLUMN "agent_settings";
+               INSERT INTO "chat_tabs" ("id", "task_id", "provider", "position")
+               VALUES ('tab-1', 'task-1', 'claude', 0);"#,
+        )
+        .unwrap();
+
+    super::steps::add_chat_tab_agent_settings(&connection).unwrap();
+
+    let stored = query_strings(
+        &connection,
+        r#"SELECT "agent_settings" FROM "chat_tabs" WHERE "id" = 'tab-1'"#,
+    );
+    assert_eq!(stored, ["{}"]);
 }
