@@ -50,6 +50,16 @@ open -a KanVibe
 
 **移动端终端兼容性：**支持 `herdr`、`tmux`、`zellij` 和 `terminal` 会话。Herdr 会话保留原始网格，通过滚动查看。
 
+### 以安装版应用的速度从源码运行
+
+如需在使用已安装应用数据库副本的同时，以与安装版应用相同的优化级别从源码运行，请使用以下命令：
+
+```bash
+cargo run --profile release-dev -p kanvibe-app -- --data-source=application
+```
+
+`Cargo.toml` 中的 `release-dev` 配置继承 `release`，并且只为工作区 crate 开启 `debug-assertions`。因此应用仍按开发运行（`<appData>/kanvibe-dev`，hook 端口 `19736`）工作，并复制已安装应用的数据库。只使用 `--release` 时会作为手动 QA 运行，并忽略 `--data-source`。构建产物位于 `target/release-dev`。各运行方式的数据目录和端口见[英文 README 的 Development and QA databases](../README.md#development-and-qa-databases)。
+
 ## 从电脑开始，在手机上继续
 
 1. **找到需要关注的任务。** 代理 hooks 将进行中、等待输入和待审查的状态更新到看板。

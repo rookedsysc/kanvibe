@@ -52,6 +52,16 @@ open -a KanVibe
 
 [원격 호스트 연결·터미널 수명·hook 전달과 업그레이드 안내](./remote-host-transport.ko.md)
 
+### 소스에서 실제 앱 속도로 실행하기
+
+설치된 앱 DB의 복사본을 쓰면서 설치된 앱과 같은 최적화로 소스를 실행하려면 다음 명령을 씁니다.
+
+```bash
+cargo run --profile release-dev -p kanvibe-app -- --data-source=application
+```
+
+`Cargo.toml`의 `release-dev` 프로필은 `release`를 상속하고 워크스페이스 크레이트에만 `debug-assertions`를 켭니다. 그래서 앱은 개발 실행(`<appData>/kanvibe-dev`, hook 포트 `19736`)으로 동작하고 설치된 앱 DB를 복사합니다. `--release`만 붙이면 수동 QA 실행이 되어 `--data-source`를 무시합니다. 빌드 결과는 `target/release-dev`에 생깁니다. 실행별 데이터 디렉터리와 포트는 [영어 README의 Development and QA databases](../README.md#development-and-qa-databases)를 참고하세요.
+
 ## PC에서 시작하고, 휴대폰에서 이어가기
 
 1. **확인이 필요한 작업을 찾습니다.** 에이전트 hooks가 진행·입력 대기·검토 상태를 보드에 반영합니다.
