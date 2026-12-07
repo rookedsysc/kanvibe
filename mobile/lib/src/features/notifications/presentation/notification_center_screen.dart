@@ -324,7 +324,7 @@ class _NotificationCenterScreenState
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            subtitle: Text(notice.body),
+                            subtitle: _NotificationBody(notification: notice),
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -577,7 +577,7 @@ class _NotificationRow extends StatelessWidget {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(notification.body),
+            _NotificationBody(notification: notification),
             SizedBox(height: AppSizes.p4),
             Text(timestamp, style: Theme.of(context).textTheme.labelSmall),
             if (notification.hasSyncReview)
@@ -606,4 +606,51 @@ class _NotificationRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 옛 알림 본문과 에이전트 답변은 이 줄 수에서 말줄임으로 자른다
+const _notificationBodyMaxLines = 4;
+const _notificationDescriptionMaxLines = 2;
+
+/// 작업 상태 알림은 머신·상태 줄·설명·답변을 줄을 나눠 보이고, 그 내용이 없는 알림은 본문을 그대로 보인다
+class _NotificationBody extends StatelessWidget {
+  const _NotificationBody({required this.notification});
+
+  final InboxNotification notification;
+
+  @override
+  Widget build(BuildContext context) {
+    final taskContext = notification.taskContext;
+    if (taskContext == null) {
+      return _clampedText(notification.body, _notificationBodyMaxLines);
+    }
+    final description = taskContext.description;
+    final lastAssistantMessage = taskContext.lastAssistantMessage;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _machineLine(context, taskContext.sshHost ?? context.tr('로컬')),
+        _clampedText(taskContext.statusMessage, 1),
+        if (description != null)
+          _clampedText(description, _notificationDescriptionMaxLines),
+        if (lastAssistantMessage != null)
+          _clampedText(lastAssistantMessage, _notificationBodyMaxLines),
+      ],
+    );
+  }
+
+  Widget _machineLine(BuildContext context, String machine) => Row(
+    children: [
+      Icon(
+        Icons.desktop_windows_outlined,
+        size: 12,
+        color: context.colors.textSecondary,
+      ),
+      const SizedBox(width: AppSizes.p4),
+      Flexible(child: _clampedText(machine, 1)),
+    ],
+  );
+
+  Widget _clampedText(String text, int maxLines) =>
+      Text(text, maxLines: maxLines, overflow: TextOverflow.ellipsis);
 }

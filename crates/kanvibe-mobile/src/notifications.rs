@@ -29,6 +29,8 @@ const PUSH_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_TITLE_ENCODED_BYTES: usize = 128;
 const MAX_BODY_ENCODED_BYTES: usize = 700;
 const EVENT_FAILURE_LABEL: &str = "Mobile event delivery failed";
+/// 모바일 작업 알림은 한국어(`locale: "ko"`)로 만든다. 원격 호스트가 없는 작업은 이 이름으로 머신을 적는다
+const LOCAL_MACHINE_LABEL: &str = "로컬";
 
 /// 푸시 중계 서버. 둘 다 있어야 푸시를 보낸다
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +160,16 @@ fn build_relay_agent() -> ureq::Agent {
 /// JSON 문자열 안에서 차지하는 바이트(따옴표 제외)
 fn encoded_length(value: &str) -> usize {
     serde_json::to_string(value).map_or(0, |encoded| encoded.len() - 2)
+}
+
+/// 휴대폰에서는 알림을 보자마자 어느 머신의 작업인지 알아야 해서 본문 맨 앞에 머신 줄을 붙인다
+fn with_machine_line(payload: &TaskStatusChangedPayload, body: &str) -> String {
+    let machine = payload
+        .ssh_host
+        .as_deref()
+        .filter(|host| !host.is_empty())
+        .unwrap_or(LOCAL_MACHINE_LABEL);
+    format!("🖥 {machine}\n{body}")
 }
 
 /// FCM의 notification·data·APNs alert에 문구가 반복되므로 UTF-8과 JSON 이스케이프 크기를 함께 제한한다
@@ -291,7 +303,10 @@ impl DeliveryContext {
             event_id: uuid::Uuid::new_v4().to_string(),
             task_id: payload.task_id.clone(),
             title: truncate_notification_text(&notification.title, MAX_TITLE_ENCODED_BYTES),
-            body: truncate_notification_text(&notification.body, MAX_BODY_ENCODED_BYTES),
+            body: truncate_notification_text(
+                &with_machine_line(payload, &notification.body),
+                MAX_BODY_ENCODED_BYTES,
+            ),
             status: payload.new_status.clone(),
             created_at: self.now_iso(),
             should_notify: false,

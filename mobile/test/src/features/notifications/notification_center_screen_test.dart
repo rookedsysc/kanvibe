@@ -176,6 +176,103 @@ void main() {
     expect(parse(3)!.paneId, isNull);
   });
 
+  test('알림 JSON의 taskContext는 상태 줄이 있을 때만 읽고 빈 값은 비운다', () {
+    InboxNotification parse(Object? taskContext) => InboxNotification.fromJson({
+      'id': 'n1',
+      'title': 't',
+      'body': 'b',
+      'taskId': 'task-1',
+      'isRead': false,
+      'createdAt': '2026-11-13T00:00:00Z',
+      'taskContext': taskContext,
+    })!;
+
+    final full = parse({
+      'sshHost': 'devbox',
+      'statusMessage': '알림 정리: review로 변경',
+      'description': '머신과 설명',
+      'lastAssistantMessage': '마쳤습니다',
+    });
+    expect(full.taskContext!.sshHost, 'devbox');
+    expect(full.taskContext!.statusMessage, '알림 정리: review로 변경');
+    expect(full.taskContext!.description, '머신과 설명');
+    expect(full.taskContext!.lastAssistantMessage, '마쳤습니다');
+    expect(full.asRead().taskContext, same(full.taskContext));
+    final local = parse({
+      'statusMessage': '상태',
+      'sshHost': '',
+      'description': '',
+    });
+    expect(local.taskContext!.sshHost, isNull);
+    expect(local.taskContext!.description, isNull);
+    expect(parse({'sshHost': 'devbox'}).taskContext, isNull);
+    expect(parse(null).taskContext, isNull);
+  });
+
+  testWidgets('작업 알림은 머신·상태·설명을 나눠 보이고 답변과 옛 본문은 4줄에서 자른다', (tester) async {
+    const surface = Size(400, 2400);
+    await tester.binding.setSurfaceSize(surface);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    String lines(String prefix, int count) =>
+        List.generate(count, (index) => '$prefix ${index + 1}번째 줄').join('\n');
+    InboxNotification notice(
+      String id, {
+      Map<String, Object?>? taskContext,
+      String body = '본문',
+    }) => InboxNotification.fromJson({
+      'id': id,
+      'title': '제목 $id',
+      'body': body,
+      'taskId': 'task-1',
+      'isRead': true,
+      'createdAt': '2026-11-13T00:00:00Z',
+      'taskContext': taskContext,
+    })!;
+    Map<String, Object?> context(String? sshHost, int answerLines) => {
+      'sshHost': sshHost,
+      'statusMessage': '알림 정리: review로 변경',
+      'description': '머신과 설명을 나눠 보인다',
+      'lastAssistantMessage': lines('답변', answerLines),
+    };
+    final client = InboxDesktopClient();
+    client.notificationsByConnection[_connectionId] = [
+      notice('remote-long', taskContext: context('devbox', 30)),
+      notice('local-short', taskContext: context(null, 4)),
+      notice('old-long', body: lines('옛 본문', 30)),
+      notice('old-short', body: lines('옛 본문', 4)),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          desktopClientProvider.overrideWithValue(client),
+          connectionStoreProvider.overrideWithValue(FakeConnectionStore()),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: const NotificationCenterScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    double rowHeight(String id) => tester
+        .getSize(
+          find.ancestor(
+            of: find.text('제목 $id'),
+            matching: find.byType(ListTile),
+          ),
+        )
+        .height;
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('devbox'), findsOneWidget);
+    expect(find.text('로컬'), findsOneWidget);
+    expect(find.text('알림 정리: review로 변경'), findsNWidgets(2));
+    expect(find.text('머신과 설명을 나눠 보인다'), findsNWidgets(2));
+    expect(rowHeight('remote-long'), rowHeight('local-short'));
+    expect(rowHeight('old-long'), rowHeight('old-short'));
+    expect(rowHeight('remote-long'), greaterThan(rowHeight('old-short')));
+  });
+
   testWidgets('삭제된 태스크는 안내하고 알림함에 남는다', (tester) async {
     final client = InboxDesktopClient();
     client.notificationsByConnection[_connectionId] = [inboxNotice()];

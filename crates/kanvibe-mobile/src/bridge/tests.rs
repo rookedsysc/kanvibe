@@ -185,6 +185,30 @@ fn inbox_passes_the_pane_that_sent_a_notification_and_omits_it_otherwise() {
 }
 
 #[test]
+fn inbox_passes_the_task_lines_of_a_status_notification_and_omits_them_otherwise() {
+    let fixture = fixture();
+    let task_context = json!({
+        "sshHost": "devbox",
+        "statusMessage": "알림 정리: review로 변경",
+        "description": "머신과 설명을 나눠 보인다",
+        "lastAssistantMessage": "작업을 마쳤습니다."
+    });
+    let task_status = with_fields(
+        &stored_notification(),
+        json!({ "id": "task-status", "taskContext": task_context, "createdAt": "2026-11-02T00:00:00.000Z" }),
+    );
+    fixture.set_app_setting(
+        "app_notifications",
+        &json!([task_status, stored_notification()]).to_string(),
+    );
+
+    let notifications = to_json(fixture.bridge.get_mobile_notifications().unwrap());
+
+    assert_eq!(notifications[0]["taskContext"], task_context);
+    assert!(notifications[1].get("taskContext").is_none());
+}
+
+#[test]
 fn inbox_is_empty_without_stored_notifications() {
     assert!(
         fixture()
