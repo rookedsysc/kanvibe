@@ -752,10 +752,11 @@
       "agentDefaultModelDescription": "CLI 설정의 모델을 씁니다",
       "agentThinking": "사고",
       "agentMode": "모드",
+      "agentSearchModels": "모든 모델 검색...",
+      "agentProviderModels": "{provider} 모델",
+      "agentBack": "뒤로",
       "agentFast": "Fast",
-      "agentFastDescription": "더 빠른 속도로 응답합니다",
       "agentUltracode": "Ultracode",
-      "agentUltracodeDescription": "큰 작업은 워크플로를 계획해 나눠 맡깁니다",
       "agentSettingsAppliesNext": "바꾼 설정은 다음 메시지부터 적용됩니다.",
       "agentSettingsError": "에이전트 설정을 불러오거나 바꾸지 못했습니다."
     },

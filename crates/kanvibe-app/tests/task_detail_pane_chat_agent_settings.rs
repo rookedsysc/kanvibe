@@ -77,6 +77,22 @@ fn click(cx: &mut VisualTestContext, role: &str, name: &str) {
     settle(cx);
 }
 
+fn is_visible(cx: &mut VisualTestContext, role: &str, name: &str) -> bool {
+    cx.update(|window, cx| {
+        let window_id = window.window_handle().window_id();
+        cx.global_mut::<QaTargetRegistry>().begin_frame(window_id);
+        window.refresh();
+    });
+    settle(cx);
+    let query: TargetQuery =
+        serde_json::from_value(json!({ "role": role, "name": name, "exact": true })).unwrap();
+    cx.update(|window, cx| {
+        cx.global::<QaTargetRegistry>()
+            .find(window.window_handle().window_id(), &query)
+            .is_some()
+    })
+}
+
 fn last_settings(backend: &FakeBackend) -> (Value, Value) {
     let call = backend.last_call(SET_SETTINGS).expect("settings were sent");
     (call[2].clone(), call[3].clone())
@@ -112,8 +128,20 @@ fn the_agent_settings_sheet_sends_each_choice_to_the_chat_tab(cx: &mut gpui_kit:
     click(cx, "button", "Max");
     assert_eq!(last_settings(&backend).0["effort"], "max");
 
-    // 첫 메시지 전에는 다른 CLI의 모델을 고르면 CLI도 바꾸고 그 모델만 남긴다
+    // 첫 메시지 전에는 다른 CLI의 모델을 고르면 CLI도 바꾸고 그 모델만 남긴다.
+    // 모델 페이지는 지금 CLI만 펼쳐 두므로 Codex 카드를 먼저 연다
     click(cx, "button", &t("agentModel"));
+    assert!(
+        is_visible(cx, "menuitemradio", "Opus"),
+        "지금 CLI 카드는 펼쳐서 연다"
+    );
+    assert!(
+        !is_visible(cx, "menuitemradio", "GPT-6.2-Sol"),
+        "다른 CLI 카드는 접어서 연다"
+    );
+    let codex_models =
+        translator().translate_with("paneChat.agentProviderModels", &[("provider", "Codex")]);
+    click(cx, "button", &codex_models);
     click(cx, "menuitemradio", "GPT-6.2-Sol");
     let (settings, provider) = last_settings(&backend);
     assert_eq!(provider, "codex");

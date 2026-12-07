@@ -459,8 +459,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(lastSettingsBody('isFast'), 'true');
 
-      // 사고 슬라이더의 맨 오른쪽 칸은 Max다
-      tester.widget<Slider>(find.byType(Slider)).onChanged!(2);
+      // 사고 막대의 맨 오른쪽 끝을 누르면 Max다
+      final track = tester.getRect(
+        find.byKey(const ValueKey('chat-agent-effort-track')),
+      );
+      await tester.tapAt(Offset(track.right - 4, track.center.dy));
       await tester.pumpAndSettle();
       expect(lastSettingsBody('effort'), 'max');
       expect(find.text('Max'), findsWidgets);

@@ -720,10 +720,11 @@
       "agentDefaultModelDescription": "使用 CLI 设置中的模型",
       "agentThinking": "思考",
       "agentMode": "模式",
+      "agentSearchModels": "搜索所有模型...",
+      "agentProviderModels": "{provider} 模型",
+      "agentBack": "返回",
       "agentFast": "Fast",
-      "agentFastDescription": "以更快的速度回复",
       "agentUltracode": "Ultracode",
-      "agentUltracodeDescription": "为大型任务规划工作流",
       "agentSettingsAppliesNext": "更改将从下一条消息开始生效。",
       "agentSettingsError": "无法加载或更改代理设置。"
     },

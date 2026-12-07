@@ -5,11 +5,6 @@ const appTranslations = <String, (String, String)>{
   "기본 모델": ("Default model", "默认模型"),
   "에이전트 설정": ("Agent settings", "代理设置"),
   "모델": ("Model", "模型"),
-  "더 빠른 속도로 응답합니다": ("Responds at a faster speed", "以更快的速度回复"),
-  "큰 작업은 워크플로를 계획해 나눠 맡깁니다": (
-    "Plans workflows for substantive tasks",
-    "为大型任务规划工作流",
-  ),
   "모드": ("Mode", "模式"),
   "설정 적용 중…": ("Applying settings…", "正在应用设置…"),
   "바꾼 설정은 다음 메시지부터 적용됩니다.": (

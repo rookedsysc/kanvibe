@@ -1,5 +1,7 @@
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../common/constants/app_colors.dart';
 import '../../../common/constants/app_sizes.dart';
@@ -11,16 +13,16 @@ import '../../../common/providers.dart';
 import '../application/chat_tabs_controller.dart';
 import '../domain/chat_agent_settings.dart';
 import '../domain/chat_tab.dart';
-import 'chat_tab_view.dart' show chatTabProviderColor;
 
-/// Paseo의 에이전트 설정 시트. 모델 줄을 누르면 CLI별 모델 페이지로 넘어가고,
-/// 홈에는 사고 강도·Fast·Ultracode·권한 모드가 이어진다. 대화 중에 바꾼 값은 다음 메시지부터 적용된다
+/// Paseo의 에이전트 설정 시트. 제목 줄 아래에 모델·사고·Fast·Ultracode·모드 카드가 이어지고,
+/// 모델 카드를 누르면 CLI별 모델 페이지로 넘어간다. 대화 중에 바꾼 값은 다음 메시지부터 적용된다
 Future<void> showChatAgentSettingsSheet(BuildContext context, ChatTab tab) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
+      backgroundColor: context.colors.bgSurface,
       builder: (_) => ChatAgentSettingsSheet(tab: tab),
     );
 
@@ -130,29 +132,85 @@ class _ChatAgentSettingsSheetState
       container: true,
       child: SizedBox(
         height: height,
-        child: switch (state) {
-          null when _error != null => _SheetError(
-            message: context.tr(_error!),
-            onRetry: _load,
-          ),
-          null => const Center(child: CircularProgressIndicator()),
-          final state when _showsModels => _ModelPage(
-            state: state,
-            isEnabled: !_isBusy,
-            onBack: () => setState(() => _showsModels = false),
-            onChoose: _chooseModel,
-          ),
-          final state => _HomePage(
-            state: state,
-            isBusy: _isBusy,
-            error: _error,
-            onOpenModels: () => setState(() => _showsModels = true),
-            onUpdate: _update,
-          ),
-        },
+        child: Column(
+          children: [
+            _SheetHeader(
+              title: context.tr(
+                state != null && _showsModels ? '모델' : '에이전트 설정',
+              ),
+              onBack: state != null && _showsModels
+                  ? () => setState(() => _showsModels = false)
+                  : null,
+            ),
+            Divider(height: 1, color: context.colors.borderDefault),
+            Expanded(
+              child: switch (state) {
+                null when _error != null => _SheetError(
+                  message: context.tr(_error!),
+                  onRetry: _load,
+                ),
+                null => const Center(child: CircularProgressIndicator()),
+                final state when _showsModels => _ModelPage(
+                  state: state,
+                  isEnabled: !_isBusy,
+                  onChoose: _chooseModel,
+                ),
+                final state => _HomePage(
+                  state: state,
+                  isBusy: _isBusy,
+                  error: _error,
+                  onOpenModels: () => setState(() => _showsModels = true),
+                  onUpdate: _update,
+                ),
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+/// 시트 제목 줄. 모델 페이지에서는 왼쪽에 뒤로 버튼이 붙고, 오른쪽 닫기 버튼은 늘 있다
+class _SheetHeader extends StatelessWidget {
+  const _SheetHeader({required this.title, required this.onBack});
+  final String title;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(
+      AppSizes.p8,
+      0,
+      AppSizes.p8,
+      AppSizes.p8,
+    ),
+    child: Row(
+      children: [
+        if (onBack case final onBack?)
+          IconButton(
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            onPressed: onBack,
+            icon: const Icon(Icons.arrow_back),
+          )
+        else
+          const SizedBox(width: AppSizes.p8),
+        const SizedBox(width: AppSizes.p4),
+        Expanded(
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
+        IconButton(
+          tooltip: context.tr('닫기'),
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const Icon(Icons.close),
+        ),
+      ],
+    ),
+  );
 }
 
 class _HomePage extends StatelessWidget {
@@ -174,138 +232,176 @@ class _HomePage extends StatelessWidget {
     final settings = state.settings;
     final levels = state.effortLevels;
     final modes = state.currentCatalog?.modes ?? const <ChatAgentMode>[];
-    final showsFast = state.supports((model) => model.supportsFast);
-    final showsUltracode = state.supports((model) => model.supportsUltracode);
-    final modelLabel =
-        state.currentModel?.label ?? settings.model ?? context.tr('기본 모델');
+    final toggles = _toggleRows(context);
+    final secondary = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: context.colors.textSecondary);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSizes.p16,
-        0,
-        AppSizes.p16,
-        AppSizes.p24,
-      ),
+      padding: const EdgeInsets.all(AppSizes.p16),
       children: [
-        Text(
-          context.tr('에이전트 설정'),
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        const SizedBox(height: AppSizes.p12),
-        _SettingsCard(
-          child: Semantics(
-            identifier: 'chat-agent-model-row',
-            button: true,
-            child: ListTile(
-              enabled: !isBusy,
-              title: Text(context.tr('모델')),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircleAvatar(
-                    radius: 4,
-                    backgroundColor: chatTabProviderColor(state.provider),
-                  ),
-                  const SizedBox(width: AppSizes.p8),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 160),
-                    child: Text(modelLabel, overflow: TextOverflow.ellipsis),
-                  ),
-                  const Icon(Icons.chevron_right),
-                ],
-              ),
-              onTap: onOpenModels,
-            ),
-          ),
-        ),
+        _SettingsCard(children: [_modelRow(context)]),
         if (levels.isNotEmpty) ...[
-          const SizedBox(height: AppSizes.p16),
-          _ThinkingSlider(
-            levels: levels,
-            effort: settings.effort,
-            defaultEffort: state.currentModel?.defaultEffort,
-            isEnabled: !isBusy,
-            onChanged: (effort) =>
-                onUpdate((settings) => settings.copyWith(effort: () => effort)),
+          const SizedBox(height: AppSizes.p12),
+          _SettingsCard(
+            children: [
+              _ThinkingSlider(
+                levels: levels,
+                effort: settings.effort,
+                defaultEffort: state.currentModel?.defaultEffort,
+                isEnabled: !isBusy,
+                onChanged: (effort) => onUpdate(
+                  (settings) => settings.copyWith(effort: () => effort),
+                ),
+              ),
+            ],
           ),
         ],
-        if (showsFast || showsUltracode) ...[
-          const SizedBox(height: AppSizes.p16),
-          _SettingsCard(
-            child: Column(
-              children: [
-                if (showsFast)
-                  Semantics(
-                    identifier: 'chat-agent-fast',
-                    child: SwitchListTile(
-                      secondary: const Icon(Icons.bolt_outlined),
-                      title: const Text('Fast'),
-                      subtitle: Text(context.tr('더 빠른 속도로 응답합니다')),
-                      value: settings.isFast,
-                      onChanged: isBusy
-                          ? null
-                          : (isOn) => onUpdate(
-                              (settings) => settings.copyWith(isFast: isOn),
-                            ),
-                    ),
-                  ),
-                if (showsUltracode)
-                  Semantics(
-                    identifier: 'chat-agent-ultracode',
-                    child: SwitchListTile(
-                      secondary: const Icon(Icons.auto_awesome_outlined),
-                      title: const Text('Ultracode'),
-                      subtitle: Text(context.tr('큰 작업은 워크플로를 계획해 나눠 맡깁니다')),
-                      value: settings.isUltracode,
-                      onChanged: isBusy
-                          ? null
-                          : (isOn) => onUpdate(
-                              (settings) =>
-                                  settings.copyWith(isUltracode: isOn),
-                            ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+        if (toggles.isNotEmpty) ...[
+          const SizedBox(height: AppSizes.p12),
+          _SettingsCard(children: toggles),
         ],
         if (modes.isNotEmpty) ...[
-          const SizedBox(height: AppSizes.p16),
-          _SectionTitle(text: context.tr('모드')),
-          _SettingsCard(
-            child: Column(
-              children: [
-                for (final mode in modes)
-                  _ModeRow(
-                    mode: mode,
-                    isChecked: settings.mode == mode.id,
-                    isEnabled: !isBusy,
-                    onTap: () => onUpdate(
-                      (settings) => settings.copyWith(mode: () => mode.id),
-                    ),
-                  ),
-              ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSizes.p4,
+              AppSizes.p24,
+              AppSizes.p4,
+              AppSizes.p8,
             ),
+            child: Text(context.tr('모드'), style: secondary),
+          ),
+          _SettingsCard(
+            children: [
+              for (final mode in modes)
+                _ModeRow(
+                  mode: mode,
+                  isChecked: settings.mode == mode.id,
+                  isEnabled: !isBusy,
+                  onTap: () => onUpdate(
+                    (settings) => settings.copyWith(mode: () => mode.id),
+                  ),
+                ),
+            ],
           ),
         ],
         const SizedBox(height: AppSizes.p12),
         if (error case final error?)
           Text(
             context.tr(error),
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: AppColors.statusError),
+            style: secondary?.copyWith(color: AppColors.statusError),
           ),
         Text(
           context.tr(isBusy ? '설정 적용 중…' : '바꾼 설정은 다음 메시지부터 적용됩니다.'),
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: context.colors.textSecondary),
+          style: secondary,
         ),
       ],
     );
   }
+
+  /// 모델 카드. 오른쪽에 지금 CLI 아이콘과 모델 이름을 보인다
+  Widget _modelRow(BuildContext context) {
+    final settings = state.settings;
+    final modelLabel =
+        state.currentModel?.label ?? settings.model ?? context.tr('기본 모델');
+    return Semantics(
+      identifier: 'chat-agent-model-row',
+      button: true,
+      child: _CardRow(
+        onTap: isBusy ? null : onOpenModels,
+        children: [
+          Expanded(child: Text(context.tr('모델'))),
+          _ProviderIcon(provider: state.provider),
+          const SizedBox(width: AppSizes.p8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 180),
+            child: Text(
+              modelLabel,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.colors.textSecondary),
+            ),
+          ),
+          const SizedBox(width: AppSizes.p4),
+          Icon(
+            Icons.chevron_right,
+            size: 20,
+            color: context.colors.textSecondary,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Fast·Ultracode 줄. 지금 모델이 받지 않는 스위치는 감춘다
+  List<Widget> _toggleRows(BuildContext context) {
+    final settings = state.settings;
+    return [
+      if (state.supports((model) => model.supportsFast))
+        _ToggleRow(
+          id: 'chat-agent-fast',
+          icon: 'zap',
+          label: 'Fast',
+          value: settings.isFast,
+          onChanged: isBusy
+              ? null
+              : (isOn) =>
+                    onUpdate((settings) => settings.copyWith(isFast: isOn)),
+        ),
+      if (state.supports((model) => model.supportsUltracode))
+        _ToggleRow(
+          id: 'chat-agent-ultracode',
+          icon: 'workflow',
+          label: 'Ultracode',
+          value: settings.isUltracode,
+          onChanged: isBusy
+              ? null
+              : (isOn) => onUpdate(
+                  (settings) => settings.copyWith(isUltracode: isOn),
+                ),
+        ),
+    ];
+  }
 }
 
-/// 사고 강도. 고르지 않았으면 "기본"으로 보이고, 손잡이는 CLI 기본 단계(모르면 가운데)에 둔다
-class _ThinkingSlider extends StatelessWidget {
+class _ToggleRow extends StatelessWidget {
+  const _ToggleRow({
+    required this.id,
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+  final String id;
+  final String icon;
+  final String label;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final onChanged = this.onChanged;
+    return Semantics(
+      identifier: id,
+      toggled: value,
+      child: _CardRow(
+        onTap: onChanged == null ? null : () => onChanged(!value),
+        children: [
+          _LucideIcon(name: icon, color: context.colors.textSecondary),
+          const SizedBox(width: AppSizes.p12),
+          Expanded(child: Text(label)),
+          CupertinoSwitch(
+            value: value,
+            activeTrackColor: AppColors.brandPrimary,
+            inactiveTrackColor: context.colors.borderDefault,
+            onChanged: onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 사고 강도. Paseo처럼 굵은 알약 막대 위에 단계마다 점이 있고, 누르거나 끌어 단계를 고른다.
+/// 고르지 않았으면 "기본"으로 보이고 손잡이는 CLI 기본 단계(모르면 가운데)에 회색으로 선다
+class _ThinkingSlider extends StatefulWidget {
   const _ThinkingSlider({
     required this.levels,
     required this.effort,
@@ -319,65 +415,181 @@ class _ThinkingSlider extends StatelessWidget {
   final bool isEnabled;
   final ValueChanged<String?> onChanged;
 
+  @override
+  State<_ThinkingSlider> createState() => _ThinkingSliderState();
+}
+
+class _ThinkingSliderState extends State<_ThinkingSlider> {
+  /// 끄는 동안 손가락 밑 단계. 손을 떼야 설정을 보낸다
+  int? _dragIndex;
+
   int get _position {
-    final chosen = levels.indexWhere((level) => level.id == effort);
+    final levels = widget.levels;
+    final chosen = levels.indexWhere((level) => level.id == widget.effort);
     if (chosen >= 0) return chosen;
-    final fallback = levels.indexWhere((level) => level.id == defaultEffort);
+    final fallback = levels.indexWhere(
+      (level) => level.id == widget.defaultEffort,
+    );
     return fallback >= 0 ? fallback : levels.length ~/ 2;
+  }
+
+  int _indexAt(double dx, double width) {
+    final steps = widget.levels.length - 1;
+    if (steps <= 0) return 0;
+    final usable = width - _EffortTrackPainter.knobInset * 2;
+    final ratio = ((dx - _EffortTrackPainter.knobInset) / usable).clamp(0, 1);
+    return (ratio * steps).round();
+  }
+
+  void _commit(int index) {
+    setState(() => _dragIndex = null);
+    final level = widget.levels[index];
+    if (level.id != widget.effort) widget.onChanged(level.id);
   }
 
   @override
   Widget build(BuildContext context) {
-    final position = _position;
-    final current = effort == null ? context.tr('기본') : levels[position].label;
-    final secondary = Theme.of(context).textTheme.bodySmall
-        ?.copyWith(color: context.colors.textSecondary);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            _SectionTitle(text: context.tr('사고')),
-            const Spacer(),
-            Text(current, style: Theme.of(context).textTheme.bodyMedium),
-            if (effort != null)
-              TextButton(
-                onPressed: isEnabled ? () => onChanged(null) : null,
-                child: Text(context.tr('기본값')),
-              ),
-          ],
-        ),
-        if (levels.length > 1)
-          Semantics(
-            identifier: 'chat-agent-effort',
-            child: Slider(
-              value: position.toDouble(),
-              max: (levels.length - 1).toDouble(),
-              divisions: levels.length - 1,
-              activeColor: effort == null
-                  ? context.colors.textMuted
-                  : AppColors.statusDone,
-              label: levels[position].label,
-              onChanged: isEnabled
-                  ? (value) => onChanged(levels[value.round()].id)
-                  : null,
-            ),
+    final levels = widget.levels;
+    final position = _dragIndex ?? _position;
+    final isDefault = widget.effort == null && _dragIndex == null;
+    final current = isDefault ? context.tr('기본') : levels[position].label;
+    final secondary = TextStyle(color: context.colors.textSecondary);
+    final fill = isDefault ? context.colors.textMuted : AppColors.statusDone;
+    return Padding(
+      padding: const EdgeInsets.all(AppSizes.p16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              _LucideIcon(name: 'brain', color: context.colors.textSecondary),
+              const SizedBox(width: AppSizes.p12),
+              Expanded(child: Text(context.tr('사고'))),
+              Text(current, style: secondary),
+            ],
           ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSizes.p16),
-          child: Row(
+          if (levels.length > 1) ...[
+            const SizedBox(height: AppSizes.p16),
+            Semantics(
+              identifier: 'chat-agent-effort',
+              slider: true,
+              value: current,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  return GestureDetector(
+                    key: const ValueKey('chat-agent-effort-track'),
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: widget.isEnabled
+                        ? (details) =>
+                              _commit(_indexAt(details.localPosition.dx, width))
+                        : null,
+                    onHorizontalDragUpdate: widget.isEnabled
+                        ? (details) => setState(
+                            () => _dragIndex = _indexAt(
+                              details.localPosition.dx,
+                              width,
+                            ),
+                          )
+                        : null,
+                    onHorizontalDragEnd: widget.isEnabled
+                        ? (_) => _commit(_dragIndex ?? position)
+                        : null,
+                    child: CustomPaint(
+                      size: Size(width, _EffortTrackPainter.height),
+                      painter: _EffortTrackPainter(
+                        steps: levels.length,
+                        position: position,
+                        fill: fill,
+                        track: context.colors.borderDefault,
+                        dot: context.colors.textMuted,
+                        knob: context.colors.bgSurface,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSizes.p8),
+          Row(
             children: [
               Text(levels.first.label, style: secondary),
               const Spacer(),
               Text(levels.last.label, style: secondary),
             ],
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
+/// 알약 막대, 채움, 단계 점, 테두리 있는 흰 손잡이를 그린다
+class _EffortTrackPainter extends CustomPainter {
+  _EffortTrackPainter({
+    required this.steps,
+    required this.position,
+    required this.fill,
+    required this.track,
+    required this.dot,
+    required this.knob,
+  });
+  static const height = 32.0;
+  static const knobInset = height / 2;
+  final int steps;
+  final int position;
+  final Color fill;
+  final Color track;
+  final Color dot;
+  final Color knob;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const radius = Radius.circular(height / 2);
+    final usable = size.width - knobInset * 2;
+    double centerOf(int index) =>
+        knobInset + (steps <= 1 ? 0 : usable * index / (steps - 1));
+    final knobCenter = Offset(centerOf(position), height / 2);
+    canvas.drawRRect(
+      RRect.fromLTRBR(0, 0, size.width, height, radius),
+      Paint()..color = track,
+    );
+    canvas.drawRRect(
+      RRect.fromLTRBR(0, 0, knobCenter.dx + knobInset, height, radius),
+      Paint()..color = fill,
+    );
+    for (var index = 0; index < steps; index++) {
+      if (index == position) continue;
+      final isFilled = index < position;
+      canvas.drawCircle(
+        Offset(centerOf(index), height / 2),
+        3.5,
+        Paint()..color = isFilled ? knob.withValues(alpha: 0.8) : dot,
+      );
+    }
+    canvas.drawCircle(knobCenter, knobInset - 3, Paint()..color = knob);
+    canvas.drawCircle(
+      knobCenter,
+      knobInset - 3,
+      Paint()
+        ..color = fill
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_EffortTrackPainter old) =>
+      old.steps != steps ||
+      old.position != position ||
+      old.fill != fill ||
+      old.track != track ||
+      old.dot != dot ||
+      old.knob != knob;
+}
+
+/// 권한 모드 한 줄. Paseo처럼 모드마다 방패 아이콘을 두고, 위험한 모드(Bypass·Full access)는 경고 색으로 그린다
 class _ModeRow extends StatelessWidget {
   const _ModeRow({
     required this.mode,
@@ -392,36 +604,54 @@ class _ModeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 위험한 모드(Bypass·Full access)는 경고 색으로 구분한다
     final accent = mode.isDangerous ? context.colors.warningText : null;
     return Semantics(
       identifier: 'chat-agent-mode-${mode.id}',
       selected: isChecked,
-      child: ListTile(
-        enabled: isEnabled,
-        title: Text(mode.label, style: TextStyle(color: accent)),
-        subtitle: Text(mode.description),
-        trailing: isChecked
-            ? Icon(Icons.check, color: accent ?? AppColors.brandPrimary)
-            : null,
-        onTap: isChecked ? null : onTap,
+      button: true,
+      child: _CardRow(
+        onTap: isEnabled && !isChecked ? onTap : null,
+        children: [
+          _LucideIcon(
+            name: modeIconName(mode),
+            color: accent ?? context.colors.textSecondary,
+          ),
+          const SizedBox(width: AppSizes.p12),
+          Expanded(
+            child: Text(mode.label, style: TextStyle(color: accent)),
+          ),
+          if (isChecked)
+            Icon(
+              Icons.check,
+              size: 20,
+              color: accent ?? context.colors.textPrimary,
+            ),
+        ],
       ),
     );
   }
 }
 
-/// 모델 페이지. CLI마다 접을 수 있는 묶음으로 보이고, 아래 검색창이 두 CLI의 모델을 함께 거른다.
-/// 대화를 시작한 탭은 그 CLI의 모델만 보인다
+/// 모드 ID별 lucide 방패 아이콘(Paseo와 같은 짝). 모르는 모드는 위험 여부로 고른다
+String modeIconName(ChatAgentMode mode) => switch (mode.id) {
+  'plan' => 'shield-ellipsis',
+  'default' => 'shield',
+  'acceptEdits' => 'shield-plus',
+  'auto' => 'shield-check',
+  _ when mode.isDangerous => 'shield-off',
+  _ => 'shield',
+};
+
+/// 모델 페이지. CLI마다 접을 수 있는 카드로 보이고(처음에는 지금 CLI만 펼친다),
+/// 아래 고정 검색창이 두 CLI의 모델을 함께 거른다. 대화를 시작한 탭은 그 CLI의 모델만 보인다
 class _ModelPage extends StatefulWidget {
   const _ModelPage({
     required this.state,
     required this.isEnabled,
-    required this.onBack,
     required this.onChoose,
   });
   final ChatAgentSettingsState state;
   final bool isEnabled;
-  final VoidCallback onBack;
   final void Function(ChatTabProvider provider, String? model) onChoose;
 
   @override
@@ -430,7 +660,10 @@ class _ModelPage extends StatefulWidget {
 
 class _ModelPageState extends State<_ModelPage> {
   final _search = TextEditingController();
-  final _collapsed = <ChatTabProvider>{};
+  late final Set<ChatTabProvider> _collapsed = {
+    for (final catalog in widget.state.catalogs)
+      if (catalog.provider != widget.state.provider) catalog.provider,
+  };
 
   @override
   void dispose() {
@@ -452,34 +685,22 @@ class _ModelPageState extends State<_ModelPage> {
     );
     return Column(
       children: [
-        Row(
-          children: [
-            IconButton(
-              tooltip: context.tr('뒤로'),
-              onPressed: widget.onBack,
-              icon: const Icon(Icons.arrow_back),
-            ),
-            Text(
-              context.tr('모델'),
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ],
-        ),
         Expanded(
           child: ListenableBuilder(
             listenable: _search,
             builder: (context, _) {
               final query = _search.text.trim().toLowerCase();
               return ListView(
-                padding: const EdgeInsets.symmetric(horizontal: AppSizes.p16),
+                padding: const EdgeInsets.all(AppSizes.p16),
                 children: [
                   for (final catalog in catalogs)
-                    _providerSection(context, catalog, query),
+                    ?_providerCard(context, catalog, query),
                 ],
               );
             },
           ),
         ),
+        Divider(height: 1, color: context.colors.borderDefault),
         Padding(
           padding: const EdgeInsets.all(AppSizes.p16),
           child: Semantics(
@@ -487,8 +708,21 @@ class _ModelPageState extends State<_ModelPage> {
             child: TextField(
               controller: _search,
               decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search),
+                prefixIcon: Icon(
+                  Icons.search,
+                  color: context.colors.textSecondary,
+                ),
                 hintText: context.tr('모든 모델 검색...'),
+                filled: true,
+                fillColor: context.colors.bgPage,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppSizes.radiusDialog),
+                  borderSide: BorderSide(color: context.colors.borderDefault),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppSizes.radiusDialog),
+                  borderSide: BorderSide(color: context.colors.borderDefault),
+                ),
               ),
             ),
           ),
@@ -497,25 +731,17 @@ class _ModelPageState extends State<_ModelPage> {
     );
   }
 
-  Widget _providerSection(
+  /// CLI 카드 하나. 검색 중에는 맞는 모델이 없는 CLI를 숨기고, 맞는 CLI는 접혀 있어도 펼친다
+  Widget? _providerCard(
     BuildContext context,
     ChatAgentCatalog catalog,
     String query,
   ) {
     final state = widget.state;
     final isCurrentProvider = catalog.provider == state.provider;
-    final isCollapsed = _collapsed.contains(catalog.provider);
     final defaultLabel = context.tr('기본 모델');
     final defaultDescription = context.tr('CLI 설정의 모델을 씁니다');
     final rows = <Widget>[
-      if (_matches(query, defaultLabel, defaultDescription))
-        _modelRow(
-          provider: catalog.provider,
-          model: null,
-          label: defaultLabel,
-          description: defaultDescription,
-          isChecked: isCurrentProvider && state.settings.model == null,
-        ),
       for (final model in catalog.models)
         if (_matches(query, model.label, model.description))
           _modelRow(
@@ -525,38 +751,50 @@ class _ModelPageState extends State<_ModelPage> {
             description: model.description,
             isChecked: isCurrentProvider && state.settings.model == model.id,
           ),
+      if (_matches(query, defaultLabel, defaultDescription))
+        _modelRow(
+          provider: catalog.provider,
+          model: null,
+          label: defaultLabel,
+          description: defaultDescription,
+          isChecked: isCurrentProvider && state.settings.model == null,
+        ),
     ];
+    if (query.isNotEmpty && rows.isEmpty) return null;
+    final isCollapsed = query.isEmpty && _collapsed.contains(catalog.provider);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSizes.p12),
       child: _SettingsCard(
-        child: Column(
-          children: [
-            Semantics(
-              identifier: 'chat-agent-provider-${catalog.provider.name}',
-              button: true,
-              child: ListTile(
-                leading: CircleAvatar(
-                  radius: 5,
-                  backgroundColor: chatTabProviderColor(catalog.provider),
-                ),
-                title: Text(catalog.provider.label),
-                trailing: Icon(
+        children: [
+          Semantics(
+            identifier: 'chat-agent-provider-${catalog.provider.name}',
+            button: true,
+            expanded: !isCollapsed,
+            child: _CardRow(
+              onTap: () => setState(() {
+                if (!_collapsed.remove(catalog.provider)) {
+                  _collapsed.add(catalog.provider);
+                }
+              }),
+              children: [
+                _ProviderIcon(provider: catalog.provider),
+                const SizedBox(width: AppSizes.p12),
+                Expanded(child: Text(catalog.provider.label)),
+                Icon(
                   isCollapsed ? Icons.expand_more : Icons.expand_less,
+                  size: 20,
+                  color: context.colors.textSecondary,
                 ),
-                onTap: () => setState(() {
-                  if (!_collapsed.remove(catalog.provider)) {
-                    _collapsed.add(catalog.provider);
-                  }
-                }),
-              ),
+              ],
             ),
-            if (!isCollapsed) ...rows,
-          ],
-        ),
+          ),
+          if (!isCollapsed) ...rows,
+        ],
       ),
     );
   }
 
+  /// 모델 한 줄. Paseo처럼 이름 뒤에 설명을 한 줄로 이어 붙이고 넘치면 말줄임한다
   Widget _modelRow({
     required ChatTabProvider provider,
     required String? model,
@@ -566,46 +804,122 @@ class _ModelPageState extends State<_ModelPage> {
   }) => Semantics(
     identifier: 'chat-agent-model-${provider.name}-${model ?? 'default'}',
     selected: isChecked,
-    child: ListTile(
-      enabled: widget.isEnabled,
-      title: Text(label),
-      subtitle: description.isEmpty ? null : Text(description),
-      trailing: isChecked
-          ? const Icon(Icons.check, color: AppColors.brandPrimary)
+    button: true,
+    child: _CardRow(
+      onTap: widget.isEnabled && !isChecked
+          ? () => widget.onChoose(provider, model)
           : null,
-      onTap: isChecked ? null : () => widget.onChoose(provider, model),
+      children: [
+        _ProviderIcon(provider: provider),
+        const SizedBox(width: AppSizes.p12),
+        Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
+        const SizedBox(width: AppSizes.p8),
+        Expanded(
+          child: Text(
+            description,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: context.colors.textSecondary),
+          ),
+        ),
+        if (isChecked)
+          Padding(
+            padding: const EdgeInsets.only(left: AppSizes.p8),
+            child: Icon(
+              Icons.check,
+              size: 20,
+              color: context.colors.textPrimary,
+            ),
+          ),
+      ],
     ),
   );
 }
 
+/// Paseo 시트의 회색 카드. 줄 사이에 얇은 구분선을 긋고, 줄을 누르면 물결이 카드 위에 보이도록 Material로 칠한다
 class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({required this.child});
-  final Widget child;
+  const _SettingsCard({required this.children});
+  final List<Widget> children;
 
-  /// 줄을 눌렀을 때 물결이 카드 배경 위에 보이도록 배경을 Material로 칠한다
   @override
   Widget build(BuildContext context) => Material(
-    color: context.colors.bgSurface,
+    color: context.colors.bgPage,
     clipBehavior: Clip.antiAlias,
     shape: RoundedRectangleBorder(
       side: BorderSide(color: context.colors.borderDefault),
-      borderRadius: BorderRadius.circular(AppSizes.radiusLg),
+      borderRadius: BorderRadius.circular(AppSizes.radiusDialog),
     ),
-    child: child,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (index, child) in children.indexed) ...[
+          if (index > 0)
+            Divider(height: 1, color: context.colors.borderDefault),
+          child,
+        ],
+      ],
+    ),
   );
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.text});
-  final String text;
+/// 카드 안 한 줄(높이 52 이상). `onTap`이 없으면 누를 수 없다
+class _CardRow extends StatelessWidget {
+  const _CardRow({required this.children, this.onTap});
+  final List<Widget> children;
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: AppSizes.p8),
-    child: Text(
-      text,
-      style: Theme.of(context).textTheme.labelLarge
-          ?.copyWith(color: context.colors.textSecondary),
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSizes.p16,
+          vertical: AppSizes.p8,
+        ),
+        child: DefaultTextStyle.merge(
+          style: TextStyle(fontSize: 16, color: context.colors.textPrimary),
+          child: Row(children: children),
+        ),
+      ),
+    ),
+  );
+}
+
+/// lucide 선 아이콘(`assets/icons/lucide/`). Paseo가 쓰는 아이콘과 같은 그림이다
+class _LucideIcon extends StatelessWidget {
+  const _LucideIcon({required this.name, required this.color});
+  final String name;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SvgPicture.asset(
+    'assets/icons/lucide/$name.svg',
+    width: 20,
+    height: 20,
+    colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+  );
+}
+
+/// CLI 로고를 보조 글자색 한 가지로 그린다(Paseo처럼 회색 아이콘)
+class _ProviderIcon extends StatelessWidget {
+  const _ProviderIcon({required this.provider});
+  final ChatTabProvider provider;
+
+  @override
+  Widget build(BuildContext context) => SvgPicture.asset(
+    switch (provider) {
+      ChatTabProvider.claude => 'assets/providers/claude-color.svg',
+      // 색 로고는 흰 바탕 사각형까지 칠해져 한 색으로 칠하면 네모가 된다
+      ChatTabProvider.codex => 'assets/providers/codex-mono.svg',
+    },
+    width: 18,
+    height: 18,
+    semanticsLabel: provider.label,
+    colorFilter: ColorFilter.mode(
+      context.colors.textSecondary,
+      BlendMode.srcIn,
     ),
   );
 }

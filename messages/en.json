@@ -752,10 +752,11 @@
       "agentDefaultModelDescription": "Uses the model from the CLI settings",
       "agentThinking": "Thinking",
       "agentMode": "Mode",
+      "agentSearchModels": "Search all models...",
+      "agentProviderModels": "{provider} models",
+      "agentBack": "Back",
       "agentFast": "Fast",
-      "agentFastDescription": "Responds at a faster speed",
       "agentUltracode": "Ultracode",
-      "agentUltracodeDescription": "Plans workflows for substantive tasks",
       "agentSettingsAppliesNext": "Changes apply from the next message.",
       "agentSettingsError": "Could not load or change the agent settings."
     },
