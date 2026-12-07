@@ -64,6 +64,7 @@ use board_model::{BoardFilters, DonePagination, ProjectCatalog, TaskDeletionStat
 pub use count_up::MotionPreference;
 pub(crate) use header::{chevron, tool_icon, toolbar_button};
 pub(crate) use header_popovers::{desktop_checkbox, popover_shell};
+pub use project_filter_session::inherit_board_filters;
 use revision_tracked::RevisionTracked;
 pub use services::{BoardServiceFailure, BoardSnapshot, BoardViewMode};
 use services::{BoardServices, board_services};

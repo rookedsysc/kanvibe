@@ -187,7 +187,7 @@ pub enum TranscriptSegment {
     ToolCallRun(ToolCallRun),
 }
 
-/// 한 턴 안에서 이어진 도구 호출·추론과 그 사이에 AI가 남긴 중간 설명
+/// 생각·AI 설명·사용자 메시지 없이 바로 이어진 도구 호출들
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolCallRun {
     pub message_indices: Vec<usize>,
@@ -204,68 +204,44 @@ pub struct ToolCallRunSummary {
     pub read_file_count: usize,
     pub search_count: usize,
     pub other_tool_count: usize,
-    pub reasoning_count: usize,
 }
 
-/// 위에서부터 읽은 대화를 메시지와 도구 묶음으로 나눈다. 도구·추론이 두 개 이상 이어질 때만 묶는다.
+/// 위에서부터 읽은 대화를 메시지와 도구 묶음으로 나눈다. 도구 호출이 두 개 이상 바로 이어질 때만 묶는다.
 ///
-/// 사용자 메시지처럼 도구·추론·AI 답이 아닌 메시지는 턴 경계다. 도구 호출 사이에 AI가 남긴 중간 설명은 묶음 안에 넣고,
-/// 마지막 도구 호출 뒤의 AI 답(최종 답변)은 묶음 밖에 둔다
+/// 생각·AI 설명·사용자 메시지처럼 도구가 아닌 메시지가 끼면 그 앞의 묶음은 끝나고, 그 메시지는 묶음 사이에 그대로 남는다
 pub fn group_tool_runs(messages: &[&AggregatedAiMessage]) -> Vec<TranscriptSegment> {
     let mut segments = Vec::new();
     let mut run_indices: Vec<usize> = Vec::new();
-    let mut held_narration: Vec<usize> = Vec::new();
     for (index, message) in messages.iter().enumerate() {
-        match message.role {
-            AiMessageRole::Tool | AiMessageRole::Reasoning => {
-                run_indices.append(&mut held_narration);
-                run_indices.push(index);
-            }
-            AiMessageRole::Assistant if !run_indices.is_empty() => held_narration.push(index),
-            _ => {
-                flush_run(
-                    messages,
-                    &mut run_indices,
-                    &mut held_narration,
-                    &mut segments,
-                );
-                segments.push(TranscriptSegment::Message(index));
-            }
+        if message.role == AiMessageRole::Tool {
+            run_indices.push(index);
+            continue;
         }
+        flush_run(messages, &mut run_indices, &mut segments);
+        segments.push(TranscriptSegment::Message(index));
     }
-    flush_run(
-        messages,
-        &mut run_indices,
-        &mut held_narration,
-        &mut segments,
-    );
+    flush_run(messages, &mut run_indices, &mut segments);
     segments
 }
 
-/// 모아 둔 구간을 내보낸다. 도구·추론이 하나뿐이면 묶지 않고 메시지로 둔다
+/// 모아 둔 도구 호출을 내보낸다. 하나뿐이면 묶지 않고 메시지로 둔다
 fn flush_run(
     messages: &[&AggregatedAiMessage],
     run_indices: &mut Vec<usize>,
-    held_narration: &mut Vec<usize>,
     segments: &mut Vec<TranscriptSegment>,
 ) {
-    let grouped_count = run_indices
-        .iter()
-        .filter(|index| messages[**index].role != AiMessageRole::Assistant)
-        .count();
     let indices = std::mem::take(run_indices);
-    if grouped_count >= 2 {
-        segments.push(TranscriptSegment::ToolCallRun(ToolCallRun {
-            summary: summarize_run(messages, &indices),
-            is_loading: indices
-                .iter()
-                .any(|index| messages[*index].tool_status == Some(ToolStatus::Running)),
-            message_indices: indices,
-        }));
-    } else {
+    if indices.len() < 2 {
         segments.extend(indices.into_iter().map(TranscriptSegment::Message));
+        return;
     }
-    segments.extend(held_narration.drain(..).map(TranscriptSegment::Message));
+    segments.push(TranscriptSegment::ToolCallRun(ToolCallRun {
+        summary: summarize_run(messages, &indices),
+        is_loading: indices
+            .iter()
+            .any(|index| messages[*index].tool_status == Some(ToolStatus::Running)),
+        message_indices: indices,
+    }));
 }
 
 fn summarize_run(messages: &[&AggregatedAiMessage], indices: &[usize]) -> ToolCallRunSummary {
@@ -273,13 +249,7 @@ fn summarize_run(messages: &[&AggregatedAiMessage], indices: &[usize]) -> ToolCa
     let mut edited_files: HashSet<&str> = HashSet::new();
     let mut read_files: HashSet<&str> = HashSet::new();
     for message in indices.iter().map(|index| messages[*index]) {
-        match message.role {
-            AiMessageRole::Reasoning => summary.reasoning_count += 1,
-            AiMessageRole::Tool => {
-                count_tool_call(message, &mut summary, &mut edited_files, &mut read_files);
-            }
-            _ => {}
-        }
+        count_tool_call(message, &mut summary, &mut edited_files, &mut read_files);
     }
     summary.edited_file_count = edited_files.len();
     summary.read_file_count = read_files.len();
@@ -394,7 +364,6 @@ mod tests {
                         read_file_count: 1,
                         search_count: 0,
                         other_tool_count: 1,
-                        reasoning_count: 0,
                     },
                     is_loading: false,
                 }),
@@ -423,16 +392,55 @@ mod tests {
     }
 
     #[test]
-    fn narration_between_tool_calls_joins_the_run_but_the_final_answer_does_not() {
+    fn reasoning_between_tool_calls_splits_the_run_in_two() {
+        let messages = [
+            tool(activity(ToolActivityKind::Shell, "ls", &["ls"]), &[]),
+            tool(activity(ToolActivityKind::Shell, "pwd", &["pwd"]), &[]),
+            plain(AiMessageRole::Reasoning, "다음엔 파일을 읽자"),
+            tool(activity(ToolActivityKind::Read, "a.rs", &[]), &[]),
+            tool(activity(ToolActivityKind::Read, "b.rs", &[]), &[]),
+        ];
+        let references: Vec<&AggregatedAiMessage> = messages.iter().collect();
+
+        let segments = group_tool_runs(&references);
+
+        assert_eq!(
+            segments,
+            vec![
+                TranscriptSegment::ToolCallRun(ToolCallRun {
+                    message_indices: vec![0, 1],
+                    summary: ToolCallRunSummary {
+                        command_count: 2,
+                        ..ToolCallRunSummary::default()
+                    },
+                    is_loading: false,
+                }),
+                TranscriptSegment::Message(2),
+                TranscriptSegment::ToolCallRun(ToolCallRun {
+                    message_indices: vec![3, 4],
+                    summary: ToolCallRunSummary {
+                        read_file_count: 2,
+                        ..ToolCallRunSummary::default()
+                    },
+                    is_loading: false,
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn narration_between_tool_calls_leaves_a_lone_tool_call_as_a_message() {
         let mut running = tool(activity(ToolActivityKind::Shell, "make", &["make"]), &[]);
         running.tool_status = Some(ToolStatus::Running);
         let messages = [
             plain(AiMessageRole::User, "빌드해 줘"),
-            plain(AiMessageRole::Reasoning, "생각"),
             tool(activity(ToolActivityKind::Shell, "ls", &["ls"]), &[]),
             plain(AiMessageRole::Assistant, "빌드를 시작합니다"),
+            tool(
+                activity(ToolActivityKind::Shell, "cargo fetch", &["cargo fetch"]),
+                &[],
+            ),
             running,
-            plain(AiMessageRole::Assistant, "빌드 중입니다"),
         ];
         let references: Vec<&AggregatedAiMessage> = messages.iter().collect();
 
@@ -442,16 +450,16 @@ mod tests {
             segments,
             vec![
                 TranscriptSegment::Message(0),
+                TranscriptSegment::Message(1),
+                TranscriptSegment::Message(2),
                 TranscriptSegment::ToolCallRun(ToolCallRun {
-                    message_indices: vec![1, 2, 3, 4],
+                    message_indices: vec![3, 4],
                     summary: ToolCallRunSummary {
                         command_count: 2,
-                        reasoning_count: 1,
                         ..ToolCallRunSummary::default()
                     },
                     is_loading: true,
                 }),
-                TranscriptSegment::Message(5),
             ]
         );
     }

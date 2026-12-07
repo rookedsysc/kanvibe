@@ -11,6 +11,8 @@ use kanvibe_ai::pane_chat::model_settings::{
 
 use super::view::PaneChatView;
 use crate::components::TailwindText;
+use crate::components::skeleton::skeleton_list;
+use crate::components::spinner::is_spinner_animated;
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 
@@ -280,9 +282,10 @@ impl PaneChatView {
         let picker = self.model_picker.as_ref()?;
         let title = self.translator.translate("paneChat.model");
         let body = match picker.settings.as_ref() {
-            None => vec![status_text(
+            None => vec![skeleton_list(
                 theme,
                 self.translator.translate("paneChat.loading"),
+                is_spinner_animated(cx),
             )],
             Some(settings) => self.render_model_settings(theme, picker, settings, cx),
         };

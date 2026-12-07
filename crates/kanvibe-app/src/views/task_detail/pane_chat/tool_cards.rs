@@ -1,5 +1,6 @@
 //! 채팅의 도구 묶음 머리줄과 도구 카드(Paseo `OverviewToolCallGroupView`·`ExpandableBadge`·`ShellDetailSection`).
-//! 묶음은 "명령 7개 실행, 다른 도구 2개 사용" 한 줄로 접혀 있고, 펼치면 왼쪽 세로선 안쪽에 도구 카드와 AI의 중간 설명이 보인다.
+//! 진행 중인 묶음은 펼친 채 최근 도구를 머리줄에 보이고, 끝나면 저절로 접혀 "명령 7개 실행, 다른 도구 2개 사용"과 체크가 남는다(시안 B3).
+//! 펼치면 왼쪽 세로선 안쪽에 도구 카드가 보인다. 묶음과 카드는 누르면 높이를 움직여 펼치고 꺾쇠가 돈다(시안 E1).
 //! 셸 카드는 `$ 명령`을 터미널처럼 칠하고 그 아래에 결과를 고정폭으로 보인다.
 
 use std::cell::RefCell;
@@ -8,7 +9,7 @@ use std::collections::HashMap;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement, ScrollHandle,
-    SharedString, StatefulInteractiveElement, Styled, div, px,
+    SharedString, StatefulInteractiveElement, Styled, Transformation, div, px, radians,
 };
 use kanvibe_ai::AiSessionProvider;
 use kanvibe_ai::tool_activity::ToolCallRunSummary;
@@ -19,9 +20,14 @@ use kanvibe_markdown::highlight::highlight_shell_command;
 use super::super::chat_message::message_text;
 use super::super::message_content::selectable_text::{RichTextSpans, SelectableRichText};
 use super::super::message_content::{CODE_FONT_SIZE, syntax_color};
+use super::icons::check_mark;
 use super::view::PaneChatView;
 use super::visible_transcript::VisibleTranscriptRow;
 use crate::components::icon::{IconName, icon};
+use crate::components::motion::{
+    DISCLOSURE_DURATION, RUN_COLLAPSE_DURATION, breathing_opacity, collapsible,
+    repeating_frame_request,
+};
 use crate::components::spinner::{is_spinner_animated, spinner_ring};
 use crate::components::{TailwindText, focus_ring};
 use crate::fonts::mono_font;
@@ -43,6 +49,7 @@ const CODE_LINE_HEIGHT: f32 = 18.0;
 pub(super) struct ToolCallRunView<'run> {
     pub key: &'run str,
     pub label: String,
+    /// 진행 중 묶음(실행 중 도구가 있거나, 대화 맨 끝에서 에이전트가 이어 일하는 중)
     pub is_loading: bool,
     pub rows: &'run [VisibleTranscriptRow],
     pub provider: AiSessionProvider,
@@ -64,11 +71,23 @@ impl PaneChatView {
         run: ToolCallRunView<'_>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let is_open = self.open_disclosures.contains(run.key);
+        let is_open = self.is_disclosure_open(run.key, run.is_loading);
+        let duration = match self.disclosure_choices.contains_key(run.key) {
+            true => DISCLOSURE_DURATION,
+            false => RUN_COLLAPSE_DURATION,
+        };
+        let (openness, content_height) = self.disclosure_openness(run.key, is_open, duration, cx);
         let toggle_key = run.key.to_string();
-        let header = run_header(theme, &self.translator, &run, is_open, cx)
-            .on_click(cx.listener(move |view, _, _, cx| view.toggle_disclosure(&toggle_key, cx)));
-        let body = is_open.then(|| self.render_run_body(theme, &run, cx));
+        let header = run_header(theme, &self.translator, &run, is_open, openness, cx).on_click(
+            cx.listener(move |view, _, _, cx| view.toggle_disclosure(&toggle_key, is_open, cx)),
+        );
+        let body = (openness > 0.0).then(|| {
+            collapsible(
+                self.render_run_body(theme, &run, cx),
+                openness,
+                content_height,
+            )
+        });
         div()
             .flex()
             .flex_col()
@@ -146,10 +165,22 @@ impl PaneChatView {
         key: &str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let is_open = self.open_disclosures.contains(key);
+        let is_open = self.is_disclosure_open(key, false);
+        let (openness, content_height) =
+            self.disclosure_openness(key, is_open, DISCLOSURE_DURATION, cx);
         let toggle_key = key.to_string();
-        let header = tool_card_header(theme, &self.translator, message, activity, key, is_open, cx)
-            .on_click(cx.listener(move |view, _, _, cx| view.toggle_disclosure(&toggle_key, cx)));
+        let header = tool_card_header(
+            theme,
+            &self.translator,
+            message,
+            activity,
+            key,
+            openness,
+            cx,
+        )
+        .on_click(
+            cx.listener(move |view, _, _, cx| view.toggle_disclosure(&toggle_key, is_open, cx)),
+        );
         div()
             .min_w_0()
             .overflow_hidden()
@@ -158,30 +189,53 @@ impl PaneChatView {
             .border_color(theme.border.subtle)
             .bg(theme.background.surface)
             .child(header)
-            .when(is_open, |card| {
-                card.child(tool_card_detail(theme, message, activity, key))
+            .when(openness > 0.0, |card| {
+                card.child(collapsible(
+                    tool_card_detail(theme, message, activity, key),
+                    openness,
+                    content_height,
+                ))
             })
             .into_any_element()
     }
 }
 
-/// 묶음 머리줄. 쉴 때는 렌치, 마우스를 올리거나 펼치면 같은 자리에 꺾쇠가 보인다(Paseo 아이콘 칸)
+/// 묶음 머리줄. 진행 중이면 고리와 최근 도구(숨쉬듯 흐려짐)와 호출 수를, 끝나면 과거형 요약과 체크를 보인다.
+/// 끝난 묶음은 마우스를 올리거나 펼치면 체크 자리에 꺾쇠가 보인다(Paseo 아이콘 칸)
 fn run_header(
     theme: &ThemeTokens,
     translator: &Translator,
     run: &ToolCallRunView<'_>,
     is_open: bool,
+    openness: f32,
     cx: &Context<PaneChatView>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let label = run.label.clone();
+    let label = match run.is_loading {
+        true => run
+            .rows
+            .last()
+            .map_or_else(|| run.label.clone(), |row| tool_title(&row.message)),
+        false => run.label.clone(),
+    };
     let group_name = SharedString::from(format!("tool-run-{}", run.key));
     let active_text = theme.text.primary;
     let active_background = theme.background.surface;
     let icon_slot = if run.is_loading {
         loading_icon(theme, cx)
     } else {
-        hover_swapped_icon(theme, group_name.clone(), is_open)
+        hover_swapped_icon(theme, group_name.clone(), openness)
     };
+    let is_animated = is_spinner_animated(cx);
+    let label_opacity = match run.is_loading {
+        true => breathing_opacity(is_animated),
+        false => 1.0,
+    };
+    let call_count = run.is_loading.then(|| {
+        translator.translate_with(
+            "paneChat.toolCallCount",
+            &[("count", &run.rows.len().to_string())],
+        )
+    });
     let toggle_label = toggle_label(translator, is_open);
     div()
         .id(SharedString::from(format!("tool-run-{}", run.key)))
@@ -208,7 +262,22 @@ fn run_header(
         .when(is_open, |header| header.bg(active_background))
         .hover(move |style| style.bg(active_background).text_color(active_text))
         .child(icon_slot)
-        .child(div().min_w_0().truncate().child(label.clone()))
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .truncate()
+                .opacity(label_opacity)
+                .child(label.clone()),
+        )
+        .children(call_count.map(|count| {
+            div()
+                .flex_none()
+                .text_scale(text_scale::XS)
+                .text_color(theme.text.secondary)
+                .child(count)
+        }))
+        .children((run.is_loading && is_animated).then(repeating_frame_request))
         .child(qa_target_layer(QaTargetDescription {
             role: "button",
             name: format!("{label} · {toggle_label}").into(),
@@ -216,12 +285,11 @@ fn run_header(
         }))
 }
 
-/// 쉴 때 렌치, 호버하면 접힌 꺾쇠. 펼쳐 두면 늘 펼친 꺾쇠다
-fn hover_swapped_icon(theme: &ThemeTokens, group_name: SharedString, is_open: bool) -> AnyElement {
+/// 쉴 때 체크, 호버하면 접힌 꺾쇠. 펼치는 동안과 펼친 뒤에는 열림 정도만큼 돈 꺾쇠다
+fn hover_swapped_icon(theme: &ThemeTokens, group_name: SharedString, openness: f32) -> AnyElement {
     let size = px(HEADER_ICON_SIZE);
-    let color = theme.text.secondary;
-    if is_open {
-        return icon(IconName::ChevronDown, size)
+    if openness > 0.0 {
+        return turning_chevron(openness, size)
             .text_color(theme.text.primary)
             .into_any_element();
     }
@@ -230,10 +298,11 @@ fn hover_swapped_icon(theme: &ThemeTokens, group_name: SharedString, is_open: bo
         .flex_none()
         .size(size)
         .child(
-            icon(IconName::Wrench, size)
+            div()
                 .absolute()
-                .text_color(color)
-                .group_hover(group_name.clone(), |style| style.opacity(0.0)),
+                .size(size)
+                .group_hover(group_name.clone(), |style| style.opacity(0.0))
+                .child(check_mark(theme.status.success, size)),
         )
         .child(
             icon(IconName::ChevronRight, size)
@@ -243,6 +312,13 @@ fn hover_swapped_icon(theme: &ThemeTokens, group_name: SharedString, is_open: bo
                 .group_hover(group_name, |style| style.opacity(1.0)),
         )
         .into_any_element()
+}
+
+/// 열림 정도만큼 아래로 돈 꺾쇠(0 오른쪽 ~ 1 아래)
+pub(super) fn turning_chevron(openness: f32, size: gpui_kit::Pixels) -> gpui_kit::Svg {
+    icon(IconName::ChevronRight, size).with_transformation(Transformation::rotate(radians(
+        openness * std::f32::consts::FRAC_PI_2,
+    )))
 }
 
 fn loading_icon(theme: &ThemeTokens, cx: &Context<PaneChatView>) -> AnyElement {
@@ -268,7 +344,7 @@ fn tool_card_header(
     message: &AggregatedAiMessage,
     activity: &ToolActivity,
     key: &str,
-    is_open: bool,
+    openness: f32,
     cx: &Context<PaneChatView>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let name = tool_display_name(activity.kind, message.tool_name.as_deref());
@@ -278,16 +354,9 @@ fn tool_card_header(
         Some(ToolStatus::Failed) => icon(IconName::CircleAlert, px(HEADER_ICON_SIZE))
             .text_color(theme.status.error)
             .into_any_element(),
-        _ => icon(
-            if is_open {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            },
-            px(HEADER_ICON_SIZE),
-        )
-        .text_color(theme.text.secondary)
-        .into_any_element(),
+        _ => turning_chevron(openness, px(HEADER_ICON_SIZE))
+            .text_color(theme.text.secondary)
+            .into_any_element(),
     };
     let failed_label = is_failed.then(|| translator.translate("aiSessions.toolStatus.failed"));
     let hover_background = theme.background.page;
@@ -339,6 +408,23 @@ fn tool_card_header(
                 .into(),
             text: name.into(),
         }))
+}
+
+/// 도구 카드 머리줄의 이름과 대상("Shell make"). 작업 중 미리보기와 진행 중 묶음 머리줄도 같은 글을 쓴다
+pub(super) fn tool_title(message: &AggregatedAiMessage) -> String {
+    let activity = message.tool_activity.as_ref();
+    let name = match activity {
+        Some(activity) => tool_display_name(activity.kind, message.tool_name.as_deref()),
+        None => message
+            .tool_name
+            .clone()
+            .unwrap_or_else(|| "Tool".to_string()),
+    };
+    let subject = activity.and_then(|activity| activity.subject.clone());
+    std::iter::once(name)
+        .chain(subject)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Paseo 표시 이름(`Shell`·`Read`·`Edit`). 그 밖의 도구는 기록된 이름 그대로다
