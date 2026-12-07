@@ -30,7 +30,7 @@ use kanvibe_domain::session_sort::SessionSortKey;
 use kanvibe_runtime::DesktopRuntime;
 use kanvibe_services::project::session_graph::{SessionGraphBinding, SessionGraphSnapshot};
 use layout::{Box2, Layout, Node, NodeId};
-use preview::{BranchUpdate, PanePreview, PreviewSource};
+use preview::{BranchUpdate, PanePreview, PreviewSource, RetainedPreview};
 
 #[derive(Clone)]
 pub struct OpenSessionPane {
@@ -150,6 +150,8 @@ pub struct SessionGraph {
     focus: FocusHandle,
     selection: camera::Selection,
     previews: HashMap<NodeId, (Entity<PanePreview>, Subscription)>,
+    /// 화면 밖으로 내려간 카드의 마지막 미리보기. 다시 화면에 들어오면 빈 미리보기 대신 이것부터 보인다
+    retired_previews: HashMap<NodeId, RetainedPreview>,
     _poll: Option<PollingSubscription<Result<SessionGraphSnapshot, String>>>,
     status_read: Option<Task<()>>,
     open: Task<()>,
@@ -191,6 +193,8 @@ impl SessionGraph {
                                 this.previews.retain(|id, (p, _)| {
                                     bindings.get(id).is_some_and(|b| *b == p.read(cx).binding())
                                 });
+                                this.retired_previews
+                                    .retain(|id, _| bindings.contains_key(id));
                                 let previous: HashMap<_, _> = this
                                     .source
                                     .bindings
@@ -285,6 +289,7 @@ impl SessionGraph {
             focus: cx.focus_handle().tab_stop(true),
             selection: Default::default(),
             previews: HashMap::new(),
+            retired_previews: HashMap::new(),
             _poll: poll,
             status_read: None,
             open: Task::ready(()),
@@ -424,9 +429,20 @@ impl SessionGraph {
     ) -> Option<Entity<PanePreview>> {
         let source = self.preview_source.clone()?;
         let zoom = self.zoom;
+        let retained = self.retired_previews.remove(&key);
+        let offscreen = self.branches.get(&key);
         let (entity, _) = self.previews.entry(key.clone()).or_insert_with(|| {
-            let preview =
-                cx.new(|cx| PanePreview::new(binding.clone(), self.locale, source, zoom, cx));
+            let preview = cx.new(|cx| {
+                PanePreview::new(
+                    binding.clone(),
+                    self.locale,
+                    source,
+                    zoom,
+                    retained,
+                    offscreen,
+                    cx,
+                )
+            });
             let sub = cx.subscribe(&preview, move |this, _, branch: &BranchUpdate, cx| {
                 let previous = this.branches.get(&key);
                 let previous_activity = previous.and_then(|b| b.activity);
@@ -863,7 +879,17 @@ impl SessionGraph {
                 cards.push(self.card(node, index, &theme, cx));
             }
         }
-        self.previews.retain(|k, _| mounted.contains(k));
+        let unmounted: Vec<NodeId> = self
+            .previews
+            .keys()
+            .filter(|key| !mounted.contains(*key))
+            .cloned()
+            .collect();
+        for key in unmounted {
+            if let Some((preview, _)) = self.previews.remove(&key) {
+                self.retired_previews.insert(key, preview.read(cx).retain());
+            }
+        }
         #[cfg(feature = "session-graph-profile")]
         {
             self.profile_counts.0 = cards.len();
