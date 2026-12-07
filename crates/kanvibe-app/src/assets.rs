@@ -186,6 +186,7 @@ mod tests {
             "icons/panels-top-left.svg",
             "icons/monitor.svg",
             "icons/list-filter.svg",
+            "icons/bot.svg",
         ] {
             let bytes = assets.load(path).expect("asset lookup").expect(path);
             assert!(

@@ -123,6 +123,7 @@ impl NotificationFixture {
 
 fn status_change(new_status: &str) -> TaskStatusChangedPayload {
     TaskStatusChangedPayload {
+        ssh_host: None,
         pane_id: None,
         last_assistant_message: None,
         project_name: "kanvibe".to_string(),
@@ -240,6 +241,32 @@ fn a_status_change_with_the_last_answer_sends_it_in_the_socket_and_push_body() {
 }
 
 #[test]
+fn a_remote_task_names_its_machine_on_the_first_line_of_the_socket_and_push_body() {
+    let relay = ok_relay();
+    let registry = FakeRegistry {
+        subscriptions: vec![subscriptions()[0].clone()],
+        ..FakeRegistry::default()
+    };
+    let fixture = fixture(Arc::new(registry), Some(&relay));
+
+    fixture
+        .board
+        .broadcast_task_status_changed(TaskStatusChangedPayload {
+            ssh_host: Some("devbox".to_string()),
+            description: Some("원격 알림 정리".to_string()),
+            ..status_change("review")
+        });
+    wait_until("중계 요청", || relay.received().len() == 1);
+
+    let expected_body = "🖥 devbox\n모바일 구현: review로 변경\n원격 알림 정리";
+    assert_eq!(fixture.events()[0]["body"], expected_body);
+    assert_eq!(
+        relay.received()[0].body["notification"]["body"],
+        expected_body
+    );
+}
+
+#[test]
 fn one_hook_event_shares_its_id_between_socket_and_every_push() {
     let relay = ok_relay();
     let registry = FakeRegistry {
@@ -260,7 +287,7 @@ fn one_hook_event_shares_its_id_between_socket_and_every_push() {
     let status_event = &events[1];
     assert_eq!(status_event["type"], "task-status-changed");
     assert_eq!(status_event["title"], "kanvibe — feat/mobile");
-    assert_eq!(status_event["body"], "모바일 구현: review로 변경");
+    assert_eq!(status_event["body"], "🖥 로컬\n모바일 구현: review로 변경");
     assert_eq!(status_event["status"], "review");
     assert_eq!(status_event["shouldNotify"], true);
     let mut payloads: Vec<Value> = relay
@@ -273,7 +300,7 @@ fn one_hook_event_shares_its_id_between_socket_and_every_push() {
         .iter()
         .map(|subscription| json!({
             "token": subscription.push_token,
-            "notification": { "title": "kanvibe — feat/mobile", "body": "모바일 구현: review로 변경" },
+            "notification": { "title": "kanvibe — feat/mobile", "body": "🖥 로컬\n모바일 구현: review로 변경" },
             "data": with_connection_id(status_event, &subscription.connection_id),
         }))
         .collect();
