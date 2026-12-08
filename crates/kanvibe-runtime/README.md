@@ -5,11 +5,10 @@ pane 미러·pane chat, AI 계정·사용량·로그인 브리지, 알림 저장
 다이어그램 렌더러)를 `DesktopRuntime` 하나로 만든다. GPUI 앱과 `kanvibe-server`가 같은 인스턴스를 쓴다.
 
 - 앱: `main`이 `kanvibe_app::init_desktop_app`으로 연다. `desktop_process::DesktopLaunchPlan`이 TS `runtimeEnvironment.js`와
-  같은 규칙으로 데이터 디렉터리(설치 앱 = `packaged` 기능으로 만든 배포 바이너리 `<appData>/KanVibe`, 개발 실행 = 디버그 빌드
-  `<appData>/kanvibe-dev`, 수동 QA = 기능 없이 만든 릴리스 빌드나 `--qa` `<appData>/kanvibe-qa`,
+  같은 규칙으로 데이터 디렉터리(설치 앱 = `packaged` 기능으로 만든 배포 바이너리 `<appData>/KanVibe`, 개발 실행 = 기능 없이 만든 빌드(debug·release)
+  `<appData>/kanvibe-dev`, 수동 QA = 설치 앱 `--qa` `<appData>/kanvibe-qa`,
   `--data-dir`이 있으면 그 값. Linux `<appData>`는 `$XDG_CONFIG_HOME` 또는 `~/.config`, macOS는 `~/Library/Application Support`)와
-  hook 포트(9736 / 19736 / 29736, `--kanvibe-hook-port`가 있으면 그 값)를 고른다. 개발 실행이면 `development_database`(`--data-source`,
-  `--application-data-dir`)를, 모든 실행에서 `diagnostics`(`<data>/logs/kanvibe-desktop.log`)를 먼저 준비한다.
+  hook 포트(9736 / 19736 / 29736, `--kanvibe-hook-port`가 있으면 그 값)를 고른다. 설치 앱·자동 QA가 아닌 실행(개발·수동 QA)이면 `development_database`(`--import-app-data`)를, 모든 실행에서 `diagnostics`(`<data>/logs/kanvibe-desktop.log`)를 먼저 준비한다.
   `AppServices`가 `Arc<DesktopRuntime>`과 모바일 업무 계층 `Arc<DesktopServices>`를 갖는다.
   `kanvibe_app::start_runtime_services`가 첫 창을 연 뒤 `start()`를 한 번 부르고 프로세스 안 서버(`InProcessServer`)를 띄운다.
   잠자기에서 깨면(GPUI `on_system_wake`: Linux logind `PrepareForSleep(false)` D-Bus 신호, macOS `NSWorkspaceDidWakeNotification`)
