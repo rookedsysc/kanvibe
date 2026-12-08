@@ -36,7 +36,6 @@ fn ensure_columns(connection: &Connection) -> DatabaseResult<()> {
             "icon_data_url",
             "icon_data_url TEXT DEFAULT NULL",
         ),
-        ("kanban_tasks", "memo", "memo TEXT NOT NULL DEFAULT ''"),
         ("kanban_tasks", "project_id", "project_id TEXT"),
         ("kanban_tasks", "base_branch", "base_branch TEXT"),
         ("kanban_tasks", "pr_url", "pr_url TEXT"),

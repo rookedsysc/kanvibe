@@ -16,8 +16,6 @@ enum FeatureKind {
     SearchTasks,
     DoneTasks,
     TaskDetails,
-    TaskMemo,
-    SaveTaskMemo,
     TaskHooks,
     BranchTask,
     RefreshPr,
@@ -98,18 +96,6 @@ static FEATURE_ROUTES: &[FeatureRoute] = &[
         "/api/mobile/tasks/done",
         FeatureKind::DoneTasks,
         None,
-    ),
-    route(
-        Method::GET,
-        "/api/mobile/tasks/*/memo",
-        FeatureKind::TaskMemo,
-        None,
-    ),
-    route(
-        Method::PATCH,
-        "/api/mobile/tasks/*/memo",
-        FeatureKind::SaveTaskMemo,
-        DEFAULT,
     ),
     route(
         Method::GET,
@@ -448,18 +434,6 @@ fn build_feature_call(
         FeatureKind::DoneTasks => FeatureCall::DoneTasks {
             offset: page_integer(url.param("offset"), 0, 0, 9_007_199_254_740_991)?,
             limit: page_integer(url.param("limit"), 20, 1, 100)?,
-        },
-        FeatureKind::TaskMemo => FeatureCall::TaskMemo { task_id: next_id() },
-        FeatureKind::SaveTaskMemo => FeatureCall::SaveTaskMemo {
-            task_id: next_id(),
-            memo: body
-                .get("memo")
-                .and_then(Value::as_str)
-                .filter(|text| {
-                    text.encode_utf16().count() <= 16_000 && !text.contains(char::from(0))
-                })
-                .ok_or_else(|| invalid("메모 값이 올바르지 않습니다"))?
-                .to_owned(),
         },
         FeatureKind::TaskHooks => FeatureCall::TaskHooks { task_id: next_id() },
         FeatureKind::TaskDetails => FeatureCall::UpdateTaskDetails {
