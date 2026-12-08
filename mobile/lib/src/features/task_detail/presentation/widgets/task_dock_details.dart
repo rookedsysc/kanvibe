@@ -19,12 +19,6 @@ final _api = Provider.autoDispose<TaskDetailsApi?>((ref) {
       : TaskDetailsApi(ref.watch(desktopClientProvider), connection);
 });
 
-final _memo = FutureProvider.autoDispose.family<String, String>((ref, id) {
-  final api = ref.watch(_api);
-  if (api == null) throw StateError('연결된 PC가 없습니다.');
-  return api.readMemo(id);
-}, retry: (_, _) => null);
-
 final _hooks = FutureProvider.autoDispose.family<Map<String, bool>, String>((
   ref,
   id,
@@ -33,96 +27,6 @@ final _hooks = FutureProvider.autoDispose.family<Map<String, bool>, String>((
   if (api == null) throw StateError('연결된 PC가 없습니다.');
   return api.readHooks(id);
 }, retry: (_, _) => null);
-
-class TaskMemoEditor extends ConsumerWidget {
-  const TaskMemoEditor({required this.taskId, super.key});
-  final String taskId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final api = ref.watch(_api);
-    return ref
-        .watch(_memo(taskId))
-        .when(
-          loading: () => const LinearProgressIndicator(),
-          error: (error, _) => TextButton(
-            onPressed: () => ref.invalidate(_memo(taskId)),
-            child: Text(context.tr('메모를 불러오지 못했습니다. 다시 시도')),
-          ),
-          data: (value) => _MemoForm(
-            key: ObjectKey(api),
-            initial: value,
-            onSave: (draft) async {
-              await api!.saveMemo(taskId, draft);
-              if (context.mounted && identical(api, ref.read(_api))) {
-                ref.invalidate(_memo(taskId));
-              }
-            },
-          ),
-        );
-  }
-}
-
-class _MemoForm extends StatefulWidget {
-  const _MemoForm({required this.initial, required this.onSave, super.key});
-  final String initial;
-  final Future<void> Function(String) onSave;
-  @override
-  State<_MemoForm> createState() => _MemoFormState();
-}
-
-class _MemoFormState extends State<_MemoForm> {
-  late final _text = TextEditingController(text: widget.initial);
-  bool _saving = false;
-  bool _failed = false;
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    setState(() {
-      _saving = true;
-      _failed = false;
-    });
-    try {
-      await widget.onSave(_text.text);
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(context.tr('작업 메모'), style: Theme.of(context).textTheme.labelMedium),
-      const SizedBox(height: 6),
-      TextField(
-        controller: _text,
-        enabled: !_saving,
-        minLines: 5,
-        maxLines: 10,
-        maxLength: 16000,
-        decoration: InputDecoration(
-          hintText: context.tr('이 작업에 남길 메모'),
-          counterText: '',
-          errorText: _failed ? context.tr('저장하지 못했어요. 다시 시도해 주세요.') : null,
-        ),
-      ),
-      const SizedBox(height: 12),
-      FilledButton(
-        style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
-        onPressed: _saving ? null : _save,
-        child: Text(context.tr(_saving ? '저장 중…' : '메모 저장')),
-      ),
-    ],
-  );
-}
 
 class TaskHookStatuses extends ConsumerWidget {
   const TaskHookStatuses({required this.taskId, super.key});

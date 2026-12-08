@@ -23,7 +23,8 @@ use kanvibe_app::qa::targets::{DescribedTarget, QaTargetRegistry, TargetQuery};
 use kanvibe_app::routes::{RouteResolution, resolve_route_path};
 use kanvibe_app::services::AppServices;
 use kanvibe_app::shortcuts::{
-    OpenTaskDetailDockItem, RunTerminalTabCommand, ShortcutState, ToggleTerminalChat,
+    OpenTaskDetailDockItem, OpenTaskInIdea, OpenTaskInVsCode, OpenTaskPullRequest,
+    RunTerminalTabCommand, ShortcutState, ToggleTerminalChat,
 };
 use kanvibe_app::views::task_detail::{RenameTarget, TaskDetailView};
 use kanvibe_app::views::{ScreenContext, WindowNavigator};
@@ -33,6 +34,7 @@ use kanvibe_db::repositories::projects::{NewProject, insert_project};
 use kanvibe_db::repositories::tasks::{NewKanbanTask, insert_task, update_task};
 use kanvibe_domain::i18n::Locale;
 use kanvibe_domain::platform::ShortcutPlatform;
+use kanvibe_domain::shortcuts::bindings::ShortcutCommandId;
 use kanvibe_domain::task::{KanbanTask, SessionType, TaskStatus};
 use kanvibe_domain::terminal_tabs::TerminalTabShortcutCommand;
 use serde_json::{Value, json};
@@ -774,7 +776,7 @@ fn dock_slot_five_opens_the_pr_in_the_browser(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_task_without_a_pr_can_retry_the_lookup_in_overview(cx: &mut TestAppContext) {
+fn a_task_without_a_pr_can_retry_the_lookup_with_open_pr(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let database = init_app(cx, dir.path().to_path_buf());
     use_real_prompts_and_focus(cx);
@@ -783,8 +785,7 @@ fn a_task_without_a_pr_can_retry_the_lookup_in_overview(cx: &mut TestAppContext)
     });
     let mut detail = open_detail(cx, &stored.id);
     assert!(!detail.has("button", PULL_REQUEST_TAB));
-    detail.keys("ctrl-alt-1");
-    detail.click("button", "PR 찾기");
+    detail.dispatch(OpenTaskPullRequest);
     assert_eq!(
         detail.pending_prompt().as_deref(),
         Some("이 브랜치에 연결된 PR을 찾지 못했습니다.")
@@ -809,8 +810,7 @@ fn a_failed_pr_lookup_is_reported_as_a_lookup_failure(cx: &mut TestAppContext) {
     );
     add_fault(cx, result("kanban.fetchAndSavePrUrl", Value::Null));
     let mut detail = open_detail(cx, &stored.id);
-    detail.keys("ctrl-alt-1");
-    detail.click("button", "PR 찾기");
+    detail.dispatch(OpenTaskPullRequest);
     let message = detail.pending_prompt().unwrap_or_default();
     assert!(
         message.starts_with("PR을 조회하지 못했습니다:"),
@@ -848,9 +848,8 @@ fn pressing_pr_again_while_looking_up_starts_no_second_lookup(cx: &mut TestAppCo
         },
     );
     let mut detail = open_detail(cx, &stored.id);
-    detail.keys("ctrl-alt-1");
-    detail.click("button", "PR 찾기");
-    detail.click("button", "PR 찾기");
+    detail.dispatch(OpenTaskPullRequest);
+    detail.dispatch(OpenTaskPullRequest);
     assert_eq!(detail.pending_prompt(), None);
     detail.advance(Duration::from_millis(1_000));
     let message = detail.pending_prompt().expect("first lookup completed");
@@ -944,8 +943,7 @@ fn cancelling_the_gh_install_prompt_installs_nothing(cx: &mut TestAppContext) {
     let mut detail = open_detail(cx, &stored.id);
     detail.answer_prompt("Cancel");
     // 직접 누른 조회는 실패를 알림으로 보인다. 설치가 돌았다면 조회 실패 알림이, 아니면 PR 없음 알림이 뜬다
-    detail.keys("ctrl-alt-1");
-    detail.click("button", "PR 찾기");
+    detail.dispatch(OpenTaskPullRequest);
     assert!(detail.pending_prompt().unwrap_or_default().contains("gh"));
     detail.answer_prompt("Cancel");
     assert_eq!(
@@ -972,7 +970,7 @@ fn confirming_the_gh_install_installs_on_that_host_then_passes(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn the_overview_editor_action_opens_the_task_folder_in_vs_code(cx: &mut TestAppContext) {
+fn open_vscode_opens_the_task_folder_in_vs_code(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let database = init_app(cx, dir.path().to_path_buf());
     use_real_prompts_and_focus(cx);
@@ -986,8 +984,7 @@ fn the_overview_editor_action_opens_the_task_folder_in_vs_code(cx: &mut TestAppC
     );
     add_fault(cx, failure("editor.openTaskInVsCode", "another task"));
     let mut detail = open_detail(cx, &stored.id);
-    detail.keys("ctrl-alt-1");
-    detail.click("button", "VS Code에서 열기");
+    detail.dispatch(OpenTaskInVsCode);
     assert_eq!(detail.pending_prompt(), None);
 }
 
@@ -999,12 +996,118 @@ fn a_thrown_vs_code_request_shows_the_failure_alert(cx: &mut TestAppContext) {
     let stored = task(&database, "task title", |_| {});
     add_fault(cx, failure("editor.openTaskInVsCode", "db down"));
     let mut detail = open_detail(cx, &stored.id);
-    detail.keys("ctrl-alt-1");
-    detail.click("button", "VS Code에서 열기");
+    detail.dispatch(OpenTaskInVsCode);
     assert_eq!(
         detail.pending_prompt().as_deref(),
         Some("VS Code를 열지 못했습니다. `code` 명령을 PATH에서 찾을 수 있는지 확인하세요.")
     );
+}
+
+const IDEA_FAILED: &str =
+    "IntelliJ IDEA를 열지 못했습니다. `idea` 명령을 PATH에서 찾을 수 있는지 확인하세요.";
+
+#[gpui::test]
+fn open_idea_opens_a_local_task_folder(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let database = init_app(cx, dir.path().to_path_buf());
+    use_real_prompts_and_focus(cx);
+    let stored = task(&database, "task title", |_| {});
+    add_fault(
+        cx,
+        matching(
+            &stored.id,
+            result("editor.openTaskInIdea", json!({"ok": true})),
+        ),
+    );
+    add_fault(cx, failure("editor.openTaskInIdea", "another task"));
+    let mut detail = open_detail(cx, &stored.id);
+    detail.dispatch(OpenTaskInIdea);
+    assert_eq!(detail.pending_prompt(), None);
+}
+
+#[gpui::test]
+fn a_failed_idea_launch_shows_the_failure_alert(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let database = init_app(cx, dir.path().to_path_buf());
+    use_real_prompts_and_focus(cx);
+    let stored = task(&database, "task title", |_| {});
+    add_fault(cx, failure("editor.openTaskInIdea", "spawn idea ENOENT"));
+    let mut detail = open_detail(cx, &stored.id);
+    detail.dispatch(OpenTaskInIdea);
+    assert_eq!(detail.pending_prompt().as_deref(), Some(IDEA_FAILED));
+}
+
+#[gpui::test]
+fn open_idea_on_a_remote_task_only_explains_it(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let database = init_app(cx, dir.path().to_path_buf());
+    use_real_prompts_and_focus(cx);
+    let stored = task(&database, "task title", |new_task| {
+        new_task.ssh_host = Some("remote-a".into());
+    });
+    add_fault(cx, failure("editor.openTaskInIdea", "idea was launched"));
+    let mut detail = open_detail(cx, &stored.id);
+    detail.dispatch(OpenTaskInIdea);
+    assert_eq!(
+        detail.pending_prompt().as_deref(),
+        Some("원격 작업은 IntelliJ IDEA로 열 수 없습니다.")
+    );
+}
+
+#[gpui::test]
+fn an_assigned_open_idea_shortcut_launches_idea_from_the_terminal(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let database = init_app(cx, dir.path().to_path_buf());
+    use_real_prompts_and_focus(cx);
+    cx.update(|cx| {
+        cx.global_mut::<ShortcutState>()
+            .bindings
+            .set_shortcut(ShortcutCommandId::OpenIdea, "Mod+Alt+I")
+    });
+    let stored = task(&database, "task title", |_| {});
+    add_fault(cx, failure("editor.openTaskInIdea", "spawn idea ENOENT"));
+    let mut detail = open_detail(cx, &stored.id);
+    detail.keys("ctrl-alt-i");
+    assert_eq!(detail.pending_prompt().as_deref(), Some(IDEA_FAILED));
+}
+
+#[gpui::test]
+fn unassigned_open_commands_ignore_their_would_be_keys(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let database = init_app(cx, dir.path().to_path_buf());
+    use_real_prompts_and_focus(cx);
+    let stored = task(&database, "task title", |_| {});
+    add_fault(cx, failure("editor.openTaskInIdea", "spawn idea ENOENT"));
+    let mut detail = open_detail(cx, &stored.id);
+    detail.keys("ctrl-alt-i");
+    assert_eq!(detail.pending_prompt(), None);
+}
+
+#[gpui::test]
+fn the_command_palette_runs_the_open_commands(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let database = init_app(cx, dir.path().to_path_buf());
+    use_real_prompts_and_focus(cx);
+    let stored = task(&database, "task title", |new_task| {
+        new_task.branch_name = Some("feat/palette-open".into());
+    });
+    add_fault(cx, failure("editor.openTaskInVsCode", "db down"));
+    add_fault(cx, failure("editor.openTaskInIdea", "spawn idea ENOENT"));
+    let mut detail = open_routed_detail(cx, &stored.id);
+    for (command, alert) in [
+        ("open pr", "이 브랜치에 연결된 PR을 찾지 못했습니다."),
+        (
+            "open vscode",
+            "VS Code를 열지 못했습니다. `code` 명령을 PATH에서 찾을 수 있는지 확인하세요.",
+        ),
+        ("open idea", IDEA_FAILED),
+    ] {
+        detail.keys("ctrl-shift-p");
+        detail.cx.simulate_input(command);
+        detail.keys("enter");
+        assert_eq!(detail.pending_prompt().as_deref(), Some(alert), "{command}");
+        detail.answer_prompt("OK");
+    }
 }
 
 #[gpui::test]

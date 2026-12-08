@@ -996,7 +996,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                     switch (active) {
                       TaskDockTab.overview => TaskInfoSheet(
                         task: _task,
-                        memo: TaskMemoEditor(taskId: _task.id),
+                        isDockPanel: true,
                         onEdit: _editTask,
                       ),
                       TaskDockTab.history => ChatHistoryScreen(

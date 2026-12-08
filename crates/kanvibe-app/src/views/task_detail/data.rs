@@ -28,7 +28,6 @@ pub const GET_TASK_BY_ID_SERVICE: &str = "kanban.getTaskById";
 /// 상세 화면이 그리는 작업과 설정
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskDetailSnapshot {
-    pub memo: String,
     pub task: KanbanTask,
     pub project: Option<Project>,
     /// 새 작업 모달이 고를 수 있는 프로젝트(TS `state.projects`)
@@ -106,11 +105,7 @@ fn read_snapshot(
     // TS는 설정 조회가 실패하면 기본값(펼침)으로 계속한다
     let sidebar_default_collapsed = settings.get_sidebar_default_collapsed().unwrap_or(false);
     let base_branch_task_id = find_base_branch_task_id(database, &task);
-    let memo = kanvibe_db::repositories::task_memo::read(database, task_id)
-        .map_err(failure)?
-        .unwrap_or_default();
     Ok(Some(TaskDetailSnapshot {
-        memo,
         default_session_type: settings
             .get_default_session_type()
             .unwrap_or(SessionType::Herdr),

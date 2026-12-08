@@ -128,7 +128,6 @@ const appTranslations = <String, (String, String)>{
   "개요": ("Overview", "概览"),
   "풀 리퀘스트": ("Pull request", "拉取请求"),
   "변경 사항": ("Changes", "更改"),
-  "메모": ("Memo", "备注"),
   "사용량": ("Usage", "用量"),
   "작업 정렬": ("Sort tasks", "任务排序"),
   "기본 순서는 최근 수정순입니다.": (
@@ -165,7 +164,6 @@ const appTranslations = <String, (String, String)>{
   "세션": ("Sessions", "会话"),
   "설치됨": ("Installed", "已安装"),
   "설치되지 않음": ("Not installed", "未安装"),
-  "메모를 불러오지 못했습니다. 다시 시도": ("Could not load memo. Retry", "未能加载备注。重试"),
   "Hooks 상태를 불러오지 못했습니다. 다시 시도": (
     "Could not load hook status. Retry",
     "未能加载 Hooks 状态。重试",
@@ -1362,9 +1360,6 @@ const appTranslations = <String, (String, String)>{
   ),
   "훅 상태": ("Hook status", "钩子状态"),
   "세션 훅": ("Session hooks", "会话钩子"),
-  "작업 메모": ("Task memo", "任务备忘"),
-  "메모 저장": ("Save memo", "保存备忘"),
-  "이 작업에 남길 메모": ("Write a note for this task", "为此任务写下备忘"),
   "명령 전송": ("Send command", "发送命令"),
   "명령 입력": ("Command input", "输入命令"),
   "파일 1개 수정": ("edited 1 file", "编辑了 1 个文件"),
