@@ -8,7 +8,8 @@ use kanvibe_ai::chat_runtime::agent_settings::ChatAgentCatalog;
 use kanvibe_ai::chat_runtime::{ApprovalDecision, ChatRunState};
 use kanvibe_ai::pane_chat::claude_prompt::{PaneChatPromptOption, PaneChatPromptScreen};
 use kanvibe_ai::pane_chat::model_settings::{
-    PaneChatEffortLevel, PaneChatModelOption, PaneChatModelOptionKeyOrder, PaneChatModelSettings,
+    PaneChatEffortLevel, PaneChatModeOption, PaneChatModelOption, PaneChatModelOptionKeyOrder,
+    PaneChatModelSettingChange, PaneChatModelSettings,
 };
 use kanvibe_ai::pane_chat::snapshot::{
     PaneChatAgentActivity, PaneChatComposerCapabilities, PaneChatInputState, PaneChatModelPicker,
@@ -132,28 +133,23 @@ fn dispatch(
             registry.answer_approval(tab_id, approval_id, approval_decision(answer.as_ref()))?;
             success()
         }
-        "chatTab.getAgentSettings" => {
+        "paneChat.getPaneChatModelSettings" => {
             let tab_id = tab_id_from_token(text_argument(request, 1))?;
-            agent_settings_value(registry, tab_id)
+            let (tab, _) = registry.tab_state(tab_id)?;
+            let catalog = registry.agent_catalog(tab.provider);
+            let settings = tab_model_settings(&tab.agent_settings, &catalog);
+            serde_json::to_value(settings).map_err(|error| ChatTabError(error.to_string()))
         }
-        "chatTab.setAgentSettings" => {
+        "paneChat.changePaneChatModelSetting" => {
             let tab_id = tab_id_from_token(text_argument(request, 1))?;
-            let settings: ChatAgentSettings = request
+            let change: PaneChatModelSettingChange = request
                 .arguments
                 .get(2)
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
                 .ok_or_else(|| ChatTabError("에이전트 설정 값이 올바르지 않습니다.".into()))?;
-            // 첫 메시지 전에 다른 CLI의 모델을 고르면 CLI부터 바꾼다
-            let provider = request
-                .arguments
-                .get(3)
-                .and_then(Value::as_str)
-                .and_then(ChatProvider::parse);
-            if let Some(provider) = provider {
-                registry.set_provider(tab_id, provider)?;
-            }
-            registry.set_agent_settings(tab_id, &settings)?;
-            agent_settings_value(registry, tab_id)
+            let (tab, _) = registry.tab_state(tab_id)?;
+            registry.set_agent_settings(tab_id, &changed_settings(tab.agent_settings, change))?;
+            success()
         }
         _ => Err(ChatTabError(
             "새 채팅에서는 지원하지 않는 동작입니다.".into(),
@@ -161,13 +157,8 @@ fn dispatch(
     }
 }
 
-fn agent_settings_value(registry: &ChatTabRegistry, tab_id: &str) -> Result<Value, ChatTabError> {
-    let state = registry.agent_settings_state(tab_id)?;
-    serde_json::to_value(state).map_err(|error| ChatTabError(error.to_string()))
-}
-
-/// 모델 버튼 글에 쓸 지금 설정. 고르지 않은 모델은 버튼이 "모델 선택"으로 보인다
-fn trigger_model_settings(
+/// 모델 버튼과 팝오버가 그리는 지금 설정과 지금 CLI의 선택지. 고르지 않은 모델은 버튼이 "모델 선택"으로 보인다
+fn tab_model_settings(
     settings: &ChatAgentSettings,
     catalog: &ChatAgentCatalog,
 ) -> PaneChatModelSettings {
@@ -189,11 +180,62 @@ fn trigger_model_settings(
             key_order: PaneChatModelOptionKeyOrder::EffortLevelsFirst,
         })
         .collect();
+    let supports_ultracode = catalog
+        .models
+        .iter()
+        .find(|model| settings.model.as_ref() == Some(&model.id))
+        .is_some_and(|model| model.supports_ultracode);
     PaneChatModelSettings {
         model: settings.model.clone(),
         effort: settings.effort.clone(),
         is_fast: Some(settings.is_fast),
         models,
+        modes: catalog
+            .modes
+            .iter()
+            .map(|mode| PaneChatModeOption {
+                id: mode.id.clone(),
+                label: mode.label.clone(),
+                description: mode.description.clone(),
+                is_dangerous: mode.is_dangerous,
+            })
+            .collect(),
+        mode: settings.mode.clone(),
+        is_ultracode: supports_ultracode.then_some(settings.is_ultracode),
+    }
+}
+
+/// 팝오버에서 고른 값 하나를 탭 설정에 옮긴다. 모델을 바꾸면 사고 강도는 그 모델의 기본값으로 돌아간다
+fn changed_settings(
+    settings: ChatAgentSettings,
+    change: PaneChatModelSettingChange,
+) -> ChatAgentSettings {
+    match change {
+        PaneChatModelSettingChange::Model { model } => ChatAgentSettings {
+            model: Some(model),
+            effort: None,
+            ..settings
+        },
+        PaneChatModelSettingChange::Effort { effort } => ChatAgentSettings {
+            effort: Some(effort),
+            ..settings
+        },
+        PaneChatModelSettingChange::Reset => ChatAgentSettings {
+            effort: None,
+            ..settings
+        },
+        PaneChatModelSettingChange::Fast { is_fast } => ChatAgentSettings {
+            is_fast,
+            ..settings
+        },
+        PaneChatModelSettingChange::Mode { mode } => ChatAgentSettings {
+            mode: Some(mode),
+            ..settings
+        },
+        PaneChatModelSettingChange::Ultracode { is_ultracode } => ChatAgentSettings {
+            is_ultracode,
+            ..settings
+        },
     }
 }
 
@@ -209,7 +251,7 @@ fn approval_decision(answer: Option<&PaneChatPromptAnswer>) -> ApprovalDecision 
     }
 }
 
-fn session_provider(provider: ChatProvider) -> AiSessionProvider {
+pub(super) fn session_provider(provider: ChatProvider) -> AiSessionProvider {
     match provider {
         ChatProvider::Claude => AiSessionProvider::Claude,
         ChatProvider::Codex => AiSessionProvider::Codex,
@@ -277,7 +319,7 @@ pub fn chat_tab_snapshot(
             mode: PaneChatModelPickerMode::AgentSettings,
             is_api_supported: Some(true),
         },
-        model_settings: Some(trigger_model_settings(&tab.agent_settings, catalog)),
+        model_settings: Some(tab_model_settings(&tab.agent_settings, catalog)),
         prompt,
         composer: Some(PaneChatComposerCapabilities {
             can_attach: false,
@@ -407,5 +449,57 @@ mod tests {
             approval_decision(Some(&PaneChatPromptAnswer::Cancel)),
             ApprovalDecision::Deny
         );
+    }
+
+    #[test]
+    fn the_model_popover_gets_the_tab_modes_and_ultracode_only_where_the_model_has_it() {
+        let claude = kanvibe_ai::chat_runtime::agent_settings::claude_agent_catalog();
+        let first_model = claude.models[0].id.clone();
+        let chosen = ChatAgentSettings {
+            model: Some(first_model),
+            mode: Some(claude.modes[1].id.clone()),
+            is_ultracode: true,
+            ..ChatAgentSettings::default()
+        };
+        let settings = tab_model_settings(&chosen, &claude);
+        assert_eq!(settings.modes.len(), claude.modes.len());
+        assert_eq!(settings.mode, chosen.mode);
+        assert_eq!(settings.is_ultracode, Some(true));
+
+        let codex = tab_model_settings(&draft_tab().agent_settings, &codex_catalog());
+        assert_eq!(codex.is_ultracode, None, "Codex has no ultracode");
+    }
+
+    #[test]
+    fn choosing_another_model_returns_the_effort_to_its_default_and_keeps_the_rest() {
+        let settings = ChatAgentSettings {
+            model: Some("opus".into()),
+            effort: Some("max".into()),
+            mode: Some("plan".into()),
+            is_fast: true,
+            is_ultracode: true,
+        };
+        let changed = changed_settings(
+            settings.clone(),
+            PaneChatModelSettingChange::Model {
+                model: "sonnet".into(),
+            },
+        );
+        assert_eq!(
+            changed,
+            ChatAgentSettings {
+                model: Some("sonnet".into()),
+                effort: None,
+                ..settings.clone()
+            }
+        );
+        let changed = changed_settings(
+            settings.clone(),
+            PaneChatModelSettingChange::Mode {
+                mode: "default".into(),
+            },
+        );
+        assert_eq!(changed.mode.as_deref(), Some("default"));
+        assert_eq!(changed.effort.as_deref(), Some("max"));
     }
 }
