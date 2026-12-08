@@ -16,7 +16,7 @@ use kanvibe_ai::pane_chat::snapshot::{PaneChatLayout, PaneChatLayoutPane, PaneCh
 use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_domain::i18n::Translator;
 
-use super::client::PaneChatClient;
+use super::client::{PaneChatClient, PaneChatResult};
 use super::preferences::PaneChatPreferences;
 use super::toggle::{PaneHeader, render_pane_header};
 use super::view::{PERF_SCREEN, PaneChatView, PaneChatViewEvent, PaneChatViewProps};
@@ -97,6 +97,8 @@ pub enum PaneChatLayerEvent {
     OpenHistory,
     /// 활성 pane이 바뀌었거나 prefix 뒤 키 하나를 보낸 뒤 배치를 새로 읽었다. 키보드가 활성 pane을 따라가게 한다
     ActivePaneChanged,
+    /// 최신 배치 읽기를 마쳤다. 배치를 기다리며 멈춰 둔 터미널 화면을 놓는다
+    LayoutRead,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,6 +188,8 @@ pub struct PaneChatLayer {
     window_handle: Option<gpui_kit::AnyWindowHandle>,
     _read: Option<Task<()>>,
     _poll_timer: Option<Task<()>>,
+    /// 배치를 바꿀 수 있는 키나 탭 전환 뒤에 곧 다시 읽는 예약. 키를 잇달아 치면 마지막 키 뒤에 한 번만 읽는다
+    _layout_refresh: Option<Task<()>>,
     _switch: Option<Task<()>>,
     _rename: Option<Task<()>>,
     _modes: Option<Task<()>>,
@@ -244,6 +248,7 @@ impl PaneChatLayer {
             window_handle: None,
             _read: None,
             _poll_timer: None,
+            _layout_refresh: None,
             _switch: None,
             _rename: None,
             _modes: None,
@@ -287,6 +292,10 @@ impl PaneChatLayer {
 
     pub fn task_id(&self) -> &str {
         &self.task_id
+    }
+
+    pub fn terminal_prefixes(&self) -> &[String] {
+        &self.terminal_prefixes
     }
 
     pub fn terminal_tab_id(&self) -> Option<&str> {
@@ -429,6 +438,7 @@ impl PaneChatLayer {
         self.failed_terminal_pane = None;
         self._read = None;
         self._poll_timer = None;
+        self._layout_refresh = None;
         self.is_reading = false;
         self.needs_fresh_read = false;
         self.pending_toggle = None;
@@ -444,7 +454,7 @@ impl PaneChatLayer {
             self.is_chat_focused = self.is_chat_focused || has_focused_chat;
             self.load_layout(false, window, cx);
         } else {
-            self.layout = None;
+            // 마지막 배치는 남겨 두어, 다시 보일 때 연결 화면 없이 채팅을 바로 보이고 뒤에서 새 배치로 맞춘다
             self.is_chat_focused = false;
         }
         self.sync_children(window, cx);
@@ -588,6 +598,7 @@ impl PaneChatLayer {
         } else {
             self.complete_pending_toggle(window, cx);
             self.schedule_layout_poll(window, cx);
+            cx.emit(PaneChatLayerEvent::LayoutRead);
         }
         self.sync_children(window, cx);
         self.probe_agent_panes(cx);
@@ -719,6 +730,20 @@ impl PaneChatLayer {
         .detach();
     }
 
+    /// 터미널에서 배치를 바꿀 수 있는 키를 쳤거나 탭을 옮겼다. 1초 주기를 기다리지 않고 `delay` 뒤에 배치를 다시 읽는다.
+    /// 늦게 받은 배치는 pane 머리줄 수를 바꿔 터미널 크기를 한 번 더 바꾸므로, 화면이 두 번 흔들리지 않게 바로 맞춘다
+    pub fn refresh_layout_soon(&mut self, delay: std::time::Duration, cx: &mut Context<Self>) {
+        let Some(window_handle) = self.window_handle.filter(|_| self.is_visible) else {
+            return;
+        };
+        self._layout_refresh = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let _ = cx.update_window(window_handle, |_, window, cx| {
+                this.update(cx, |layer, cx| layer.load_layout(true, window, cx))
+            });
+        }));
+    }
+
     fn schedule_layout_poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_visible || !window.is_window_active() {
             return;
@@ -791,7 +816,9 @@ impl PaneChatLayer {
         self.is_toggle_pending = true;
         let active_before = layout.active_pane_id.clone();
         let pointer_before = self.terminal_pointer_generation;
+        // 에이전트 확인과 함께 대화 읽기를 시작한다. 확인되면 채팅을 바로 열고, 이 읽기를 그 화면의 첫 읽기로 넘긴다
         let check = self.client.get_agent_provider(&self.task_id, &pane, cx);
+        let mut first_read = Some(self.client.get_snapshot(&self.task_id, Some(&pane), cx));
         self._switch = Some(cx.spawn_in(window, async move |this, cx| {
             let provider = check.await.ok().flatten();
             let _ = this.update_in(cx, |layer, window, cx| {
@@ -817,7 +844,7 @@ impl PaneChatLayer {
                         active == &active_before
                     };
                     if selection_matches && layout.panes.iter().any(|entry| entry.id == pane) {
-                        layer.open_selected_chat(pane, provider, window, cx);
+                        layer.open_selected_chat(pane, provider, first_read.take(), window, cx);
                     }
                 }
             });
@@ -828,12 +855,13 @@ impl PaneChatLayer {
         &mut self,
         pane: String,
         provider: AiSessionProvider,
+        first_read: Option<Task<PaneChatResult<PaneChatSnapshot>>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.saved_chat_panes_awaiting_agent.remove(&pane);
         self.saved_chat_panes_loading.remove(&pane);
-        self.open_pane(&pane, None, Some(provider), window, cx);
+        self.open_pane(&pane, None, first_read, Some(provider), window, cx);
         self.save_mode(&pane, true, cx);
         self.chat_panes.insert(pane.clone());
         self.sync_children(window, cx);
@@ -981,11 +1009,13 @@ impl PaneChatLayer {
         cx.notify();
     }
 
-    /// `initial_snapshot`은 자동으로 열기 전에 방금 확인한 그 pane의 상태다. 화면은 그것으로 첫 화면을 그리고 곧바로 다시 읽는다
+    /// `initial_snapshot`은 자동으로 열기 전에 방금 확인한 그 pane의 상태다. 화면은 그것으로 첫 화면을 그린다.
+    /// `first_read`가 있으면 화면은 새로 읽지 않고 그 결과를 첫 읽기로 쓴다
     fn open_pane(
         &mut self,
         pane_id: &str,
         initial_snapshot: Option<PaneChatSnapshot>,
+        first_read: Option<Task<PaneChatResult<PaneChatSnapshot>>>,
         initial_provider: Option<AiSessionProvider>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1002,6 +1032,7 @@ impl PaneChatLayer {
             preferences: self.preferences.clone(),
             initial_snapshot,
             initial_provider,
+            first_read,
         };
         let view = cx.new(|cx| PaneChatView::new(props, window, cx));
         let terminal_prefixes = self.terminal_prefixes.clone();
@@ -1189,7 +1220,9 @@ impl PaneChatLayer {
         if !is_saved_chat_pane {
             self.save_mode(&pane_id, true, cx);
         }
-        self.open_pane(&pane_id, Some(snapshot), None, window, cx);
+        // 방금 확인한 상태를 첫 화면과 첫 읽기로 함께 써 같은 pane을 바로 다시 읽지 않는다
+        let first_read = Task::ready(Ok(snapshot.clone()));
+        self.open_pane(&pane_id, Some(snapshot), Some(first_read), None, window, cx);
         self.chat_panes.insert(pane_id.clone());
         self.sync_children(window, cx);
         // 채팅이 덮는 pane이 지금 쓰는 pane이면 입력도 채팅으로 옮겨야, 가려진 터미널에 글자가 들어가지 않는다

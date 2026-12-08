@@ -6,10 +6,8 @@ use std::sync::Arc;
 
 use gpui_kit::{App, AppContext, Task};
 use kanvibe_ai::AiSessionProvider;
-use kanvibe_ai::chat_runtime::agent_settings::ChatAgentSettingsState;
 use kanvibe_ai::pane_chat::model_settings::{PaneChatModelSettingChange, PaneChatModelSettings};
 use kanvibe_ai::pane_chat::snapshot::{PaneChatLayout, PaneChatSnapshot, PaneChatTranscript};
-use kanvibe_domain::chat_tabs::{ChatAgentSettings, ChatProvider};
 use kanvibe_domain::pane_chat::{PaneChatPromptAnswer, PaneChatSuggestion};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -371,41 +369,6 @@ impl PaneChatClient {
         self.act(
             "paneChat.changePaneChatModelSetting",
             vec![json!(task_id), json!(token), json!(change)],
-            cx,
-        )
-    }
-
-    /// New chat 탭의 에이전트 설정과 두 CLI의 선택지
-    pub fn get_agent_settings(
-        &self,
-        task_id: &str,
-        token: &str,
-        cx: &App,
-    ) -> Task<PaneChatResult<ChatAgentSettingsState>> {
-        self.invoke(
-            "chatTab.getAgentSettings",
-            vec![json!(task_id), json!(token)],
-            cx,
-        )
-    }
-
-    /// 설정을 바꾸고 확인된 값을 돌려받는다. `provider`를 주면 첫 메시지 전의 탭을 그 CLI로 먼저 바꾼다
-    pub fn set_agent_settings(
-        &self,
-        task_id: &str,
-        token: &str,
-        settings: &ChatAgentSettings,
-        provider: Option<ChatProvider>,
-        cx: &App,
-    ) -> Task<PaneChatResult<ChatAgentSettingsState>> {
-        self.invoke(
-            "chatTab.setAgentSettings",
-            vec![
-                json!(task_id),
-                json!(token),
-                json!(settings),
-                json!(provider.map(ChatProvider::as_str)),
-            ],
             cx,
         )
     }

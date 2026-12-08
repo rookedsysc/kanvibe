@@ -20,7 +20,8 @@ use super::client::OutgoingMessage;
 use super::drafts::{Draft, DraftError, DraftOwner, DraftRequest, Drafts, draft_key};
 use super::session::{ChatSession, new_request_id};
 use super::suggestions::{Completion, SuggestionState, completion_at};
-use super::view::PaneChatView;
+use super::view::{PERF_SCREEN, PaneChatView};
+use crate::qa::perf_markers::mark_screen_phase;
 
 pub const COMPOSER_MIN_HEIGHT: f32 = 64.0;
 pub const COMPOSER_RESIZE_STEP: f32 = 24.0;
@@ -151,6 +152,10 @@ impl ComposerState {
 
     pub fn can_take_focus(&self, session: &ChatSession, is_visible: bool) -> bool {
         is_visible && self.can_type(session)
+    }
+
+    pub fn is_focused(&self, window: &Window, cx: &App) -> bool {
+        self.textarea.focus_handle(cx).is_focused(window)
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -380,8 +385,8 @@ impl PaneChatView {
         draft.error = None;
         self.composer.caret = cursor;
         self.composer.suggestions.is_skill_picker_open = false;
+        // 입력란이 스스로 다시 그려지며 이 화면도 함께 그린다. 여기서 알리면 대화 영역까지 다시 만든다
         self.sync_suggestions(window, cx);
-        cx.notify();
     }
 
     fn handle_caret_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -391,7 +396,6 @@ impl PaneChatView {
         }
         self.composer.caret = cursor;
         self.sync_suggestions(window, cx);
-        cx.notify();
     }
 
     fn handle_skill_query_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -434,8 +438,8 @@ impl PaneChatView {
         }
         self.composer.caret = caret;
         self.composer.suggestions.is_skill_picker_open = false;
+        // 입력란이 스스로 다시 그려지며 이 화면도 함께 그린다. 여기서 알리면 대화 영역까지 다시 만든다
         self.sync_suggestions(window, cx);
-        cx.notify();
     }
 
     /// 보내기(TS `submit`). 보낼 수 없는 상태거나 메뉴가 고르기를 기다리면 아무것도 하지 않는다
@@ -451,18 +455,19 @@ impl PaneChatView {
         if captured.is_sending || !captured.has_content() || captured.has_unsettled_attachment() {
             return;
         }
+        mark_screen_phase(PERF_SCREEN, "submit");
         let message = self.mark_draft_sending(&key, &captured);
+        self.clear_sent_draft(&key, &captured, window, cx);
+        let (sent_key, sent) = (key.clone(), captured.clone());
         let is_started = self.send_message(
             message,
             move |view, outcome, window, cx| {
-                view.finish_submit(&key, &captured, outcome, window, cx)
+                view.finish_submit(&sent_key, &sent, outcome, window, cx)
             },
             window,
             cx,
         );
         if !is_started {
-            let key = self.composer.draft_key.clone();
-            let captured = self.composer.draft();
             self.finish_submit(
                 &key,
                 &captured,
@@ -499,7 +504,32 @@ impl PaneChatView {
         }
     }
 
-    /// 받아들였으면 보낸 뒤 새로 쓴 글이 없을 때만 글을 지우고, 보낸 첨부만 뺀다. 아니면 전부 남기고 안내한다
+    /// 보내기를 누르면 답을 기다리지 않고 보낸 글과 첨부를 입력창에서 바로 뺀다
+    fn clear_sent_draft(
+        &mut self,
+        key: &str,
+        captured: &Draft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let draft = self.composer.drafts.entry(key);
+        draft.text.clear();
+        draft.revision += 1;
+        draft.attachments.retain(|item| {
+            !captured
+                .attachments
+                .iter()
+                .any(|sent| sent.local_id == item.local_id)
+        });
+        if key == self.composer.draft_key {
+            self.composer
+                .textarea
+                .update(cx, |state, cx| state.set_value("", window, cx));
+            self.composer.caret = 0;
+        }
+    }
+
+    /// 받아들이지 않았으면 보낸 글과 첨부를 입력창에 되돌리고 안내한다. 그 사이 새로 쓴 글이 있으면 그 글을 남긴다
     fn finish_submit(
         &mut self,
         key: &str,
@@ -508,33 +538,40 @@ impl PaneChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        mark_screen_phase(PERF_SCREEN, "send_done");
         let draft = self.composer.drafts.entry(key);
         draft.is_sending = false;
-        if !outcome.is_accepted {
-            draft.error = Some(DraftError::SendFailed);
+        if outcome.is_accepted {
+            draft.error = None;
+            draft.request = None;
             cx.notify();
             return;
         }
-        draft.error = None;
-        draft.request = None;
-        let should_clear_text = draft.revision == captured.revision
-            && (key != self.composer.draft_key
-                || self.composer.textarea.read(cx).value().as_ref() == captured.text);
-        if should_clear_text {
-            draft.text.clear();
+        draft.error = Some(DraftError::SendFailed);
+        let should_restore_text = draft.text.is_empty();
+        if should_restore_text {
+            draft.text = captured.text.clone();
+            draft.revision += 1;
         }
-        draft.attachments.retain(|item| {
-            !captured
-                .attachments
-                .iter()
-                .any(|sent| sent.local_id == item.local_id)
-        });
+        let returned: Vec<_> = captured
+            .attachments
+            .iter()
+            .filter(|sent| {
+                !draft
+                    .attachments
+                    .iter()
+                    .any(|item| item.local_id == sent.local_id)
+            })
+            .cloned()
+            .collect();
+        draft.attachments.splice(0..0, returned);
         let text = draft.text.clone();
-        if key == self.composer.draft_key && should_clear_text {
+        if key == self.composer.draft_key && should_restore_text {
+            let caret = text.len();
             self.composer
                 .textarea
                 .update(cx, |state, cx| state.set_value(text, window, cx));
-            self.composer.caret = self.composer.draft().text.len();
+            self.composer.caret = caret;
         }
         cx.notify();
     }

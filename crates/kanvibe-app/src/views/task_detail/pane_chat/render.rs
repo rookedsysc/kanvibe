@@ -10,7 +10,6 @@ use gpui_kit::{
 use kanvibe_ai::message_instructions::is_ai_instruction_message;
 use kanvibe_ai::pane_chat::snapshot::{PaneChatTranscriptStatus, get_pane_chat_prompt_dialog_key};
 
-use super::agent_settings_sheet::AGENT_SETTINGS_WIDTH;
 use super::view::{PERF_SCREEN, PaneChatView};
 use super::visible_transcript::{VisibleTranscript, VisibleTranscriptInputs};
 use super::widgets::view_button;
@@ -158,7 +157,7 @@ impl PaneChatView {
             .unwrap_or_else(|| self.t("currentPane"))
     }
 
-    fn horizontal_padding(window: &Window) -> gpui_kit::Pixels {
+    pub(super) fn horizontal_padding(window: &Window) -> gpui_kit::Pixels {
         match f32::from(window.viewport_size().width) >= 640.0 {
             true => spacing(8.0),
             false => spacing(4.0),
@@ -288,7 +287,7 @@ impl PaneChatView {
         cx.notify();
     }
 
-    fn render_transcript_area(
+    pub(super) fn render_transcript_area(
         &mut self,
         theme: &ThemeTokens,
         padding: gpui_kit::Pixels,
@@ -305,22 +304,17 @@ impl PaneChatView {
                 cx.notify();
             }),
         );
-        let picker = self
-            .render_model_picker(theme, window, cx)
-            .map(|dialog| (dialog, MODEL_PICKER_WIDTH))
-            .or_else(|| {
-                // 빈 대화에서는 입력창이 가운데라 위 공간이 좁아 에이전트 설정은 pane 전체 높이에 띄운다(render 참고)
-                (!is_new)
-                    .then(|| self.render_agent_settings_sheet(theme, window, cx))
-                    .flatten()
-                    .map(|dialog| (dialog, AGENT_SETTINGS_WIDTH))
-            })
-            .map(|(dialog, width)| model_picker_slot(padding, width, dialog));
+        // 새 채팅의 빈 대화에서는 pane 전체 높이에 띄운다(render 참고)
+        let picker = (!self.is_model_picker_overlaid(is_new))
+            .then(|| self.render_model_picker(theme, window, cx))
+            .flatten()
+            .map(|dialog| model_picker_slot(padding, dialog));
         let jump = self.is_detached.then(|| self.render_jump(theme, cx));
         div()
             .relative()
             .flex()
             .flex_col()
+            .size_full()
             .min_h_0()
             .flex_1()
             .child(scroll)
@@ -376,11 +370,18 @@ impl Render for PaneChatView {
         let section_height = self.composer.section_height.clone();
         let composer = self.render_composer(&theme, padding, window, cx);
         let text_menu = self.render_text_menu(&theme, window, cx);
-        let transcript_area = self.render_transcript_area(&theme, padding, window, cx);
-        let new_conversation_sheet = is_new
-            .then(|| self.render_agent_settings_sheet(&theme, window, cx))
+        let transcript_area = self.transcript_area.clone().cached(
+            gpui_kit::StyleRefinement::default()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .w_full(),
+        );
+        let new_conversation_picker = self
+            .is_model_picker_overlaid(is_new)
+            .then(|| self.render_model_picker(&theme, window, cx))
             .flatten()
-            .map(|dialog| agent_settings_overlay(padding, dialog));
+            .map(|dialog| model_picker_overlay(padding, dialog));
         div()
             .id("pane-chat")
             .track_focus(&self.focus_handle)
@@ -421,7 +422,7 @@ impl Render for PaneChatView {
                     .child(composer)
             }))
             .children(is_new.then(|| div().flex_1()))
-            .children(new_conversation_sheet)
+            .children(new_conversation_picker)
             .children(text_menu)
     }
 }
@@ -460,26 +461,26 @@ fn transcript_scroll(
 /// 모델 팝오버 자리(`absolute inset-y-2 left-8 w-80`, 아래쪽 정렬)
 const MODEL_PICKER_WIDTH: f32 = 320.0;
 
-fn model_picker_slot(padding: gpui_kit::Pixels, width: f32, dialog: AnyElement) -> gpui_kit::Div {
+fn model_picker_slot(padding: gpui_kit::Pixels, dialog: AnyElement) -> gpui_kit::Div {
     div()
         .absolute()
         .top(spacing(2.0))
         .bottom(spacing(2.0))
         .left(padding)
-        .w(px(width))
+        .w(px(MODEL_PICKER_WIDTH))
         .flex()
         .items_end()
         .child(dialog)
 }
 
-/// 빈 대화의 에이전트 설정 자리. 입력창 위 공간이 좁아 pane 전체 높이 안에서 세로 가운데에 띄운다
-fn agent_settings_overlay(padding: gpui_kit::Pixels, dialog: AnyElement) -> gpui_kit::Div {
+/// 새 채팅 빈 대화의 모델 팝오버 자리. 입력창 위 공간이 좁아 pane 전체 높이 안에서 세로 가운데에 띄운다
+fn model_picker_overlay(padding: gpui_kit::Pixels, dialog: AnyElement) -> gpui_kit::Div {
     div()
         .absolute()
         .top(spacing(2.0))
         .bottom(spacing(2.0))
         .left(padding)
-        .w(px(AGENT_SETTINGS_WIDTH))
+        .w(px(MODEL_PICKER_WIDTH))
         .flex()
         .items_center()
         .child(dialog)

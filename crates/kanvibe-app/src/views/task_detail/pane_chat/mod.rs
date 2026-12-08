@@ -3,7 +3,6 @@
 //! 같은 pane·같은 CLI 프로세스에만 넣는다. 모든 서비스 호출은 TS IPC 이름 그대로 [`backend`] 한 곳을 지난다.
 
 mod actions;
-mod agent_settings_sheet;
 mod attachments;
 pub mod backend;
 mod body;
@@ -28,6 +27,7 @@ mod text_reveal;
 mod toggle;
 mod tool_cards;
 mod transcript;
+mod transcript_area;
 mod view;
 mod visible_transcript;
 mod widgets;
@@ -44,4 +44,5 @@ pub use layer::{
 };
 pub use model_picker::ModelPickerState;
 pub use prompt_card::{PromptCardModel, PromptOptionModel};
+pub(super) use toggle::{pane_header_control, render_chat_tab_header};
 pub use view::{PaneChatView, PaneChatViewEvent, PaneChatViewProps};
