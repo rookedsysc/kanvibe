@@ -19,7 +19,7 @@ use kanvibe_markdown::highlight::highlight_shell_command;
 
 use super::super::chat_message::message_text;
 use super::super::message_content::selectable_text::{RichTextSpans, SelectableRichText};
-use super::super::message_content::{CODE_FONT_SIZE, syntax_color};
+use super::super::message_content::{CODE_FONT_SIZE, keep_horizontal_wheel_in_frame, syntax_color};
 use super::icons::check_mark;
 use super::view::PaneChatView;
 use super::visible_transcript::VisibleTranscriptRow;
@@ -44,6 +44,8 @@ const RAIL_WIDTH: f32 = 1.0;
 const TOOL_DETAIL_MAX_HEIGHT: f32 = 320.0;
 const HEADER_ICON_SIZE: f32 = 14.0;
 const CODE_LINE_HEIGHT: f32 = 18.0;
+/// 테스트가 도구 출력 글의 위치(가로 스크롤 반영)를 찾는 키
+const TOOL_OUTPUT_TEXT_SELECTOR: &str = "tool-card-output-text";
 
 /// 묶음 하나를 그리는 데 필요한 값
 pub(super) struct ToolCallRunView<'run> {
@@ -463,16 +465,24 @@ fn tool_card_detail(
         .child(
             div()
                 .id(SharedString::from(format!("tool-card-code-{key}")))
+                .flex()
                 .overflow_x_scroll()
+                .on_scroll(keep_horizontal_wheel_in_frame)
                 .p(spacing(3.0))
                 .text_size(px(CODE_FONT_SIZE))
                 .line_height(px(CODE_LINE_HEIGHT))
                 .whitespace_nowrap()
-                .child(SelectableRichText::new(
-                    SharedString::from(format!("tool-card-text-{key}")),
-                    spans,
-                    theme.brand.text_selection.into(),
-                )),
+                // 글이 틀 너비로 줄지 않고 가장 긴 줄만큼 넓어져야 넘친 부분이 가로 스크롤 범위가 된다
+                .child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| TOOL_OUTPUT_TEXT_SELECTOR.into())
+                        .child(SelectableRichText::new(
+                            SharedString::from(format!("tool-card-text-{key}")),
+                            spans,
+                            theme.brand.text_selection.into(),
+                        )),
+                ),
         )
         .child(qa_target)
         .into_any_element()
@@ -640,6 +650,85 @@ mod tests {
             Some(syntax_color(SyntaxRole::Keyword, &theme).into())
         );
         assert_eq!(color_of("abc123 fix"), Some(theme.text.primary.into()));
+    }
+
+    /// 넓은 셸 결과를 펼친 카드를 대화처럼 세로로 스크롤하는 틀 안에 둔다
+    struct ToolCardTranscriptTestView {
+        message: AggregatedAiMessage,
+        activity: ToolActivity,
+        transcript_scroll: ScrollHandle,
+    }
+
+    impl gpui_kit::Render for ToolCardTranscriptTestView {
+        fn render(
+            &mut self,
+            _window: &mut gpui_kit::Window,
+            cx: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let theme = *cx.global::<ThemeTokens>();
+            div()
+                .id("transcript")
+                .h(px(400.0))
+                .w(px(600.0))
+                .overflow_y_scroll()
+                .track_scroll(&self.transcript_scroll)
+                .child(tool_card_detail(
+                    &theme,
+                    &self.message,
+                    &self.activity,
+                    "card-1",
+                ))
+                .child(div().h(px(2000.0)))
+        }
+    }
+
+    #[gpui_kit::test]
+    fn sliding_a_wide_tool_output_sideways_leaves_the_transcript_where_it_was(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let launch = crate::qa::options::LaunchOptions {
+            data_dir: None,
+            initial_route: "/ko".into(),
+            window_size: crate::qa::options::DEFAULT_WINDOW_SIZE,
+            qa: None,
+        };
+        cx.update(|cx| crate::init_app(&launch, cx).expect("app init"));
+        let wide_output = "TMP_ENV=/private/tmp/scratchpad/deactivate_run.env ".repeat(8);
+        let mut message = AggregatedAiMessage::plain(
+            kanvibe_ai::types::AiMessageRole::Tool,
+            None,
+            &format!("cat run.env\n\n{wide_output}"),
+        );
+        let activity = ToolActivity {
+            kind: ToolActivityKind::Shell,
+            subject: None,
+            commands: vec!["cat run.env".into()],
+            output_start: Some(13),
+        };
+        message.tool_activity = Some(activity.clone());
+        let transcript_scroll = ScrollHandle::new();
+        let view_scroll = transcript_scroll.clone();
+        let (_view, cx) = cx.add_window_view(move |_, _| ToolCardTranscriptTestView {
+            message,
+            activity,
+            transcript_scroll: view_scroll,
+        });
+        cx.run_until_parked();
+        let before = cx
+            .debug_bounds(TOOL_OUTPUT_TEXT_SELECTOR)
+            .expect("도구 출력 글");
+
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: gpui_kit::point(px(100.0), px(20.0)),
+            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(-200.0), px(0.0))),
+            touch_phase: gpui_kit::TouchPhase::Started,
+            ..Default::default()
+        });
+        let after = cx
+            .debug_bounds(TOOL_OUTPUT_TEXT_SELECTOR)
+            .expect("도구 출력 글");
+        assert_eq!(after.origin.x, before.origin.x - px(200.0));
+        assert_eq!(transcript_scroll.offset().y, px(0.0));
     }
 
     #[test]
