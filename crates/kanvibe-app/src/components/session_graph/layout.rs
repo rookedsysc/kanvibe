@@ -127,6 +127,7 @@ impl Layout {
         trees: &HashMap<NodeId, BranchUpdate>,
         collapsed: &HashSet<NodeId>,
         card_heights: &HashMap<NodeId, f32>,
+        agent_column_width: Option<f32>,
         filter: SessionFilter,
         sort: &[SessionSortKey],
         view_width: f32,
@@ -251,7 +252,8 @@ impl Layout {
         let widths = [
             (view_width * 0.14).clamp(130., 180.),
             (view_width * 0.2).clamp(168., 240.),
-            (view_width * 0.29).clamp(244., 350.),
+            // 사용자가 에이전트 카드 오른쪽 모서리를 끌어 정한 폭이 있으면 화면 폭 대신 그것을 쓴다
+            agent_column_width.unwrap_or((view_width * 0.29).clamp(244., 350.)),
             (view_width * 0.24).clamp(218., 300.),
         ];
         let gap = (view_width * 0.026).clamp(20., 34.);
@@ -455,6 +457,7 @@ mod tests {
                 &HashMap::new(),
                 &HashSet::new(),
                 heights,
+                None,
                 SessionFilter::All,
                 &[],
                 1200.,
@@ -476,6 +479,43 @@ mod tests {
         assert_eq!(height_of(&resized), 600.);
         assert!(resized.height >= 34. + 600.);
         assert_eq!(height_of(&untouched), 366.);
+    }
+
+    // 사용자가 끌어 바꾼 에이전트 열 폭이 그 열의 카드 폭이 되고, 오른쪽 하위 에이전트 열은 그만큼 밀린다
+    #[test]
+    fn a_dragged_agent_column_width_widens_its_cards_and_moves_the_next_column() {
+        let pane = NodeId::Pane("t1".into(), "%1".into());
+        let build = |agent_column_width: Option<f32>| {
+            Layout::build(
+                &one_pane(),
+                &SessionScope::All,
+                &HashMap::new(),
+                &HashSet::new(),
+                &HashMap::new(),
+                agent_column_width,
+                SessionFilter::All,
+                &[],
+                1200.,
+            )
+        };
+        let width_of = |layout: &Layout| {
+            layout
+                .nodes
+                .iter()
+                .find(|node| node.id == pane)
+                .expect("pane node")
+                .bounds
+                .w
+        };
+
+        let widened = build(Some(600.));
+        let untouched = build(None);
+
+        assert_eq!(width_of(&widened), 600.);
+        let next_column_shift = (widened.column_origins[3] - widened.column_origins[2])
+            - (untouched.column_origins[3] - untouched.column_origins[2]);
+        assert!((next_column_shift - (600. - width_of(&untouched))).abs() < 0.01);
+        assert_eq!(width_of(&untouched), 348.);
     }
 
     // 하위 에이전트 노드는 자기 대화의 마지막 메시지를 미리보기로, 부모 대화와 노드 id를 "전체 보기" 조회 조건으로 갖는다
@@ -518,6 +558,7 @@ mod tests {
             &trees,
             &HashSet::new(),
             &HashMap::new(),
+            None,
             SessionFilter::All,
             &[],
             1200.,

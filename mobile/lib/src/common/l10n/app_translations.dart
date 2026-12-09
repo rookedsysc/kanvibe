@@ -1124,6 +1124,7 @@ const appTranslations = <String, (String, String)>{
   "추가하는 중…": ("Adding…", "正在添加…"),
   "출력 복사": ("Copy output", "复制输出"),
   "카드 높이 조절": ("Resize card", "调整卡片高度"),
+  "에이전트 열 폭 조절": ("Resize column", "调整列宽"),
   "터미널 열기": ("Open terminal", "打开终端"),
   "터미널 열기 · {name}": ("Open terminal · {name}", "打开终端 · {name}"),
   "터미널 출력을 복사했습니다.": ("Terminal output copied.", "已复制终端输出。"),

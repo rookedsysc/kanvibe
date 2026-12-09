@@ -1,0 +1,72 @@
+# 보드의 세션 그래프에서 에이전트 카드 오른쪽 모서리를 끌어 에이전트 열 폭을 넓히고, 다시 끌어 가장 좁은 기본 폭으로 줄인다.
+# 준비: python3 e2e/fixtures/prepare_chat_history_desktop.py --run-dir <새 폴더> --pane-chat
+# fixture는 KanVibe 자체 터미널(terminal 세션) 탭 둘에 가짜 Codex와 가짜 Claude를 띄운다. `fixture.json`의 `maestroEnv`를 `-e`로 넘긴다.
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+- setOrientation: PORTRAIT
+- extendedWaitUntil:
+    visible: "데스크톱 연결"
+    timeout: 90000
+- runScript:
+    file: ../scripts/issue-dev-pairing-code.js
+- tapOn: "데스크탑 주소"
+- eraseText: 30
+- inputText: "10.0.2.2"
+- tapOn: "포트"
+- eraseText: 5
+- inputText: ${DESKTOP_PORT}
+- tapOn: "연결 코드"
+- inputText: ${output.pairingCode}
+- scrollUntilVisible:
+    element: "연결"
+    direction: DOWN
+    timeout: 60000
+- tapOn: "연결"
+- extendedWaitUntil:
+    visible: "(?s).*Chat History Fixture.*"
+    timeout: 40000
+- tapOn: "세션"
+# 데스크톱은 자체 터미널 탭의 PTY 아래에서 도는 CLI를 찾아 카드로 보낸다. 카드가 없으면 수집기가 그 탭을 놓친 것이다
+- extendedWaitUntil:
+    visible: "(?s).*Claude.*"
+    timeout: 40000
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: session-graph-column-default
+# 기본 폭(화면 폭의 29%, 244dp)에서는 카드 오른쪽 모서리가 아래 막대의 확대 버튼보다 왼쪽에 있다
+- assertVisible:
+    text: "에이전트 열 폭 조절"
+    index: 0
+    leftOf: "확대"
+# 첫 카드(Claude)의 오른쪽 모서리만 끈다
+- swipe:
+    from:
+      text: "에이전트 열 폭 조절"
+      index: 0
+    direction: RIGHT
+    duration: 800
+- waitForAnimationToEnd:
+    timeout: 4000
+# 열 전체 폭이 바뀌므로 끌지 않은 둘째 카드(Codex)도 함께 넓어져 두 모서리가 모두 확대 버튼 오른쪽으로 간다
+- assertVisible:
+    text: "에이전트 열 폭 조절"
+    index: 1
+    rightOf: "확대"
+- takeScreenshot: session-graph-column-wider
+- swipe:
+    from:
+      text: "에이전트 열 폭 조절"
+      index: 0
+    direction: LEFT
+    duration: 800
+- waitForAnimationToEnd:
+    timeout: 4000
+# 왼쪽 끝까지 끌어도 가장 좁은 기본 폭에서 멈춰 카드가 사라지지 않는다
+- assertVisible:
+    text: "에이전트 열 폭 조절"
+    index: 1
+    leftOf: "확대"
+- assertVisible: "Claude\n.*"
+- takeScreenshot: session-graph-column-narrowest

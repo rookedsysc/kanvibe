@@ -25,6 +25,7 @@
     {"name": "pane-chat-model-settings", "flow": "mobile/flows/pane-chat-model-settings.yaml", "fixture": ["prepare_chat_history_desktop.py", "--pane-chat"]},
     {"name": "pane-chat-skill-autocomplete", "flow": "mobile/flows/pane-chat-skill-autocomplete.yaml", "fixture": ["prepare_chat_history_desktop.py", "--live-cli"]},
     {"name": "session-graph-open-pane", "flow": "mobile/flows/session-graph-open-pane.yaml", "fixture": ["prepare_chat_history_desktop.py", "--pane-chat"]},
+    {"name": "session-graph-card-resize", "flow": "mobile/flows/session-graph-card-resize.yaml", "fixture": ["prepare_chat_history_desktop.py", "--pane-chat"]},
     {"name": "background-sync", "flow": "mobile/flows/background-sync.yaml", "manual": "this flow does not record which desktop fixture it needs"},
     {"name": "desktop-filter", "flow": "mobile/flows/desktop-filter.yaml", "manual": "this flow does not record which desktop fixture it needs"},
     {"name": "focused-pane-chat", "flow": "mobile/flows/focused-pane-chat.yaml", "manual": "this flow does not record which desktop fixture it needs"},

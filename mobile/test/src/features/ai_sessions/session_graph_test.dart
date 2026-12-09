@@ -660,4 +660,75 @@ void main() {
       await tester.pump();
     }
   });
+
+  testWidgets('dragging the pane card right edge widens the agent column', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = GraphDesktop();
+    final container = ProviderContainer(
+      overrides: [
+        desktopClientProvider.overrideWithValue(client),
+        connectionStoreProvider.overrideWithValue(
+          FakeConnectionStore(
+            initial: const SavedConnections(
+              connections: [_pc],
+              activeId: 'a:19746',
+            ),
+          ),
+        ),
+        sessionGraphProvider.overrideWith(
+          (_) => const SessionGraphSnapshot([
+            SessionPaneBinding(graphTask, '%21', '@7', 'codex'),
+          ]),
+        ),
+      ],
+    );
+    try {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: AgentSessionGraph(
+                tasks: const [graphTask],
+                onOpenPane: (_, _, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      for (var frame = 0; frame < 6; frame++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      final cardFinder = find.byKey(
+        const ValueKey(('pane', 'task', '%21', 'codex')),
+      );
+      final defaultWidth = tester.getRect(cardFinder).width;
+      expect(defaultWidth, 244);
+
+      await tester.drag(
+        find.bySemanticsLabel('에이전트 열 폭 조절'),
+        const Offset(100, 0),
+      );
+      await tester.pump();
+      expect(tester.getRect(cardFinder).width, closeTo(344, .01));
+
+      // 가장 좁은 기본 폭보다 좁아지지 않는다
+      await tester.drag(
+        find.bySemanticsLabel('에이전트 열 폭 조절'),
+        const Offset(-400, 0),
+      );
+      await tester.pump();
+      expect(tester.getRect(cardFinder).width, closeTo(244, .01));
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+      client.close();
+      await tester.pump();
+    }
+  });
 }

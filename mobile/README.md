@@ -253,7 +253,7 @@ maestro test -e APP_ID=com.kanvibe.kanvibe_mobile e2e/mobile/flows/mobile-journe
 | `prepare_qa_desktop.py` | mobile-journey, herdr-terminal, terminal-*, task-* 등 hook 39736·probe 19737 흐름 |
 | `prepare_notification_desktop.py` | project-filter-notifications, task-detail-notification-read |
 | `prepare_project_registration_desktop.py` | project-registration |
-| `prepare_chat_history_desktop.py` | chat-history(`--run-dir`에 포트를 맞춘 사본), pane-chat-*(`--pane-chat`, `--live-cli`), session-graph-open-pane(`--pane-chat`). `fixture.json`의 `maestroEnv`를 `-e`로 넘긴다 |
+| `prepare_chat_history_desktop.py` | chat-history(`--run-dir`에 포트를 맞춘 사본), pane-chat-*(`--pane-chat`, `--live-cli`), session-graph-open-pane·session-graph-card-resize(`--pane-chat`). `fixture.json`의 `maestroEnv`를 `-e`로 넘긴다 |
 | `multi_pc_fixture.py` | multi-pc, chat-history-multi-pc의 가짜 PC 둘 |
 
 ## 배포용 서명 (Android)
@@ -349,7 +349,7 @@ Herdr 세션은 같은 fixture에서 `e2e/mobile/flows/herdr-terminal.yaml`로 �
 - 변경 파일 목록에서 원본과 현재 내용을 비교하고 텍스트 파일을 편집·저장한다. Viewed 표시는 열린 검토 화면의 로컬 상태다. 저장하지 않은 편집은 나가기 전에 확인한다.
 - 터미널 관리에서 탭 이름·순서와 선택한 pane의 이름을 바꾸고, 원격 태스크에서 클립보드 이미지를 전송한다. 지원 이미지는 PNG/JPEG이며 전송 크기는 2MiB, 이미지 크기는 16MP 이하다. pane 이름은 tmux·Zellij·Herdr pane에 붙이며(`PATCH /api/mobile/tasks/:taskId/panes/:paneId`), pane 탭에서 실행 명령 대신 표시되고 데스크탑 pane 머리글에도 같은 이름이 보인다. 이름이 없는 plain 터미널에는 이 버튼이 없다.
 - AI 실행 세션과 호출 그래프·타임라인, 여러 provider의 대화, 메시지 역할 필터·본문 검색, Markdown·표·Mermaid를 제공한다. 계정 로그인은 연결된 PC의 CLI를 사용하므로 provider가 지원하는 로그인 방식이 필요하다.
-- 보드의 세션 그래프는 tmux·Zellij·Herdr pane과 KanVibe 자체 터미널 탭에서 도는 에이전트를 카드로 보인다. 카드의 터미널 열기는 그 pane이 든 탭을 연다. Zellij와 자체 터미널의 카드는 이 수집을 지원하는 데스크탑 버전에서만 나타나며, 예전 데스크탑에서는 tmux·Herdr 카드만 보인다.
+- 보드의 세션 그래프는 tmux·Zellij·Herdr pane과 KanVibe 자체 터미널 탭에서 도는 에이전트를 카드로 보인다. 카드의 터미널 열기는 그 pane이 든 탭을 연다. Zellij와 자체 터미널의 카드는 이 수집을 지원하는 데스크탑 버전에서만 나타나며, 예전 데스크탑에서는 tmux·Herdr 카드만 보인다. 에이전트 카드의 아래 모서리를 끌면 그 카드 높이가, 오른쪽 모서리를 끌면 에이전트 열 전체 폭이 바뀐다(기본 폭 244dp부터 900dp까지). 데스크탑 그래프도 같은 규칙이다.
 - 프로젝트 등록에서 PC 로컬 또는 설정된 SSH host를 탐색한다. 등록 삭제는 연결된 태스크의 DB 등록도 삭제하며, Git 저장소와 폴더는 보존한다.
 - 태스크 상세가 보일 때 관련 알림을 읽음 처리하고, hook 대상 누락·설치 실패 같은 운영 경고를 표시한다.
 

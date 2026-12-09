@@ -145,6 +145,10 @@ pub struct SessionGraph {
     card_heights: HashMap<NodeId, f32>,
     /// 높이를 끌고 있는 카드, 끌기 시작한 포인터 y, 그때의 카드 높이
     card_resize: Option<(NodeId, f32, f32)>,
+    /// 사용자가 에이전트 카드 오른쪽 모서리를 끌어 바꾼 에이전트 열 폭. 열의 카드가 모두 같은 폭을 쓴다
+    agent_column_width: Option<f32>,
+    /// 열 폭을 끌기 시작한 포인터 x와 그때의 열 폭
+    column_resize: Option<(f32, f32)>,
     filter: SessionFilter,
     sort_picker: Entity<SessionSortPicker>,
     sort_keys: Vec<SessionSortKey>,
@@ -293,6 +297,8 @@ impl SessionGraph {
             collapsed: HashSet::new(),
             card_heights: HashMap::new(),
             card_resize: None,
+            agent_column_width: None,
+            column_resize: None,
             filter: SessionFilter::All,
             branches: HashMap::new(),
             layout: None,
@@ -432,6 +438,7 @@ impl SessionGraph {
                     &self.branches,
                     &self.collapsed,
                     &self.card_heights,
+                    self.agent_column_width,
                     self.filter,
                     &self.sort_keys,
                     self.view_size.0,
@@ -586,6 +593,15 @@ impl SessionGraph {
         if event.pressed_button != Some(MouseButton::Left) {
             self.drag = None;
             self.card_resize = None;
+            self.column_resize = None;
+            return;
+        }
+        if let Some((start_x, start_width)) = self.column_resize {
+            let moved = (f32::from(event.position.x) - start_x) / self.zoom;
+            let width = (start_width + moved).clamp(MIN_AGENT_COLUMN_WIDTH, MAX_AGENT_COLUMN_WIDTH);
+            self.agent_column_width = Some(width);
+            self.layout = None;
+            cx.notify();
             return;
         }
         if let Some((key, start_y, start_height)) = &self.card_resize {
@@ -841,7 +857,9 @@ impl SessionGraph {
                 });
         }
         if node.pane.is_some() {
-            card = card.child(self.card_resize_handle(node.id.clone(), b.h, index, theme, cx));
+            card = card
+                .child(self.card_resize_handle(node.id.clone(), b.h, index, theme, cx))
+                .child(self.column_resize_handle(b.w, index, cx));
         }
         card.into_any_element()
     }
@@ -892,7 +910,41 @@ impl SessionGraph {
             )
             .into_any_element()
     }
+
+    /// 에이전트 카드 오른쪽 모서리의 손잡이. 끌면 에이전트 열 전체의 폭이 바뀌고 오른쪽 하위 에이전트 열이 그만큼 밀린다
+    fn column_resize_handle(&self, width: f32, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        let z = self.zoom;
+        let labels = Translator::new(self.locale, "taskDetail");
+        let label: SharedString = labels.translate("liveSessions.resizeColumn").into();
+        div()
+            .id(("graph-column-resize", index))
+            .absolute()
+            .top_0()
+            .right_0()
+            .h_full()
+            .w(px(8. * z))
+            .cursor_col_resize()
+            .aria_label(label.clone())
+            // e2e 시나리오가 손잡이 위치를 물어 끌고, 끈 뒤 카드 폭이 바뀌었는지 본다
+            .child(qa_target_layer(QaTargetDescription {
+                role: "separator",
+                name: label.clone(),
+                text: label,
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| {
+                    this.column_resize = Some((e.position.x.into(), width));
+                    cx.stop_propagation();
+                }),
+            )
+            .into_any_element()
+    }
 }
+
+/// 끌어서 줄이거나 늘릴 수 있는 에이전트 열 폭의 범위. 가장 좁은 기본 폭보다 좁아지지 않고, 넓은 화면 한쪽을 넘지 않는다
+const MIN_AGENT_COLUMN_WIDTH: f32 = 244.;
+const MAX_AGENT_COLUMN_WIDTH: f32 = 900.;
 
 /// 끌어서 줄이거나 늘릴 수 있는 에이전트 카드 높이의 범위. 머리줄과 채팅 몇 줄은 늘 보이고, 한 화면을 넘지 않는다
 const MIN_CARD_HEIGHT: f32 = 160.;

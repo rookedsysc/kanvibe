@@ -1013,6 +1013,7 @@
       "noPreview": "Preview unavailable",
       "openPane": "Open terminal pane",
       "resizeCard": "Resize card",
+      "resizeColumn": "Resize column",
       "unavailable": "Could not load the session",
       "loading": "Loading sessions…",
       "fit": "Fit graph",
