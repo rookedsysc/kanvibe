@@ -7,7 +7,7 @@ mod layout;
 #[cfg(test)]
 mod tests;
 mod tmux_batch;
-mod zellij_root;
+pub(crate) mod zellij_root;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -260,6 +260,20 @@ pub trait PaneChatSurfaces: Send + Sync {
         task_id: &str,
         terminal_tab_id: Option<&str>,
     ) -> Result<PaneChatLayout, PaneChatSurfaceError>;
+    /// pane이 든 터미널 탭(tmux 창, zellij·Herdr 탭, 일반 터미널 탭)의 ID. 화면 좌표를 구하지 않으므로 화면에 붙은 client가 없어도 된다.
+    /// pane이 이 태스크 세션에 없으면 `None`이다
+    fn read_pane_chat_tab(
+        &self,
+        task_id: &str,
+        pane_id: &str,
+    ) -> Result<Option<String>, PaneChatSurfaceError> {
+        let layout = self.read_pane_chat_layout(task_id, Some(pane_id))?;
+        Ok(layout
+            .panes
+            .into_iter()
+            .find(|pane| pane.id == pane_id)
+            .map(|pane| pane.tab_id))
+    }
 }
 
 /// pane을 실제로 읽는 구현. 앱이 한 번 만들어 서비스에 넘긴다
@@ -676,6 +690,14 @@ impl PaneChatSurfaces for PaneChatSurfaceReader {
         terminal_tab_id: Option<&str>,
     ) -> Result<PaneChatLayout, PaneChatSurfaceError> {
         layout::read_pane_chat_layout(self, task_id, terminal_tab_id)
+    }
+
+    fn read_pane_chat_tab(
+        &self,
+        task_id: &str,
+        pane_id: &str,
+    ) -> Result<Option<String>, PaneChatSurfaceError> {
+        layout::read_pane_chat_tab(self, task_id, pane_id)
     }
 }
 

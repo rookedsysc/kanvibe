@@ -86,7 +86,7 @@ impl DesktopRuntime {
         let terminal = build_terminal(&foundation, &config);
         let hooks = build_hooks(&foundation, &config);
         let terminal_bridge = build_terminal_bridge(&foundation, &terminal, &hooks.installer);
-        let ai = build_ai(&foundation, &config, &terminal.herdr);
+        let ai = build_ai(&foundation, &config, &terminal.herdr, &terminal.registry);
         let references = leak_process_lifetime_references(&foundation, &hooks.address);
         let board = build_board(&BoardInputs {
             config: &config,

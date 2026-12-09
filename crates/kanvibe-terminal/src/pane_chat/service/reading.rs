@@ -441,6 +441,18 @@ impl PaneChatService {
             }))
     }
 
+    /// pane이 든 터미널 탭의 ID. 세션 그래프와 pane 링크가 이 탭을 골라 pane으로 간다
+    pub fn get_pane_chat_tab(
+        &self,
+        task_id: &str,
+        pane_id: &str,
+    ) -> Result<Option<String>, PaneChatError> {
+        if task_id.is_empty() || pane_id.is_empty() {
+            return Err(input_error("태스크와 pane 식별자가 올바르지 않습니다."));
+        }
+        Ok(self.surfaces.read_pane_chat_tab(task_id, pane_id)?)
+    }
+
     /// 채팅을 닫고 터미널로 돌아갈 때 그 pane에 focus를 돌려준다. 다른 pane으로 대신 옮기지 않는다
     pub fn focus_pane_chat_terminal(
         &self,

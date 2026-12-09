@@ -169,7 +169,7 @@ pane_tty=$(ps -o tty= -p "$root" | tr -d " ")
 case "$pane_tty" in ""|"?"|"??") ;; *) ps -wwo COLUMNS -t "$pane_tty" ;; esac"#;
 
 /// pane root의 프로세스 표를 읽는 명령 하나. 원격 로그인 셸이 zsh여도 단어 나누기가 같도록 POSIX `sh`로 돌린다
-pub(super) fn build_pane_process_table_command(root_pid: i64) -> String {
+pub(crate) fn build_pane_process_table_command(root_pid: i64) -> String {
     let script = PANE_PROCESS_TABLE_SCRIPT.replace("COLUMNS", PROCESS_TABLE_COLUMNS);
     format!(
         "sh -c {} kanvibe-pane-processes {root_pid}",
@@ -177,7 +177,7 @@ pub(super) fn build_pane_process_table_command(root_pid: i64) -> String {
     )
 }
 
-pub(super) fn probe_options() -> ExecGitOptions {
+pub(crate) fn probe_options() -> ExecGitOptions {
     ExecGitOptions {
         timeout: Some(PROCESS_PROBE_TIMEOUT),
         ..ExecGitOptions::default()

@@ -44,6 +44,7 @@ pub use dependencies::{
     PaneChatReaderScope, PaneChatSessionRecords, PaneChatSuggestionSource, SystemPaneChatClock,
 };
 pub use reveal::PaneChatCodexThreadRevealOutcome;
+pub(crate) use target::{build_pane_process_table_command, probe_options};
 
 /// pane chat 동작의 실패. 이름은 TS 오류의 `name`과 같은 갈래다
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

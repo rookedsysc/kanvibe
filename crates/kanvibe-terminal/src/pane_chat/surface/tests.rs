@@ -1110,3 +1110,65 @@ fn herdr_without_exact_client_focus_does_not_fall_back_to_server_focus() {
     // 확인할 pane이 없으면 원격 pane 목록을 읽지 않는다.
     assert_eq!(harness.herdr.pane_list_calls.load(Ordering::SeqCst), 0);
 }
+
+impl Harness {
+    fn pane_tab(&self, pane_id: &str) -> Option<String> {
+        self.reader.read_pane_chat_tab("task", pane_id).unwrap()
+    }
+}
+
+#[test]
+fn herdr_pane_tab_is_found_before_the_task_terminal_reports_its_size() {
+    let harness = Harness::new();
+    harness.set_session_type(SessionType::Herdr);
+    *harness.herdr.panes.lock().unwrap() =
+        vec![herdr_pane("w1:p1", "w1:t1"), herdr_pane("w1:p2", "w1:t2")];
+
+    assert_eq!(harness.pane_tab("w1:p2"), Some("w1:t2".to_string()));
+    assert_eq!(harness.pane_tab("w1:p9"), None);
+}
+
+#[test]
+fn tmux_pane_tab_is_the_window_holding_the_pane_even_when_no_client_shows_it() {
+    let harness = Harness::new();
+    harness.respond(
+        |command| match command.starts_with("tmux list-panes -s -t 'kv'") {
+            true => "%2\t@1\n%3\t@1\n%9\t@2".to_string(),
+            false => String::new(),
+        },
+    );
+
+    assert_eq!(harness.pane_tab("%9"), Some("@2".to_string()));
+    assert_eq!(harness.pane_tab("%7"), None);
+}
+
+#[test]
+fn zellij_pane_tab_is_read_from_the_pane_list_for_a_tab_that_is_not_shown() {
+    let harness = Harness::new();
+    harness.set_session_type(SessionType::Zellij);
+    let panes = json!([
+        { "id": 2, "is_plugin": false, "is_focused": true, "tab_id": 1, "pane_x": 0, "pane_y": 0, "pane_columns": 100, "pane_rows": 24 },
+        { "id": 4, "is_plugin": false, "tab_id": 2, "pane_x": 0, "pane_y": 0, "pane_columns": 100, "pane_rows": 24 },
+        { "id": 4, "is_plugin": true, "tab_id": 3, "pane_x": 0, "pane_y": 0, "pane_columns": 100, "pane_rows": 24 },
+    ]);
+    let tabs = json!([{ "tab_id": 1, "active": true }]);
+    respond_with_zellij(&harness, panes, tabs);
+
+    assert_eq!(harness.pane_tab("terminal_4"), Some("2".to_string()));
+    assert_eq!(harness.pane_tab("terminal_9"), None);
+}
+
+#[test]
+fn plain_terminal_pane_tab_is_the_tab_itself_only_while_the_tab_exists() {
+    let harness = Harness::new();
+    harness.set_session_type(SessionType::Terminal);
+    *harness.terminals.tabs.lock().unwrap() = vec![TerminalTab {
+        id: "tab-2".to_string(),
+        native_index: 1,
+        name: "claude".to_string(),
+        is_active: false,
+    }];
+
+    assert_eq!(harness.pane_tab("tab-2"), Some("tab-2".to_string()));
+    assert_eq!(harness.pane_tab("tab-9"), None);
+}
