@@ -4,6 +4,7 @@
 //! 메시지마다 원문 전체를 복사하는 버튼과 시각을 붙이고, AI가 만들거나 고친 파일은 미리보기를 여는 카드로 보인다.
 
 pub(super) mod attachment;
+pub(crate) mod timeline_rows;
 
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, InteractiveElement, IntoElement, ParentElement,

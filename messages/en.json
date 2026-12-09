@@ -938,6 +938,10 @@
           "one": "searched {count} time",
           "other": "searched {count} times"
         },
+        "webs": {
+          "one": "{count} web request",
+          "other": "{count} web requests"
+        },
         "otherTools": {
           "one": "used {count} other tool",
           "other": "used {count} other tools"
@@ -945,6 +949,44 @@
         "joinTwo": "{first} and {second}",
         "joinMany": "{rest}, and {last}",
         "separator": ", "
+      },
+      "timeline": {
+        "todoTitle": "To-dos {done}/{total}",
+        "todoCompleted": "'{text}' done",
+        "todoStarted": "'{text}' started",
+        "todoAdded": "'{text}' added",
+        "todoStatus": {
+          "pending": "Pending",
+          "inProgress": "In progress",
+          "completed": "Done"
+        },
+        "compaction": "Conversation compacted",
+        "compactionAuto": "Auto-compacted",
+        "compactionManual": "Compacted",
+        "compactionTokens": "{label} · {before} → {after}",
+        "noticeLevel": {
+          "info": "Notice",
+          "warning": "Warning",
+          "error": "Error"
+        },
+        "interrupted": "Interrupted by user",
+        "retry": "Resend",
+        "web": "Web",
+        "webAsked": "Asked",
+        "webOpenSource": "Open source",
+        "subAgentRunning": "Running",
+        "subAgentFinished": "Finished",
+        "subAgentTools": "{count} tools",
+        "subAgentLastTool": "Last tool",
+        "subAgentLastAnswer": "Last answer",
+        "openSubAgent": "View full sub-agent conversation",
+        "subAgentUnavailable": "Sub-agent conversation not found",
+        "subAgentSheetTitle": "Sub-agent conversation",
+        "subAgentLoading": "Reading the sub-agent conversation…",
+        "subAgentEmpty": "The sub-agent conversation has no messages",
+        "close": "Close",
+        "plan": "Plan",
+        "planWaiting": "Awaiting approval"
       }
     },
     "priority": "Priority",

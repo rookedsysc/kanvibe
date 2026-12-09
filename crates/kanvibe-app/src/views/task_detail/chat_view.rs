@@ -11,7 +11,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div, px, relative,
 };
 use kanvibe_ai::providers::AiSessionProvider;
-use kanvibe_ai::types::{AggregatedAiSession, AiMessageRole};
+use kanvibe_ai::types::{AggregatedAiMessage, AggregatedAiSession, AiMessageRole};
 use kanvibe_domain::i18n::Translator;
 use kanvibe_domain::shortcuts::key_event::match_shortcut_event;
 
@@ -60,6 +60,7 @@ pub fn should_show_jump_to_latest(distance_from_bottom: f32) -> bool {
 }
 
 mod agent_filter;
+mod timeline;
 
 pub struct InlineAiChatView {
     pub(super) task_id: String,
@@ -87,6 +88,9 @@ pub struct InlineAiChatView {
     last_scroll_offset: Option<f32>,
     /// 성능 표식(`--perf-markers`)이 기다리는 첫 그리기. `ready`는 세션 목록, `rows`는 고른 대화의 메시지다
     paint_marks: ScreenPaintMarks,
+    /// "하위 대화 전체 보기"로 연 시트
+    sub_agent_sheet: Option<super::sub_agent_sheet::SubAgentSheet>,
+    _sub_agent_load: Option<Task<()>>,
     _history: Option<Task<()>>,
     _detail: Option<Task<()>>,
     _search_events: Subscription,
@@ -127,6 +131,8 @@ impl InlineAiChatView {
             is_jump_to_latest_visible: false,
             last_scroll_offset: None,
             paint_marks: ScreenPaintMarks::default(),
+            sub_agent_sheet: None,
+            _sub_agent_load: None,
             _history: None,
             _detail: None,
             _search_events: search_events,
@@ -308,6 +314,7 @@ impl Render for InlineAiChatView {
                     .children(self.render_history_sidebar(&theme, cx))
                     .children(self.render_conversation(&theme, cx)),
             )
+            .children(self.render_sub_agent_sheet(&theme, window, cx))
     }
 }
 
@@ -877,8 +884,15 @@ impl InlineAiChatView {
             column = column.child(self.render_older_messages_button(theme, cx));
         }
         let session_key_text = session_key(session);
-        for row in transcript_rows(messages, Some(&session_key_text)) {
-            column = column.child(self.render_transcript_row(theme, &row, session.provider, cx));
+        let rows = transcript_rows(messages, Some(&session_key_text));
+        let chronological: Vec<&AggregatedAiMessage> = rows.iter().map(|row| row.message).collect();
+        let todo_shapes = timeline::todo_row_shapes(&chronological);
+        for (index, row) in rows.iter().enumerate() {
+            let timeline_row = self.render_timeline_row(theme, row, todo_shapes.get(&index), cx);
+            column = column.child(match timeline_row {
+                Some(element) => element,
+                None => self.render_transcript_row(theme, row, session.provider, cx),
+            });
         }
         column
     }
@@ -1269,5 +1283,91 @@ mod tests {
         assert!(!should_show_jump_to_latest(0.0));
         assert!(!should_show_jump_to_latest(96.0));
         assert!(should_show_jump_to_latest(97.0));
+    }
+
+    /// 기록 화면에 고른 세션의 메시지를 넣는다. `chronological`은 오래된 것부터 쓰고 상세 응답 순서(최신순)로 바꾼다
+    fn show_session_messages(
+        view: &Entity<InlineAiChatView>,
+        cx: &mut gpui_kit::VisualTestContext,
+        chronological: serde_json::Value,
+    ) {
+        let session = history_session("timeline", AiSessionProvider::Claude, "조사해".into());
+        let mut messages: Vec<AggregatedAiMessage> =
+            serde_json::from_value(chronological).expect("message fixture");
+        messages.reverse();
+        view.update(cx, |view, cx| {
+            view.state.selected_key = Some(session_key(&session));
+            view.state.detail = Some(kanvibe_ai::types::AggregatedAiSessionDetail {
+                session_id: session.id.clone(),
+                messages,
+                ..kanvibe_ai::types::AggregatedAiSessionDetail::empty(AiSessionProvider::Claude)
+            });
+            cx.notify();
+        });
+        show_history(view, cx, vec![session]);
+    }
+
+    fn has_target(
+        cx: &mut gpui_kit::VisualTestContext,
+        role: &str,
+        name: &str,
+        text: &str,
+    ) -> bool {
+        let query = TargetQuery::Described(DescribedTarget {
+            role: Some(role.into()),
+            name: Some(name.into()),
+            text: Some(text.into()),
+            exact: Some(true),
+            ..DescribedTarget::default()
+        });
+        cx.update(|window, cx| {
+            cx.global::<QaTargetRegistry>()
+                .find(window.window_handle().window_id(), &query)
+                .is_some()
+        })
+    }
+
+    #[gpui_kit::test]
+    fn history_shows_timeline_rows_and_opens_a_sub_agent_sheet(cx: &mut TestAppContext) {
+        let (view, cx) = open_chat_view(cx);
+        let tool = |name: &str, activity: serde_json::Value| {
+            serde_json::json!({ "role": "tool", "timestamp": "2026-01-01T00:01:00.000Z", "text": format!("{name} {activity}"),
+                "fullText": format!("{name} {activity}"), "isTruncated": false, "toolName": name,
+                "toolStatus": "completed", "toolActivity": activity })
+        };
+        show_session_messages(
+            &view,
+            cx,
+            serde_json::json!([
+                { "role": "user", "timestamp": "2026-01-01T00:00:00.000Z", "text": "조사해", "fullText": "조사해", "isTruncated": false },
+                tool("TaskCreate", serde_json::json!({ "kind": "todo", "detail": { "type": "todo",
+                    "items": [{ "text": "write", "status": "pending" }, { "text": "test", "status": "pending" }] } })),
+                { "role": "system", "timestamp": "2026-01-01T00:02:00.000Z", "text": "Fell back to Sonnet",
+                    "fullText": "Fell back to Sonnet", "isTruncated": false, "notice": { "type": "message", "level": "warning" } },
+                tool("Agent", serde_json::json!({ "kind": "subAgent", "subject": "코드 조사", "detail": { "type": "subAgent",
+                    "description": "코드 조사", "linkKey": "toolu_1",
+                    "summary": { "toolCount": 3, "lastAnswer": "main.rs에 있습니다.", "isFinished": true } } })),
+            ]),
+        );
+        let timeline = |key: &str| {
+            Translator::new(Locale::Ko, "taskDetail")
+                .translate(&format!("aiSessions.timeline.{key}"))
+        };
+        let todo_title = Translator::new(Locale::Ko, "taskDetail").translate_with(
+            "aiSessions.timeline.todoTitle",
+            &[("done", "0"), ("total", "2")],
+        );
+        let warning = format!("{}: Fell back to Sonnet", timeline("noticeLevel.warning"));
+        let tools = Translator::new(Locale::Ko, "taskDetail")
+            .translate_with("aiSessions.timeline.subAgentTools", &[("count", "3")]);
+        let sub_agent = ["코드 조사", &timeline("subAgentFinished"), &tools].join(" · ");
+
+        assert!(has_target(cx, "region", &todo_title, "write\ntest"));
+        assert!(find(cx, "note", &warning).is_some());
+        assert!(find(cx, "button", &sub_agent).is_some());
+        click(cx, "button", &timeline("openSubAgent"));
+        assert!(find(cx, "dialog", "코드 조사").is_some());
+        // 앱 데이터 폴더가 없는 시험 환경은 하위 기록을 찾지 못해 안내를 보인다
+        assert!(find(cx, "status", &timeline("subAgentUnavailable")).is_some());
     }
 }

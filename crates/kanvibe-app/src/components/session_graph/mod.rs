@@ -17,20 +17,25 @@ use crate::polled_value::{PollingSubscription, start_polling};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::services::AppServices;
 use crate::theme::{ThemeTokens, project_name_color};
+use crate::views::task_detail::chat_message::timeline_rows::{
+    compact_message_row, timeline_action_button,
+};
+use crate::views::task_detail::session_queries::load_sub_agent_messages;
+use crate::views::task_detail::sub_agent_sheet::{SubAgentSheet, render_sub_agent_sheet};
 use crate::views::task_detail::{ai_provider_icon::ai_provider_icon, project_icon::data_url_image};
 use gpui_kit::StatefulInteractiveElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
-    IntoElement, MouseButton, MouseMoveEvent, ParentElement, PathBuilder, Point, Render,
-    ScrollEvent, Styled, Subscription, Task, Window, canvas, div, img, px,
+    IntoElement, MouseButton, MouseMoveEvent, ParentElement, PathBuilder, Pixels, Point, Render,
+    ScrollEvent, Size, Styled, Subscription, Task, Window, canvas, div, img, px,
 };
 use kanvibe_ai::pane_chat::snapshot::PaneChatAgentActivity;
 use kanvibe_domain::i18n::{Locale, Translator};
 use kanvibe_domain::session_sort::SessionSortKey;
 use kanvibe_runtime::DesktopRuntime;
 use kanvibe_services::project::session_graph::{SessionGraphBinding, SessionGraphSnapshot};
-use layout::{Box2, Layout, Node, NodeId};
+use layout::{Box2, Layout, Node, NodeId, SubAgentMessagesTarget};
 use preview::{BranchUpdate, PanePreview, PreviewSource, RetainedPreview};
 
 #[derive(Clone)]
@@ -151,6 +156,9 @@ pub struct SessionGraph {
     focus: FocusHandle,
     selection: camera::Selection,
     previews: HashMap<NodeId, (Entity<PanePreview>, Subscription)>,
+    /// 하위 에이전트 노드의 "전체 보기"로 연 시트와 열 때의 창 크기
+    sub_agent_sheet: Option<(SubAgentSheet, Size<Pixels>)>,
+    _sub_agent_load: Option<Task<()>>,
     /// 화면 밖으로 내려간 카드의 마지막 미리보기. 다시 화면에 들어오면 빈 미리보기 대신 이것부터 보인다
     retired_previews: HashMap<NodeId, RetainedPreview>,
     _poll: Option<PollingSubscription<Result<SessionGraphSnapshot, String>>>,
@@ -290,6 +298,8 @@ impl SessionGraph {
             focus: cx.focus_handle().tab_stop(true),
             selection: Default::default(),
             previews: HashMap::new(),
+            sub_agent_sheet: None,
+            _sub_agent_load: None,
             retired_previews: HashMap::new(),
             _poll: poll,
             status_read: None,
@@ -757,26 +767,52 @@ impl SessionGraph {
             );
         }
         if matches!(node.id, NodeId::Child(..)) {
-            let unavailable =
-                Translator::new(self.locale, "taskDetail").translate("liveSessions.noPreview");
-            let rows = if node.preview.is_empty() {
-                std::slice::from_ref(&unavailable)
-            } else {
-                &node.preview
+            let labels = Translator::new(self.locale, "taskDetail");
+            let rows: Vec<AnyElement> = match node.preview.is_empty() {
+                true => vec![
+                    div()
+                        .text_size(px(11. * z))
+                        .text_color(theme.text.secondary)
+                        .child(labels.translate("liveSessions.noPreview"))
+                        .into_any_element(),
+                ],
+                false => node
+                    .preview
+                    .iter()
+                    .enumerate()
+                    .map(|(row, message)| {
+                        compact_message_row(
+                            theme,
+                            &labels,
+                            message,
+                            &format!("graph-child-{index}-{row}"),
+                            z,
+                        )
+                    })
+                    .collect(),
             };
-            card = card.child(
-                div()
-                    .id(("graph-child-preview", index))
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .children(rows.iter().map(|row| {
-                        div()
-                            .text_size(px(11. * z))
-                            .text_color(theme.text.secondary)
-                            .child(row.clone())
-                    })),
-            );
+            card = card
+                .child(
+                    div()
+                        .id(("graph-child-preview", index))
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3. * z))
+                        .children(rows),
+                )
+                .children(node.sub_agent.clone().map(|target| {
+                    self.open_sub_agent_button(
+                        node.title.clone(),
+                        target,
+                        index,
+                        theme,
+                        &labels,
+                        cx,
+                    )
+                }));
         }
         if let Some(binding) = &node.pane
             && let Some(preview) = self.preview(node.id.clone(), binding, cx)
@@ -986,6 +1022,7 @@ impl SessionGraph {
             )
             .child(overlay)
             .children(cards)
+            .children(self.render_sub_agent_sheet(&theme, &labels, cx))
             .children(empty.map(|key| {
                 let message = labels.translate(key);
                 div()
@@ -1069,5 +1106,80 @@ impl SessionGraph {
                     .child(graph)
                     .child(controls),
             )
+    }
+}
+
+/// 하위 에이전트 노드의 "전체 보기"와 그 시트
+impl SessionGraph {
+    fn open_sub_agent_button(
+        &self,
+        title: String,
+        target: SubAgentMessagesTarget,
+        index: usize,
+        theme: &ThemeTokens,
+        labels: &Translator,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let label = labels.translate("aiSessions.timeline.openSubAgent");
+        timeline_action_button(theme, format!("graph-open-sub-agent-{index}"), label, false)
+            .text_size(px(11. * self.zoom))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.open_sub_agent_sheet(title.clone(), target.clone(), window, cx);
+            }))
+            .into_any_element()
+    }
+
+    fn open_sub_agent_sheet(
+        &mut self,
+        title: String,
+        target: SubAgentMessagesTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let load = load_sub_agent_messages(&target.task_id, target.request, cx);
+        let sheet = SubAgentSheet::open(title, window, cx);
+        self.sub_agent_sheet = Some((sheet, window.viewport_size()));
+        let missing = Translator::new(self.locale, "taskDetail")
+            .translate("aiSessions.timeline.subAgentUnavailable");
+        self._sub_agent_load = Some(cx.spawn(async move |this, cx| {
+            let result = match load.await {
+                Ok(Some(messages)) => Ok(messages),
+                Ok(None) => Err(missing),
+                Err(failure) => Err(failure.reason),
+            };
+            let _ = this.update(cx, |graph, cx| {
+                if let Some((sheet, _)) = graph.sub_agent_sheet.as_mut() {
+                    sheet.finish_loading(result);
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn close_sub_agent_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._sub_agent_load = None;
+        if let Some((sheet, _)) = self.sub_agent_sheet.take() {
+            sheet.close(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn render_sub_agent_sheet(
+        &self,
+        theme: &ThemeTokens,
+        labels: &Translator,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (sheet, viewport) = self.sub_agent_sheet.as_ref()?;
+        Some(render_sub_agent_sheet(
+            theme,
+            labels,
+            *viewport,
+            sheet,
+            Self::close_sub_agent_sheet,
+            cx,
+        ))
     }
 }

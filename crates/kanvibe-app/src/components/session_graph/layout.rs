@@ -4,10 +4,20 @@ use super::{SessionFilter, SessionScope, preview::BranchUpdate};
 use crate::qa::options::parse_iso_utc_ms;
 use crate::views::task_detail::saved_project_color;
 use kanvibe_ai::pane_chat::snapshot::PaneChatAgentActivity;
-use kanvibe_ai::types::AgentCallNode;
+use kanvibe_ai::providers::AiSessionProvider;
+use kanvibe_ai::sub_agents::SubAgentLocator;
+use kanvibe_ai::types::{AgentCallNode, AggregatedAiMessage};
 use kanvibe_domain::session_sort::{SessionSortKey, SessionSortValues, compare_sessions};
+use kanvibe_services::project::ports::SubAgentMessagesRequest;
 use kanvibe_services::project::session_graph::{SessionGraphBinding, SessionGraphSnapshot};
 use std::collections::{HashMap, HashSet};
+
+/// 하위 에이전트 노드의 대화를 읽을 task와 조회 조건
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct SubAgentMessagesTarget {
+    pub task_id: String,
+    pub request: SubAgentMessagesRequest,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum NodeId {
@@ -44,7 +54,9 @@ pub(super) struct Node {
     pub project_color: Option<String>,
     pub pane: Option<SessionGraphBinding>,
     pub children: Vec<usize>,
-    pub preview: Vec<String>,
+    pub preview: Vec<AggregatedAiMessage>,
+    /// 하위 에이전트 노드가 가리키는 대화. "전체 보기"가 이것으로 하위 대화를 읽는다
+    pub sub_agent: Option<SubAgentMessagesTarget>,
     project: String,
     agent: String,
     status: &'static str,
@@ -195,6 +207,7 @@ impl Layout {
                 this.add_children(
                     &graph.roots,
                     index,
+                    (graph.provider, &graph.session_id),
                     (
                         &task.id,
                         pane_id,
@@ -286,6 +299,7 @@ impl Layout {
             pane: None,
             children: vec![],
             preview: vec![],
+            sub_agent: None,
             project: String::new(),
             agent: String::new(),
             status: "unknown",
@@ -301,6 +315,7 @@ impl Layout {
         &mut self,
         children: &[AgentCallNode],
         parent: usize,
+        conversation: (AiSessionProvider, &str),
         scope: (&str, &str, &str),
         seen: &mut HashSet<String>,
     ) {
@@ -329,6 +344,15 @@ impl Layout {
                 .iter()
                 .map(super::preview::bounded_message)
                 .collect();
+            self.nodes[index].sub_agent = Some(SubAgentMessagesTarget {
+                task_id: scope.0.to_string(),
+                request: SubAgentMessagesRequest {
+                    provider: conversation.0,
+                    parent_session_id: conversation.1.to_string(),
+                    parent_source_ref: None,
+                    locator: SubAgentLocator::AgentId(child.id.clone()),
+                },
+            });
             self.nodes[index].project = self.nodes[parent].project.clone();
             self.nodes[index].agent = child
                 .agent_type
@@ -344,7 +368,7 @@ impl Layout {
                 .as_deref()
                 .or(child.started_at.as_deref())
                 .and_then(parse_iso_utc_ms);
-            self.add_children(&child.children, index, scope, seen);
+            self.add_children(&child.children, index, conversation, scope, seen);
         }
     }
     fn place(
@@ -396,5 +420,87 @@ impl Layout {
             }
         }
         (y + h).max(bottom - 10.)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kanvibe_ai::types::{AgentCallGraph, AiMessageRole};
+    use serde_json::json;
+
+    fn one_pane() -> SessionGraphSnapshot {
+        serde_json::from_value(json!({
+            "projects": [{ "id": "p1", "name": "Project", "repoPath": "/repo", "defaultBranch": "main",
+                "isWorktree": false, "createdAt": "" }],
+            "tasks": [{ "id": "t1", "title": "Task", "projectId": "p1", "status": "progress",
+                "createdAt": "", "updatedAt": "" }],
+            "bindings": [{ "taskId": "t1", "projectId": "p1", "pane": { "provider": "claude", "paneId": "%1",
+                "sessionName": "t1", "windowId": "@1", "windowName": "Claude", "worktreePath": "/repo" } }],
+        }))
+        .expect("graph fixture")
+    }
+
+    // 하위 에이전트 노드는 자기 대화의 마지막 메시지를 미리보기로, 부모 대화와 노드 id를 "전체 보기" 조회 조건으로 갖는다
+    #[test]
+    fn a_child_node_keeps_its_preview_messages_and_the_request_that_opens_its_conversation() {
+        let preview = vec![
+            AggregatedAiMessage::plain(AiMessageRole::User, None, "main 함수를 찾아"),
+            AggregatedAiMessage::plain(AiMessageRole::Assistant, None, "main.rs에 있습니다."),
+        ];
+        let graph = AgentCallGraph {
+            provider: AiSessionProvider::Claude,
+            session_id: "parent-session".into(),
+            started_at: None,
+            read_at: "2026-01-01T00:00:00.000Z".into(),
+            roots: vec![AgentCallNode {
+                id: "agent-a1".into(),
+                preview: preview.clone(),
+                agent_type: Some("Explore".into()),
+                skill: None,
+                task: Some("코드 조사".into()),
+                started_at: None,
+                ended_at: Some("2026-01-01T00:00:00.000Z".into()),
+                children: vec![],
+            }],
+        };
+        let pane = NodeId::Pane("t1".into(), "%1".into());
+        let trees = HashMap::from([(
+            pane,
+            BranchUpdate {
+                launch: None,
+                graph: Some(graph),
+                last_activity: None,
+                activity: None,
+            },
+        )]);
+
+        let layout = Layout::build(
+            &one_pane(),
+            &SessionScope::All,
+            &trees,
+            &HashSet::new(),
+            SessionFilter::All,
+            &[],
+            1200.,
+        );
+
+        let child = layout
+            .nodes
+            .iter()
+            .find(|node| matches!(node.id, NodeId::Child(..)))
+            .expect("child node");
+        assert_eq!(child.preview, preview);
+        let target = child.sub_agent.as_ref().expect("open target");
+        assert_eq!(target.task_id, "t1");
+        assert_eq!(
+            target.request,
+            SubAgentMessagesRequest {
+                provider: AiSessionProvider::Claude,
+                parent_session_id: "parent-session".into(),
+                parent_source_ref: None,
+                locator: SubAgentLocator::AgentId("agent-a1".into()),
+            }
+        );
     }
 }

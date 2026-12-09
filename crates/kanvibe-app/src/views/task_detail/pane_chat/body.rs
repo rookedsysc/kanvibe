@@ -13,7 +13,9 @@ use gpui_kit::{
 use kanvibe_ai::AiSessionProvider;
 use kanvibe_ai::pane_chat::snapshot::{PaneChatSnapshot, PaneChatTranscriptStatus};
 use kanvibe_ai::tool_activity::TranscriptSegment;
-use kanvibe_ai::types::{AggregatedAiMessage, AiMessageRole, ToolStatus};
+use kanvibe_ai::types::{
+    AggregatedAiMessage, AiMessageRole, TodoItem, ToolActivityDetail, ToolStatus,
+};
 use kanvibe_domain::i18n::Translator;
 
 use super::super::ai_provider_icon::ai_provider_icon;
@@ -111,6 +113,12 @@ pub enum BodyBlock {
         is_loading: bool,
         rows: Vec<VisibleTranscriptRow>,
     },
+    /// 이어진 할 일 호출 덩어리. 대화에서 처음 나온 목록이면 `previous_items`가 없어 전체 카드로 그린다
+    TodoUpdate {
+        key: String,
+        items: Vec<TodoItem>,
+        previous_items: Option<Vec<TodoItem>>,
+    },
     Unavailable(UnavailableCard),
     Screen {
         label: String,
@@ -175,6 +183,7 @@ impl BodyBlock {
                 .chain(preview.iter().cloned())
                 .collect(),
             Self::ThoughtDuration { label, .. } => vec![label.clone()],
+            Self::TodoUpdate { items, .. } => items.iter().map(|item| item.text.clone()).collect(),
         }
     }
 }
@@ -398,6 +407,33 @@ fn transcript_block(
                 rows,
             }
         }
+        TranscriptSegment::TodoUpdate(update) => {
+            let rows: Vec<VisibleTranscriptRow> = update
+                .message_indices
+                .iter()
+                .map(|index| copy_row(*index))
+                .collect();
+            BodyBlock::TodoUpdate {
+                key: format!("{}#todo", rows[0].key),
+                items: rows
+                    .last()
+                    .map(|row| todo_items(&row.message))
+                    .unwrap_or_default(),
+                previous_items: update.previous_items.clone(),
+            }
+        }
+    }
+}
+
+/// 할 일 호출이 남긴 그 시점 목록
+fn todo_items(message: &AggregatedAiMessage) -> Vec<TodoItem> {
+    match message
+        .tool_activity
+        .as_ref()
+        .and_then(|activity| activity.detail.as_ref())
+    {
+        Some(ToolActivityDetail::Todo { items }) => items.clone(),
+        _ => Vec::new(),
     }
 }
 
@@ -407,6 +443,7 @@ fn is_transcript_block(block: &BodyBlock) -> bool {
         block,
         BodyBlock::Message { .. }
             | BodyBlock::ToolCallRun { .. }
+            | BodyBlock::TodoUpdate { .. }
             | BodyBlock::ThoughtDuration { .. }
     )
 }
@@ -590,6 +627,11 @@ impl PaneChatView {
                 },
                 cx,
             ),
+            BodyBlock::TodoUpdate {
+                key,
+                items,
+                previous_items,
+            } => self.render_todo_update(theme, &key, &items, previous_items.as_deref(), cx),
             BodyBlock::Unavailable(card) => self.render_unavailable(theme, card, cx),
             BodyBlock::Screen { label, content } => self.render_screen(theme, label, content, cx),
             BodyBlock::Pending {
@@ -1177,6 +1219,7 @@ mod tests {
             subject: Some("make".into()),
             commands: vec!["make".into()],
             output_start: None,
+            detail: None,
         });
         assert_eq!(
             working_status(Some(&running)),

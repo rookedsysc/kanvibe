@@ -24,6 +24,22 @@ pub mod icon_paths {
     pub const CIRCLE_ALERT: &str = "icons/kanvibe/circle-alert.svg";
     /// 채팅 생각 줄과 "생각 N초"
     pub const BRAIN: &str = "icons/kanvibe/brain.svg";
+    /// 채팅 웹 호출 카드
+    pub const GLOBE: &str = "icons/kanvibe/globe.svg";
+    /// 채팅 하위 에이전트 카드
+    pub const BOT: &str = "icons/kanvibe/bot.svg";
+    /// 채팅 할 일 카드와 변화 줄
+    pub const LIST_CHECKS: &str = "icons/kanvibe/list-checks.svg";
+    /// 채팅 계획 카드
+    pub const MAP: &str = "icons/kanvibe/map.svg";
+    /// 채팅 대화 압축 줄
+    pub const FOLD_VERTICAL: &str = "icons/kanvibe/fold-vertical.svg";
+    /// 채팅 경고 알림 줄
+    pub const TRIANGLE_ALERT: &str = "icons/kanvibe/triangle-alert.svg";
+    /// 채팅 알림 줄
+    pub const INFO: &str = "icons/kanvibe/info.svg";
+    /// 채팅 중단 줄
+    pub const SQUARE_STOP: &str = "icons/kanvibe/square-stop.svg";
 }
 
 /// AI provider 색 아이콘(TS `AiProviderIcon`, `@lobehub/icons-static-svg`). 색이 있어 `svg()`가 아니라 `img()`로 그린다
@@ -43,7 +59,7 @@ pub mod image_paths {
     pub const LOGO_INVERTED: &str = "branding/kanvibe-logo-inverted.png";
 }
 
-const BUNDLED_ASSETS: [(&str, &[u8]); 16] = [
+const BUNDLED_ASSETS: [(&str, &[u8]); 24] = [
     (
         icon_paths::FOLDER_PLUS,
         include_bytes!("../assets/icons/folder-plus.svg"),
@@ -76,6 +92,29 @@ const BUNDLED_ASSETS: [(&str, &[u8]); 16] = [
     (
         icon_paths::BRAIN,
         include_bytes!("../assets/icons/brain.svg"),
+    ),
+    (
+        icon_paths::GLOBE,
+        include_bytes!("../assets/icons/globe.svg"),
+    ),
+    (icon_paths::BOT, include_bytes!("../assets/icons/bot.svg")),
+    (
+        icon_paths::LIST_CHECKS,
+        include_bytes!("../assets/icons/list-checks.svg"),
+    ),
+    (icon_paths::MAP, include_bytes!("../assets/icons/map.svg")),
+    (
+        icon_paths::FOLD_VERTICAL,
+        include_bytes!("../assets/icons/fold-vertical.svg"),
+    ),
+    (
+        icon_paths::TRIANGLE_ALERT,
+        include_bytes!("../assets/icons/triangle-alert.svg"),
+    ),
+    (icon_paths::INFO, include_bytes!("../assets/icons/info.svg")),
+    (
+        icon_paths::SQUARE_STOP,
+        include_bytes!("../assets/icons/square-stop.svg"),
     ),
     (
         provider_icon_paths::CLAUDE,

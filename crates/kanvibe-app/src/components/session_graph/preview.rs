@@ -23,6 +23,7 @@ use kanvibe_terminal::pane_chat::subscription::{
 };
 
 use crate::theme::ThemeTokens;
+use crate::views::task_detail::chat_message::timeline_rows::compact_message_row;
 
 // Socket IDs start at one. Native consumers use the upper half of the owner namespace.
 static NEXT_GRAPH_OWNER: AtomicU64 = AtomicU64::new(1 << 63);
@@ -33,7 +34,7 @@ const SCREEN_LINES: usize = 5;
 
 #[derive(Default, Clone, PartialEq, Eq)]
 struct Tail {
-    rows: BTreeMap<u64, String>,
+    rows: BTreeMap<u64, AggregatedAiMessage>,
     screen: String,
     activity: Option<PaneChatAgentActivity>,
     last_activity: Option<i64>,
@@ -44,15 +45,13 @@ struct Tail {
     topology_seq: u64,
 }
 
-pub(super) fn bounded_message(message: &AggregatedAiMessage) -> String {
-    let role = message
-        .tool_name
-        .clone()
-        .unwrap_or_else(|| format!("{:?}", message.role));
-    format!(
-        "{role} · {}",
-        message.text.chars().take(MESSAGE_CHARS).collect::<String>()
-    )
+/// 그래프 카드에 담을 만큼 글을 줄인 메시지. 줄 모양을 정하는 도구 종류·알림은 그대로 둔다
+pub(super) fn bounded_message(message: &AggregatedAiMessage) -> AggregatedAiMessage {
+    let text = message.text.chars().take(MESSAGE_CHARS).collect::<String>();
+    let mut bounded = message.clone();
+    bounded.full_text = text.clone();
+    bounded.text = text;
+    bounded
 }
 
 fn screen_tail(screen: &str) -> String {
@@ -503,35 +502,8 @@ impl Render for PanePreview {
         let labels = Translator::new(self.locale, "taskDetail");
         let empty = labels.translate("liveSessions.noPreview");
         let z = self.zoom;
-        let history = Translator::new(self.locale, "taskDetail");
-        let rows = self.tail.rows.values().map(|line| {
-            let (role, body) = line.split_once(" · ").unwrap_or(("", line));
-            let generic = matches!(
-                role,
-                "User" | "Assistant" | "System" | "Developer" | "Tool" | "Reasoning" | "Unknown"
-            );
-            let label = if generic {
-                history.translate(&format!("aiSessions.roles.{}", role.to_lowercase()))
-            } else {
-                role.to_string()
-            };
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2. * z))
-                .p(px(5. * z))
-                .bg(if role == "User" {
-                    theme.background.overlay
-                } else {
-                    theme.background.surface
-                })
-                .child(
-                    div()
-                        .text_size(px(10. * z))
-                        .text_color(theme.text.muted)
-                        .child(label),
-                )
-                .child(div().text_color(theme.text.primary).child(body.to_owned()))
+        let rows = self.tail.rows.iter().map(|(seq, message)| {
+            compact_message_row(&theme, &labels, message, &format!("pane-preview-{seq}"), z)
         });
         div()
             .flex()
@@ -569,7 +541,7 @@ impl Render for PanePreview {
 mod tests {
     use super::*;
     use kanvibe_ai::providers::AiSessionProvider;
-    use kanvibe_ai::types::RunningAgentPane;
+    use kanvibe_ai::types::{AiMessageRole, RunningAgentPane};
 
     fn binding(pane_id: &str) -> SessionGraphBinding {
         SessionGraphBinding {
@@ -589,7 +561,10 @@ mod tests {
 
     fn shown_tail() -> Tail {
         Tail {
-            rows: BTreeMap::from([(7, "Assistant · tick 7".to_string())]),
+            rows: BTreeMap::from([(
+                7,
+                AggregatedAiMessage::plain(AiMessageRole::Assistant, None, "tick 7"),
+            )]),
             screen: "Ready for a prompt".into(),
             last_activity: Some(1_000),
             launch: Some("launch".into()),

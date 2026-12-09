@@ -906,6 +906,10 @@
           "one": "搜索了 {count} 次",
           "other": "搜索了 {count} 次"
         },
+        "webs": {
+          "one": "网页 {count} 次",
+          "other": "网页 {count} 次"
+        },
         "otherTools": {
           "one": "使用了 {count} 个其他工具",
           "other": "使用了 {count} 个其他工具"
@@ -913,6 +917,44 @@
         "joinTwo": "{first}，{second}",
         "joinMany": "{rest}，{last}",
         "separator": "，"
+      },
+      "timeline": {
+        "todoTitle": "待办 {done}/{total}",
+        "todoCompleted": "'{text}' 已完成",
+        "todoStarted": "'{text}' 已开始",
+        "todoAdded": "'{text}' 已添加",
+        "todoStatus": {
+          "pending": "待处理",
+          "inProgress": "进行中",
+          "completed": "已完成"
+        },
+        "compaction": "对话已压缩",
+        "compactionAuto": "自动压缩",
+        "compactionManual": "手动压缩",
+        "compactionTokens": "{label} · {before} → {after}",
+        "noticeLevel": {
+          "info": "通知",
+          "warning": "警告",
+          "error": "错误"
+        },
+        "interrupted": "用户已中断",
+        "retry": "重新发送",
+        "web": "Web",
+        "webAsked": "提问",
+        "webOpenSource": "打开原文",
+        "subAgentRunning": "运行中",
+        "subAgentFinished": "已完成",
+        "subAgentTools": "{count} 个工具",
+        "subAgentLastTool": "最后的工具",
+        "subAgentLastAnswer": "最后的回答",
+        "openSubAgent": "查看完整子对话",
+        "subAgentUnavailable": "找不到子对话记录",
+        "subAgentSheetTitle": "子对话",
+        "subAgentLoading": "正在读取子对话…",
+        "subAgentEmpty": "子对话中没有消息",
+        "close": "关闭",
+        "plan": "计划",
+        "planWaiting": "等待批准"
       }
     },
     "priority": "优先级",

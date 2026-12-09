@@ -102,6 +102,9 @@ pub struct PaneChatView {
     pub(super) model_picker: Option<ModelPickerState>,
     /// New chat 탭의 에이전트 설정 팝오버
     pub(super) agent_settings_sheet: Option<AgentSettingsSheet>,
+    /// "하위 대화 전체 보기"로 연 시트
+    pub(super) sub_agent_sheet: Option<super::super::sub_agent_sheet::SubAgentSheet>,
+    pub(super) _sub_agent_load: Option<Task<()>>,
     /// 채팅 칸 안에서 우클릭으로 연 글자 메뉴
     pub(super) text_menu: Option<OpenTextMenu>,
     pub(super) text_menu_focus: FocusHandle,
@@ -177,6 +180,8 @@ impl PaneChatView {
             prompt_card: PromptCardState::default(),
             model_picker: None,
             agent_settings_sheet: None,
+            sub_agent_sheet: None,
+            _sub_agent_load: None,
             text_menu: None,
             text_menu_focus: cx.focus_handle(),
             terminal_prefixes: Vec::new(),
