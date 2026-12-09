@@ -52,6 +52,23 @@ fn read_recent_threads(
     Ok(threads.into_iter().flatten().collect())
 }
 
+/// 부모 thread가 띄운 하위 thread 중 `matches`에 맞는 것의 rollout 경로와 id. 최근에 고친 rollout만 본다
+pub(crate) fn find_codex_child_thread(
+    context: &AiSessionReaderContext,
+    parent_thread_id: &str,
+    now_ms: f64,
+    matches: impl Fn(&CodexThreadMeta) -> bool,
+) -> AiResult<Option<(String, String)>> {
+    let threads = read_recent_threads(context, crate::live_sessions::LIVE_SESSION_WINDOWS, now_ms)?;
+    Ok(threads
+        .into_iter()
+        .find(|thread| {
+            thread.meta.parent_thread_id.as_deref() == Some(parent_thread_id)
+                && matches(&thread.meta)
+        })
+        .map(|thread| (thread.file.file_path, thread.meta.thread_id)))
+}
+
 fn is_root_thread(meta: &CodexThreadMeta) -> bool {
     meta.parent_thread_id.as_deref().is_none_or(str::is_empty)
 }

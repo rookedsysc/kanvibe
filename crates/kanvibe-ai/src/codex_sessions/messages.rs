@@ -12,7 +12,9 @@ use crate::message_files::summarize_codex_custom_tool_call;
 use crate::message_text::extract_plain_text;
 use crate::record_fields::{first_present, first_present_or_null, string_field};
 use crate::tool_activity::{describe_codex_custom_tool_call, describe_codex_function_call};
-use crate::types::{AiMessageAttachment, AiMessageFile, AiMessageRole, ToolActivity};
+use crate::types::{
+    AiMessageAttachment, AiMessageFile, AiMessageRole, TimelineNotice, ToolActivity,
+};
 
 /// 이벤트에서 뽑은 메시지 하나. 미리보기를 만들기 전의 원문이다
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +27,7 @@ pub(crate) struct CodexEventMessage {
     pub call_id: Option<String>,
     pub files: Vec<AiMessageFile>,
     pub activity: Option<ToolActivity>,
+    pub notice: Option<TimelineNotice>,
 }
 
 impl CodexEventMessage {
@@ -38,6 +41,15 @@ impl CodexEventMessage {
             call_id: None,
             files: Vec::new(),
             activity: None,
+            notice: None,
+        }
+    }
+
+    /// 압축·중단 줄. 글은 화면이 쓰지 않지만 빈 메시지는 버려지므로 원문이나 이름을 담는다
+    fn notice(text: &str, notice: TimelineNotice) -> Self {
+        Self {
+            notice: Some(notice),
+            ..Self::new(AiMessageRole::System, text.to_string())
         }
     }
 }
@@ -77,6 +89,17 @@ pub(crate) fn extract_codex_event_messages(
             extract_response_item(event_payload(event), source_ref, tool_names)
         }
         Some("event_msg") => extract_agent_message(event_payload(event)),
+        // 압축 줄에는 토큰 수가 없다
+        Some("compacted") => vec![CodexEventMessage::notice(
+            string_field(event_payload(event), "message")
+                .filter(|message| !message.is_empty())
+                .unwrap_or("compacted"),
+            TimelineNotice::Compaction {
+                trigger: None,
+                pre_tokens: None,
+                post_tokens: None,
+            },
+        )],
         _ => Vec::new(),
     }
 }
@@ -139,6 +162,14 @@ fn output_failed(payload: &Value, output: &Value) -> bool {
 }
 
 fn extract_agent_message(payload: &Value) -> Vec<CodexEventMessage> {
+    let is_interrupted = string_field(payload, "type") == Some("turn_aborted")
+        && string_field(payload, "reason") == Some("interrupted");
+    if is_interrupted {
+        return vec![CodexEventMessage::notice(
+            "interrupted",
+            TimelineNotice::Interrupted,
+        )];
+    }
     if string_field(payload, "type") != Some("agent_message") {
         return Vec::new();
     }

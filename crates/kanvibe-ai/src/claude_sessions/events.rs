@@ -11,7 +11,10 @@ use crate::message_attachments::{
 use crate::message_files::summarize_claude_tool_use;
 use crate::message_text::extract_plain_text;
 use crate::tool_activity::describe_claude_tool_use;
-use crate::types::{AiMessageAttachment, AiMessageFile, AiMessageRole, ToolActivity, ToolStatus};
+use crate::types::{
+    AiMessageAttachment, AiMessageFile, AiMessageRole, CompactionTrigger, NoticeLevel,
+    TimelineNotice, ToolActivity, ToolActivityDetail, ToolStatus,
+};
 
 /// 이벤트의 `message.content`. 없으면 `null`로 본다
 pub(super) fn message_content(event: &Value) -> &Value {
@@ -142,7 +145,10 @@ fn resolve_claude_entry_role(event: &Value) -> AiMessageRole {
     }
     // isMeta가 붙은 사용자 줄은 사용자가 친 글이 아니라 CLI가 끼워 넣은 문맥(명령 안내문, 스킬 본문)이다
     match role {
-        Some("user") if is_true(event, "isMeta") => AiMessageRole::System,
+        // 압축 뒤 이어 붙는 요약도 사용자가 친 글이 아니다. 압축 줄이 그 자리를 대신한다
+        Some("user") if is_true(event, "isMeta") || is_true(event, "isCompactSummary") => {
+            AiMessageRole::System
+        }
         Some("user") => AiMessageRole::User,
         Some("assistant") => AiMessageRole::Assistant,
         _ if string_field(event, "type") == Some("progress") => AiMessageRole::Tool,
@@ -173,6 +179,7 @@ pub(super) struct ClaudeEventMessage {
     pub call_id: Option<String>,
     pub files: Vec<AiMessageFile>,
     pub activity: Option<ToolActivity>,
+    pub notice: Option<TimelineNotice>,
 }
 
 impl ClaudeEventMessage {
@@ -186,8 +193,77 @@ impl ClaudeEventMessage {
             call_id: None,
             files: Vec::new(),
             activity: None,
+            notice: None,
         }
     }
+
+    fn notice(text: String, notice: TimelineNotice) -> Self {
+        Self {
+            notice: Some(notice),
+            ..Self::plain(AiMessageRole::System, text, Vec::new())
+        }
+    }
+}
+
+/// 사용자가 Esc로 턴을 멈추면 Claude가 사용자 글로 남기는 표시
+const INTERRUPTED_MARKERS: [&str; 2] = [
+    "[Request interrupted by user]",
+    "[Request interrupted by user for tool use]",
+];
+
+fn is_interrupted_marker(text: &str) -> bool {
+    INTERRUPTED_MARKERS.contains(&js_trim(text))
+}
+
+/// 압축·알림·API 오류·중단처럼 대화가 아니라 화면에 따로 그리는 줄. 이런 줄이 아니면 `None`이다
+fn claude_notice_message(event: &Value) -> Option<ClaudeEventMessage> {
+    if string_field(event, "type") == Some("system") {
+        return claude_system_notice(event);
+    }
+    if is_true(event, "isApiErrorMessage") {
+        let text = claude_message_text(event);
+        let level = NoticeLevel::Error;
+        return Some(ClaudeEventMessage::notice(
+            text,
+            TimelineNotice::Message { level },
+        ));
+    }
+    let is_interrupted =
+        message_role(event) == Some("user") && is_interrupted_marker(&claude_message_text(event));
+    is_interrupted.then(|| {
+        let text = claude_message_text(event);
+        ClaudeEventMessage::notice(text, TimelineNotice::Interrupted)
+    })
+}
+
+/// 시스템 줄 중 압축과, 단계(`level`)가 알림·경고·오류인 글만 보인다. 훅 요약·턴 시간 같은 줄은 버린다
+fn claude_system_notice(event: &Value) -> Option<ClaudeEventMessage> {
+    let text = string_field(event, "content")
+        .filter(|text| !text.is_empty())?
+        .to_string();
+    if string_field(event, "subtype") == Some("compact_boundary") {
+        let metadata = event.get("compactMetadata").unwrap_or(&Value::Null);
+        let notice = TimelineNotice::Compaction {
+            trigger: match string_field(metadata, "trigger") {
+                Some("auto") => Some(CompactionTrigger::Auto),
+                Some("manual") => Some(CompactionTrigger::Manual),
+                _ => None,
+            },
+            pre_tokens: metadata.get("preTokens").and_then(Value::as_u64),
+            post_tokens: metadata.get("postTokens").and_then(Value::as_u64),
+        };
+        return Some(ClaudeEventMessage::notice(text, notice));
+    }
+    let level = match string_field(event, "level")? {
+        "notice" => NoticeLevel::Info,
+        "warning" => NoticeLevel::Warning,
+        "error" => NoticeLevel::Error,
+        _ => return None,
+    };
+    Some(ClaudeEventMessage::notice(
+        text,
+        TimelineNotice::Message { level },
+    ))
 }
 
 /// 기록 한 줄을 화면에 보일 메시지들로 나눈다. 줄 전체의 글은 메시지 하나가 되고, assistant 줄의 `thinking`과
@@ -196,6 +272,9 @@ pub(super) fn extract_claude_event_messages(
     event: &Value,
     source_ref: &str,
 ) -> Vec<ClaudeEventMessage> {
+    if let Some(notice) = claude_notice_message(event) {
+        return vec![notice];
+    }
     let content = message_content(event);
     if let Some(parts) = content.as_array()
         && has_content_part_type(content, "tool_result")
@@ -207,10 +286,18 @@ pub(super) fn extract_claude_event_messages(
             let attachments =
                 extract_message_attachments_at_offset(part, source_ref, attachment_offset);
             attachment_offset += attachments.len();
+            let part_text = claude_content_text(event, part);
+            if part["type"] != "tool_result" && is_interrupted_marker(&part_text) {
+                messages.push(ClaudeEventMessage::notice(
+                    part_text,
+                    TimelineNotice::Interrupted,
+                ));
+                continue;
+            }
             if part["type"] != "tool_result" {
                 messages.push(ClaudeEventMessage::plain(
                     resolve_claude_entry_role(event),
-                    claude_content_text(event, part),
+                    part_text,
                     attachments,
                 ));
                 continue;
@@ -252,20 +339,27 @@ pub(super) fn extract_claude_event_messages(
         }
         messages.extend(thinking_message(part));
         if let Some(tool_call) = summarize_claude_tool_use(part) {
+            let call_id = string_field(part, "id")
+                .filter(|id| !id.trim().is_empty())
+                .map(str::to_owned);
+            let mut activity = describe_claude_tool_use(
+                string_field(part, "name").unwrap_or_default(),
+                part.get("input").unwrap_or(&Value::Null),
+            );
+            // 하위 기록의 `.meta.json`은 이 호출 id로 부모를 가리킨다
+            if let Some(ToolActivityDetail::SubAgent(call)) = activity.detail.as_mut() {
+                call.link_key = call_id.clone();
+            }
             messages.push(ClaudeEventMessage {
                 role: AiMessageRole::Tool,
                 text: tool_call.summary,
                 attachments: Vec::new(),
                 tool_name: Some(tool_call.tool_name),
                 tool_status: Some(ToolStatus::Running),
-                call_id: string_field(part, "id")
-                    .filter(|id| !id.trim().is_empty())
-                    .map(str::to_owned),
+                call_id,
                 files: tool_call.files,
-                activity: Some(describe_claude_tool_use(
-                    string_field(part, "name").unwrap_or_default(),
-                    part.get("input").unwrap_or(&Value::Null),
-                )),
+                activity: Some(activity),
+                notice: None,
             });
         }
     }

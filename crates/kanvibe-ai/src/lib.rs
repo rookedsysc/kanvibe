@@ -37,6 +37,7 @@ pub mod session_attachment;
 pub mod session_listing;
 pub mod sqlite_agent_sessions;
 pub mod sqlite_rows;
+pub mod sub_agents;
 pub mod tool_activity;
 pub mod types;
 pub mod usage;

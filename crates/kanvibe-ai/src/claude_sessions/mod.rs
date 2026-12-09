@@ -6,6 +6,7 @@
 mod call_graph;
 mod events;
 mod live;
+mod todo_list;
 mod transcripts;
 
 use serde_json::Value;
@@ -36,6 +37,7 @@ use events::{
 };
 use transcripts::{ClaudeEventLog, with_session_transcript};
 
+pub(crate) use call_graph::find_claude_session_directory;
 pub use call_graph::read_claude_agent_call_graph;
 pub use live::read_claude_live_sessions;
 

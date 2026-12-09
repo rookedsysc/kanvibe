@@ -10,15 +10,18 @@ use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use super::events::{
     extract_claude_event_messages, is_claude_api_request_log, is_claude_image_companion,
-    string_field,
+    message_content, string_field,
 };
+use super::todo_list::ClaudeTodoTracker;
 use crate::javascript::stringify;
 use crate::jsonl::AppendedJsonLines;
 use crate::message_files::with_tool_call;
 use crate::message_text::{make_preview_message, record_transcript_message, truncate_text_to};
 use crate::providers::AiSessionProvider;
 use crate::session_listing::determine_match_scope;
-use crate::types::{AggregatedAiMessage, AiMessageRole, AiSessionReaderContext};
+use crate::types::{
+    AggregatedAiMessage, AiMessageRole, AiSessionReaderContext, TodoItem, ToolActivityDetail,
+};
 
 const SESSION_TITLE_LENGTH: usize = 80;
 /// 검색어처럼 조건이 계속 바뀌는 조회가 한 목록에 결과를 끝없이 쌓지 않도록 조건 수를 제한한다
@@ -104,6 +107,7 @@ pub(super) struct ClaudeSessionTranscript {
     /// messages의 최신순 위치. 메시지가 늘면 버리고 다음에 다시 만든다
     pub newest_first_order: Option<Vec<usize>>,
     pending_tools: HashMap<String, usize>,
+    todo_tracker: ClaudeTodoTracker,
 }
 
 /// 한 대화의 기억. 전역 목록 잠금은 이것을 찾는 동안만 쥐고, 파싱과 조회는 대화별 잠금으로 한다
@@ -229,6 +233,9 @@ fn consume_event_messages(
     file_path: &str,
     context: &AiSessionReaderContext,
 ) {
+    // 할 일 목록은 고른 역할·검색어와 상관없이 모든 호출을 쌓아야 맞는다
+    let mut todo_lists = apply_todo_calls(&mut transcript.todo_tracker, event);
+    transcript.todo_tracker.record_tool_results(event);
     for message in extract_claude_event_messages(event, file_path) {
         if !is_role_selected(context, message.role) || !matches_detail_query(context, &message) {
             continue;
@@ -246,6 +253,14 @@ fn consume_event_messages(
             preview.tool_status = message.tool_status;
             preview.tool_call = message.call_id.map(|id| (AiSessionProvider::Claude, id));
             preview.tool_activity = message.activity;
+            preview.notice = message.notice;
+            let todo_items = preview
+                .tool_call
+                .as_ref()
+                .and_then(|(_, call_id)| todo_lists.remove(call_id));
+            if let (Some(activity), Some(items)) = (preview.tool_activity.as_mut(), todo_items) {
+                activity.detail = Some(ToolActivityDetail::Todo { items });
+            }
             record_transcript_message(
                 &mut transcript.messages,
                 &mut transcript.pending_tools,
@@ -254,6 +269,25 @@ fn consume_event_messages(
             transcript.newest_first_order = None;
         }
     }
+}
+
+/// assistant 줄의 할 일 호출을 반영하고 호출 id마다 그 시점의 목록을 돌려준다
+fn apply_todo_calls(
+    tracker: &mut ClaudeTodoTracker,
+    event: &Value,
+) -> HashMap<String, Vec<TodoItem>> {
+    let mut lists = HashMap::new();
+    let Some(parts) = message_content(event).as_array() else {
+        return lists;
+    };
+    for part in parts.iter().filter(|part| part["type"] == "tool_use") {
+        if let (Some(items), Some(call_id)) =
+            (tracker.apply_tool_use(part), string_field(part, "id"))
+        {
+            lists.insert(call_id.to_string(), items);
+        }
+    }
+    lists
 }
 
 fn is_role_selected(context: &AiSessionReaderContext, role: AiMessageRole) -> bool {
