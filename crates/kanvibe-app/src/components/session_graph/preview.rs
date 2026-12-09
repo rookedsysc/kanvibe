@@ -527,7 +527,7 @@ impl Render for PanePreview {
                 })
                 .child(
                     div()
-                        .text_size(px(10. * z))
+                        .text_size(px(super::zoomed_raster_size(10., z)))
                         .text_color(theme.text.muted)
                         .child(label),
                 )
@@ -538,7 +538,7 @@ impl Render for PanePreview {
             .flex_col()
             .overflow_hidden()
             .w_full()
-            .text_size(px(11. * self.zoom))
+            .text_size(px(super::zoomed_raster_size(11., self.zoom)))
             .text_color(theme.text.secondary)
             .gap(px(3. * z))
             .children(rows)
@@ -552,7 +552,7 @@ impl Render for PanePreview {
                     .border_color(theme.border.subtle)
                     .child(
                         div()
-                            .text_size(px(10. * z))
+                            .text_size(px(super::zoomed_raster_size(10., z)))
                             .text_color(theme.text.muted)
                             .child(labels.translate("liveSessions.terminalOutput")),
                     )

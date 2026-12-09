@@ -33,6 +33,14 @@ use kanvibe_services::project::session_graph::{SessionGraphBinding, SessionGraph
 use layout::{Box2, Layout, Node, NodeId};
 use preview::{BranchUpdate, PanePreview, PreviewSource, RetainedPreview};
 
+/// 글자와 provider 아이콘처럼 크기별 래스터가 캐시에 남는 요소의 줌 크기.
+/// GPUI 글리프 아틀라스와 `ai_provider_icon` 이미지 캐시는 크기마다 항목을 만들고 지우지 않아서,
+/// 연속 줌의 배율을 그대로 쓰면 새 배율마다 래스터가 쌓여 메모리가 계속 는다.
+/// 0.5px 단위로 맞춰 줌 범위 안의 크기 종류를 유한하게 묶고, 0px 글자는 만들지 않는다.
+fn zoomed_raster_size(base: f32, zoom: f32) -> f32 {
+    ((base * zoom * 2.).round() / 2.).max(0.5)
+}
+
 #[derive(Clone)]
 pub struct OpenSessionPane {
     pub task_id: String,
@@ -642,9 +650,9 @@ impl SessionGraph {
             let row = header.relative().child(qa_target_layer(QaTargetDescription {
                 role: "listitem", name: summary.clone().into(), text: summary.into(),
             })).w_full().min_h(px(30. * z))
-                .child(ai_provider_icon(binding.pane.provider, 15. * z))
+                .child(ai_provider_icon(binding.pane.provider, zoomed_raster_size(15., z)))
                 .child(div().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(binding.pane.provider.label()))
-                .child(div().rounded(px(4. * z)).bg(theme.background.page).px(px(5. * z)).py(px(2. * z)).text_size(px(10. * z)).text_color(badge).child(labels.translate(status)))
+                .child(div().rounded(px(4. * z)).bg(theme.background.page).px(px(5. * z)).py(px(2. * z)).text_size(px(zoomed_raster_size(10., z))).text_color(badge).child(labels.translate(status)))
                 .child(div().flex_1())
                 .child(gpui_kit::svg().data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="M13 4h7v7m0-7L9 15M10 5H4v15h15v-6"/></svg>"#).size(px(15. * z)).text_color(theme.text.secondary));
             let key = key.clone();
@@ -700,7 +708,7 @@ impl SessionGraph {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .text_size(px(13. * z))
+            .text_size(px(zoomed_raster_size(13., z)))
             .text_color(theme.text.primary)
             .child(header);
         if !node.children.is_empty() {
@@ -740,7 +748,7 @@ impl SessionGraph {
         if node.pane.is_some() && !node.children.is_empty() {
             card = card.child(toggle(
                 div()
-                    .text_size(px(11. * z))
+                    .text_size(px(zoomed_raster_size(11., z)))
                     .text_color(theme.text.muted)
                     .child(disclosure),
             ));
@@ -748,7 +756,7 @@ impl SessionGraph {
         if let Some(subtitle) = &node.subtitle {
             card = card.child(
                 div()
-                    .text_size(px(11. * z))
+                    .text_size(px(zoomed_raster_size(11., z)))
                     .text_color(theme.text.muted)
                     .child(subtitle.clone()),
             );
@@ -769,7 +777,7 @@ impl SessionGraph {
                     .overflow_y_scroll()
                     .children(rows.iter().map(|row| {
                         div()
-                            .text_size(px(11. * z))
+                            .text_size(px(zoomed_raster_size(11., z)))
                             .text_color(theme.text.secondary)
                             .child(row.clone())
                     })),
@@ -839,7 +847,7 @@ impl SessionGraph {
                         .left(px(dx + x * z))
                         .top(px(dy + 8. * z))
                         .text_color(theme.text.muted)
-                        .text_size(px(11. * z))
+                        .text_size(px(zoomed_raster_size(11., z)))
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                         .child(heading)
                         .into_any_element(),
@@ -1099,6 +1107,28 @@ mod tests {
     fn a_session_node_whose_pane_moved_to_another_tab_is_not_opened() {
         let read_pane_layout = |_: &str| Some(tmux_layout_with_pane("%1", "@2"));
         assert!(!is_pane_in_tab("%1", "@1", read_pane_layout));
+    }
+
+    #[test]
+    fn zoomed_raster_sizes_stay_bounded_across_continuous_zoom() {
+        // 휠·핀치 줌은 범위 안의 임의 배율을 만든다. 크기 종류가 배율 수만큼 늘면 래스터 캐시도 함께 는다
+        let steps = 10_000;
+        let mut sizes = HashSet::new();
+        for step in 0..steps {
+            let zoom = camera::OVERVIEW_SCALE
+                * (2.5 / camera::OVERVIEW_SCALE).powf(step as f32 / (steps - 1) as f32);
+            for base in [10., 11., 13., 15.] {
+                sizes.insert(zoomed_raster_size(base, zoom).to_bits());
+            }
+        }
+        assert!(sizes.len() <= 76, "{} distinct raster sizes", sizes.len());
+    }
+
+    #[test]
+    fn zoomed_raster_sizes_keep_design_sizes_at_default_zoom() {
+        for base in [10., 11., 13., 15.] {
+            assert_eq!(zoomed_raster_size(base, 1.), base);
+        }
     }
 
     fn tmux_layout_with_pane(pane_id: &str, tab_id: &str) -> PaneChatLayout {
