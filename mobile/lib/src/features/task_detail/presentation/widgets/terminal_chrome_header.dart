@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../common/constants/app_colors.dart';
+import '../../../../common/constants/project_colors.dart';
 import '../../../../common/l10n/app_localizations.dart';
 import '../../../board/domain/board_task.dart';
 import '../../../board/presentation/widgets/task_project_icon.dart';
@@ -80,7 +81,18 @@ class TerminalChromeHeader extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 4),
-                      Flexible(child: Text(project)),
+                      Flexible(
+                        child: Text(
+                          project,
+                          style: TextStyle(
+                            color: projectNameColor(
+                              project,
+                              task.projectColor,
+                              context.colors.bgSurface,
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),

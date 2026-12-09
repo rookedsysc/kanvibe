@@ -23,9 +23,11 @@ mod render;
 pub mod session;
 pub mod suggestions;
 mod text_menu;
+mod text_reveal;
 mod toggle;
 mod tool_cards;
 mod transcript;
+mod transcript_area;
 mod view;
 mod visible_transcript;
 mod widgets;
@@ -42,4 +44,5 @@ pub use layer::{
 };
 pub use model_picker::ModelPickerState;
 pub use prompt_card::{PromptCardModel, PromptOptionModel};
+pub(super) use toggle::{pane_header_control, render_chat_tab_header};
 pub use view::{PaneChatView, PaneChatViewEvent, PaneChatViewProps};

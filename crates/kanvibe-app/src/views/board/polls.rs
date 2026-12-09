@@ -37,7 +37,18 @@ impl BoardView {
         let Some(services) = self.services.clone() else {
             return;
         };
-        self.polls.diff_stats = Some(self.poll_diff_stats(services.clone(), window, cx));
+        self.polls.diff_stats = Some(self.poll_diff_stats(services, window, cx));
+        self.ensure_running_pane_poll(window, cx);
+    }
+
+    /// 헤더의 세션 수는 작업 상세를 감싼 셸에도 보이므로, 보드가 아닌 경로에서도 실행중 pane 조회를 건다
+    pub(super) fn ensure_running_pane_poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.board.is_none() || self.polls.running_panes.is_some() {
+            return;
+        }
+        let Some(services) = self.services.clone() else {
+            return;
+        };
         self.polls.running_panes = Some(start_polling(
             RUNNING_PANE_POLL_INTERVAL,
             move |cx| services.load_running_agent_panes(cx),

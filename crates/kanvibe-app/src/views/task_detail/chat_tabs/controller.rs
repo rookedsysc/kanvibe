@@ -2,6 +2,7 @@
 //! 고른 탭이 없으면 작업 상세는 터미널을 보인다. 창이 필요한 일(화면 만들기·포커스)은 그리기 전 `sync`에서 한다.
 
 use gpui_kit::{AppContext, Context, Entity, EventEmitter, Subscription, Task, Window};
+use kanvibe_ai::chat_runtime::agent_settings::ChatAgentCatalog;
 use kanvibe_domain::chat_tabs::{ChatProvider, ChatTab};
 use kanvibe_domain::i18n::{Locale, Translator};
 
@@ -31,6 +32,8 @@ pub struct ChatTabsController {
     views: Vec<(String, Entity<PaneChatView>)>,
     /// 다음 그리기에서 고른 탭의 입력란으로 포커스를 옮긴다
     needs_input_focus: bool,
+    /// 같은 줄에서 채팅 탭 앞에 오는 터미널 탭 수. 채팅 탭의 번호 단축키는 그 뒤부터 센다
+    leading_tab_count: usize,
     _signals: Option<Task<()>>,
     _close: Option<Task<()>>,
     _view_events: Vec<Subscription>,
@@ -58,6 +61,7 @@ impl ChatTabsController {
             selected: None,
             views: Vec::new(),
             needs_input_focus: false,
+            leading_tab_count: 0,
             _signals: None,
             _close: None,
             _view_events: Vec::new(),
@@ -79,6 +83,17 @@ impl ChatTabsController {
     pub fn selected_view(&self) -> Option<Entity<PaneChatView>> {
         let selected = self.selected.as_deref()?;
         self.view_for(selected)
+    }
+
+    pub fn leading_tab_count(&self) -> usize {
+        self.leading_tab_count
+    }
+
+    pub fn set_leading_tab_count(&mut self, count: usize, cx: &mut Context<Self>) {
+        if self.leading_tab_count != count {
+            self.leading_tab_count = count;
+            cx.notify();
+        }
     }
 
     pub fn translator(&self) -> Translator {
@@ -225,7 +240,13 @@ impl ChatTabsController {
         let Ok((tab, state)) = registry.tab_state(tab_id) else {
             return;
         };
-        let initial_snapshot = chat_tab_snapshot(&tab, &state, self.translator);
+        // Codex 모델 목록은 파일을 읽어 화면 스레드에서는 비워 둔다. 버튼 글은 첫 갱신에서 모델 이름으로 바뀐다
+        let empty_catalog = ChatAgentCatalog {
+            provider: tab.provider,
+            models: Vec::new(),
+            modes: Vec::new(),
+        };
+        let initial_snapshot = chat_tab_snapshot(&tab, &state, &empty_catalog, self.translator);
         let props = PaneChatViewProps {
             client,
             task_id: self.task_id.clone(),
@@ -235,6 +256,7 @@ impl ChatTabsController {
             preferences,
             initial_provider: initial_snapshot.provider,
             initial_snapshot: Some(initial_snapshot),
+            first_read: None,
         };
         let view = cx.new(|cx| PaneChatView::new(props, window, cx));
         self._view_events
@@ -248,12 +270,23 @@ impl ChatTabsController {
     /// 보드에서 이 작업에 탭을 만들었으면 다음 그리기의 `sync`가 그 탭을 고르도록 다시 그린다
     fn handle_change(&mut self, cx: &mut Context<Self>) {
         self.reload_tabs(cx);
+        self.forget_tabs_closed_elsewhere(cx);
         let has_request = self
             .registry
             .as_ref()
             .is_some_and(|registry| registry.has_selection_request(&self.task_id));
         if has_request {
             cx.notify();
+        }
+    }
+
+    /// 모바일이나 다른 창에서 닫은 탭의 화면을 버린다. 보던 탭이 닫혔으면 터미널로 돌아간다
+    fn forget_tabs_closed_elsewhere(&mut self, cx: &mut Context<Self>) {
+        let tabs = &self.tabs;
+        self.views
+            .retain(|(tab_id, _)| tabs.iter().any(|tab| &tab.id == tab_id));
+        if self.selected.is_some() && self.selected_tab().is_none() {
+            self.show_terminal(cx);
         }
     }
 

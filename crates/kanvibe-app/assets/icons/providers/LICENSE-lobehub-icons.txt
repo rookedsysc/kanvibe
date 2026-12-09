@@ -1,5 +1,7 @@
 claude-color.svg, codex-color.svg, gemini-color.svg, opencode.svg are copied unchanged from
 @lobehub/icons-static-svg 1.91.0 (the same files the TS app bundled).
+codex-mono.svg is codex-color.svg with the white background square removed and the logo
+filled in one color, for places that tint the icon.
 
 MIT License
 

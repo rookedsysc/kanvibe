@@ -6,6 +6,7 @@ mod hook_install;
 mod listing;
 mod registration;
 mod remote_hooks;
+mod running_agent_panes;
 mod session_graph;
 mod shared_state;
 mod worktree_registration;

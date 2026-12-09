@@ -181,7 +181,7 @@ impl DesktopNotificationPresenter for ForegroundNotificationPresenter {
 
     fn show(&self, notification: &AppNotification, on_click: NotificationClick) {
         let _ = self.sender.unbounded_send(RuntimeEvent::ShowNotification(
-            notification.clone(),
+            Box::new(notification.clone()),
             on_click,
         ));
     }

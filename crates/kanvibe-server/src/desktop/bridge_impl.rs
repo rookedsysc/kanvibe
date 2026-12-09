@@ -481,6 +481,10 @@ impl MobileBridge for DesktopServices {
             .clear_pane_chat_subscriptions(PaneChatSubscriberOwner(owner));
     }
 
+    fn set_chat_tab_subscription(&self, owner: u64, task_ids: &[String], send: EventSink) {
+        self.set_chat_tab_subscription_call(owner, task_ids, send);
+    }
+
     fn get_pane_chat_modes(&self, task_id: &str) -> BridgeResult<Value> {
         to_json(
             self.pane_chat

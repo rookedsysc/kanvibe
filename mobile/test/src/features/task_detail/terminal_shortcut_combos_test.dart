@@ -787,7 +787,7 @@ void main() {
       find.descendant(of: dialog, matching: find.text('Edited')),
       findsOneWidget,
     );
-    await tester.tap(find.widgetWithText(TextButton, '취소'));
+    await tester.tap(find.widgetWithText(OutlinedButton, '취소'));
     await tester.pumpAndSettle();
     expect(find.text('콤보 편집'), findsOneWidget);
     expect(
@@ -923,7 +923,7 @@ void main() {
       );
       await tapInSettings(tester, remove);
       expect(find.widgetWithText(AlertDialog, '좌우 분할'), findsOneWidget);
-      await tester.tap(find.widgetWithText(TextButton, '취소'));
+      await tester.tap(find.widgetWithText(OutlinedButton, '취소'));
       await tester.pumpAndSettle();
       expect(inSettings(find.text('좌우 분할')), findsOneWidget);
       await tapInSettings(tester, remove);

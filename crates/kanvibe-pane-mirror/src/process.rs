@@ -3,6 +3,9 @@
 //! TS는 자식에게 서버 프로세스의 환경을 통째로 물려줬다(인벤토리 §6, AD-11). 여기서는 `create_local_shell_environment`로
 //! 좁힌 환경만 넘겨 `PORT`, `HOST`, `NODE_ENV`, `KANVIBE_*`가 자식에 닿지 않게 한다.
 //! 자식은 자기 프로세스 그룹으로 띄운다. 종료할 때 그룹 전체에 신호를 보내야 `sh` 아래의 `tail`까지 함께 정리된다.
+//! std는 띄우는 스레드의 신호 마스크를 자식에 그대로 물려준다. macOS GCD 워커처럼 SIGTERM을 막은 스레드에서 띄우면
+//! 자식이 SIGTERM에 죽지 않고 쌓이므로(#580), exec 직전에 마스크를 비운다. 그래도 SIGTERM을 무시하는 자식은
+//! 유예 시간 뒤 SIGKILL로 끝낸다.
 //! stderr는 처음부터 버린다. 읽지 않는 파이프는 64KB에서 차고, 그때부터 자식이 쓰기에서 멈춰 스트림째 선다.
 
 use std::io::{Read, Write};
@@ -19,6 +22,9 @@ use kanvibe_terminal::environment::TerminalHostEnvironment;
 
 use crate::ports::MirrorProcessSpawner;
 
+/// SIGTERM을 보낸 뒤 SIGKILL로 끝내기까지 기다리는 시간
+const FORCE_KILL_DELAY: Duration = Duration::from_secs(1);
+
 /// 띄운 미러 프로세스. stdout은 원문 바이트이고, stdin은 Herdr control처럼 입력을 받는 명령만 쓴다
 pub struct MirrorProcess {
     pub stdout: Box<dyn Read + Send>,
@@ -27,7 +33,7 @@ pub struct MirrorProcess {
 }
 
 pub trait MirrorProcessControl: Send + Sync {
-    /// 프로세스 그룹 전체에 SIGTERM을 보낸다. 이미 끝났으면 아무것도 하지 않는다
+    /// 프로세스 그룹 전체에 SIGTERM을 보내고, 유예 시간 안에 끝나지 않으면 SIGKILL을 보낸다. 이미 끝났으면 아무것도 하지 않는다
     fn terminate(&self);
     /// 프로세스가 끝날 때까지 기다린다
     fn wait_for_exit(&self);
@@ -74,16 +80,18 @@ impl SystemMirrorProcessSpawner {
 impl MirrorProcessSpawner for SystemMirrorProcessSpawner {
     fn spawn(&self, command: &str, ssh_host: Option<&str>) -> Result<MirrorProcess, String> {
         let (program, arguments) = self.build_arguments(command, ssh_host)?;
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(arguments)
             .env_clear()
             .envs(&self.environment.shell_environment)
             .process_group(0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|error| error.to_string())?;
+            .stderr(Stdio::null());
+        // SAFETY: fork와 exec 사이에서는 async-signal-safe 함수만 부른다. sigemptyset과 sigprocmask가 그렇다
+        unsafe { command.pre_exec(clear_inherited_signal_mask) };
+        let mut child = command.spawn().map_err(|error| error.to_string())?;
         let stdin = child.stdin.take().expect("stdin을 파이프로 열었다");
         let stdout = child.stdout.take().expect("stdout을 파이프로 열었다");
         let control = Arc::new(SystemProcessControl {
@@ -105,6 +113,19 @@ impl MirrorProcessSpawner for SystemMirrorProcessSpawner {
     }
 }
 
+/// 띄운 스레드에서 물려받은 신호 마스크를 비운다. 막힌 SIGTERM이 `sh`를 거쳐 Herdr observe까지 이어지지 않게 한다
+fn clear_inherited_signal_mask() -> std::io::Result<()> {
+    // SAFETY: 지역 sigset_t를 초기화해 exec 직전 자식 프로세스의 마스크로만 쓴다
+    unsafe {
+        let mut empty_signals: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut empty_signals);
+        if libc::sigprocmask(libc::SIG_SETMASK, &empty_signals, std::ptr::null_mut()) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
 type ExitSignal = Arc<(Mutex<bool>, Condvar)>;
 
 struct SystemProcessControl {
@@ -114,23 +135,43 @@ struct SystemProcessControl {
 
 impl MirrorProcessControl for SystemProcessControl {
     fn terminate(&self) {
-        let has_exited = self.exit.0.lock().unwrap();
-        if *has_exited {
-            return;
-        }
-        let process_id = self.process_id as libc::pid_t;
-        // SAFETY: 아직 회수하지 않은 자식의 pid와 그 프로세스 그룹에만 신호를 보낸다. 회수 표시를 쥔 채 보내 회수와 겹치지 않는다
-        unsafe {
-            if libc::kill(-process_id, libc::SIGTERM) != 0 {
-                libc::kill(process_id, libc::SIGTERM);
+        {
+            let has_exited = self.exit.0.lock().unwrap();
+            if *has_exited {
+                return;
             }
+            signal_process_group(self.process_id, libc::SIGTERM);
         }
+        // 부른 쪽(채팅 화면 읽기 등)을 막지 않도록 유예 시간은 다른 스레드에서 기다린다
+        let process_id = self.process_id;
+        let exit = Arc::clone(&self.exit);
+        std::thread::spawn(move || {
+            let has_exited = exit.0.lock().unwrap();
+            let (has_exited, _) = exit
+                .1
+                .wait_timeout_while(has_exited, FORCE_KILL_DELAY, |has_exited| !*has_exited)
+                .unwrap();
+            if !*has_exited {
+                signal_process_group(process_id, libc::SIGKILL);
+            }
+        });
     }
 
     fn wait_for_exit(&self) {
         let mut has_exited = self.exit.0.lock().unwrap();
         while !*has_exited {
             has_exited = self.exit.1.wait(has_exited).unwrap();
+        }
+    }
+}
+
+/// 프로세스 그룹 전체에 신호를 보내고, 그룹이 없으면 그 프로세스에만 보낸다. 부르는 쪽은 회수 표시를 쥔 채 불러야 한다
+fn signal_process_group(process_id: u32, signal: libc::c_int) {
+    let process_id = process_id as libc::pid_t;
+    // SAFETY: 아직 회수하지 않은 자식의 pid와 그 프로세스 그룹에만 신호를 보낸다. 회수 표시를 쥔 채 보내 회수와 겹치지 않는다
+    unsafe {
+        if libc::kill(-process_id, signal) != 0 {
+            libc::kill(process_id, signal);
         }
     }
 }

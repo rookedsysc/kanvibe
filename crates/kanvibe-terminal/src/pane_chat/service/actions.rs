@@ -7,6 +7,7 @@ use kanvibe_ai::javascript::{JS_WHITESPACE_CLASS, js_trim, utf16_length};
 use kanvibe_ai::pane_chat::claude_composer::{
     is_claude_composer_showing_paste, read_claude_composer_text,
 };
+use kanvibe_ai::pane_chat::codex_display::expect_codex_composer_texts;
 use kanvibe_ai::pane_chat::model_settings::{
     PaneChatModelSettingChange, PaneChatModelSettings, build_pane_chat_model_command,
     parse_pane_chat_model_setting_change,
@@ -22,7 +23,7 @@ use serde_json::Value;
 use super::conversation::{model_provider, reader_scope};
 use super::dependencies::CodexThreadAddress;
 use super::input_state::{EMPTY_CODEX_COMPOSER_HINT, read_input_state};
-use super::target::{TargetLease, conversation_parts, identity_for};
+use super::target::{TargetLease, conversation_parts, identity_for, verify_codex_composer};
 use super::{
     PaneChatError, PaneChatReadOptions, PaneChatService, PaneChatSuggestions, input_error,
     unconfirmed_input_error,
@@ -36,6 +37,8 @@ use crate::pane_chat::composer_catalog::{
 
 /// 붙여넣기 처리가 끝난 뒤 Enter를 보내기까지 기다리는 시간. Orca CLI bridge와 같은 간격이다
 pub(super) const PROMPT_SUBMIT_DELAY_MS: u64 = 500;
+/// 붙여넣은 글이 입력란에 보이는지 다시 보는 간격
+const PASTE_ECHO_POLL_MS: u64 = 50;
 /// 에코를 확인하며 치는 명령의 글자 사이 간격
 const PICKER_CHARACTER_DELAY_MS: u64 = 40;
 const MAX_SUGGESTION_QUERY_LENGTH: usize = 256;
@@ -325,6 +328,57 @@ impl PaneChatService {
         self.serialize_action(task_id, target_token, |lease| {
             self.write_to_verified_target(task_id, target_token, &lease, key_bytes(key))
         })
+    }
+
+    /// 붙여넣은 글이 CLI 입력란에 보일 때까지 짧은 간격으로 확인한다. 보이면 바로 끝내 보내기가 한 번에 이어지게 하고,
+    /// 끝내 보이지 않아도 여기서는 실패로 보지 않는다. Enter 직전의 확인이 판정한다
+    pub(super) fn wait_for_pasted_input(
+        &self,
+        task_id: &str,
+        lease: &TargetLease,
+        pasted_text: &str,
+        image_count: usize,
+    ) {
+        let mut waited_ms = 0;
+        while waited_ms < PROMPT_SUBMIT_DELAY_MS {
+            self.sleep_ms(PASTE_ECHO_POLL_MS);
+            waited_ms += PASTE_ECHO_POLL_MS;
+            if self.is_paste_echoed(task_id, lease, pasted_text, image_count) {
+                return;
+            }
+        }
+    }
+
+    fn is_paste_echoed(
+        &self,
+        task_id: &str,
+        lease: &TargetLease,
+        pasted_text: &str,
+        image_count: usize,
+    ) -> bool {
+        let Ok(Some(surface)) =
+            self.surfaces
+                .read_pane_chat_surface(task_id, lease.requested_pane_id.as_deref(), true)
+        else {
+            return false;
+        };
+        match lease.process.provider {
+            PaneChatProvider::Claude => surface
+                .viewport_lines
+                .as_ref()
+                .zip(surface.cursor_row)
+                .and_then(|(lines, cursor_row)| read_claude_composer_text(lines, cursor_row))
+                .is_some_and(|text| {
+                    is_claude_composer_showing_paste(&text, pasted_text, image_count)
+                }),
+            _ => verify_codex_composer(
+                &surface,
+                &lease.process,
+                &expect_codex_composer_texts(pasted_text, image_count),
+                surface.viewport_columns,
+            )
+            .is_ok(),
+        }
     }
 
     /// Enter 직전에 Claude 입력란이 방금 붙여넣은 메시지 그대로인지 확인한다.

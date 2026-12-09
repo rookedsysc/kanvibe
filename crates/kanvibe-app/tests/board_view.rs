@@ -10,6 +10,7 @@ use gpui_kit::{
     VisualTestContext,
 };
 use kanvibe_app::app_window::AppWindow;
+use kanvibe_app::desktop_process::HookServerHealth;
 use kanvibe_app::qa::faults::{FaultMode, ServiceFault};
 use kanvibe_app::qa::options::{DEFAULT_WINDOW_SIZE, LaunchOptions, QaOptions};
 use kanvibe_app::qa::targets::{DescribedTarget, QaTargetRegistry, TargetQuery};
@@ -19,6 +20,7 @@ use kanvibe_app::shortcuts::ShortcutState;
 use kanvibe_app::views::board::{BoardView, BoardViewMode};
 use kanvibe_app::views::locale_shell::LocaleShell;
 use kanvibe_app::views::locale_shell::background_sync::background_sync_store;
+use kanvibe_app::windows::WindowRegistry;
 use kanvibe_db::Database;
 use kanvibe_db::repositories::app_settings::save_app_setting;
 use kanvibe_db::repositories::projects::{NewProject, insert_project};
@@ -663,6 +665,46 @@ fn failed_refresh_keeps_the_loaded_board_and_shows_a_banner(cx: &mut TestAppCont
             .find(text_contains("최신 데이터를 불러오지 못해"))
             .is_some()
     );
+}
+
+#[gpui::test]
+fn the_board_warns_while_the_hook_server_cannot_listen(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    task(&database, "보드 카드", TaskStatus::Todo, |_| {});
+    let mut board = open_board(cx, "/ko");
+    let warning = text_contains("상태 변경과 알림이 전달되지 않습니다");
+    assert!(board.find(warning.clone()).is_none());
+
+    board.cx.update(|_, cx| {
+        cx.set_global(HookServerHealth {
+            unavailable_port: Some(9736),
+        })
+    });
+    board.draw();
+
+    assert!(board.has_text("보드 카드"));
+    assert!(
+        board.find(warning.clone()).is_some(),
+        "hook 서버가 꺼져 있으면 경고를 띄운다"
+    );
+    let port_alert = TargetQuery::Described(DescribedTarget {
+        role: Some("alert".into()),
+        text: Some("9736".into()),
+        exact: Some(false),
+        ..DescribedTarget::default()
+    });
+    assert!(
+        board.find(port_alert).is_some(),
+        "경고는 꺼진 포트를 알린다"
+    );
+
+    board
+        .cx
+        .update(|_, cx| cx.set_global(HookServerHealth::default()));
+    board.draw();
+
+    assert!(board.find(warning).is_none(), "다시 들으면 경고가 사라진다");
 }
 
 #[gpui::test]
@@ -1614,6 +1656,54 @@ fn notification_board(
     (board, database, card)
 }
 
+/// 본문 줄 수만 다른 알림 두 개를 연 알림 센터
+fn notification_board_with_line_counts(
+    cx: &mut TestAppContext,
+    short_body: &str,
+    long_body: &str,
+) -> Board {
+    notification_board_with(cx, |card_id| {
+        let notification = |id: &str, body: &str, created_at: &str| {
+            serde_json::json!({
+                "id": id, "title": id, "body": body, "taskId": card_id,
+                "relativePath": format!("/ko/task/{card_id}"), "locale": "ko", "isRead": false,
+                "createdAt": created_at, "dedupeKey": id
+            })
+        };
+        vec![
+            notification("short", short_body, "2026-01-15T02:20:00.000Z"),
+            notification("long0", long_body, "2026-01-15T02:57:00.000Z"),
+        ]
+    })
+}
+
+/// 작업 하나와 `notifications`가 만든 알림 목록을 저장하고 알림 패널을 연 보드. 클로저는 작업 ID를 받는다
+fn notification_board_with(
+    cx: &mut TestAppContext,
+    notifications: impl FnOnce(&str) -> Vec<serde_json::Value>,
+) -> Board {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    let card = task(&database, "알림 작업", TaskStatus::Todo, |_| {});
+    let list = serde_json::Value::Array(notifications(&card.id));
+    save_app_setting(
+        &database.connection(),
+        "app_notifications",
+        &list.to_string(),
+    )
+    .unwrap();
+    std::mem::forget(dir);
+    let mut board = open_board(cx, "/ko");
+    board.cx.update(|window, cx| {
+        window.dispatch_action(
+            Box::new(kanvibe_app::shortcuts::ToggleNotificationCenter),
+            cx,
+        )
+    });
+    board.draw();
+    board
+}
+
 fn stored_notification_is_read(database: &Database, id: &str) -> bool {
     let stored = kanvibe_db::repositories::app_settings::find_app_setting(
         &database.connection(),
@@ -1633,6 +1723,97 @@ fn shortcut_opens_the_notification_panel(cx: &mut TestAppContext) {
     // The semantic layer is inside the two-pixel keyboard focus border.
     assert!((panel.size.height - viewport.height * 0.8).abs() <= gpui_kit::px(4.));
     assert!(board.has_text("새 알림"));
+}
+
+#[gpui::test]
+fn long_notification_body_stops_at_four_lines(cx: &mut TestAppContext) {
+    let numbered_lines = |count: usize| {
+        (1..=count)
+            .map(|line| format!("본문 {line}번째 줄"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let short_body = numbered_lines(4);
+    let long_body = numbered_lines(30);
+    let mut board = notification_board_with_line_counts(cx, &short_body, &long_body);
+
+    let short_row = board.find(role_name("button", &short_body)).unwrap();
+    let long_row = board.find(role_name("button", &long_body)).unwrap();
+
+    assert_eq!(
+        long_row.size.height, short_row.size.height,
+        "30줄 본문도 4줄 본문과 같은 높이에서 잘려야 한다"
+    );
+}
+
+#[gpui::test]
+fn task_notification_keeps_machine_and_description_above_a_clamped_answer(cx: &mut TestAppContext) {
+    let numbered_lines = |count: usize| {
+        (1..=count)
+            .map(|line| format!("답변 {line}번째 줄"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let status_message = "알림 작업: review로 변경";
+    let description = "보드 헤더에 필터를 더한다";
+    let mut board = notification_board_with(cx, |card_id| {
+        let notification = |id: &str, body: String, task_context: serde_json::Value| {
+            serde_json::json!({
+                "id": id, "title": "kanvibe — feat/board-filters", "body": body,
+                "taskId": card_id, "relativePath": format!("/ko/task/{card_id}"), "locale": "ko",
+                "isRead": false, "createdAt": "2026-01-15T02:20:00.000Z", "dedupeKey": id,
+                "taskContext": task_context
+            })
+        };
+        let task_context = |answer: String| {
+            serde_json::json!({
+                "sshHost": "devbox", "statusMessage": status_message,
+                "description": description, "lastAssistantMessage": answer
+            })
+        };
+        vec![
+            notification(
+                "long-answer",
+                numbered_lines(30),
+                task_context(numbered_lines(30)),
+            ),
+            notification(
+                "short-answer",
+                numbered_lines(4),
+                task_context(numbered_lines(4)),
+            ),
+            notification(
+                "old",
+                format!("{status_message}\n{description}\n{}", numbered_lines(30)),
+                serde_json::Value::Null,
+            ),
+        ]
+    });
+
+    let long_answer_row = board
+        .find(role_name("button", &numbered_lines(30)))
+        .unwrap();
+    let short_answer_row = board.find(role_name("button", &numbered_lines(4))).unwrap();
+    let old_row = board
+        .find(role_name(
+            "button",
+            &format!("{status_message}\n{description}\n{}", numbered_lines(30)),
+        ))
+        .unwrap();
+    let machine_label = board.find(TargetQuery::ExactText("devbox".into())).unwrap();
+
+    assert_eq!(
+        long_answer_row.size.height, short_answer_row.size.height,
+        "답변만 4줄에서 잘려야 한다"
+    );
+    assert!(
+        long_answer_row.size.height > old_row.size.height,
+        "머신·상태·설명 줄은 답변의 4줄과 따로 자리를 차지해야 한다"
+    );
+    assert!(
+        long_answer_row.contains(&machine_label.center()),
+        "머신 줄이 알림 행 안에 보여야 한다"
+    );
 }
 
 #[gpui::test]
@@ -1921,6 +2102,8 @@ fn detail_list_shows_a_new_notification_beside_the_task_title(cx: &mut TestAppCo
         runtime
             .notification_store()
             .create_notification(&kanvibe_domain::notifications::DesktopNotificationPayload {
+                task_context: None,
+                pane_id: None,
                 title: "원격 작업".into(),
                 body: "Review 상태로 바뀌었습니다".into(),
                 task_id: Some(target.id.clone()),
@@ -2902,6 +3085,7 @@ fn notification_changes_recount_unread_badges(cx: &mut TestAppContext) {
         runtime
             .notification_store()
             .create_notification(&kanvibe_domain::notifications::DesktopNotificationPayload {
+                task_context: None,
                 pane_id: None,
                 title: "루트 작업".into(),
                 body: "Review 상태로 바뀌었습니다".into(),
@@ -3600,6 +3784,7 @@ fn space_on_a_read_notification_does_not_save_again(cx: &mut TestAppContext) {
         let created = runtime
             .notification_store()
             .create_notification(&kanvibe_domain::notifications::DesktopNotificationPayload {
+                task_context: None,
                 pane_id: None,
                 title: "읽은 알림".into(),
                 body: "이미 읽음".into(),
@@ -4421,6 +4606,85 @@ fn agents_in_another_worktree_are_not_shown(cx: &mut TestAppContext) {
     assert!(board.find(test_id("task-card-running-agents")).is_none());
 }
 
+fn remote_running_pane(provider: &str, window_id: &str, ssh_host: &str) -> serde_json::Value {
+    let mut pane = running_pane(provider, window_id);
+    pane["sshHost"] = serde_json::json!(ssh_host);
+    pane
+}
+
+#[gpui::test]
+fn agents_on_another_host_with_the_same_path_are_not_shown(cx: &mut TestAppContext) {
+    let (mut board, _card) = live_session_board(
+        cx,
+        "/repo/task",
+        serde_json::json!([remote_running_pane("claude", "@7", "build-host")]),
+    );
+    assert!(board.find(test_id("task-card-running-agents")).is_none());
+}
+
+#[gpui::test]
+fn remote_card_shows_agents_running_on_its_host(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    std::mem::forget(dir);
+    task(&database, "원격 카드", TaskStatus::Todo, |task| {
+        task.worktree_path = Some("/repo/task".into());
+        task.ssh_host = Some("build-host".into());
+    });
+    add_fault_before_open(
+        cx,
+        result_fault(
+            "project.getRunningAgentPanes",
+            serde_json::json!([
+                running_pane("codex", "@6"),
+                remote_running_pane("claude", "@7", "build-host")
+            ]),
+        ),
+    );
+    let mut board = open_board(cx, "/ko");
+    board.activate_window();
+    assert!(
+        board
+            .find(test_id_text("task-card-running-claude", "1"))
+            .is_some()
+    );
+    assert!(board.find(test_id("task-card-running-codex")).is_none());
+}
+
+#[gpui::test]
+fn task_detail_header_counts_running_agents_like_the_board(cx: &mut TestAppContext) {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    std::mem::forget(dir);
+    let card = task(&database, "세션 카드", TaskStatus::Progress, |task| {
+        task.worktree_path = Some("/repo/task".into());
+    });
+    add_fault_before_open(
+        cx,
+        result_fault(
+            "project.getRunningAgentPanes",
+            serde_json::json!([
+                running_pane("claude", "@7"),
+                remote_running_pane("codex", "@8", "build-host")
+            ]),
+        ),
+    );
+
+    let mut board = open_board(cx, "/ko");
+    board.activate_window();
+    assert!(board.has_role_name("button", "에이전트 세션 2"));
+
+    // 작업 상세는 같은 창에 새 셸을 띄운다. 그 셸의 헤더도 같은 수를 보여야 한다
+    let app_window = board.app_window.clone();
+    let task_path = format!("/ko/task/{}", card.id);
+    board.cx.update(|_, cx| {
+        app_window.update(cx, |app_window, cx| app_window.navigate(&task_path, cx))
+    });
+    board.draw();
+
+    assert!(board.has_role_name("button", "에이전트 세션 2"));
+}
+
 /// 키보드로 첫 카드에 포커스를 준다(포커스가 없을 때 ↓는 첫 카드로 들어간다)
 /// 시험 창은 활성 창이 아니라서 포커스 이벤트가 오지 않는다. 사용자가 보는 창처럼 먼저 활성으로 만든다
 fn focus_first_card(board: &mut Board) {
@@ -4708,6 +4972,140 @@ fn shift_enter_on_a_card_opens_the_detail_in_a_new_window(cx: &mut TestAppContex
     board.keys("shift-enter");
     assert_eq!(window_count(&mut board), before + 1);
     assert_eq!(board.current_path(), "/ko");
+}
+
+/// 원격 진행 작업만 보이도록 상태와 데스크톱을 거른 보드. 로컬·원격 할 일 카드는 걸러진다
+fn board_filtered_to_remote_progress(cx: &mut TestAppContext) -> Board {
+    let dir = temp_dir();
+    let database = init_app(cx, dir.path().to_path_buf(), true);
+    std::mem::forget(dir);
+    let local = project(&database, "local-app", None);
+    let remote = project(&database, "remote-app", Some("devbox"));
+    task(&database, "로컬 할 일", TaskStatus::Todo, |task| {
+        task.project_id = Some(local.id.clone())
+    });
+    task(&database, "원격 할 일", TaskStatus::Todo, |task| {
+        task.project_id = Some(remote.id.clone())
+    });
+    task(&database, "원격 진행", TaskStatus::Progress, |task| {
+        task.project_id = Some(remote.id.clone())
+    });
+    let mut board = open_board(cx, "/ko");
+    board.click(role_name("button", "진행 중"));
+    board.click(role_name("button", "데스크톱 필터"));
+    board.click(role_name("checkbox", "devbox"));
+    board.keys("escape");
+    assert_only_remote_progress_is_shown(&mut board);
+    board
+}
+
+fn assert_only_remote_progress_is_shown(board: &mut Board) {
+    assert!(board.has_text("원격 진행"));
+    assert!(!board.has_text("원격 할 일") && !board.has_text("로컬 할 일"));
+}
+
+/// 부모 창에서 새로 열린 창을 보드 대역으로 감싼다. 새 창이 작업 상세면 그 창에서 보드로 간다
+fn open_child_board(parent: &mut Board, windows_before: usize) -> Board {
+    let parent_window = parent
+        .cx
+        .update(|window, _| window.window_handle().window_id());
+    let windows = parent.cx.update(|_, cx| cx.windows());
+    assert_eq!(windows.len(), windows_before + 1, "a child window opens");
+    let child_window = windows
+        .into_iter()
+        .find(|window| window.window_id() != parent_window)
+        .expect("child window");
+    let app_window = parent.cx.update(|_, cx| {
+        cx.global::<WindowRegistry>()
+            .view_for(child_window.window_id())
+            .and_then(|view| view.upgrade())
+            .expect("child app window")
+    });
+    let mut visual = VisualTestContext::from_window(child_window, &parent.cx);
+    visual.run_until_parked();
+    visual.update(|_, cx| app_window.update(cx, |app_window, cx| app_window.navigate("/ko", cx)));
+    let (view, shell) = visual.update(|_, cx| {
+        let app_window = app_window.read(cx);
+        let view = app_window
+            .screen()
+            .clone()
+            .downcast::<BoardView>()
+            .expect("board route renders the board");
+        (view, app_window.locale_shell().clone())
+    });
+    let mut child = Board {
+        view,
+        app_window,
+        shell,
+        cx: visual,
+    };
+    child.draw();
+    child
+}
+
+#[gpui::test]
+fn new_window_shortcut_opens_a_board_with_the_parent_filters(cx: &mut TestAppContext) {
+    let mut board = board_filtered_to_remote_progress(cx);
+    let before = window_count(&mut board);
+
+    board.keys("ctrl-shift-n");
+
+    let mut child = open_child_board(&mut board, before);
+    assert_only_remote_progress_is_shown(&mut child);
+}
+
+#[gpui::test]
+fn task_opened_with_shift_enter_returns_to_a_board_with_the_parent_filters(
+    cx: &mut TestAppContext,
+) {
+    let mut board = board_filtered_to_remote_progress(cx);
+    // 필터 칩이 가져간 포커스를 보드가 다시 잡도록 다른 화면에 다녀온 뒤 카드로 내려간다
+    board.return_to_board_via("/ko/pane-layout");
+    assert_only_remote_progress_is_shown(&mut board);
+    let before = window_count(&mut board);
+
+    focus_first_card(&mut board);
+    board.keys("shift-enter");
+
+    let mut child = open_child_board(&mut board, before);
+    assert_only_remote_progress_is_shown(&mut child);
+}
+
+#[gpui::test]
+fn filters_survive_opening_a_task_and_returning_in_the_same_window(cx: &mut TestAppContext) {
+    let mut board = board_filtered_to_remote_progress(cx);
+    let before = window_count(&mut board);
+
+    board.click(role_name("link", "원격 진행"));
+    assert!(board.current_path().starts_with("/ko/task/"));
+    board.click(role_name("button", "보드로 돌아가기"));
+    let app_window = board.app_window.clone();
+    board.view = board.cx.update(|_, cx| {
+        app_window
+            .read(cx)
+            .screen()
+            .clone()
+            .downcast::<BoardView>()
+            .expect("board route renders the board")
+    });
+    board.draw();
+
+    assert_eq!(window_count(&mut board), before);
+    assert_only_remote_progress_is_shown(&mut board);
+}
+
+#[gpui::test]
+fn child_window_filters_change_without_touching_the_parent(cx: &mut TestAppContext) {
+    let mut board = board_filtered_to_remote_progress(cx);
+    let before = window_count(&mut board);
+    board.keys("ctrl-shift-n");
+    let mut child = open_child_board(&mut board, before);
+
+    child.click(role_name("button", "진행 중"));
+    assert!(child.has_text("원격 할 일"));
+
+    board.draw();
+    assert_only_remote_progress_is_shown(&mut board);
 }
 
 #[gpui::test]

@@ -347,6 +347,8 @@ impl super::BoardView {
         let displayed = self.displayed_tasks();
         let width = f32::from(window.viewport_size().width);
         let header = self.render_board_header(&theme, width, cx);
+        let page_inset = px(if width <= 760. { 6. } else { 12. });
+        let hook_server_warning = self.render_hook_server_warning(&theme, page_inset, cx);
         let ids = self.visible_card_ids();
         self.restore_hidden_card_focus(ids, window, cx);
         let empty = self
@@ -360,7 +362,7 @@ impl super::BoardView {
             .flex()
             .flex_col()
             .bg(page_color)
-            .p(px(if width <= 760. { 6. } else { 12. }))
+            .p(page_inset)
             .child(
                 div()
                     .id("kanban-columns")
@@ -397,6 +399,7 @@ impl super::BoardView {
             .flex()
             .flex_col()
             .child(header)
+            .children(hook_server_warning)
             .child(div().flex_1().min_h_0().child(
                 crate::components::scroll_area::scroll_area_with_gutter(
                     "board-page",
@@ -407,6 +410,45 @@ impl super::BoardView {
                 ),
             ))
             .children(overlays)
+    }
+
+    /// hook 서버가 꺼져 있으면 헤더 아래에 경고 띠를 둔다(#417). 서버가 다시 들으면 사라지므로 닫기 단추는 두지 않는다
+    fn render_hook_server_warning(
+        &self,
+        theme: &ThemeTokens,
+        page_inset: gpui_kit::Pixels,
+        cx: &gpui_kit::App,
+    ) -> Option<AnyElement> {
+        let port = cx
+            .try_global::<crate::desktop_process::HookServerHealth>()?
+            .unavailable_port?;
+        let message = Translator::new(self.locale(), "board")
+            .translate_with("hookServerUnavailable", &[("port", &port.to_string())]);
+        let warning_color = theme.status.warning;
+        Some(
+            div()
+                .relative()
+                .mx(page_inset)
+                .mt(page_inset)
+                .rounded(radius::MD)
+                .border_1()
+                .border_color(crate::components::fade(warning_color, 0.6))
+                .bg(crate::components::fade(warning_color, 0.15))
+                .px(spacing(3.0))
+                .py(spacing(2.0))
+                .text_scale(text_scale::XS)
+                // 경고색 글자는 라이트 테마의 연한 경고 배경에서 읽기 어려워 본문 색을 쓴다
+                .text_color(theme.text.primary)
+                .child(crate::qa::targets::qa_target_layer(
+                    crate::qa::targets::QaTargetDescription {
+                        role: "alert",
+                        name: message.clone().into(),
+                        text: message.clone().into(),
+                    },
+                ))
+                .child(message)
+                .into_any_element(),
+        )
     }
 
     /// 재조회가 실패하면 이전 데이터를 둔 채 위쪽 가운데에 알린다(TS `RouteRefreshFailureBanner`)

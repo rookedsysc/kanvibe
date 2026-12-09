@@ -1,5 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use kanvibe_domain::notifications::TaskStatusNotificationContext;
+
 use super::*;
 
 /// 설정 한 칸을 흉내 낸다. `should_fail_next_write`면 다음 쓰기 한 번만 실패한다
@@ -39,6 +41,7 @@ impl NotificationListStorage for MemoryStorage {
 
 fn notification(id: &str, task_id: Option<&str>, is_read: bool) -> AppNotification {
     AppNotification {
+        task_context: None,
         pane_id: None,
         id: id.into(),
         title: "title".into(),
@@ -70,6 +73,7 @@ fn payload(
     dedupe_key: Option<&str>,
 ) -> DesktopNotificationPayload {
     DesktopNotificationPayload {
+        task_context: None,
         pane_id: None,
         title: title.into(),
         body: "새 이벤트".into(),
@@ -181,6 +185,26 @@ fn creating_and_marking_read_at_the_same_time_keeps_both_changes() {
         expected_new.is_read = listed[0].is_read;
         assert_eq!(listed, [expected_new, expected_old], "{label}");
     }
+}
+
+#[test]
+fn task_status_lines_are_stored_with_the_notification() {
+    let storage = MemoryStorage::with(&[]);
+    let store = store_with(Arc::clone(&storage));
+    let task_context = TaskStatusNotificationContext {
+        ssh_host: Some("devbox".into()),
+        status_message: "보드 필터 추가: review로 변경".into(),
+        description: Some("프로젝트별 필터".into()),
+        last_assistant_message: Some("끝났습니다".into()),
+    };
+    let task_payload = DesktopNotificationPayload {
+        task_context: Some(task_context.clone()),
+        ..payload("kanvibe — feat/board-filters", Some("task-1"), None)
+    };
+
+    store.create_notification(&task_payload).unwrap();
+
+    assert_eq!(storage.stored()[0].task_context, Some(task_context));
 }
 
 #[test]

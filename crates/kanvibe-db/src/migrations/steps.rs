@@ -229,17 +229,38 @@ pub(crate) fn add_task_diff_stats(connection: &Connection) -> DatabaseResult<()>
     Ok(())
 }
 
-pub(crate) fn add_task_memo(connection: &Connection) -> DatabaseResult<()> {
-    add_column_if_missing(
-        connection,
-        "kanban_tasks",
-        "memo",
-        "memo TEXT NOT NULL DEFAULT ''",
-    )
-}
-
 /// New chat 채팅 탭. TS 앱은 이 표를 모르고 쓰지도 않는다
 pub(crate) fn add_chat_tabs(connection: &Connection) -> DatabaseResult<()> {
     connection.execute(sql::CREATE_CHAT_TABS, [])?;
+    Ok(())
+}
+
+/// 채팅 탭마다 고른 모델·사고 강도·권한 모드. 앞 단계가 만든 표에는 이미 있어 건너뛴다
+pub(crate) fn add_chat_tab_agent_settings(connection: &Connection) -> DatabaseResult<()> {
+    add_column_if_missing(
+        connection,
+        "chat_tabs",
+        "agent_settings",
+        crate::schema::CHAT_TAB_AGENT_SETTINGS_COLUMN,
+    )
+}
+
+/// 메모를 설명으로 합친 뒤 메모 컬럼을 지운다. 설명이 비어 있으면 메모를 그대로, 둘 다 있으면 빈 줄을 두고 잇는다
+pub(crate) fn move_task_memo_to_description(connection: &Connection) -> DatabaseResult<()> {
+    if !column_names(connection, "kanban_tasks")?
+        .iter()
+        .any(|name| name == "memo")
+    {
+        return Ok(());
+    }
+    connection.execute(
+        r#"UPDATE "kanban_tasks" SET "description" = CASE
+             WHEN "description" IS NULL OR trim("description") = '' THEN "memo"
+             ELSE "description" || char(10) || char(10) || "memo"
+           END
+           WHERE trim("memo") != ''"#,
+        [],
+    )?;
+    connection.execute(r#"ALTER TABLE "kanban_tasks" DROP COLUMN "memo""#, [])?;
     Ok(())
 }

@@ -161,3 +161,38 @@ async fn unexpected_renderer_errors_hide_paths_and_source() {
         (500, failure("다이어그램 이미지를 만들지 못했습니다"))
     );
 }
+
+#[tokio::test]
+async fn pane_rename_trims_the_name_and_rejects_an_empty_one_before_delegation() {
+    let server = TestServer::start().await;
+    let pane = "/api/mobile/tasks/task-1/panes/%253";
+    for name in [json!("   "), json!(3)] {
+        let reply = server
+            .request(
+                HttpCall::new("PATCH", pane)
+                    .json(&json!({ "name": name }))
+                    .auth(GOOD),
+            )
+            .await;
+        assert_eq!(reply.pair(), (400, failure("pane 이름을 입력해 주세요")));
+    }
+    assert!(server.fake.feature_calls().is_empty());
+
+    let reply = server
+        .request(
+            HttpCall::new("PATCH", pane)
+                .json(&json!({ "name": "  api server  " }))
+                .auth(GOOD),
+        )
+        .await;
+
+    assert_eq!(reply.pair(), (200, json!({ "success": true })));
+    assert_eq!(
+        server.fake.feature_calls(),
+        vec![FeatureCall::RenamePane {
+            task_id: "task-1".into(),
+            pane_id: "%3".into(),
+            name: "api server".into(),
+        }]
+    );
+}

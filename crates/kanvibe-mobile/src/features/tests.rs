@@ -532,6 +532,7 @@ fn duplicate_sort_criteria_and_missing_bulk_dependencies_are_rejected() {
 
 fn create_review_notification(store: &NotificationStore) -> String {
     let payload = DesktopNotificationPayload {
+        task_context: None,
         pane_id: None,
         title: "검토".to_string(),
         body: "본문".to_string(),
@@ -603,6 +604,7 @@ fn marks_only_the_requested_existing_task_notifications_read() {
         fixture
             .notifications
             .create_notification(&DesktopNotificationPayload {
+                task_context: None,
                 pane_id: None,
                 title: title.to_string(),
                 body: "본문".to_string(),

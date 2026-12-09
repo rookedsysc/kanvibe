@@ -1,7 +1,10 @@
 //! 대화 영역의 내용(TS `PaneChatView` 대화 영역 안 조건부 블록들). 무엇을 어떤 글로 보일지 먼저 [`BodyBlock`] 목록으로 정하고,
 //! 그 목록을 그린다. 화면 검사도 같은 목록을 읽는다.
 
+use std::collections::HashMap;
 use std::rc::Rc;
+
+use std::time::Duration;
 
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement,
@@ -10,17 +13,24 @@ use gpui_kit::{
 use kanvibe_ai::AiSessionProvider;
 use kanvibe_ai::pane_chat::snapshot::{PaneChatSnapshot, PaneChatTranscriptStatus};
 use kanvibe_ai::tool_activity::TranscriptSegment;
-use kanvibe_ai::types::AggregatedAiMessage;
+use kanvibe_ai::types::{AggregatedAiMessage, AiMessageRole, ToolStatus};
 use kanvibe_domain::i18n::Translator;
 
 use super::super::ai_provider_icon::ai_provider_icon;
 use super::client::RevealOutcome;
 use super::session::{CODEX_INPUT_BUSY_REASON, PendingState};
-use super::tool_cards::{ToolCallRunView, tool_call_run_label};
+use super::tool_cards::{ToolCallRunView, tool_call_run_label, tool_title};
 use super::view::PaneChatView;
 use super::visible_transcript::{VisibleTranscript, VisibleTranscriptRow};
 use super::widgets::view_button;
 use crate::components::TailwindText;
+use crate::components::icon::{IconName, icon};
+use crate::components::motion::{
+    breathing_opacity, ease_out, linear_progress, next_frame_request, repeating_frame_request,
+    shimmer_text,
+};
+use crate::components::skeleton::skeleton_conversation;
+use crate::components::spinner::is_spinner_animated;
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::text_baseline::{TextFamily, aligned_text};
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
@@ -114,8 +124,20 @@ pub enum BodyBlock {
     Working {
         label: String,
         elapsed: Option<String>,
+        /// 지금 하는 일 한 줄(생각의 첫 줄, 실행 중 도구)
+        preview: Option<String>,
+    },
+    /// 도구나 생각을 거친 턴의 답변 바로 위 "생각 N초"(N은 사용자 메시지부터 답변까지)
+    ThoughtDuration {
+        key: String,
+        label: String,
     },
 }
+
+/// 대화를 처음 받은 뒤 대화가 흐릿하게 나타나는 시간(시안 D3)
+const TRANSCRIPT_FADE_DURATION: Duration = Duration::from_millis(150);
+/// 작업 중 표시의 제공자 아이콘 크기
+const WORKING_ICON_SIZE: f32 = 16.0;
 
 impl BodyBlock {
     /// 이 블록이 보이는 글(버튼 이름 빼고)
@@ -144,9 +166,15 @@ impl BodyBlock {
             Self::Pending {
                 message, status, ..
             } => vec![message_text(message), status.clone()],
-            Self::Working { label, elapsed } => std::iter::once(label.clone())
+            Self::Working {
+                label,
+                elapsed,
+                preview,
+            } => std::iter::once(label.clone())
                 .chain(elapsed.iter().cloned())
+                .chain(preview.iter().cloned())
                 .collect(),
+            Self::ThoughtDuration { label, .. } => vec![label.clone()],
         }
     }
 }
@@ -198,9 +226,16 @@ impl PaneChatView {
                         &[("seconds", &seconds.to_string())],
                     )
                 });
+            let transcript = self.visible_transcript(cx);
+            let latest = transcript
+                .newest_first
+                .first()
+                .map(|row| row.message.as_ref());
+            let (label_key, preview) = working_status(latest);
             blocks.push(BodyBlock::Working {
-                label: self.t("agentWorking"),
+                label: self.t(label_key),
                 elapsed,
+                preview,
             });
         }
         blocks
@@ -240,8 +275,30 @@ impl PaneChatView {
             });
         }
         let transcript = self.visible_transcript(cx);
-        for segment in &transcript.chronological_segments {
-            blocks.push(transcript_block(&self.translator, &transcript, segment));
+        let is_agent_working = self.session.is_agent_working();
+        let chronological_messages: Vec<&AggregatedAiMessage> = transcript
+            .newest_first
+            .iter()
+            .rev()
+            .map(|row| row.message.as_ref())
+            .collect();
+        let seconds_by_answer =
+            thought_seconds_by_answer(&chronological_messages, is_agent_working);
+        let last_segment = transcript.chronological_segments.len().saturating_sub(1);
+        for (position, segment) in transcript.chronological_segments.iter().enumerate() {
+            if let TranscriptSegment::Message(index) = segment
+                && let Some(seconds) = seconds_by_answer.get(index)
+            {
+                blocks.push(BodyBlock::ThoughtDuration {
+                    key: format!("{}#thought", transcript.chronological_row(*index).key),
+                    label: thought_duration_label(&self.translator, *seconds),
+                });
+            }
+            let mut block = transcript_block(&self.translator, &transcript, segment);
+            if let BodyBlock::ToolCallRun { is_loading, .. } = &mut block {
+                *is_loading = is_live_run(*is_loading, position == last_segment, is_agent_working);
+            }
+            blocks.push(block);
         }
         blocks
     }
@@ -344,12 +401,31 @@ fn transcript_block(
     }
 }
 
-/// 대화 기록에서 온 블록(메시지와 도구 묶음). 첫 그리기 한도는 이 블록 수로 센다
+/// 대화 기록에서 온 블록(메시지·도구 묶음·생각 시간). 첫 그리기 한도는 이 블록 수로 센다
 fn is_transcript_block(block: &BodyBlock) -> bool {
     matches!(
         block,
-        BodyBlock::Message { .. } | BodyBlock::ToolCallRun { .. }
+        BodyBlock::Message { .. }
+            | BodyBlock::ToolCallRun { .. }
+            | BodyBlock::ThoughtDuration { .. }
     )
+}
+
+/// "생각 12초", 1분을 넘으면 "생각 1분 5초"
+fn thought_duration_label(translator: &Translator, seconds: u64) -> String {
+    match seconds < 60 {
+        true => translator.translate_with(
+            "paneChat.thoughtForSeconds",
+            &[("seconds", &seconds.to_string())],
+        ),
+        false => translator.translate_with(
+            "paneChat.thoughtForMinutes",
+            &[
+                ("minutes", &(seconds / 60).to_string()),
+                ("seconds", &(seconds % 60).to_string()),
+            ],
+        ),
+    }
 }
 
 /// 화면을 열거나 다시 보인 뒤 첫 그리기에 넣을 최신 메시지 수. 아래쪽을 따라가는 대화에서 처음 보이는 부분이다
@@ -387,6 +463,9 @@ impl PaneChatView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut blocks = self.body_blocks(cx);
+        let has_transcript = blocks.iter().any(is_transcript_block);
+        self.prime_text_reveals(has_transcript, cx);
+        let transcript_opacity = self.transcript_fade_opacity(&blocks, has_transcript, cx);
         if self.is_first_paint_limited {
             let has_messages = blocks.iter().any(is_transcript_block);
             if has_messages {
@@ -400,10 +479,63 @@ impl PaneChatView {
                 });
             }
         }
-        blocks
+        let elements: Vec<AnyElement> = blocks
             .into_iter()
             .map(|block| self.render_body_block(theme, block, cx))
+            .collect();
+        if transcript_opacity >= 1.0 {
+            return elements;
+        }
+        elements
+            .into_iter()
+            .map(|element| {
+                div()
+                    .opacity(transcript_opacity)
+                    .child(element)
+                    .into_any_element()
+            })
+            .chain(std::iter::once(next_frame_request().into_any_element()))
             .collect()
+    }
+
+    /// 채팅을 연 뒤 처음 그리는 대화의 줄을 글 풀기 기준으로 삼는다. 그 뒤에 도착한 답변만 푼다
+    fn prime_text_reveals(&self, has_transcript: bool, cx: &App) {
+        if !has_transcript || self.text_reveals.borrow().is_primed() {
+            return;
+        }
+        let transcript = self.visible_transcript(cx);
+        let keys = transcript.newest_first.iter().map(|row| row.key.as_str());
+        self.text_reveals.borrow_mut().prime(keys);
+    }
+
+    /// 스켈레톤 뒤에 처음 나타난 대화의 투명도. 스켈레톤을 보이지 않은 대화는 바로 1이다
+    fn transcript_fade_opacity(
+        &mut self,
+        blocks: &[BodyBlock],
+        has_transcript: bool,
+        cx: &App,
+    ) -> f32 {
+        if blocks
+            .iter()
+            .any(|block| matches!(block, BodyBlock::Loading(_)))
+        {
+            self.was_skeleton_shown = true;
+            return 1.0;
+        }
+        if !has_transcript || !self.was_skeleton_shown || !is_spinner_animated(cx) {
+            return 1.0;
+        }
+        let now = cx.background_executor().now();
+        let started_at = *self.transcript_fade_started_at.get_or_insert(now);
+        let progress = linear_progress(
+            now.saturating_duration_since(started_at),
+            TRANSCRIPT_FADE_DURATION,
+        );
+        if progress >= 1.0 {
+            self.was_skeleton_shown = false;
+            self.transcript_fade_started_at = None;
+        }
+        ease_out(progress)
     }
 
     fn render_body_block(
@@ -418,7 +550,7 @@ impl PaneChatView {
             .and_then(|snapshot| snapshot.provider);
         let message_provider = provider.unwrap_or(AiSessionProvider::Codex);
         match block {
-            BodyBlock::Loading(text) => secondary_text(theme, text),
+            BodyBlock::Loading(text) => skeleton_conversation(theme, text, is_spinner_animated(cx)),
             BodyBlock::NoAgent(text) => self.render_no_agent(theme, text, cx),
             BodyBlock::LoadOlder { label, is_loading } => div()
                 .flex()
@@ -468,8 +600,22 @@ impl PaneChatView {
                 let row = self.render_message_row(theme, &message, &id, message_provider, None, cx);
                 pending_bubble(theme, row, status)
             }
-            BodyBlock::Working { label, elapsed } => {
-                self.render_working(theme, provider, label, elapsed)
+            BodyBlock::Working {
+                label,
+                elapsed,
+                preview,
+            } => render_working(
+                theme,
+                WorkingLine {
+                    provider,
+                    label,
+                    elapsed,
+                    preview,
+                },
+                is_spinner_animated(cx),
+            ),
+            BodyBlock::ThoughtDuration { key, label } => {
+                render_thought_duration(theme, &key, label)
             }
         }
     }
@@ -622,34 +768,76 @@ impl PaneChatView {
             .children(content.map(|screen| screen_lines(theme, &screen)))
             .into_any_element()
     }
+}
 
-    /// 보낸 메시지를 처리하는 동안 대화 끝에 붙는 표시. 제공자 아이콘이 깜빡이고 경과 초가 올라간다
-    fn render_working(
-        &self,
-        theme: &ThemeTokens,
-        provider: Option<AiSessionProvider>,
-        label: String,
-        elapsed: Option<String>,
-    ) -> AnyElement {
-        let seconds = self.working_seconds.unwrap_or(0);
-        let opacity = if seconds.is_multiple_of(2) { 1.0 } else { 0.5 };
+/// 작업 중 표시에 들어가는 값
+struct WorkingLine {
+    provider: Option<AiSessionProvider>,
+    label: String,
+    elapsed: Option<String>,
+    preview: Option<String>,
+}
+
+/// 보낸 메시지를 처리하는 동안 대화 끝에 붙는 표시(시안 A3). 제공자 아이콘이 숨 쉬고 문구 위로 빛이 지나가며 경과 초가 올라간다.
+/// 아래 줄에는 지금 하는 일(생각의 첫 줄, 실행 중 도구)을 흐리게 보인다
+fn render_working(theme: &ThemeTokens, line: WorkingLine, is_animated: bool) -> AnyElement {
+    let icon_opacity = breathing_opacity(is_animated);
+    let status_line = div()
+        .flex()
+        .items_center()
+        .gap(spacing(2.0))
+        .children(line.provider.map(|provider| {
+            div()
+                .opacity(icon_opacity)
+                .child(ai_provider_icon(provider, WORKING_ICON_SIZE))
+        }))
+        .child(shimmer_text(
+            line.label.into(),
+            theme.text.secondary,
+            theme.text.primary,
+            is_animated,
+        ))
+        .children(line.elapsed);
+    let preview_line = line.preview.map(|preview| {
         div()
-            .id("pane-chat-working")
-            .flex()
-            .items_center()
-            .gap(spacing(2.0))
-            .py(spacing(2.0))
-            .text_scale(text_scale::XS)
-            .text_color(theme.text.secondary)
-            .children(provider.map(|provider| {
-                div()
-                    .opacity(opacity)
-                    .child(ai_provider_icon(provider, 16.0))
-            }))
-            .child(label)
-            .children(elapsed)
-            .into_any_element()
-    }
+            .pl(px(WORKING_ICON_SIZE))
+            .ml(spacing(2.0))
+            .min_w_0()
+            .truncate()
+            .text_color(theme.text.muted)
+            .child(preview)
+    });
+    div()
+        .id("pane-chat-working")
+        .relative()
+        .flex()
+        .flex_col()
+        .gap(spacing(1.0))
+        .py(spacing(2.0))
+        .text_scale(text_scale::XS)
+        .text_color(theme.text.secondary)
+        .child(status_line)
+        .children(preview_line)
+        .children(is_animated.then(repeating_frame_request))
+        .into_any_element()
+}
+
+/// 답변 바로 위 "생각 N초" 한 줄. 시간만 보이고 펼치지 않는다
+fn render_thought_duration(theme: &ThemeTokens, key: &str, label: String) -> AnyElement {
+    div()
+        .id(gpui_kit::SharedString::from(format!(
+            "thought-duration-{key}"
+        )))
+        .flex()
+        .items_center()
+        .gap(spacing(2.0))
+        .px(spacing(3.0))
+        .min_h(px(28.0))
+        .text_scale(text_scale::SM)
+        .text_color(theme.text.muted)
+        .child(icon(IconName::Brain, px(14.0)).text_color(theme.text.muted))
+        .child(label)
+        .into_any_element()
 }
 
 /// 빈 대화의 첫 화면. 바로 아래 입력창과 한 묶음으로 화면 가운데에 놓인다
@@ -761,10 +949,106 @@ fn secondary_text(theme: &ThemeTokens, text: String) -> AnyElement {
         .into_any_element()
 }
 
+/// 대화 맨 끝 메시지에 맞춘 작업 중 문구 키와 그 아래 미리보기 한 줄(시안 A3)
+pub(super) fn working_status(
+    latest: Option<&AggregatedAiMessage>,
+) -> (&'static str, Option<String>) {
+    let Some(latest) = latest else {
+        return ("agentWorking", None);
+    };
+    match (latest.role, latest.tool_status) {
+        (AiMessageRole::Reasoning, _) => {
+            ("thinking", first_text_line(message_text(latest).as_str()))
+        }
+        (AiMessageRole::Tool, Some(ToolStatus::Running)) => {
+            ("runningTool", Some(tool_title(latest)))
+        }
+        _ => ("agentWorking", None),
+    }
+}
+
+/// 비지 않은 첫 줄
+fn first_text_line(text: &str) -> Option<String> {
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(str::to_string)
+}
+
+/// 끝난 턴마다 "생각 N초"를 둘 답변 자리(오래된 것부터 센 메시지 자리)와 초.
+/// 도구나 생각을 거쳐 답한 턴만 세고, N은 사용자 메시지 시각부터 답변 시각까지다. 아직 진행 중인 마지막 턴은 빼다
+pub(super) fn thought_seconds_by_answer(
+    messages: &[&AggregatedAiMessage],
+    is_last_turn_open: bool,
+) -> HashMap<usize, u64> {
+    let mut seconds_by_answer = HashMap::new();
+    let mut turn = TurnTiming::default();
+    for (index, message) in messages.iter().enumerate() {
+        match message.role {
+            AiMessageRole::User => {
+                turn.record_into(messages, &mut seconds_by_answer);
+                turn = TurnTiming {
+                    asked_at_ms: parse_timestamp_ms(message),
+                    ..TurnTiming::default()
+                };
+            }
+            AiMessageRole::Tool | AiMessageRole::Reasoning => {
+                turn.has_worked = true;
+                turn.answer_index = None;
+            }
+            AiMessageRole::Assistant if turn.answer_index.is_none() => {
+                turn.answer_index = Some(index);
+            }
+            _ => {}
+        }
+    }
+    if !is_last_turn_open {
+        turn.record_into(messages, &mut seconds_by_answer);
+    }
+    seconds_by_answer
+}
+
+/// 한 턴을 읽는 동안 모은 값. 답변은 마지막 도구·생각 뒤에 이어진 AI 메시지의 첫 줄이다
+#[derive(Default)]
+struct TurnTiming {
+    asked_at_ms: Option<f64>,
+    has_worked: bool,
+    answer_index: Option<usize>,
+}
+
+impl TurnTiming {
+    fn record_into(
+        &self,
+        messages: &[&AggregatedAiMessage],
+        seconds_by_answer: &mut HashMap<usize, u64>,
+    ) {
+        let Some(answer_index) = self.answer_index.filter(|_| self.has_worked) else {
+            return;
+        };
+        let answered_at_ms = parse_timestamp_ms(messages[answer_index]);
+        if let (Some(asked), Some(answered)) = (self.asked_at_ms, answered_at_ms)
+            && answered >= asked
+        {
+            seconds_by_answer.insert(answer_index, ((answered - asked) / 1000.0) as u64);
+        }
+    }
+}
+
+fn parse_timestamp_ms(message: &AggregatedAiMessage) -> Option<f64> {
+    kanvibe_ai::javascript::parse_date_ms(message.timestamp.as_deref()?)
+}
+
+/// 펼쳐 둘 진행 중 묶음인지. 도구가 모두 끝났어도 대화 맨 끝에서 에이전트가 이어 일하는 중이면 아직 진행 중이다
+pub(super) fn is_live_run(
+    has_running_tool: bool,
+    is_last_segment: bool,
+    is_agent_working: bool,
+) -> bool {
+    has_running_tool || (is_last_segment && is_agent_working)
+}
+
 #[cfg(test)]
 mod tests {
-    use kanvibe_ai::types::AiMessageRole;
-
     use super::*;
 
     fn message_block(index: usize) -> BodyBlock {
@@ -800,6 +1084,7 @@ mod tests {
         blocks.push(BodyBlock::Working {
             label: "working".into(),
             elapsed: None,
+            preview: None,
         });
         assert_eq!(
             keys(&limit_to_newest_messages(blocks.clone(), 2)),
@@ -810,5 +1095,96 @@ mod tests {
             keys(&limit_to_newest_messages(blocks.clone(), 5)),
             keys(&blocks)
         );
+    }
+
+    fn timed(role: AiMessageRole, text: &str, timestamp: &str) -> AggregatedAiMessage {
+        AggregatedAiMessage::plain(role, Some(timestamp), text)
+    }
+
+    #[test]
+    fn a_turn_that_used_tools_gets_its_time_above_the_answer() {
+        let messages = [
+            timed(AiMessageRole::User, "고쳐 줘", "2026-12-07T12:00:00.000Z"),
+            timed(AiMessageRole::Reasoning, "생각", "2026-12-07T12:00:02.000Z"),
+            timed(AiMessageRole::Tool, "ls", "2026-12-07T12:00:05.000Z"),
+            timed(
+                AiMessageRole::Assistant,
+                "고쳤습니다",
+                "2026-12-07T12:00:12.000Z",
+            ),
+            timed(AiMessageRole::User, "고마워", "2026-12-07T12:01:00.000Z"),
+            timed(
+                AiMessageRole::Assistant,
+                "천만에요",
+                "2026-12-07T12:01:01.000Z",
+            ),
+            timed(AiMessageRole::User, "다시", "2026-12-07T12:02:00.000Z"),
+            AggregatedAiMessage::plain(AiMessageRole::Tool, None, "ls"),
+            AggregatedAiMessage::plain(AiMessageRole::Assistant, None, "시각 없음"),
+        ];
+        let references: Vec<&AggregatedAiMessage> = messages.iter().collect();
+
+        let seconds = thought_seconds_by_answer(&references, false);
+
+        // 도구 없이 바로 답한 턴과 답변 시각을 읽을 수 없는 턴에는 줄이 없다
+        assert_eq!(seconds, HashMap::from([(3, 12)]));
+    }
+
+    #[test]
+    fn the_turn_still_in_progress_gets_no_time_yet() {
+        let messages = [
+            timed(AiMessageRole::User, "고쳐 줘", "2026-12-07T12:00:00.000Z"),
+            timed(AiMessageRole::Tool, "ls", "2026-12-07T12:00:05.000Z"),
+            timed(
+                AiMessageRole::Assistant,
+                "이어서 보겠습니다",
+                "2026-12-07T12:00:08.000Z",
+            ),
+        ];
+        let references: Vec<&AggregatedAiMessage> = messages.iter().collect();
+
+        assert!(thought_seconds_by_answer(&references, true).is_empty());
+        assert_eq!(
+            thought_seconds_by_answer(&references, false),
+            HashMap::from([(2, 8)])
+        );
+    }
+
+    #[test]
+    fn the_last_run_stays_live_while_the_agent_keeps_working() {
+        assert!(is_live_run(true, false, false));
+        assert!(is_live_run(false, true, true));
+        assert!(!is_live_run(false, false, true));
+        assert!(!is_live_run(false, true, false));
+    }
+
+    #[test]
+    fn the_working_line_names_what_the_agent_is_doing() {
+        let thought = AggregatedAiMessage::plain(
+            AiMessageRole::Reasoning,
+            None,
+            "\n토큰을 먼저 보자\n그다음",
+        );
+        assert_eq!(
+            working_status(Some(&thought)),
+            ("thinking", Some("토큰을 먼저 보자".to_string()))
+        );
+
+        let mut running = AggregatedAiMessage::plain(AiMessageRole::Tool, None, "make");
+        running.tool_status = Some(kanvibe_ai::types::ToolStatus::Running);
+        running.tool_activity = Some(kanvibe_ai::types::ToolActivity {
+            kind: kanvibe_ai::types::ToolActivityKind::Shell,
+            subject: Some("make".into()),
+            commands: vec!["make".into()],
+            output_start: None,
+        });
+        assert_eq!(
+            working_status(Some(&running)),
+            ("runningTool", Some("Shell make".to_string()))
+        );
+
+        running.tool_status = Some(kanvibe_ai::types::ToolStatus::Completed);
+        assert_eq!(working_status(Some(&running)), ("agentWorking", None));
+        assert_eq!(working_status(None), ("agentWorking", None));
     }
 }

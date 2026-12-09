@@ -159,6 +159,7 @@ impl Harness {
             pid: 9000,
             session_type: SessionType::Tmux,
             session_name: "kv".to_string(),
+            reported_client_tty: None,
         });
         let herdr = Arc::new(FakeHerdr {
             panes: Mutex::new(Vec::new()),
@@ -194,10 +195,21 @@ impl Harness {
         self.set_task(|task| task.session_type = Some(session_type));
     }
 
-    /// 명령마다 답을 정한다. 앞서 등록한 응답기를 덮는다
+    /// 명령마다 답을 정한다. 앞서 등록한 응답기를 덮는다.
+    /// tmux 호출 하나로 묶인 조회는 원래 명령마다 답을 구해 tmux처럼 구분 줄로 잇는다
     fn respond(&self, resolve: impl Fn(&str) -> String + Send + Sync + 'static) {
-        self.runner
-            .respond(move |command, _| Some(Ok(resolve(command))));
+        self.runner.respond(move |command, _| {
+            let sections: Vec<String> = command
+                .split(&tmux_batch::tmux_batch_joint())
+                .enumerate()
+                .map(|(index, part)| match index {
+                    0 => resolve(part),
+                    _ => resolve(&format!("tmux {part}")),
+                })
+                .collect();
+            let separator = format!("\n{}\n", tmux_batch::TMUX_SECTION_SEPARATOR);
+            Some(Ok(sections.join(&separator)))
+        });
     }
 
     /// TS `withAttachedClient`. 붙은 client와 canonical session 조회에는 같은 세션으로 답한다
@@ -395,6 +407,75 @@ fn layout_is_unavailable_when_attached_runtime_disappears() {
     assert_eq!(harness.layout(None), unavailable());
 }
 
+/// 원격 작업. 로컬 ssh PID는 원격 tmux client PID와 다르므로, 원격 셸이 알린 tty로 client를 찾는다
+fn set_remote_attachment(harness: &Harness, reported_client_tty: Option<&str>) {
+    harness.set_task(|task| task.ssh_host = Some("remote-host".to_string()));
+    *harness.terminals.attachment.lock().unwrap() = Some(TaskTerminalAttachment {
+        pid: 9000,
+        session_type: SessionType::Tmux,
+        session_name: "kv".to_string(),
+        reported_client_tty: reported_client_tty.map(str::to_string),
+    });
+}
+
+fn respond_with_remote_clients(harness: &Harness, clients: &'static str) {
+    harness.respond(move |command| {
+        if command.starts_with("tmux list-clients") {
+            return clients.to_string();
+        }
+        if command.starts_with("tmux display-message -p -t 'kv'") {
+            return "$1\t".to_string();
+        }
+        if command.starts_with("tmux list-panes") {
+            return "%2\t200\t1\t1\n%3\t300\t0\t1".to_string();
+        }
+        "remote screen".to_string()
+    });
+}
+
+#[test]
+fn tmux_surface_and_layout_read_their_independent_queries_in_one_call_each() {
+    let harness = Harness::new();
+    respond_with_tmux_layout(&harness, false, "bottom");
+
+    harness.layout(None);
+
+    // 원격이면 tmux 호출마다 ssh 왕복이 붙는다. 붙은 client·세션·pane 목록 한 번, 화면 배치 한 번이다
+    let commands = harness.commands();
+    assert_eq!(commands.len(), 2, "{commands:#?}");
+    assert!(commands[0].starts_with("tmux list-clients"));
+    assert!(commands[0].contains("list-panes -s -t 'kv'"));
+    assert!(commands[1].contains("#{pane_left}") && commands[1].contains("#{window_zoomed_flag}"));
+}
+
+#[test]
+fn remote_tmux_finds_the_attached_client_by_the_tty_its_shell_reported() {
+    let harness = Harness::new();
+    set_remote_attachment(&harness, Some("/dev/pts/7"));
+    respond_with_remote_clients(
+        &harness,
+        "4100\tkv\t$1\t\t%2\t/dev/pts/3\n4242\tkv\t$1\t\t%3\t/dev/pts/7",
+    );
+
+    let surface = harness.surface(None).unwrap();
+
+    assert_eq!(surface.pane_id, "%3");
+    assert_eq!(surface.root_pid, Some(300));
+}
+
+#[test]
+fn remote_tmux_without_a_matching_reported_tty_does_not_guess_a_client() {
+    let harness = Harness::new();
+    set_remote_attachment(&harness, Some("/dev/pts/7"));
+    respond_with_remote_clients(&harness, "9000\tkv\t$1\t\t%3\t/dev/pts/3");
+    assert_eq!(harness.surface(None), None);
+
+    set_remote_attachment(&harness, None);
+    let commands_before = harness.commands().len();
+    assert_eq!(harness.surface(None), None);
+    assert_eq!(harness.commands().len(), commands_before);
+}
+
 /// Zellij 조회 명령 가운데 `printf`로 시작하는 것은 pane과 탭을 함께 읽는 화면 배치 조회다
 fn respond_with_zellij(harness: &Harness, panes: Value, tabs: Value) {
     harness.respond(move |command| {
@@ -445,13 +526,17 @@ fn zellij_layout_does_not_cover_visible_floating_plugin_with_tiled_chat() {
 fn tmux_layout_reads_pane_names_but_not_the_host_name_default() {
     let harness = Harness::new();
     harness.respond_with_attached_client(|command| {
+        if command.contains("#{pane_title}") {
+            return [
+                "kanvibe-pane-title\t%2\thost.local\thost\tapi server",
+                "kanvibe-pane-title\t%3\thost.local\thost\thost.local",
+            ]
+            .join("\n");
+        }
         if command.contains("#{pane_left}") {
-            assert!(command.contains("#{pane_title}"));
             return [
                 "%2\t@1\tclaude\t0\t0\t40\t24\tfirst",
                 "%3\t@1\tcodex\t41\t0\t59\t24\tfirst",
-                "kanvibe-pane-title\t%2\thost.local\thost\tapi server",
-                "kanvibe-pane-title\t%3\thost.local\thost\thost.local",
             ]
             .join("\n");
         }

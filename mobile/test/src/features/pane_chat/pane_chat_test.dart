@@ -1407,7 +1407,7 @@ void main() {
     final container = setup(client);
     addTearDown(client.close);
     await pumpChat(tester, container);
-    final summary = find.text('도구 실행 6건');
+    final summary = find.text('다른 도구 6개 사용');
     final transcript = find
         .descendant(
           of: find.byWidgetPredicate(
@@ -1457,13 +1457,13 @@ void main() {
     addTearDown(container.dispose);
     addTearDown(client.close);
     await pumpChat(tester, container);
-    expect(find.text('도구 실행 2건'), findsOneWidget);
+    expect(find.text('다른 도구 2개 사용'), findsOneWidget);
     expect(find.text('Read auth.ts'), findsOneWidget);
-    await tester.tap(find.text('도구 실행 2건'));
+    await tester.tap(find.text('다른 도구 2개 사용'));
     await tester.pumpAndSettle();
     expect(find.text('Read auth.ts'), findsNothing);
     expect(find.text('Edit auth.ts'), findsNothing);
-    await tester.tap(find.text('도구 실행 2건'));
+    await tester.tap(find.text('다른 도구 2개 사용'));
     await tester.pumpAndSettle();
     expect(
       tester.getTopLeft(find.text('Read auth.ts')).dy,

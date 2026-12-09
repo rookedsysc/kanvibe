@@ -1,10 +1,14 @@
 //! pane 하나의 채팅 화면(TS `PaneChatView`). 그 pane의 CLI 상태를 주기적으로 읽어 대화·선택 화면·입력창을 그리고,
 //! 동작은 확인된 같은 CLI 대상(대상 토큰)에만 보낸다. 숨겨진 동안에는 읽지 않고, 다시 보이면 대상을 새로 확인한 뒤에만 입력을 받는다.
 
-use std::collections::HashSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, ScrollHandle, Task, Window,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, ScrollHandle, Task,
+    Window,
 };
 use kanvibe_ai::pane_chat::snapshot::PaneChatSnapshot;
 use kanvibe_ai::providers::AiSessionProvider;
@@ -17,8 +21,12 @@ use super::preferences::PaneChatPreferences;
 use super::prompt_card::PromptCardState;
 use super::render::{OlderPageScrollAnchor, TranscriptFollowInputs};
 use super::session::ChatSession;
+use super::text_reveal::TextReveals;
 use super::transcript::TranscriptPages;
+use super::transcript_area::TranscriptArea;
 use super::visible_transcript::{VisibleTranscript, VisibleTranscriptInputs};
+use crate::components::motion::{CollapseMotion, OpennessTransition};
+use crate::components::spinner::is_spinner_animated;
 use crate::components::text_context_menu::OpenTextMenu;
 use crate::qa::perf_markers::{ScreenPaintMarks, mark_screen_phase};
 use crate::render_cache::KeyedRenderCache;
@@ -38,6 +46,8 @@ pub struct PaneChatViewProps {
     /// 층이 자동으로 열기 전에 방금 확인한 이 pane의 상태. 있으면 첫 화면부터 그 대화를 보이고, 곧바로 다시 읽어 바꾼다
     pub initial_snapshot: Option<PaneChatSnapshot>,
     pub initial_provider: Option<AiSessionProvider>,
+    /// 연 쪽이 이미 시작한 이 pane의 읽기. 있으면 화면은 새로 읽지 않고 그 결과를 첫 읽기로 쓴다
+    pub first_read: Option<Task<PaneChatResult<PaneChatSnapshot>>>,
 }
 
 /// 부모(pane 채팅 층)에 알리는 사용자 요청
@@ -56,10 +66,11 @@ pub struct PaneChatView {
     pub(super) task_title: Option<String>,
     pub(super) session: ChatSession,
     pub(super) transcript: TranscriptPages,
+    /// 대화 영역. 이 화면이 알릴 때만 다시 그린다
+    pub(super) transcript_area: Entity<TranscriptArea>,
     pub(super) visible_transcript_cache:
         KeyedRenderCache<VisibleTranscriptInputs, VisibleTranscript>,
     pub(super) is_visible: bool,
-    pub(super) is_window_active: bool,
     pub(super) focus_handle: FocusHandle,
     pub(super) reveal_outcome: Option<RevealOutcome>,
     /// 대화를 위로 올려 최신 메시지를 따라가지 않는 중
@@ -73,7 +84,16 @@ pub struct PaneChatView {
     pub(super) older_page_scroll_anchor: Option<OlderPageScrollAnchor>,
     /// "현재 CLI 화면" 펼침
     pub(super) is_screen_open: bool,
-    pub(super) open_disclosures: HashSet<String>,
+    /// 사용자가 누른 펼침 줄의 선택(펼침 `true`). 누른 적 없는 줄은 기본값을 따른다
+    pub(super) disclosure_choices: HashMap<String, bool>,
+    /// 펼침 줄별 접힘·펼침 전환. 그리기는 `&self`로 돌아 내부 가변성으로 둔다
+    pub(super) disclosure_motions: RefCell<HashMap<String, CollapseMotion>>,
+    /// 채팅을 연 뒤 새로 도착한 답변의 글 풀기
+    pub(super) text_reveals: RefCell<TextReveals>,
+    /// 대화 모양 스켈레톤을 보인 뒤 대화가 처음 나타난 시각. 대화가 흐릿하게 나타난다
+    pub(super) transcript_fade_started_at: Option<Instant>,
+    /// 대화를 받는 동안 스켈레톤을 그렸다
+    pub(super) was_skeleton_shown: bool,
     /// 펼친 도구 묶음별 스크롤
     pub(super) tool_run_scrolls: super::tool_cards::ToolRunScrolls,
     /// 원문을 복사한 메시지. 한 번 복사하면 `복사됨`으로 남는다
@@ -97,6 +117,9 @@ pub struct PaneChatView {
     pub(super) paint_marks: ScreenPaintMarks,
     /// 첫 그리기에 최신 메시지만 넣는 중. 열거나 다시 보이거나 대화가 바뀌면 켜고, 메시지를 그린 다음 프레임에 끈다
     pub(super) is_first_paint_limited: bool,
+    /// 숨기기 직전에 입력란에 쓸 수 있었는지. 다시 보일 때 첫 읽기를 기다리지 않고 입력란에 포커스를 준다.
+    /// 입력란은 그 읽기로 같은 pane임을 다시 확인할 때까지 읽기 전용이다
+    was_editable_when_hidden: bool,
     /// 대화 대상이 바뀐 뒤 보낼 수 있는 화면이 그려지기를 기다리는 중(성능 표식)
     pub(super) is_retarget_mark_pending: bool,
     _read: Option<Task<()>>,
@@ -105,8 +128,8 @@ pub struct PaneChatView {
     _connection_signals: Option<Task<()>>,
     pub(super) _action: Option<Task<()>>,
     pub(super) _older: Option<Task<()>>,
-    _activation: Option<gpui_kit::Subscription>,
     _preferences: gpui_kit::Subscription,
+    _transcript_redraw: gpui_kit::Subscription,
 }
 
 impl EventEmitter<PaneChatViewEvent> for PaneChatView {}
@@ -126,15 +149,17 @@ impl PaneChatView {
             window,
             cx,
         );
-        let activation = cx.observe_window_activation(window, |view, window, cx| {
-            view.is_window_active = window.is_window_active();
-            view.restart_reading(window, cx);
-        });
         let preferences = cx.observe(&props.preferences, |_, _, cx| cx.notify());
         // 화면이 닫히면 보내는 중이 아닌 초안의 올린 첨부를 서비스에서 지운다
         cx.on_release(|view, cx| view.discard_abandoned_drafts(cx))
             .detach();
         let target_key = format!("{}:unavailable", props.task_id);
+        let owner = cx.weak_entity();
+        let transcript_area = cx.new(|_| TranscriptArea::new(owner));
+        // 이 화면이 알리면 대화 영역도 다시 그린다. 입력창 글자는 알리지 않아 대화 영역을 그대로 둔다
+        let transcript_redraw = cx.observe_self(|view, cx| {
+            view.transcript_area.update(cx, |_, cx| cx.notify());
+        });
         let mut view = Self {
             client: props.client,
             translator: props.translator,
@@ -142,9 +167,9 @@ impl PaneChatView {
             task_title: props.task_title,
             session: ChatSession::new(props.task_id, props.pane_id),
             transcript: TranscriptPages::default(),
+            transcript_area,
             visible_transcript_cache: KeyedRenderCache::default(),
             is_visible: true,
-            is_window_active: window.is_window_active(),
             focus_handle: cx.focus_handle(),
             reveal_outcome: None,
             is_detached: false,
@@ -153,7 +178,11 @@ impl PaneChatView {
             transcript_scroll: ScrollHandle::new(),
             older_page_scroll_anchor: None,
             is_screen_open: false,
-            open_disclosures: HashSet::new(),
+            disclosure_choices: HashMap::new(),
+            disclosure_motions: RefCell::default(),
+            text_reveals: RefCell::default(),
+            transcript_fade_started_at: None,
+            was_skeleton_shown: false,
             tool_run_scrolls: Default::default(),
             copied_messages: HashSet::new(),
             working_seconds: None,
@@ -168,6 +197,7 @@ impl PaneChatView {
             needs_signal_read: false,
             paint_marks: ScreenPaintMarks::default(),
             is_first_paint_limited: true,
+            was_editable_when_hidden: false,
             is_retarget_mark_pending: false,
             _read: None,
             _poll_timer: None,
@@ -175,8 +205,8 @@ impl PaneChatView {
             _connection_signals: None,
             _action: None,
             _older: None,
-            _activation: Some(activation),
             _preferences: preferences,
+            _transcript_redraw: transcript_redraw,
         };
         view.paint_marks.arm(PERF_SCREEN, "open");
         if let Some(snapshot) = props.initial_snapshot {
@@ -184,7 +214,14 @@ impl PaneChatView {
         }
         view.composer.sync_enabled(&view.session, cx);
         view.listen_for_connection_signals(window, cx);
-        view.restart_reading(window, cx);
+        match props.first_read {
+            // 연 쪽이 이미 시작한 읽기를 첫 읽기로 쓴다. 같은 pane을 한 번 더 읽지 않는다
+            Some(read) => {
+                view.session.show();
+                view.start_read(read, window, cx);
+            }
+            None => view.restart_reading(window, cx),
+        }
         view
     }
 
@@ -205,10 +242,10 @@ impl PaneChatView {
         }));
     }
 
-    /// 보이지 않거나 창이 비활성이면 넘긴다. 다시 보이거나 창이 활성이 되면 어차피 새로 읽는다.
+    /// 보이지 않으면 넘긴다. 다시 보이면 어차피 새로 읽는다.
     /// 읽는 중이면 그 결과가 신호 전의 상태일 수 있으므로, 끝난 뒤 한 번만 더 읽는다
     fn handle_connection_signal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_visible || !self.is_window_active {
+        if !self.is_visible {
             return;
         }
         mark_screen_phase(PERF_SCREEN, "signal");
@@ -256,6 +293,8 @@ impl PaneChatView {
         self.is_reading = false;
         self.needs_signal_read = false;
         if !self.is_visible {
+            self.was_editable_when_hidden =
+                self.composer.is_editable() && !self.is_composer_hidden();
             self.session.hide();
             self.composer.sync_enabled(&self.session, cx);
             return;
@@ -269,13 +308,22 @@ impl PaneChatView {
         if !self.is_visible || self.is_reading {
             return;
         }
+        let read =
+            self.client
+                .get_snapshot(&self.session.task_id, self.session.pane_id.as_deref(), cx);
+        self.start_read(read, window, cx);
+    }
+
+    fn start_read(
+        &mut self,
+        read: Task<PaneChatResult<PaneChatSnapshot>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self._poll_timer = None;
         self.is_reading = true;
         mark_screen_phase(PERF_SCREEN, "read_start");
         let generation = self.session.generation;
-        let read =
-            self.client
-                .get_snapshot(&self.session.task_id, self.session.pane_id.as_deref(), cx);
         self._read = Some(cx.spawn_in(window, async move |this, cx| {
             let result = read.await;
             let _ = this.update_in(cx, |view, window, cx| {
@@ -296,23 +344,29 @@ impl PaneChatView {
         }
         self.is_reading = false;
         mark_screen_phase(PERF_SCREEN, "read_done");
+        let display_before = self.session.display_state();
         match result {
             Ok(snapshot) => self.apply_snapshot(snapshot, window, cx),
             Err(_) => self.session.apply_read_failure(),
         }
         self.composer.sync_enabled(&self.session, cx);
-        if self.focus_handle.is_focused(window)
-            && !self.is_composer_hidden()
-            && self.composer.can_take_focus(&self.session, self.is_visible)
-        {
+        self.was_editable_when_hidden = false;
+        let can_composer_take_focus = !self.is_composer_hidden()
+            && self.composer.can_take_focus(&self.session, self.is_visible);
+        if self.focus_handle.is_focused(window) && can_composer_take_focus {
             self.composer.focus(window, cx);
+        } else if self.composer.is_focused(window, cx) && !can_composer_take_focus {
+            // 다시 보이며 미리 준 포커스인데 읽어 보니 쓸 수 없다. 화면 키 처리로 돌린다
+            window.focus(&self.focus_handle, cx);
         }
         self.sync_working_timer(cx);
         match std::mem::take(&mut self.needs_signal_read) {
             true => self.refresh(window, cx),
             false => self.schedule_poll(window, cx),
         }
-        cx.notify();
+        if self.session.display_state() != display_before {
+            cx.notify();
+        }
     }
 
     fn apply_snapshot(
@@ -354,16 +408,18 @@ impl PaneChatView {
         self.is_detached = false;
         self.older_page_scroll_anchor = None;
         self.is_first_paint_limited = true;
+        self.text_reveals.borrow_mut().reset();
         self.model_picker = None;
         self.reveal_outcome = None;
         self.transcript_scroll.scroll_to_bottom();
     }
 
+    /// 창이 비활성이어도 보이는 동안은 읽는다. 답을 기다리며 다른 앱을 보는 동안에도 대화가 따라와야 한다
     fn schedule_poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_visible || !self.is_window_active {
+        if !self.is_visible {
             return;
         }
-        let delay = self.session.poll_delay();
+        let delay = self.session.next_poll_delay();
         let generation = self.session.generation;
         self._poll_timer = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(delay).await;
@@ -412,7 +468,10 @@ impl PaneChatView {
 
     /// 대화 영역에 들어갈 입력 포커스. 입력창을 쓸 수 있으면 입력창, 아니면 화면 자체다
     pub fn focus_input(&self, window: &mut Window, cx: &mut App) {
-        match self.composer.can_take_focus(&self.session, self.is_visible) {
+        let is_returning_to_editable = self.is_visible && self.was_editable_when_hidden;
+        match is_returning_to_editable
+            || self.composer.can_take_focus(&self.session, self.is_visible)
+        {
             true => self.composer.focus(window, cx),
             false => window.focus(&self.focus_handle, cx),
         }
@@ -441,10 +500,40 @@ impl PaneChatView {
         cx.notify();
     }
 
-    pub fn toggle_disclosure(&mut self, key: &str, cx: &mut Context<Self>) {
-        if !self.open_disclosures.remove(key) {
-            self.open_disclosures.insert(key.to_string());
-        }
+    /// 펼침 줄을 누른 결과를 남긴다. `is_open`은 누르기 전에 보이던 상태다
+    pub fn toggle_disclosure(&mut self, key: &str, is_open: bool, cx: &mut Context<Self>) {
+        self.disclosure_choices.insert(key.to_string(), !is_open);
         cx.notify();
+    }
+
+    /// 펼침 줄이 펼쳐져 있는지. 누른 적이 있으면 그 선택, 아니면 기본값(진행 중 묶음은 펼침)이다
+    pub(super) fn is_disclosure_open(&self, key: &str, default_open: bool) -> bool {
+        self.disclosure_choices
+            .get(key)
+            .copied()
+            .unwrap_or(default_open)
+    }
+
+    /// 지금 열림 정도와 내용 높이 칸. 열림 상태가 바뀌면 `duration` 동안 움직이고, 처음 보는 줄은 그 상태로 바로 그린다
+    pub(super) fn disclosure_openness(
+        &self,
+        key: &str,
+        is_open: bool,
+        duration: Duration,
+        cx: &App,
+    ) -> (f32, Rc<Cell<f32>>) {
+        let now = cx.background_executor().now();
+        let mut motions = self.disclosure_motions.borrow_mut();
+        let motion = motions
+            .entry(key.to_string())
+            .or_insert_with(|| CollapseMotion::settled(is_open));
+        match is_spinner_animated(cx) {
+            true => motion.transition.retarget(is_open, now, duration),
+            false => motion.transition = OpennessTransition::settled(is_open),
+        }
+        (
+            motion.transition.openness_at(now),
+            motion.content_height.clone(),
+        )
     }
 }
