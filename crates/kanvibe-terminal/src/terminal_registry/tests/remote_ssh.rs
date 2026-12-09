@@ -360,3 +360,62 @@ fn long_remote_tmux_bootstrap_stays_out_of_the_login_prompt() {
     assert_valid_posix_syntax(&attach_command);
     assert!(harness.ptys.pty(0).writes().is_empty());
 }
+
+#[test]
+fn remote_tmux_reports_its_client_tty_before_either_attach_branch() {
+    // Given
+    let harness = Harness::new();
+
+    // When
+    let (_, attach_command) = spawn_remote(
+        &harness,
+        tmux_request("task-r-client-tty", Some("/remote/worktree"), &[]),
+    );
+
+    // Then: 새로 만드는 분기의 tmux client는 셸의 자식이라 PID가 달라도, 같은 tty를 물려받는다
+    let report_index = attach_command.find("kanvibe-tmux-client-tty=").unwrap();
+    assert!(report_index < attach_command.find("if tmux has-session").unwrap());
+    assert!(attach_command.contains("\"$(tty)\""));
+    assert_valid_posix_syntax(&attach_command);
+}
+
+#[test]
+fn remote_tmux_attachment_carries_the_client_tty_reported_across_output_chunks() {
+    // Given
+    let harness = Harness::new();
+    spawn_remote(&harness, tmux_request("task-r-tty", None, &[]));
+    let pty = harness.ptys.pty(0);
+
+    // When: 표식이 PTY 읽기 경계에 걸쳐 둘로 나뉘어 와도 잇는다
+    pty.emit_output("Welcome to remote\r\n\x1b]5379;kanvibe-tmux-cli");
+    pty.emit_output("ent-tty=/dev/pts/7\x07\x1b[?1049h");
+
+    // Then
+    let attachment = harness
+        .registry
+        .read_task_terminal_attachment("task-r-tty")
+        .unwrap();
+    assert_eq!(
+        attachment.reported_client_tty.as_deref(),
+        Some("/dev/pts/7")
+    );
+}
+
+#[test]
+fn client_tty_report_after_the_attach_prelude_is_ignored() {
+    // Given: 세션 화면이 이미 한참 흐른 뒤라면 원격 프로그램이 흉내 낸 출력일 수 있다
+    let harness = Harness::new();
+    spawn_remote(&harness, tmux_request("task-r-late", None, &[]));
+    let pty = harness.ptys.pty(0);
+    pty.emit_output(&"x".repeat(20 * 1024));
+
+    // When
+    pty.emit_output("\x1b]5379;kanvibe-tmux-client-tty=/dev/pts/9\x07");
+
+    // Then
+    let attachment = harness
+        .registry
+        .read_task_terminal_attachment("task-r-late")
+        .unwrap();
+    assert_eq!(attachment.reported_client_tty, None);
+}

@@ -1,7 +1,5 @@
 //! 채팅이 덮을 pane들의 화면 좌표(TS `readPaneChatLayout`). 붙어 있는 클라이언트가 실제로 보여 주는 탭의 pane만 고른다.
 
-use std::collections::HashMap;
-
 use kanvibe_ai::pane_chat::process::PaneChatProvider;
 use kanvibe_ai::pane_chat::snapshot::{PaneChatBounds, PaneChatLayout, PaneChatLayoutPane};
 use kanvibe_domain::task::SessionType;
@@ -9,10 +7,12 @@ use kanvibe_process::worktree::quote_for_posix_shell;
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::tmux_batch::{build_tmux_batch_command, split_tmux_batch_output};
 use super::{PaneChatSurfaceError, PaneChatSurfaceReader, js_number};
 use crate::pane_mirror::{
-    MirrorPane, build_tmux_list_mirror_panes_command, build_zellij_read_viewport_command,
-    parse_tmux_mirror_pane_list, parse_zellij_mirror_pane_list,
+    MirrorPane, build_tmux_list_mirror_panes_command, build_tmux_list_pane_titles_command,
+    build_zellij_read_viewport_command, parse_tmux_named_mirror_pane_list,
+    parse_zellij_mirror_pane_list,
 };
 use crate::terminal_registry::HerdrSurfaceBounds;
 
@@ -93,82 +93,36 @@ fn read_tmux_panes(
 ) -> Result<LayoutPanes, PaneChatSurfaceError> {
     let task = &surface.task;
     let session_name = task.session_name.as_deref().unwrap_or_default();
-    let output = reader.run(
-        task,
-        &format!(
-            "{} && {}",
-            build_tmux_list_mirror_panes_command(session_name),
-            build_tmux_list_pane_titles_command(session_name)
-        ),
-    )?;
-    let (mirror_output, titles) = split_tmux_pane_titles(&output);
     let format = "#{window_id}\t#{window_zoomed_flag}\t#{window_width}\t#{window_height}\t#{status-position}\t#{status}";
-    let viewport = reader.run(
-        task,
-        &format!(
-            "tmux display-message -p -t {} {}",
-            quote_for_posix_shell(&surface.pane_id),
-            quote_for_posix_shell(format)
-        ),
-    )?;
+    let viewport_command = format!(
+        "tmux display-message -p -t {} {}",
+        quote_for_posix_shell(&surface.pane_id),
+        quote_for_posix_shell(format)
+    );
+    let batch = build_tmux_batch_command(&[
+        &build_tmux_list_mirror_panes_command(session_name),
+        &build_tmux_list_pane_titles_command(session_name),
+        &viewport_command,
+    ]);
+    let mut sections = split_tmux_batch_output(&reader.run(task, &batch)?).into_iter();
+    let (Some(mirror_panes), Some(pane_titles), Some(viewport)) =
+        (sections.next(), sections.next(), sections.next())
+    else {
+        return Ok(None);
+    };
     let Some(window) = TmuxWindowViewport::parse(&viewport) else {
         return Ok(None);
     };
-    let window_panes: Vec<MirrorPane> = parse_tmux_mirror_pane_list(&mirror_output)
+    // 제목 줄은 머리 표시로 pane 목록 줄과 구별되므로 두 조회 결과를 이어 붙여 그대로 가른다
+    let named_mirror_panes = format!("{mirror_panes}\n{pane_titles}");
+    let window_panes: Vec<MirrorPane> = parse_tmux_named_mirror_pane_list(&named_mirror_panes)
         .into_iter()
         .filter(|pane| window.tab_id.as_deref() == Some(pane.tab_id.as_str()))
         .collect();
     if !window_panes.iter().any(|pane| pane.id == surface.pane_id) {
         return Ok(None);
     }
-    let mut panes = window.project(window_panes, &surface.pane_id);
-    for pane in &mut panes {
-        pane.title = titles.get(&pane.id).cloned();
-    }
-    Ok(Some(panes))
-}
-
-/// tmux pane 제목 줄의 머리. 같은 출력에 섞인 pane 목록 줄과 구별한다
-const TMUX_PANE_TITLE_LINE_MARKER: &str = "kanvibe-pane-title";
-
-/// pane 목록과 같은 exec에 이어 붙여 읽는 pane 제목. 제목을 붙이지 않은 pane은 tmux가 호스트 이름을 제목으로 둔다
-fn build_tmux_list_pane_titles_command(session_name: &str) -> String {
-    let format = format!(
-        "{TMUX_PANE_TITLE_LINE_MARKER}\t#{{pane_id}}\t#{{host}}\t#{{host_short}}\t#{{pane_title}}"
-    );
-    format!(
-        "tmux list-panes -s -t {} -F {}",
-        quote_for_posix_shell(session_name),
-        quote_for_posix_shell(&format)
-    )
-}
-
-/// 제목 줄을 걷어 낸 pane 목록 출력과, 호스트 이름이 아닌 제목만 담은 pane별 제목
-fn split_tmux_pane_titles(output: &str) -> (String, HashMap<String, String>) {
-    let mut mirror_lines = Vec::new();
-    let mut titles = HashMap::new();
-    for line in output.split('\n') {
-        let Some(rest) = line
-            .strip_suffix('\r')
-            .unwrap_or(line)
-            .strip_prefix(TMUX_PANE_TITLE_LINE_MARKER)
-            .and_then(|rest| rest.strip_prefix('\t'))
-        else {
-            mirror_lines.push(line);
-            continue;
-        };
-        let mut fields = rest.splitn(4, '\t');
-        let (Some(pane_id), Some(host), Some(host_short), Some(title)) =
-            (fields.next(), fields.next(), fields.next(), fields.next())
-        else {
-            continue;
-        };
-        let is_default_title = title.is_empty() || title == host || title == host_short;
-        if !is_default_title {
-            titles.insert(pane_id.to_string(), title.to_string());
-        }
-    }
-    (mirror_lines.join("\n"), titles)
+    Ok(Some(window.project(window_panes, &surface.pane_id)))
 }
 
 /// tmux pane이 있는 창의 확대 여부·크기와 상태 줄 위치
@@ -231,7 +185,7 @@ impl TmuxWindowViewport {
                 },
                 id: pane.id,
                 tab_id: tab_id.clone(),
-                title: None,
+                title: pane.title,
             })
             .collect()
     }
@@ -300,27 +254,13 @@ fn read_zellij_panes(
                     .and_then(PaneChatProvider::parse)
                     .map(PaneChatProvider::session_provider),
                 bounds: zellij_pane_bounds(&pane, entry),
-                title: entry.and_then(zellij_pane_title),
+                title: pane.title,
                 id: pane.id,
                 tab_id: pane.tab_id,
             }
         })
         .collect();
     Ok(Some(panes))
-}
-
-/// 이름을 붙이지 않은 zellij pane은 `Pane #1`이나 실행 명령을 제목으로 둔다. 그런 기본 제목은 이름으로 보지 않는다
-fn zellij_pane_title(entry: &Value) -> Option<String> {
-    let title = entry.get("title")?.as_str()?;
-    let command = entry
-        .get("terminal_command")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let is_numbered_default = title.strip_prefix("Pane #").is_some_and(|number| {
-        !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
-    });
-    let is_command_title = !command.is_empty() && command.starts_with(title);
-    (!title.is_empty() && !is_numbered_default && !is_command_title).then(|| title.to_string())
 }
 
 /// 테두리를 뺀 글자 영역이 유효하면 그 영역을, 아니면 테두리를 포함한 pane 영역을 쓴다

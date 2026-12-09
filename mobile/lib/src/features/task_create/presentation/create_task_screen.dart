@@ -1,3 +1,4 @@
+import '../../../common/constants/project_colors.dart';
 import '../../../common/l10n/app_localizations.dart';
 import '../domain/session_type.dart';
 
@@ -378,6 +379,14 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
               project.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              // 선택값과 펼친 목록이 함께 쓰는 글자라 더 어두운 쪽인 입력칸 배경 기준으로 대비를 맞춘다
+              style: TextStyle(
+                color: projectNameColor(
+                  project.name,
+                  project.color,
+                  Theme.of(context).colorScheme.surface,
+                ),
+              ),
             ),
           ),
       ],

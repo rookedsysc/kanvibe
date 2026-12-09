@@ -6,8 +6,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyView, AnyWindowHandle, App, AppContext, Bounds, Context, Entity, FocusHandle,
     InteractiveElement, IntoElement, KeyContext, ParentElement, Pixels, Render, Styled,
-    TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowOptions, deferred, div, point,
-    px, size,
+    TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowId, WindowOptions, deferred,
+    div, point, px, size,
 };
 use kanvibe_domain::i18n::Locale;
 
@@ -62,9 +62,11 @@ const QA_WINDOW_ORIGIN_X: f32 = -2.0;
 const QA_WINDOW_ORIGIN_X: f32 = 0.0;
 
 /// 새 앱 창을 연다. QA 모드에서는 결정적 캡처를 위해 화면 원점(0,0)에 둔다.
+/// `parent_window`는 이 창을 연 창이고, 새 창은 그 창의 보드 필터를 이어받는다.
 pub fn open_app_window(
     initial_path: &str,
     window_size: (f32, f32),
+    parent_window: Option<WindowId>,
     cx: &mut App,
 ) -> anyhow::Result<AnyWindowHandle> {
     let content_size = size(px(window_size.0), px(window_size.1));
@@ -75,6 +77,10 @@ pub fn open_app_window(
     };
     let initial_path = initial_path.to_string();
     let (handle, _) = gpui_kit::open_window(app_window_options(bounds), cx, move |window, cx| {
+        if let Some(parent_window) = parent_window {
+            let child_window = window.window_handle().window_id();
+            crate::views::board::inherit_board_filters(parent_window, child_window, cx);
+        }
         cx.new(|cx| AppWindow::new(&initial_path, window, cx))
     })?;
     Ok(handle)
@@ -419,9 +425,13 @@ impl AppWindow {
         cx: &mut Context<Self>,
     ) {
         let current_path = self.history.current_path().to_string();
-        if let Err(error) =
-            open_app_window(&current_path, crate::qa::options::DEFAULT_WINDOW_SIZE, cx)
-        {
+        let parent_window = Some(self.window_handle.window_id());
+        if let Err(error) = open_app_window(
+            &current_path,
+            crate::qa::options::DEFAULT_WINDOW_SIZE,
+            parent_window,
+            cx,
+        ) {
             eprintln!("[kanvibe] failed to open a new window: {error:#}");
         }
     }

@@ -1,21 +1,24 @@
 //! 앱 프로세스의 UI 밖 수명(TS `electron/main.js`, `electron/runtimeEnvironment.js`).
 //!
-//! 실행 방식으로 데이터 디렉터리와 hook 포트를 고르고, 소스 개발 실행이면 개발 DB를 준비하고, 진단 로그를 열고,
-//! 첫 창을 연 뒤 hook·task CLI·모바일 서버를 같은 프로세스에서 띄운다. 잠자기에서 깨어나면 hook 터널을 다시 잇고,
+//! 실행 방식으로 데이터 디렉터리와 hook 포트를 고르고, 개발·수동 QA 실행이면 그 실행의 DB를 준비하고, 진단 로그를 열고,
+//! 첫 창을 연 뒤 hook·task CLI·모바일 서버를 같은 프로세스에서 띄운다. 다른 프로세스가 hook 포트를 쥐고 있으면
+//! 풀릴 때까지 다시 잡고, 그동안 보드에 경고를 띄운다. 잠자기에서 깨어나면 hook 터널을 다시 잇고,
 //! 종료(창을 모두 닫음, 종료 신호)할 때 서버·원격 agent·PTY를 TS `before-quit` 순서로 정리한다.
 //!
-//! 실행 방식 대응: `packaged` 기능으로 만든 배포 바이너리 = 설치된 앱(`app.isPackaged`), 디버그 빌드 = 소스 개발 실행
-//! (`pnpm dev`, `KANVIBE_RENDERER_URL`), 기능 없이 만든 릴리스 빌드 = 소스로 띄운 수동 QA(`pnpm start`),
-//! `--qa` = 수동 QA(TS Electron 스위치 `--qa`), `--qa-harness` = 자동 QA(`KANVIBE_QA_MODE=1`). 자동 QA는 TS 런처처럼
+//! 실행 방식 대응: `packaged` 기능으로 만든 배포 바이너리 = 설치된 앱(`app.isPackaged`), 기능 없이 만든 빌드(debug·release) =
+//! 소스 개발 실행(`pnpm dev`, `KANVIBE_RENDERER_URL`), 설치된 앱 `--qa` = 수동 QA(TS Electron 스위치 `--qa`),
+//! `--qa-harness` = 자동 QA(`KANVIBE_QA_MODE=1`). 자동 QA는 TS 런처처럼
 //! `--kanvibe-hook-port`를 줄 때만 서버를 띄운다(화면 캡처 실행은 포트를 주지 않아 서버 없이 뜬다).
 //! 프로세스 환경은 시작할 때 한 번 읽기만 한다.
 
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures::StreamExt as _;
-use futures::channel::mpsc::unbounded;
-use gpui_kit::{App, AppContext as _, AsyncApp, Global};
+use futures::channel::mpsc::{UnboundedSender, unbounded};
+use gpui_kit::{App, AsyncApp, Global};
 use kanvibe_process::shell_environment::ShellEnvironment;
 use kanvibe_runtime::development_database::{
     DevelopmentDatabaseOutcome, DevelopmentDatabaseRequest, INSTALLED_APP_DATA_DIRECTORY_NAME,
@@ -36,31 +39,29 @@ use crate::qa::options::LaunchOptions;
 use crate::qa::perf_markers::mark_startup_phase;
 use crate::services::AppServices;
 
-const DATA_SOURCE_SWITCH: &str = "data-source";
-const APPLICATION_DATA_DIRECTORY_SWITCH: &str = "application-data-dir";
-/// TS `app.commandLine.hasSwitch("qa")`: 설치된 앱이나 소스 실행을 수동 QA 데이터·포트로 띄운다
+/// 설치된 앱 DB를 이 실행의 DB로 복사하고 시작한다(TS `--data-source application`)
+const IMPORT_APP_DATA_SWITCH: &str = "import-app-data";
+/// TS `app.commandLine.hasSwitch("qa")`: 설치된 앱을 수동 QA 데이터·포트로 띄운다
 const MANUAL_QA_SWITCH: &str = "qa";
+/// 다른 프로세스가 hook 포트를 쥐고 있을 때 다시 잡기까지 기다리는 간격(#417)
+const HOOK_SERVER_LISTEN_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 
 /// 이 실행 파일을 어떻게 빌드했는지(TS `app.isPackaged`와 `KANVIBE_RENDERER_URL`이 정하던 것)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppBuild {
     /// 패키지 스크립트가 `packaged` 기능을 켜고 만든 배포 바이너리(TS 설치된 앱)
     Packaged,
-    /// 소스에서 기능 없이 만든 릴리스 빌드(TS `pnpm start`)
-    SourceRelease,
-    /// 소스 디버그 빌드(TS `pnpm dev`)
-    SourceDebug,
+    /// 소스에서 기능 없이 만든 빌드. debug와 release 모두 개발 데이터·포트를 쓴다(TS `pnpm dev`)
+    Source,
 }
 
 impl AppBuild {
-    /// 컴파일할 때 정해진 빌드. `packaged` 기능이 디버그 여부보다 앞선다
+    /// 컴파일할 때 정해진 빌드
     pub const fn current() -> Self {
         if cfg!(feature = "packaged") {
             Self::Packaged
-        } else if cfg!(debug_assertions) {
-            Self::SourceDebug
         } else {
-            Self::SourceRelease
+            Self::Source
         }
     }
 }
@@ -71,11 +72,9 @@ impl AppBuild {
 pub struct DesktopLaunchArguments {
     /// `--kanvibe-hook-port`
     pub requested_hook_port: Option<String>,
-    /// `--data-source application|existing`
-    pub data_source: Option<String>,
-    /// `--application-data-dir`
-    pub application_data_directory: Option<PathBuf>,
-    /// `--qa`(수동 QA)
+    /// `--import-app-data`
+    pub should_import_application_data: bool,
+    /// `--qa`(설치된 앱의 수동 QA)
     pub is_manual_qa: bool,
 }
 
@@ -100,13 +99,11 @@ pub fn split_desktop_launch_arguments(
                 desktop.is_manual_qa = true;
                 continue;
             }
-            HOOK_SERVER_PORT_SWITCH => &mut desktop.requested_hook_port,
-            DATA_SOURCE_SWITCH => &mut desktop.data_source,
-            APPLICATION_DATA_DIRECTORY_SWITCH => {
-                let value = inline_value.or_else(|| arguments.next());
-                desktop.application_data_directory = value.map(PathBuf::from);
+            IMPORT_APP_DATA_SWITCH => {
+                desktop.should_import_application_data = true;
                 continue;
             }
+            HOOK_SERVER_PORT_SWITCH => &mut desktop.requested_hook_port,
             _ => {
                 remaining.push(argument);
                 continue;
@@ -143,10 +140,13 @@ impl DesktopLaunchPlan {
         home_directory: &str,
     ) -> Result<Self, LaunchError> {
         let is_automated_qa = launch.qa.is_some();
+        if arguments.is_manual_qa && build != AppBuild::Packaged {
+            return Err(LaunchError::ManualQaRequiresInstalledApp);
+        }
         let mode = LaunchMode {
             is_packaged: build == AppBuild::Packaged && !is_automated_qa,
             is_manual_qa: arguments.is_manual_qa,
-            is_dev_run: build == AppBuild::SourceDebug && !is_automated_qa,
+            is_dev_run: build == AppBuild::Source && !is_automated_qa,
             is_automated_qa,
             requested_app_data_dir: launch
                 .data_dir
@@ -183,11 +183,9 @@ impl DesktopLaunchPlan {
 
     fn development_database_request(&self, data_dir: &Path) -> DevelopmentDatabaseRequest {
         DevelopmentDatabaseRequest {
-            is_development: self.mode.is_dev_run,
-            is_packaged: self.mode.is_packaged,
-            is_qa: self.mode.is_automated_qa || self.mode.is_manual_qa,
-            data_source: self.arguments.data_source.clone(),
-            application_data_directory: self.arguments.application_data_directory.clone(),
+            is_installed_app: self.mode.is_packaged && !self.mode.is_manual_qa,
+            is_automated_qa: self.mode.is_automated_qa,
+            should_import_application_data: self.arguments.should_import_application_data,
             platform_app_data: self.platform_app_data.clone(),
             target_directory: data_dir.to_path_buf(),
         }
@@ -213,7 +211,7 @@ pub fn platform_app_data_directory(
 /// 시작 단계에서 정한 것. 창을 연 뒤 [`start_desktop_process`]가 서버를 띄운다
 pub struct DesktopProcess {
     diagnostics: Arc<DesktopDiagnostics>,
-    /// 개발 실행 데이터 디렉터리 잠금. 프로세스가 끝날 때까지 쥔다
+    /// 개발·수동 QA 실행 데이터 디렉터리 잠금. 프로세스가 끝날 때까지 쥔다
     _instance_lock: Option<InstanceLock>,
     pending_server: Option<(RemoteHostWiring, InProcessServerListen)>,
     running_server: Option<Arc<InProcessServer>>,
@@ -231,6 +229,15 @@ impl DesktopProcess {
         self.running_server.as_ref()
     }
 }
+
+/// hook 서버가 듣지 못하는 동안 보드가 띄우는 경고의 상태(#417). 그 프로세스 동안만 뜻이 있어 저장하지 않는다
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HookServerHealth {
+    /// hook 서버가 꺼져 있으면 열지 못한 평문 포트
+    pub unavailable_port: Option<u16>,
+}
+
+impl Global for HookServerHealth {}
 
 /// 런타임을 만들기 전 단계: 진단 로그, 개발 DB, 원격 호스트 조립. 실패하면 앱을 띄우지 않는다(TS `app.exit(1)`)
 pub(crate) struct PreparedDesktopProcess {
@@ -380,9 +387,16 @@ pub fn start_desktop_process(cx: &mut App) {
     .detach();
 }
 
-/// 서버 시작(tokio 런타임, 처음 실행이면 모바일 TLS RSA 키 생성, 리스너, hook 터널)은 수십~수백 ms가 걸린다.
-/// 전경 스레드에서 하면 첫 화면이 그만큼 늦으므로 백그라운드 스레드에서 띄우고, 다 뜨면 전경에서 등록한다
-/// (TS도 렌더러가 첫 화면을 그리는 동안 main 프로세스에서 서버를 띄웠다)
+/// hook 서버를 띄우는 스레드가 전경에 알리는 것
+enum HookServerStartEvent {
+    /// 다른 프로세스가 포트를 쥐고 있어 기다렸다 다시 잡는다
+    PortTaken(String),
+    Finished(Box<Result<InProcessServer, String>>),
+}
+
+/// 서버 시작(tokio 런타임, 처음 실행이면 모바일 TLS RSA 키 생성, 리스너, hook 터널)은 수십~수백 ms가 걸리고, 다른
+/// 프로세스가 포트를 쥐고 있으면 풀릴 때까지 기다린다. 전경 스레드에서 하면 첫 화면이 그만큼 늦으므로 전용 스레드에서
+/// 띄우고, 포트 충돌과 시작 결과를 전경에서 받아 등록한다(TS도 렌더러가 첫 화면을 그리는 동안 main 프로세스에서 서버를 띄웠다)
 fn start_pending_server(services: Option<Arc<DesktopServices>>, cx: &mut App) {
     let Some(process) = cx.try_global::<DesktopProcess>() else {
         return;
@@ -394,17 +408,79 @@ fn start_pending_server(services: Option<Arc<DesktopServices>>, cx: &mut App) {
     let Some((remote, listen)) = cx.global_mut::<DesktopProcess>().pending_server.take() else {
         return;
     };
-    let starting =
-        cx.background_spawn(async move { InProcessServer::start(services, remote, &listen) });
+    let hook_port = listen.hook_port;
+    let (sender, mut events) = unbounded::<HookServerStartEvent>();
+    spawn_hook_server_thread(services, remote, listen, sender);
     cx.spawn(async move |cx: &mut AsyncApp| {
-        let started = starting.await;
-        cx.update(|cx| register_started_server(started, &diagnostics, cx));
+        while let Some(event) = events.next().await {
+            cx.update(|cx| match event {
+                HookServerStartEvent::PortTaken(error) => {
+                    record_hook_server_unavailable(hook_port, &error, &diagnostics, cx)
+                }
+                HookServerStartEvent::Finished(started) => {
+                    register_started_server(*started, hook_port, &diagnostics, cx)
+                }
+            });
+        }
     })
     .detach();
 }
 
+/// 포트를 다시 잡는 동안 기다리는 스레드. 앱이 닫혀 받을 쪽이 없으면 더 기다리지 않는다
+fn spawn_hook_server_thread(
+    services: Arc<DesktopServices>,
+    remote: RemoteHostWiring,
+    listen: InProcessServerListen,
+    sender: UnboundedSender<HookServerStartEvent>,
+) {
+    std::thread::spawn(move || {
+        let started = InProcessServer::start_retrying(services, remote, &listen, |error| {
+            let event = HookServerStartEvent::PortTaken(error.to_string());
+            if sender.unbounded_send(event).is_err() {
+                return ControlFlow::Break(());
+            }
+            std::thread::sleep(HOOK_SERVER_LISTEN_RETRY_INTERVAL);
+            ControlFlow::Continue(())
+        });
+        let _ = sender.unbounded_send(HookServerStartEvent::Finished(Box::new(started)));
+    });
+}
+
+/// 포트를 다른 프로세스가 쥐고 있어 다시 잡는 동안 보드에 경고를 띄운다. 같은 장애를 몇 초마다 다시 적지 않도록
+/// 꺼질 때 한 번만 기록한다
+fn record_hook_server_unavailable(
+    hook_port: u16,
+    error: &str,
+    diagnostics: &DesktopDiagnostics,
+    cx: &mut App,
+) {
+    let is_already_unavailable = cx
+        .try_global::<HookServerHealth>()
+        .is_some_and(|health| health.unavailable_port.is_some());
+    if is_already_unavailable {
+        return;
+    }
+    eprintln!(
+        "[kanvibe] {error}. Retrying every {}s.",
+        HOOK_SERVER_LISTEN_RETRY_INTERVAL.as_secs()
+    );
+    diagnostics.log(
+        "main:hook-server-failed",
+        json!({ "error": error, "isRetrying": true }),
+    );
+    cx.set_global(HookServerHealth {
+        unavailable_port: Some(hook_port),
+    });
+}
+
+/// hook 서버가 포트를 잡았으니 보드 경고를 내린다
+fn record_hook_server_listening(cx: &mut App) {
+    cx.set_global(HookServerHealth::default());
+}
+
 fn register_started_server(
     started: Result<InProcessServer, String>,
+    hook_port: u16,
     diagnostics: &DesktopDiagnostics,
     cx: &mut App,
 ) {
@@ -418,12 +494,16 @@ fn register_started_server(
             watch_system_wake(&server, cx);
             watch_termination_signal(&server, cx);
             cx.global_mut::<DesktopProcess>().running_server = Some(server);
+            record_hook_server_listening(cx);
             mark_startup_phase("hook_server_registered");
         }
         Err(error) => {
-            // TS도 리스너 오류를 기록만 하고 hook 서버 없이 화면을 계속 띄웠다
+            // TS도 리스너 오류를 기록만 하고 hook 서버 없이 화면을 계속 띄웠다. 상태 변경과 알림이 오지 않으므로 보드에 알린다
             eprintln!("[kanvibe] {error}");
             diagnostics.log("main:hook-server-failed", json!({ "error": error }));
+            cx.set_global(HookServerHealth {
+                unavailable_port: Some(hook_port),
+            });
         }
     }
 }
@@ -468,11 +548,7 @@ mod tests {
     #[test]
     fn automated_qa_opens_the_dev_pairing_route_only_on_source_builds() {
         let line = format!("{HARNESS} --data-dir /d --kanvibe-hook-port 41234");
-        for (build, is_expected_open) in [
-            (AppBuild::SourceDebug, true),
-            (AppBuild::SourceRelease, true),
-            (AppBuild::Packaged, false),
-        ] {
+        for (build, is_expected_open) in [(AppBuild::Source, true), (AppBuild::Packaged, false)] {
             let plan = plan_for_build(build, &line, &[]).unwrap();
 
             assert_eq!(
@@ -500,25 +576,21 @@ mod tests {
     #[test]
     fn desktop_switches_accept_both_electron_forms_and_leave_the_rest() {
         let (desktop, remaining) = split_desktop_launch_arguments(arguments(
-            "--kanvibe-hook-port=41234 --qa --data-dir /d --data-source application --application-data-dir=/app --route /ko",
+            "--kanvibe-hook-port=41234 --qa --data-dir /d --import-app-data --route /ko",
         ));
 
         assert_eq!(desktop.requested_hook_port.as_deref(), Some("41234"));
         assert!(desktop.is_manual_qa);
-        assert_eq!(desktop.data_source.as_deref(), Some("application"));
-        assert_eq!(
-            desktop.application_data_directory,
-            Some(PathBuf::from("/app"))
-        );
+        assert!(desktop.should_import_application_data);
         assert_eq!(remaining, arguments("--data-dir /d --route /ko"));
     }
 
     #[test]
-    fn the_packaged_feature_decides_the_installed_build_before_the_debug_profile() {
-        let expected = match (cfg!(feature = "packaged"), cfg!(debug_assertions)) {
-            (true, _) => AppBuild::Packaged,
-            (false, true) => AppBuild::SourceDebug,
-            (false, false) => AppBuild::SourceRelease,
+    fn the_packaged_feature_decides_the_installed_build() {
+        let expected = if cfg!(feature = "packaged") {
+            AppBuild::Packaged
+        } else {
+            AppBuild::Source
         };
 
         assert_eq!(AppBuild::current(), expected);
@@ -526,36 +598,12 @@ mod tests {
 
     #[test]
     fn each_build_and_the_qa_switch_get_their_own_data_directory_port_and_namespace() {
-        // TS 설치된 앱, `pnpm dev`, `pnpm start`, 설치된 앱 `--qa`, 소스 실행 `--qa` 순서다
+        // TS 설치된 앱, `pnpm dev`, 설치된 앱 `--qa` 순서다
         let cases = [
             (AppBuild::Packaged, "", "KanVibe", 9736, "prod", false),
-            (AppBuild::SourceDebug, "", "kanvibe-dev", 19736, "dev", true),
-            (
-                AppBuild::SourceRelease,
-                "",
-                "kanvibe-qa",
-                29736,
-                "qa-",
-                false,
-            ),
+            (AppBuild::Source, "", "kanvibe-dev", 19736, "dev", true),
             (
                 AppBuild::Packaged,
-                "--qa",
-                "kanvibe-qa",
-                29736,
-                "qa-",
-                false,
-            ),
-            (
-                AppBuild::SourceDebug,
-                "--qa",
-                "kanvibe-qa",
-                29736,
-                "qa-",
-                true,
-            ),
-            (
-                AppBuild::SourceRelease,
                 "--qa",
                 "kanvibe-qa",
                 29736,
@@ -584,6 +632,13 @@ mod tests {
     }
 
     #[test]
+    fn the_qa_switch_is_rejected_on_source_builds() {
+        let error = plan_for_build(AppBuild::Source, "--qa", &[]).unwrap_err();
+
+        assert_eq!(error, LaunchError::ManualQaRequiresInstalledApp);
+    }
+
+    #[test]
     fn manual_qa_on_the_installed_app_reuses_its_directory_across_launches() {
         let first = plan_for_build(AppBuild::Packaged, "--qa", &[]).unwrap();
         let second = plan_for_build(AppBuild::Packaged, "--qa", &[]).unwrap();
@@ -596,12 +651,13 @@ mod tests {
     }
 
     #[test]
-    fn only_a_debug_build_without_qa_prepares_the_development_database() {
+    fn every_run_except_the_installed_app_and_automated_qa_prepares_its_database() {
+        let automated_qa = format!("{HARNESS} --data-dir /fixture");
         let cases = [
-            (AppBuild::SourceDebug, "", true),
-            (AppBuild::SourceDebug, "--qa", false),
-            (AppBuild::SourceRelease, "", false),
+            (AppBuild::Source, "", true),
+            (AppBuild::Packaged, "--qa", true),
             (AppBuild::Packaged, "", false),
+            (AppBuild::Packaged, automated_qa.as_str(), false),
         ];
         for (build, line, is_prepared) in cases {
             let app_data = tempfile::tempdir().unwrap();
@@ -611,9 +667,8 @@ mod tests {
 
             let outcome = prepare_development_database(&request).unwrap();
 
-            let is_development_run =
-                !matches!(outcome, DevelopmentDatabaseOutcome::NotDevelopmentRun);
-            assert_eq!(is_development_run, is_prepared, "{build:?} {line:?}");
+            let was_prepared = !matches!(outcome, DevelopmentDatabaseOutcome::NotDevelopmentRun);
+            assert_eq!(was_prepared, is_prepared, "{build:?} {line:?}");
         }
     }
 
@@ -730,6 +785,36 @@ mod tests {
         assert!(log.contains(&format!(r#""hookServerPort":{}"#, plan.hook_port)));
         assert!(log.contains("] main:uncaught-exception "), "{log}");
         assert!(log.contains("native module failed"));
+    }
+
+    #[gpui_kit::test]
+    fn a_hook_server_outage_is_logged_once_and_shown_until_it_listens(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let data_dir = tempfile::tempdir().unwrap();
+        let diagnostics =
+            DesktopDiagnostics::new(resolve_desktop_log_path(data_dir.path()), "test");
+        let port_taken = "Hook server failed on 127.0.0.1:9736: Address already in use";
+
+        cx.update(|cx| {
+            record_hook_server_unavailable(9736, port_taken, &diagnostics, cx);
+            record_hook_server_unavailable(9736, port_taken, &diagnostics, cx);
+        });
+
+        let health = cx.update(|cx| *cx.global::<HookServerHealth>());
+        assert_eq!(health.unavailable_port, Some(9736));
+        let log = std::fs::read_to_string(diagnostics.log_path()).unwrap();
+        assert_eq!(
+            log.matches("] main:hook-server-failed ").count(),
+            1,
+            "{log}"
+        );
+        assert!(log.contains("Address already in use"), "{log}");
+
+        cx.update(record_hook_server_listening);
+
+        let health = cx.update(|cx| *cx.global::<HookServerHealth>());
+        assert_eq!(health.unavailable_port, None);
     }
 
     #[test]

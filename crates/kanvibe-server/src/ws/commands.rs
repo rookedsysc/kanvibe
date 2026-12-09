@@ -13,6 +13,8 @@ const MAX_COMMAND_BYTES: usize = 1024;
 const MAX_REQUEST_ID_LENGTH: usize = 64;
 /// 한 화면이 동시에 보는 pane은 채팅 하나와 선택된 터미널 하나 정도다
 const MAX_SUBSCRIBED_PANES: usize = 4;
+/// 채팅 탭 변화를 받는 작업. 앱은 열어 둔 작업 상세 수만큼만 보낸다
+const MAX_SUBSCRIBED_CHAT_TAB_TASKS: usize = 4;
 
 /// 핸들러 표의 이름. `connected` 이벤트의 기능 목록과 디스패치가 같은 출처를 쓴다
 pub const SUPPORTED_COMMANDS: &[&str] = &[
@@ -26,6 +28,7 @@ pub const SUPPORTED_COMMANDS: &[&str] = &[
     "set-pane-chat-subscription",
     "get-pane-chat-modes",
     "set-pane-chat-mode",
+    "set-chat-tab-subscription",
 ];
 
 /// 앱이 `code`로 분기하고 `error`는 그대로 보여 주는 실패
@@ -190,6 +193,7 @@ async fn run_command(
         "get-tab-close-info" | "close-tab" => pane_command(state, command, &message).await,
         "start-session" => start_session(state, &message).await,
         "set-pane-chat-subscription" => subscribe_pane_chat(state, &message, socket).await,
+        "set-chat-tab-subscription" => subscribe_chat_tabs(state, &message, socket).await,
         "get-pane-chat-modes" => {
             let task_id = read_non_empty_string(&message, "taskId")?;
             let modes =
@@ -331,6 +335,41 @@ async fn subscribe_pane_chat(
     })
     .await?;
     Ok(single("panes", panes))
+}
+
+/// 채팅 탭이 바뀌면 `chat-tabs-changed`를 받을 작업 전체를 바꾼다. 빈 목록이면 모두 푼다
+async fn subscribe_chat_tabs(
+    state: &ServerState,
+    message: &Map<String, Value>,
+    socket: &Arc<SocketHandle>,
+) -> Result<Map<String, Value>, CommandFailure> {
+    let Some(Value::Array(raw_task_ids)) = message.get("taskIds") else {
+        return Err(CommandFailure::invalid());
+    };
+    if raw_task_ids.len() > MAX_SUBSCRIBED_CHAT_TAB_TASKS {
+        return Err(CommandFailure::invalid());
+    }
+    let task_ids: Vec<String> = raw_task_ids
+        .iter()
+        .map(|task_id| match task_id {
+            Value::String(task_id) if !task_id.is_empty() => Ok(task_id.clone()),
+            _ => Err(CommandFailure::invalid()),
+        })
+        .collect::<Result<_, _>>()?;
+    let owner = socket.id;
+    let push_socket = socket.clone();
+    let send = Arc::new(move |event: Value| push_socket.send_json(&event));
+    let subscribing_socket = socket.clone();
+    bridge_call(state, move |bridge| {
+        bridge.set_chat_tab_subscription(owner, &task_ids, send);
+        // pane chat 구독과 같이, 닫힘 정리가 먼저 돌았으면 받는 쪽 없는 구독을 남기지 않는다
+        if !subscribing_socket.is_open() {
+            bridge.set_chat_tab_subscription(owner, &[], Arc::new(|_| {}));
+        }
+        Ok(())
+    })
+    .await?;
+    Ok(Map::new())
 }
 
 async fn set_pane_chat_mode(

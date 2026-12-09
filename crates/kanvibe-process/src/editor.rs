@@ -1,4 +1,5 @@
 //! 작업 폴더를 로컬 VS Code로 연다(TS `editorService.ts`). 원격 작업이면 Remote-SSH로 붙어서 연다.
+//! 로컬 작업은 IntelliJ IDEA로도 열 수 있다.
 
 use std::io::Read;
 use std::process::{Command, Stdio};
@@ -11,8 +12,11 @@ use kanvibe_db::{Database, DatabaseResult};
 use crate::shell_environment::ShellEnvironment;
 
 pub const VS_CODE_COMMAND: &str = "code";
+pub const IDEA_COMMAND: &str = "idea";
 const VS_CODE_LAUNCH_TIMEOUT: Duration = Duration::from_secs(10);
 const NO_TARGET_PATH_ERROR: &str = "no-target-path";
+/// IDEA는 원격 폴더에 붙는 명령줄 인자가 없어 원격 작업을 열지 않는다
+pub const REMOTE_TASK_ERROR: &str = "remote-task";
 
 /// TS `EditorOpenResult { ok, error? }`
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +33,14 @@ pub trait EditorProcessLauncher {
         arguments: &[String],
         environment: &ShellEnvironment,
         timeout: Duration,
+    ) -> Result<(), String>;
+
+    /// 끝나기를 기다리지 않고 띄운다. 첫 실행이면 IDE가 끝날 때까지 돌아오지 않는 편집기에 쓴다
+    fn launch_detached(
+        &self,
+        program: &str,
+        arguments: &[String],
+        environment: &ShellEnvironment,
     ) -> Result<(), String>;
 }
 
@@ -85,6 +97,26 @@ impl EditorProcessLauncher for SystemEditorProcessLauncher {
             Ok(_) => Err(format!("Command failed: {command_line}\n{stderr}")),
             Err(error) => Err(error.to_string()),
         }
+    }
+
+    fn launch_detached(
+        &self,
+        program: &str,
+        arguments: &[String],
+        environment: &ShellEnvironment,
+    ) -> Result<(), String> {
+        let mut child = Command::new(program)
+            .args(arguments)
+            .env_clear()
+            .envs(environment)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| spawn_error_message(program, &error))?;
+        // 끝난 자식이 좀비로 남지 않게 따로 거둔다
+        std::thread::spawn(move || child.wait());
+        Ok(())
     }
 }
 
@@ -168,6 +200,40 @@ pub fn open_task_in_vs_code(
     }
 }
 
+/// 로컬 작업 폴더를 IntelliJ IDEA로 연다. 원격 작업은 `remote-task`로 거절한다
+pub fn open_task_in_idea(
+    database: &Database,
+    launcher: &dyn EditorProcessLauncher,
+    environment: &ShellEnvironment,
+    task_id: &str,
+) -> DatabaseResult<EditorOpenResult> {
+    let Some(target) = resolve_task_editor_target(database, task_id)? else {
+        return Ok(EditorOpenResult {
+            is_ok: false,
+            error: Some(NO_TARGET_PATH_ERROR.into()),
+        });
+    };
+    if target.ssh_host.is_some() {
+        return Ok(EditorOpenResult {
+            is_ok: false,
+            error: Some(REMOTE_TASK_ERROR.into()),
+        });
+    }
+    match launcher.launch_detached(IDEA_COMMAND, &[target.target_path], environment) {
+        Ok(()) => Ok(EditorOpenResult {
+            is_ok: true,
+            error: None,
+        }),
+        Err(message) => {
+            eprintln!("IntelliJ IDEA 실행 실패: {message}");
+            Ok(EditorOpenResult {
+                is_ok: false,
+                error: Some(message),
+            })
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -199,6 +265,15 @@ mod tests {
                 environment.clone(),
             ));
             self.failure.clone().map_or(Ok(()), Err)
+        }
+
+        fn launch_detached(
+            &self,
+            program: &str,
+            arguments: &[String],
+            environment: &ShellEnvironment,
+        ) -> Result<(), String> {
+            self.launch(program, arguments, environment, Duration::ZERO)
         }
     }
 
@@ -358,6 +433,90 @@ mod tests {
                 error: Some("spawn code ENOENT".into())
             }
         );
+    }
+
+    fn open_in_idea(
+        fixture: &Fixture,
+        launcher: &RecordingLauncher,
+        task_id: &str,
+    ) -> EditorOpenResult {
+        let environment: ShellEnvironment =
+            [("PATH".to_string(), "/usr/local/bin".to_string())].into();
+        open_task_in_idea(&fixture.database, launcher, &environment, task_id).unwrap()
+    }
+
+    #[test]
+    fn local_task_opens_the_worktree_path_in_idea() {
+        let fixture = Fixture::new();
+        let project_id = fixture.insert_project("/workspace/repo", None);
+        let task_id = fixture.insert_task(
+            Some(&project_id),
+            Some("/workspace/repo__worktrees/feature"),
+        );
+        let launcher = RecordingLauncher::default();
+
+        assert_eq!(open_in_idea(&fixture, &launcher, &task_id), opened());
+
+        let (program, arguments, _) = launcher.launches.borrow()[0].clone();
+        assert_eq!(program, "idea");
+        assert_eq!(arguments, ["/workspace/repo__worktrees/feature"]);
+    }
+
+    #[test]
+    fn remote_task_is_refused_without_launching_idea() {
+        let fixture = Fixture::new();
+        let project_id = fixture.insert_project("/remote/repo", Some("build-box"));
+        let task_id =
+            fixture.insert_task(Some(&project_id), Some("/remote/repo__worktrees/feature"));
+        let launcher = RecordingLauncher::default();
+
+        let result = open_in_idea(&fixture, &launcher, &task_id);
+
+        assert_eq!(
+            result,
+            EditorOpenResult {
+                is_ok: false,
+                error: Some("remote-task".into())
+            }
+        );
+        assert!(launcher.launches.borrow().is_empty());
+    }
+
+    #[test]
+    fn task_without_any_path_does_not_launch_idea() {
+        let fixture = Fixture::new();
+        let task_id = fixture.insert_task(None, None);
+        let launcher = RecordingLauncher::default();
+
+        let result = open_in_idea(&fixture, &launcher, &task_id);
+
+        assert_eq!(result.error.as_deref(), Some("no-target-path"));
+        assert!(launcher.launches.borrow().is_empty());
+    }
+
+    #[test]
+    fn detached_launch_reports_a_missing_program_like_node() {
+        let environment: ShellEnvironment =
+            [("PATH".to_string(), "/nonexistent".to_string())].into();
+
+        let error = SystemEditorProcessLauncher
+            .launch_detached("kanvibe-missing-editor", &[], &environment)
+            .unwrap_err();
+
+        assert_eq!(error, "spawn kanvibe-missing-editor ENOENT");
+    }
+
+    #[test]
+    fn detached_launch_returns_before_the_program_exits() {
+        let environment: ShellEnvironment =
+            [("PATH".to_string(), "/usr/bin:/bin".to_string())].into();
+        let started = std::time::Instant::now();
+
+        SystemEditorProcessLauncher
+            .launch_detached("sleep", &["5".to_string()], &environment)
+            .unwrap();
+
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 
     #[test]

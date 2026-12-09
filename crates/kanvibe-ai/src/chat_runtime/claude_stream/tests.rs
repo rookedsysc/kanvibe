@@ -3,6 +3,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use kanvibe_domain::chat_tabs::ChatAgentSettings;
 use serde_json::{Value, json};
 
 use super::{ClaudeStreamEngine, claude_launch_arguments};
@@ -79,6 +80,7 @@ fn start_engine() -> EngineHarness {
             stdout: Box::new(engine_stdout),
         },
         None,
+        ChatAgentSettings::default(),
         Arc::new(move || {
             let _ = change_sender.lock().unwrap().send(());
         }),
@@ -127,8 +129,8 @@ impl EngineHarness {
 
 #[test]
 fn a_saved_tab_resumes_its_session_and_tools_ask_through_stdio() {
-    let fresh = claude_launch_arguments(None);
-    let saved = claude_launch_arguments(Some("session-7"));
+    let fresh = claude_launch_arguments(None, &ChatAgentSettings::default());
+    let saved = claude_launch_arguments(Some("session-7"), &ChatAgentSettings::default());
 
     for expected in [
         ["--input-format", "stream-json"],
@@ -277,4 +279,41 @@ fn an_interrupted_turn_ends_quietly_but_a_failed_turn_keeps_the_reason() {
     let refused = harness.claude.next_message();
     assert_eq!(refused["response"]["subtype"], "error");
     assert_eq!(refused["response"]["request_id"], "hook-1");
+}
+
+#[test]
+fn settings_changed_mid_conversation_go_out_as_control_requests_before_the_next_message() {
+    let mut harness = start_engine();
+    harness.engine.set_agent_settings(&ChatAgentSettings {
+        model: Some("opus".into()),
+        mode: Some("plan".into()),
+        ..ChatAgentSettings::default()
+    });
+    let engine = harness.engine.shared.clone();
+    let sending =
+        std::thread::spawn(move || ClaudeStreamEngine { shared: engine }.send("계획 세워줘"));
+
+    let claude = &mut harness.claude;
+    let initialize = claude.next_message();
+    claude.reply_control(&initialize);
+    let set_model = claude.next_message();
+    claude.reply_control(&set_model);
+    let set_mode = claude.next_message();
+    claude.reply_control(&set_mode);
+    let user_message = claude.next_message();
+    sending.join().unwrap().unwrap();
+
+    assert_eq!(
+        set_model["request"],
+        json!({ "subtype": "set_model", "model": "opus" })
+    );
+    assert_eq!(
+        set_mode["request"],
+        json!({ "subtype": "set_permission_mode", "mode": "plan" })
+    );
+    assert_eq!(user_message["type"], "user");
+    assert!(
+        harness.engine.state().error.is_none(),
+        "CLI가 받아들인 설정은 오류로 보이지 않는다"
+    );
 }

@@ -100,10 +100,11 @@ void main() {
     }
   });
 
-  testWidgets('이름 있는 연결 계정의 5시간 최댓값과 상세 새로고침을 공유한다', (tester) async {
+  testWidgets('이름 있는 연결 계정의 5시간 최댓값(없으면 7일 값)과 상세 새로고침을 공유한다', (tester) async {
     final initial = Completer<http.Response>();
     var online = true;
     var noSessionLimit = false;
+    var noWeeklyLimit = false;
     var refresh = false;
     Map<String, dynamic> sample(String id, int percent) => {
       'provider': 'codex',
@@ -111,7 +112,8 @@ void main() {
       'status': 'ok',
       'label': id,
       'windows': [
-        {'kind': 'weekly', 'usedPercent': 99},
+        if (!noWeeklyLimit) {'kind': 'weekly', 'usedPercent': percent + 10},
+        {'kind': 'weekly', 'modelName': 'gpt-5-codex', 'usedPercent': 100},
         if (!noSessionLimit) {'kind': 'session', 'usedPercent': percent},
       ],
     };
@@ -145,7 +147,7 @@ void main() {
     });
     await mountAi(tester, const AiUsageScreen(provider: 'codex'), client);
     await tester.pump();
-    Finder header(String value) => find.byTooltip('Codex · 5시간 사용량 · $value');
+    Finder header(String value) => find.byTooltip('Codex · 사용량 · $value');
     expect(header('조회 중'), findsOneWidget);
     initial.complete(usage(0));
     await tester.pumpAndSettle();
@@ -155,7 +157,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(header('71%'), findsOneWidget);
     expect(find.text('71%'), findsNWidgets(2));
+    // 5시간 창이 없으면 모델별 창을 뺀 계정 전체 7일 창의 최댓값으로 대신한다
     noSessionLimit = true;
+    await tester.tap(find.byTooltip('사용량 새로고침'));
+    await tester.pumpAndSettle();
+    expect(header('7일 81%'), findsOneWidget);
+    noWeeklyLimit = true;
     await tester.tap(find.byTooltip('사용량 새로고침'));
     await tester.pumpAndSettle();
     expect(header('한도 미제공'), findsOneWidget);
@@ -216,7 +223,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final usage = accountCount == 1 ? '28%' : '조회 실패';
-      final header = find.byTooltip('Codex · 5시간 사용량 · $usage');
+      final header = find.byTooltip('Codex · 사용량 · $usage');
       expect(header, findsOneWidget);
       expect(
         find.text('28%'),

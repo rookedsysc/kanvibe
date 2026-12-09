@@ -18,6 +18,7 @@ use kanvibe_diagram::text::FontBook;
 use kanvibe_diagram::theme::Theme as DiagramTheme;
 use resvg::tiny_skia::Pixmap;
 
+use super::horizontal_scroll::keep_horizontal_wheel_in_frame;
 use super::selectable_text::{RichTextSpans, SelectableRichText};
 use crate::components::TailwindText;
 use crate::fonts::mono_font;
@@ -26,6 +27,8 @@ use crate::theme::{ThemeMode, ThemeTokens, radius, spacing, text_scale};
 
 /// TS 자리표시 문구(번역 없이 영어 그대로)
 pub const RENDERING_DIAGRAM_LABEL: &str = "Rendering diagram…";
+/// 테스트가 그리지 못한 정의 원문의 위치(가로 스크롤 반영)를 찾는 키
+pub(super) const MERMAID_FALLBACK_TEXT_SELECTOR: &str = "mermaid-fallback-text";
 
 /// 래스터화한 다이어그램. 크기는 viewBox 원래 크기(논리 px)다
 #[derive(Clone)]
@@ -185,6 +188,7 @@ fn diagram_frame(
         ))
         .flex()
         .overflow_x_scroll()
+        .on_scroll(keep_horizontal_wheel_in_frame)
         .rounded(radius::LG)
         .border_1()
         .border_color(theme.border.subtle)
@@ -207,11 +211,17 @@ fn render_fallback(diagram: &MermaidDiagram, theme: &ThemeTokens) -> impl IntoEl
     diagram_frame(diagram, theme)
         .text_scale(text_scale::XS)
         .whitespace_nowrap()
-        .child(SelectableRichText::new(
-            ElementId::Name(format!("{}/mermaid-code-{}", diagram.scope, diagram.index).into()),
-            spans,
-            theme.brand.muted.into(),
-        ))
+        .child(
+            div()
+                .debug_selector(|| MERMAID_FALLBACK_TEXT_SELECTOR.into())
+                .child(SelectableRichText::new(
+                    ElementId::Name(
+                        format!("{}/mermaid-code-{}", diagram.scope, diagram.index).into(),
+                    ),
+                    spans,
+                    theme.brand.text_selection.into(),
+                )),
+        )
 }
 
 #[cfg(test)]

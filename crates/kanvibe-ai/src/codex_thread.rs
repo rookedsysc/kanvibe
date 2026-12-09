@@ -190,6 +190,7 @@ fn read_settings(
             .filter(|model| !crate::javascript::is_present_truthy(model.get("hidden")))
             .map(to_model_option)
             .collect::<AiResult<_>>()?,
+        ..PaneChatModelSettings::default()
     })
 }
 
@@ -304,6 +305,11 @@ pub fn update_codex_thread_settings(
                 },
             ),
             PaneChatModelSettingChange::Reset => ("effort", Value::Null),
+            // 위 명령 확인에서 이미 거절한다
+            PaneChatModelSettingChange::Mode { .. }
+            | PaneChatModelSettingChange::Ultracode { .. } => {
+                return Err(AiError::message("현재 모델에서 지원하지 않는 설정입니다."));
+            }
         };
         params.insert(key.to_string(), value);
         before_write()?;

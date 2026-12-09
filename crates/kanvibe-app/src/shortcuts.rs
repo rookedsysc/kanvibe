@@ -28,6 +28,12 @@ actions!(
     [
         /// 작업 상세 AI 사용량 패널 열기·닫기
         ToggleTaskDetailUsage,
+        /// 작업 PR을 브라우저로 열기. 링크가 없으면 찾아서 연다
+        OpenTaskPullRequest,
+        /// 작업 폴더를 VS Code로 열기
+        OpenTaskInVsCode,
+        /// 작업 폴더를 IntelliJ IDEA로 열기
+        OpenTaskInIdea,
         /// 작업 빠른 검색
         OpenTaskSearch,
         /// 알림 센터 열기·닫기
@@ -282,6 +288,9 @@ fn task_detail_only_action(command: ShortcutCommandId) -> Option<Box<dyn Action>
         ShortcutCommandId::TerminalToggleChat => Some(Box::new(ToggleTerminalChat)),
         ShortcutCommandId::TerminalKeyboardFocus => Some(Box::new(ToggleTerminalKeyboardFocus)),
         ShortcutCommandId::TaskDetailUsage => Some(Box::new(ToggleTaskDetailUsage)),
+        ShortcutCommandId::OpenPr => Some(Box::new(OpenTaskPullRequest)),
+        ShortcutCommandId::OpenVscode => Some(Box::new(OpenTaskInVsCode)),
+        ShortcutCommandId::OpenIdea => Some(Box::new(OpenTaskInIdea)),
         _ => None,
     }
 }
@@ -770,6 +779,25 @@ mod tests {
             route_shortcut_command(dock, false),
             ShortcutRouting::PassThrough
         );
+    }
+
+    #[test]
+    fn open_commands_run_only_on_task_detail_ahead_of_the_terminal() {
+        let open_commands: [(ShortcutCommandId, Box<dyn Action>); 3] = [
+            (ShortcutCommandId::OpenPr, Box::new(OpenTaskPullRequest)),
+            (ShortcutCommandId::OpenVscode, Box::new(OpenTaskInVsCode)),
+            (ShortcutCommandId::OpenIdea, Box::new(OpenTaskInIdea)),
+        ];
+        for (command, action) in open_commands {
+            assert_eq!(
+                route_shortcut_command(command, true),
+                ShortcutRouting::Intercept(action)
+            );
+            assert_eq!(
+                route_shortcut_command(command, false),
+                ShortcutRouting::PassThrough
+            );
+        }
     }
 
     #[test]

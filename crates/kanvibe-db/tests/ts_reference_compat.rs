@@ -44,21 +44,24 @@ const CHAT_TABS_TABLE: &str = r#"CREATE TABLE "chat_tabs" (
       "title" TEXT NOT NULL DEFAULT '',
       "position" INTEGER NOT NULL,
       "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "agent_settings" TEXT NOT NULL DEFAULT '{}',
       FOREIGN KEY ("task_id") REFERENCES "kanban_tasks"("id") ON DELETE CASCADE
     )"#;
 
-/// 기대 DB에는 검수 대상인 네이티브 마이그레이션(메모, 채팅 탭)만 직접 적용한다.
+/// 기대 DB에는 검수 대상인 네이티브 마이그레이션(채팅 탭과 그 에이전트 설정)만 직접 적용한다.
+/// 메모를 더하고 설명으로 옮기는 두 마이그레이션은 기록만 남고 스키마는 바꾸지 않는다.
 fn expected_native_schema(name: &str) -> (CopiedFixture, Connection) {
     let copy = copy_fixture(name);
     let db = Connection::open(&copy.location.database_path).unwrap();
     db.execute_batch(
-        "ALTER TABLE kanban_tasks ADD COLUMN memo TEXT NOT NULL DEFAULT '';
-        INSERT INTO migrations(timestamp, name) VALUES(1796256000000, 'AddTaskMemo1796256000000');",
+        "INSERT INTO migrations(timestamp, name) VALUES(1796256000000, 'AddTaskMemo1796256000000');",
     )
     .unwrap();
     db.execute_batch(CHAT_TABS_TABLE).unwrap();
     db.execute_batch(
-        "INSERT INTO migrations(timestamp, name) VALUES(1796688000000, 'AddChatTabs1796688000000');",
+        "INSERT INTO migrations(timestamp, name) VALUES(1796688000000, 'AddChatTabs1796688000000');
+        INSERT INTO migrations(timestamp, name) VALUES(1796774400000, 'AddChatTabAgentSettings1796774400000');
+        INSERT INTO migrations(timestamp, name) VALUES(1796860800000, 'MoveTaskMemoToDescription1796860800000');",
     )
     .unwrap();
     (copy, db)
@@ -150,36 +153,9 @@ fn rust_opens_the_ts_database_with_only_the_native_migrations() {
     let database = Database::open(&fixture.location).unwrap();
     let connection = database.connection();
 
-    assert_eq!(table_rows(&connection, "migrations").len(), 19);
+    assert_eq!(table_rows(&connection, "migrations").len(), 21);
     assert_eq!(all_rows(&connection), all_rows(&original));
     assert_eq!(schema_objects(&connection), schema_objects(&original));
-}
-
-#[test]
-fn a_migrated_task_keeps_its_memo_and_description_after_reopening() {
-    use kanvibe_db::repositories::task_memo;
-    let fixture = copy_fixture("ts-reference.db");
-    let database = Database::open(&fixture.location).unwrap();
-    let task = tasks::list_tasks(&database.connection()).unwrap().remove(0);
-    assert_eq!(
-        task_memo::read(&database, &task.id).unwrap().as_deref(),
-        Some("")
-    );
-    assert!(task_memo::save(&database, &task.id, "다음 세션에서 확인").unwrap());
-    assert!(!task_memo::save(&database, "missing", "unused").unwrap());
-    drop(database);
-    let database = Database::open(&fixture.location).unwrap();
-    assert_eq!(
-        task_memo::read(&database, &task.id).unwrap().as_deref(),
-        Some("다음 세션에서 확인")
-    );
-    assert_eq!(
-        tasks::find_task(&database.connection(), &task.id)
-            .unwrap()
-            .unwrap()
-            .description,
-        task.description
-    );
 }
 
 #[test]

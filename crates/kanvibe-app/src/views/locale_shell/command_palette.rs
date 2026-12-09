@@ -877,6 +877,52 @@ mod tests {
     }
 
     #[test]
+    fn open_commands_appear_on_task_detail_without_keys_until_assigned() {
+        let items = shortcut_items(ShortcutScope::TaskDetail, ShortcutPlatform::Linux);
+        for (label, command_id, description) in [
+            (
+                "open pr",
+                ShortcutCommandId::OpenPr,
+                "PR 열기 (없으면 찾기)",
+            ),
+            (
+                "open vscode",
+                ShortcutCommandId::OpenVscode,
+                "VS Code에서 열기",
+            ),
+            (
+                "open idea",
+                ShortcutCommandId::OpenIdea,
+                "IntelliJ IDEA에서 열기",
+            ),
+        ] {
+            let item = find_label(&items, label);
+            assert_eq!(item.command, PaletteCommand::Shortcut(command_id));
+            assert_eq!(item.description, description);
+            assert_eq!(item.shortcut, None);
+        }
+        let board_items = shortcut_items(ShortcutScope::Board, ShortcutPlatform::Linux);
+        assert!(
+            board_items
+                .iter()
+                .all(|item| !item.label.starts_with("open "))
+        );
+
+        let mut bindings = ShortcutBindings::defaults();
+        bindings.set_shortcut(ShortcutCommandId::OpenIdea, "Mod+Alt+I");
+        let assigned = shortcut_palette_items(
+            Locale::Ko,
+            ShortcutScope::TaskDetail,
+            &bindings,
+            ShortcutPlatform::Linux,
+        );
+        assert_eq!(
+            find_label(&assigned, "open idea").shortcut.as_deref(),
+            Some("Ctrl+Alt+I")
+        );
+    }
+
+    #[test]
     fn rename_commands_are_found_together_and_dim_when_nothing_can_be_renamed() {
         let items = rename_palette_items(Locale::Ko, |target| {
             (target != RenameTarget::Pane).then(String::new)

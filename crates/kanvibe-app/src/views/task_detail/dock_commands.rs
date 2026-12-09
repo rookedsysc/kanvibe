@@ -1,4 +1,4 @@
-//! dock의 외부 명령(TS `openPullRequest`·`openInVsCode`와 첫 조회 뒤 PR 자동 조회).
+//! dock의 외부 명령(TS `openPullRequest`·`openInVsCode`, IntelliJ IDEA 열기와 첫 조회 뒤 PR 자동 조회).
 //!
 //! PR 자리는 링크가 없어도 비우지 않고, 눌렀을 때 그 자리에서 PR을 찾아 연다. 조회 실패와 PR 없음은 사용자가 할 일이
 //! 달라 따로 알린다. 같은 명령을 기다리는 동안 다시 눌러도 겹쳐 보내지 않는다(TS `useTrackedAction`).
@@ -11,7 +11,9 @@ use gpui_kit::{
     PromptLevel, Window,
 };
 use kanvibe_domain::i18n::{Locale, Translator};
-use kanvibe_process::editor::{SystemEditorProcessLauncher, open_task_in_vs_code};
+use kanvibe_process::editor::{
+    SystemEditorProcessLauncher, open_task_in_idea, open_task_in_vs_code,
+};
 use serde_json::{Value, json};
 
 use super::TaskDetailView;
@@ -28,6 +30,8 @@ use crate::views::board::services::SessionDependencyCheck;
 pub const FETCH_PR_URL_SERVICE: &str = "kanban.fetchAndSavePrUrl";
 /// TS IPC `editor.openTaskInVsCode`
 pub const OPEN_IN_VS_CODE_SERVICE: &str = "editor.openTaskInVsCode";
+/// QA 고장 주입이 IDEA 열기를 가리키는 이름
+pub const OPEN_IN_IDEA_SERVICE: &str = "editor.openTaskInIdea";
 /// TS IPC `githubCliDependency.getGitHubCliStatus`·`installGitHubCli`
 const GITHUB_CLI_STATUS_SERVICE: &str = "githubCliDependency.getGitHubCliStatus";
 const GITHUB_CLI_INSTALL_SERVICE: &str = "githubCliDependency.installGitHubCli";
@@ -178,6 +182,38 @@ impl TaskDetailView {
         .detach();
         cx.notify();
     }
+
+    /// 로컬 작업 폴더를 IntelliJ IDEA로 연다. 원격 작업은 IDEA가 붙을 방법이 없어 안내만 한다
+    pub(super) fn open_in_idea(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(snapshot) = self.snapshot() else {
+            return;
+        };
+        if remote_ssh_host(snapshot).is_some() {
+            show_alert(
+                &self.translator.translate("openInIdeaRemoteUnsupported"),
+                window,
+                cx,
+            );
+            return;
+        }
+        if self.busy.is_opening_idea {
+            return;
+        }
+        self.busy.is_opening_idea = true;
+        let open = open_task_folder_in_idea(&self.task_id, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let is_opened = open.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.busy.is_opening_idea = false;
+                if !is_opened {
+                    show_alert(&view.translator.translate("openInIdeaFailed"), window, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
 }
 
 fn finish_vs_code_open(
@@ -316,6 +352,36 @@ fn open_task_folder_in_vs_code(task_id: &str, cx: &App) -> gpui_kit::Task<bool> 
         };
         let environment = &runtime.terminal_environment().shell_environment;
         open_task_in_vs_code(
+            runtime.database(),
+            &SystemEditorProcessLauncher,
+            environment,
+            &task_id,
+        )
+        .is_ok_and(|result| result.is_ok)
+    })
+}
+
+/// IDEA 열기. 성공했으면 `true`
+fn open_task_folder_in_idea(task_id: &str, cx: &App) -> gpui_kit::Task<bool> {
+    let arguments = json!([task_id]).to_string();
+    let fault = cx
+        .global::<AppServices>()
+        .check_fault(OPEN_IN_IDEA_SERVICE, &arguments);
+    let executor = cx.background_executor().clone();
+    let runtime = desktop_runtime(cx);
+    let task_id = task_id.to_string();
+    cx.background_spawn(async move {
+        if let FaultOutcome::Result(value) = &fault {
+            return value.get("ok").and_then(Value::as_bool) == Some(true);
+        }
+        if apply_fault(fault, &executor).await.is_err() {
+            return false;
+        }
+        let Some(runtime) = runtime else {
+            return false;
+        };
+        let environment = &runtime.terminal_environment().shell_environment;
+        open_task_in_idea(
             runtime.database(),
             &SystemEditorProcessLauncher,
             environment,

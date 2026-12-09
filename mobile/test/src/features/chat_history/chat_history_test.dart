@@ -311,7 +311,7 @@ void main() {
     expect(find.text('읽을 답변'), findsOneWidget);
     expect(find.text('숨겨진 추론 전문'), findsNothing);
     expect(find.text('숨겨진 도구 결과'), findsNothing);
-    expect(find.text('도구 실행 1건 · 추론 1개'), findsOneWidget);
+    expect(find.text('다른 도구 1개 사용'), findsOneWidget);
     await tester.tap(find.text('추론 과정'));
     await tester.pumpAndSettle();
     expect(find.text('숨겨진 추론 전문'), findsOneWidget);
@@ -324,6 +324,64 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('셸 도구 묶음은 종류별로 요약하고 펼친 카드에 명령과 결과를 보인다', (tester) async {
+    const fullText = 'git log -1\n\nabc123 수정';
+    final client = DesktopClient(
+      httpClient: MockClient(
+        (_) async => jsonResponse({
+          'detail': {
+            'messages': [
+              {
+                'role': 'tool',
+                'toolName': 'exec_command',
+                'fullText': fullText,
+                'toolActivity': {
+                  'kind': 'shell',
+                  'subject': 'git log -1',
+                  'commands': ['git log -1'],
+                  'outputStart': utf8.encode('git log -1\n\n').length,
+                },
+              },
+              {
+                'role': 'tool',
+                'toolName': 'Read',
+                'fullText': 'README.md',
+                'toolActivity': {'kind': 'read', 'subject': 'README.md'},
+              },
+              {'role': 'assistant', 'fullText': '끝'},
+            ],
+            'nextCursor': null,
+          },
+        }),
+      ),
+    );
+    final container = setup(client);
+    addTearDown(container.dispose);
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: ChatMessagesScreen(taskId: 'task', session: session),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('명령 1개 실행, 파일 1개 읽음'), findsOneWidget);
+    expect(find.text('Shell'), findsOneWidget);
+    expect(find.text('Read'), findsOneWidget);
+    await tester.tap(find.text('Shell'));
+    await tester.pumpAndSettle();
+    final detail = find
+        .byType(SelectableText)
+        .evaluate()
+        .map(
+          (element) =>
+              (element.widget as SelectableText).textSpan?.toPlainText(),
+        );
+    expect(detail, contains('\$ git log -1\n\nabc123 수정'));
   });
 
   testWidgets('넓은 화면은 목록 옆에 대화를 열고 검색 초기화가 서버 검색도 해제한다', (tester) async {

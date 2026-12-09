@@ -34,6 +34,10 @@ pub enum LaunchError {
     InvalidHookPort(String),
     #[error("Automated QA requires an isolated KANVIBE_APP_DATA_DIR")]
     MissingQaDataDirectory,
+    #[error(
+        "--qa is only available in the installed app. Source builds use the development database."
+    )]
+    ManualQaRequiresInstalledApp,
 }
 
 pub fn resolve_hook_server_port(mode: &LaunchMode) -> Result<u16, LaunchError> {

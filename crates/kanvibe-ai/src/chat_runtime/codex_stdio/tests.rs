@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kanvibe_domain::chat_tabs::ChatAgentSettings;
 use serde_json::{Value, json};
 
 use super::CodexStdioEngine;
@@ -68,6 +69,7 @@ fn start_engine(resume_thread_id: Option<&str>) -> EngineHarness {
         },
         "/work/tree".to_string(),
         resume_thread_id.map(str::to_string),
+        ChatAgentSettings::default(),
         Arc::new(move || {
             let _ = change_sender.lock().unwrap().send(());
         }),
@@ -245,4 +247,32 @@ fn a_saved_tab_resumes_its_thread_instead_of_starting_one() {
     assert_eq!(handshake[2]["method"], "thread/resume");
     assert_eq!(handshake[2]["params"]["threadId"], "thread-9");
     assert_eq!(turn_start["params"]["threadId"], "thread-9");
+}
+
+#[test]
+fn settings_changed_between_messages_ride_on_the_next_turn_start() {
+    let mut harness = start_engine(None);
+    harness.engine.set_agent_settings(&ChatAgentSettings {
+        model: Some("gpt-6.2-sol".into()),
+        effort: Some("high".into()),
+        mode: Some("full-access".into()),
+        is_fast: true,
+        ..ChatAgentSettings::default()
+    });
+    let send = harness.send_in_background("ls 실행해");
+
+    harness.server.accept_handshake("thread-1");
+    let turn_start = harness.server.next_message();
+    harness
+        .server
+        .reply(&turn_start, json!({ "turn": { "id": "turn-1" } }));
+    send.join().unwrap().unwrap();
+
+    let params = &turn_start["params"];
+    assert_eq!(params["model"], "gpt-6.2-sol");
+    assert_eq!(params["effort"], "high");
+    assert_eq!(params["serviceTier"], "priority");
+    assert_eq!(params["approvalPolicy"], "never");
+    assert_eq!(params["sandboxPolicy"]["type"], "dangerFullAccess");
+    assert_eq!(params["threadId"], "thread-1");
 }
