@@ -101,3 +101,12 @@ The Flutter app in `mobile/` is a client of the desktop app, so a desktop change
 - Keep the mobile app working against an older desktop that lacks the new route or field. Fall back to the previous behavior instead of showing an error.
 - Cover the mobile change with Flutter tests, update `mobile/README.md`, and include mobile screen evidence in the pull request QA.
 - If a desktop change truly has no mobile counterpart, such as a desktop-only keyboard shortcut or an internal refactor with no visible effect, say so and why in the pull request description instead of skipping it silently.
+
+## Docs Site and README
+
+- The docs site (`docs-site/content/{ko,en,zh}/*.mdx`) is the user documentation. When a change affects user-facing behavior, update the matching docs page in all three languages in the same change.
+- `README.md`, `docs/README.ko.md`, and `docs/README.zh.md` are generated from the docs-site home copy (`docs-site/components/landing/landingCopy.mjs`, `performanceFigures.mjs`, `compareTable.mjs`) by `node docs-site/scripts/generate-readme.mjs`. Do not edit the three README files by hand. Change the home copy, run the script, and commit the copy and the regenerated READMEs together.
+- When a feature shown on the docs-site home changes (board, task list, notification center and usage, terminal sessions, pane chat, shortcuts, mobile, performance, comparison), update the home copy and regenerate the READMEs in the same change.
+- Capture README and docs media (`docs-site/public/screenshots`, `docs-site/public/videos`) from a QA run with fixture data. Never publish real paths, host names, emails, or tokens, and do not reuse screenshots from an older app version.
+- Developer reference (running from source and data directories, the agent hook API, the tech stack) lives in the Developer Reference section of `CONTRIBUTING.md`, `docs/CONTRIBUTING.ko.md`, and `docs/CONTRIBUTING.zh.md`, not in the README.
+- The project stats charts come from the `track-stats` workflow on `main`, and the README links to the chart files on `main`. Do not copy the chart files into another branch.
