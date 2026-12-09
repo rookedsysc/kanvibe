@@ -25,7 +25,7 @@ use gpui_kit::{
     IntoElement, MouseButton, MouseMoveEvent, ParentElement, PathBuilder, Point, Render,
     ScrollEvent, Styled, Subscription, Task, Window, canvas, div, img, px,
 };
-use kanvibe_ai::pane_chat::snapshot::PaneChatAgentActivity;
+use kanvibe_ai::pane_chat::snapshot::{PaneChatAgentActivity, PaneChatLayout};
 use kanvibe_domain::i18n::{Locale, Translator};
 use kanvibe_domain::session_sort::SessionSortKey;
 use kanvibe_runtime::DesktopRuntime;
@@ -493,15 +493,12 @@ impl SessionGraph {
             {
                 return None;
             }
-            let layout = chat
-                .service()
-                .get_pane_chat_layout(&binding.task_id, Some(&binding.pane.window_id))
-                .ok()?;
-            if !layout
-                .panes
-                .iter()
-                .any(|pane| pane.id == pane_id && pane.tab_id == binding.pane.window_id)
-            {
+            let read_pane_layout = |requested_id: &str| {
+                chat.service()
+                    .get_pane_chat_layout(&binding.task_id, Some(requested_id))
+                    .ok()
+            };
+            if !is_pane_in_tab(&pane_id, &binding.pane.window_id, read_pane_layout) {
                 return None;
             }
             chat.service()
@@ -1043,5 +1040,51 @@ impl SessionGraph {
                     .child(graph)
                     .child(controls),
             )
+    }
+}
+
+/// 노드가 가리킨 pane이 지금도 그 탭에 있는지 확인한다. 멀티플렉서 레이아웃 조회는 넘긴 ID를 pane ID로 읽는다
+fn is_pane_in_tab(
+    pane_id: &str,
+    tab_id: &str,
+    read_pane_layout: impl FnOnce(&str) -> Option<PaneChatLayout>,
+) -> bool {
+    read_pane_layout(pane_id).is_some_and(|layout| {
+        layout
+            .panes
+            .iter()
+            .any(|pane| pane.id == pane_id && pane.tab_id == tab_id)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kanvibe_ai::pane_chat::snapshot::PaneChatLayoutPane;
+
+    #[test]
+    fn a_multiplexer_session_node_reads_the_layout_by_pane_and_finds_it_in_its_tab() {
+        let read_pane_layout =
+            |requested_id: &str| (requested_id == "%1").then(|| tmux_layout_with_pane("%1", "@1"));
+        assert!(is_pane_in_tab("%1", "@1", read_pane_layout));
+    }
+
+    #[test]
+    fn a_session_node_whose_pane_moved_to_another_tab_is_not_opened() {
+        let read_pane_layout = |_: &str| Some(tmux_layout_with_pane("%1", "@2"));
+        assert!(!is_pane_in_tab("%1", "@1", read_pane_layout));
+    }
+
+    fn tmux_layout_with_pane(pane_id: &str, tab_id: &str) -> PaneChatLayout {
+        PaneChatLayout {
+            active_pane_id: Some(pane_id.into()),
+            panes: vec![PaneChatLayoutPane {
+                id: pane_id.into(),
+                tab_id: tab_id.into(),
+                provider: None,
+                bounds: None,
+                title: None,
+            }],
+        }
     }
 }
