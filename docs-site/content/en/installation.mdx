@@ -21,6 +21,8 @@ To work without a multiplexer, choose the `terminal` session type. KanVibe then 
 
 When creating, branching, or connecting a task with `herdr`, KanVibe checks the selected local or SSH host. If Herdr is missing, accepting the prompt runs the [official installer](https://herdr.dev/tui/docs/install/) on that host into `~/.local/bin`, without changing shell startup files. Cancelling leaves the task unchanged. If installation fails, check the reported error, network access, and directory permissions before retrying.
 
+PR lookup on an SSH host runs `gh` through `direnv exec` when the repository or a parent folder has an `.envrc`. The remote login `sh` reads only `~/.profile`, so when `direnv` is not on that `PATH`, KanVibe also checks common install folders (`/home/linuxbrew/.linuxbrew/bin`, `~/.linuxbrew/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.nix-profile/bin`, `/nix/var/nix/profiles/default/bin`, `~/.local/bin`). If it still cannot find `direnv` and `gh` fails, the error says so; add the `direnv` folder to `PATH` in `~/.profile` on that host.
+
 ## Install with Homebrew
 
 ```bash

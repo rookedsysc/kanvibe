@@ -21,6 +21,8 @@ description: "在 macOS 上通过 Homebrew、在 Linux 上通过 .deb 或 tar.gz
 
 创建任务、创建分支或连接终端时选择 `herdr`，KanVibe 会检查本机或选定的 SSH 主机。若未安装，确认提示后会在该主机运行[官方安装程序](https://herdr.dev/tui/docs/install/)，安装到 `~/.local/bin`，不修改 shell 启动文件。取消后任务保持不变。安装失败时会显示错误；请检查网络连接和目录写入权限后重试。
 
+在 SSH 主机上查询 PR 时，如果仓库或其上级目录有 `.envrc`，会通过 `direnv exec` 运行 `gh`。远程登录 `sh` 只读取 `~/.profile`，因此当该 `PATH` 中没有 `direnv` 时，KanVibe 还会检查常见安装目录（`/home/linuxbrew/.linuxbrew/bin`、`~/.linuxbrew/bin`、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.nix-profile/bin`、`/nix/var/nix/profiles/default/bin`、`~/.local/bin`）。如果仍找不到 `direnv` 且 `gh` 失败，错误信息会说明这一点；请在该主机的 `~/.profile` 中把 `direnv` 所在目录加入 `PATH`。
+
 ## 使用 Homebrew 安装
 
 ```bash
