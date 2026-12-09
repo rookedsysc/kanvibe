@@ -73,7 +73,7 @@ Each kind of run has its own SQLite database (`kanvibe.db`) and hook port, so di
 - One instance runs per data directory; a second launch stops at startup. Debug and release source builds share `kanvibe-dev`, so close one before starting the other.
 - A new database starts empty. Schema migrations run on startup, so a kept database also tests upgrades.
 - The import uses SQLite's [Online Backup API](https://www.sqlite.org/backup.html) and includes committed WAL data from a running installed app. It copies only the SQLite data: repository and worktree paths still point to the same files on disk, and running terminals and OS credentials are not copied. If the installed database does not exist, KanVibe prints a warning and keeps the current database. A corrupt source database or a data directory linked to the installed one stops startup.
-- On macOS, banner notifications need an app bundle. Source builds show notifications only in the in-app notification center.
+- On macOS, banner notifications need an app bundle. `cargo run` shows notifications only in the in-app notification center; to see banners from a debug build, run `packaging/macos/run-dev-bundle.sh` (see [CONTRIBUTING](./CONTRIBUTING.md)).
 
 ## From your desk to your phone
 
