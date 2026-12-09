@@ -11,6 +11,7 @@ use gpui_kit::{
 use kanvibe_markdown::highlight::SyntaxRole;
 use kanvibe_markdown::{Alignment, Block, CodeBlock, Disclosure, Inline, Length, List};
 
+use super::horizontal_scroll::keep_horizontal_wheel_in_frame;
 use super::markdown_inline::{InlinePiece, InlineStyle, inline_pieces, styled_spans};
 use super::markdown_table::MarkdownTable;
 use super::selectable_text::{RichTextSpans, SelectableRichText};
@@ -25,6 +26,10 @@ const BODY_LINE_HEIGHT: f32 = 24.0;
 const MIXED_CODE_LINE_HEIGHT: f32 = 25.0;
 /// 코드 글자 크기(`[&_code]:text-[0.86em]`)
 pub const CODE_FONT_SIZE: f32 = 12.04;
+/// 테스트가 코드 블록 글의 위치(가로 스크롤 반영)를 찾는 키
+pub(super) const MARKDOWN_CODE_TEXT_SELECTOR: &str = "markdown-code-text";
+/// 테스트가 원시 `<pre>` 글의 위치(가로 스크롤 반영)를 찾는 키
+pub(super) const MARKDOWN_PRE_TEXT_SELECTOR: &str = "markdown-pre-text";
 
 /// 그리는 데 필요한 공통 값
 #[derive(Clone)]
@@ -37,7 +42,7 @@ pub struct MarkdownContext {
 
 impl MarkdownContext {
     pub fn selection_color(&self) -> Hsla {
-        self.theme.brand.muted.into()
+        self.theme.brand.text_selection.into()
     }
 
     fn id(&self, path: &str) -> ElementId {
@@ -175,13 +180,12 @@ fn render_preformatted(inlines: &[Inline], context: &MarkdownContext, path: &str
         is_mono: true,
         ..InlineStyle::plain(context.theme.text.primary)
     };
+    // 글이 틀 너비로 줄지 않고 가장 긴 줄만큼 넓어져야 넘친 부분이 가로 스크롤 범위가 된다
     let mut column = div()
-        .id(context.id(&format!("{path}pre")))
-        .overflow_x_scroll()
-        .p(spacing(3.0))
-        .whitespace_nowrap()
+        .flex_none()
         .flex()
-        .flex_col();
+        .flex_col()
+        .debug_selector(|| MARKDOWN_PRE_TEXT_SELECTOR.into());
     for (index, piece) in inline_pieces(inlines, &style, &context.theme)
         .into_iter()
         .enumerate()
@@ -192,7 +196,15 @@ fn render_preformatted(inlines: &[Inline], context: &MarkdownContext, path: &str
             context,
         ));
     }
-    column.into_any_element()
+    div()
+        .id(context.id(&format!("{path}pre")))
+        .overflow_x_scroll()
+        .on_scroll(keep_horizontal_wheel_in_frame)
+        .p(spacing(3.0))
+        .whitespace_nowrap()
+        .flex()
+        .child(column)
+        .into_any_element()
 }
 
 fn render_piece(piece: InlinePiece, id: ElementId, context: &MarkdownContext) -> AnyElement {
@@ -364,16 +376,24 @@ fn render_code_block(code: &CodeBlock, context: &MarkdownContext, path: &str) ->
         .child(
             div()
                 .id(context.id(&format!("{path}scroll")))
+                .flex()
                 .overflow_x_scroll()
+                .on_scroll(keep_horizontal_wheel_in_frame)
                 .p(spacing(3.0))
                 .text_size(px(CODE_FONT_SIZE))
                 .line_height(px(MIXED_CODE_LINE_HEIGHT))
                 .whitespace_nowrap()
-                .child(SelectableRichText::new(
-                    context.id(&format!("{path}code")),
-                    highlighted_code_spans(code, theme),
-                    context.selection_color(),
-                )),
+                // 글이 틀 너비로 줄지 않고 가장 긴 줄만큼 넓어져야 넘친 부분이 가로 스크롤 범위가 된다
+                .child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| MARKDOWN_CODE_TEXT_SELECTOR.into())
+                        .child(SelectableRichText::new(
+                            context.id(&format!("{path}code")),
+                            highlighted_code_spans(code, theme),
+                            context.selection_color(),
+                        )),
+                ),
         )
         .into_any_element()
 }

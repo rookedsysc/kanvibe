@@ -92,6 +92,7 @@ async fn connected_message_lists_the_supported_commands() {
         "set-pane-chat-subscription",
         "get-pane-chat-modes",
         "set-pane-chat-mode",
+        "set-chat-tab-subscription",
     ];
     assert_eq!(
         client.next_json().await,

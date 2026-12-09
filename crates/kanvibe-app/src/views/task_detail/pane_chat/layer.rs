@@ -16,12 +16,14 @@ use kanvibe_ai::pane_chat::snapshot::{PaneChatLayout, PaneChatLayoutPane, PaneCh
 use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_domain::i18n::Translator;
 
-use super::client::PaneChatClient;
+use super::client::{PaneChatClient, PaneChatResult};
 use super::preferences::PaneChatPreferences;
 use super::toggle::{PaneHeader, render_pane_header};
 use super::view::{PERF_SCREEN, PaneChatView, PaneChatViewEvent, PaneChatViewProps};
 use super::widgets::view_button;
 use crate::components::TailwindText;
+use crate::components::skeleton::skeleton_conversation;
+use crate::components::spinner::is_spinner_animated;
 use crate::components::terminal_view::paint::{PaneHeaders, pane_header_height};
 use crate::qa::perf_markers::mark_screen_phase;
 use crate::theme::{ThemeTokens, radius, spacing, text_scale};
@@ -95,6 +97,8 @@ pub enum PaneChatLayerEvent {
     OpenHistory,
     /// 활성 pane이 바뀌었거나 prefix 뒤 키 하나를 보낸 뒤 배치를 새로 읽었다. 키보드가 활성 pane을 따라가게 한다
     ActivePaneChanged,
+    /// 최신 배치 읽기를 마쳤다. 배치를 기다리며 멈춰 둔 터미널 화면을 놓는다
+    LayoutRead,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,6 +158,8 @@ pub struct PaneChatLayer {
     decided_modes: HashMap<String, bool>,
     /// 저장된 모드는 채팅이지만 그 pane의 CLI를 아직 확인하지 못해 터미널로 보이는 pane
     saved_chat_panes_awaiting_agent: HashSet<String>,
+    /// 저장된 모드가 채팅인데 첫 확인이 끝나지 않은 pane. 터미널을 잠깐 보였다가 채팅으로 바꾸지 않도록 로딩 화면으로 덮는다
+    saved_chat_panes_loading: HashSet<String>,
     probing_panes: HashSet<String>,
     active_provider: Option<ActivePaneProvider>,
     /// 확인하는 중에 연결 신호를 받은 pane. 그 확인이 연결하지 못하고 끝나면 한 번 더 확인한다
@@ -182,6 +188,8 @@ pub struct PaneChatLayer {
     window_handle: Option<gpui_kit::AnyWindowHandle>,
     _read: Option<Task<()>>,
     _poll_timer: Option<Task<()>>,
+    /// 배치를 바꿀 수 있는 키나 탭 전환 뒤에 곧 다시 읽는 예약. 키를 잇달아 치면 마지막 키 뒤에 한 번만 읽는다
+    _layout_refresh: Option<Task<()>>,
     _switch: Option<Task<()>>,
     _rename: Option<Task<()>>,
     _modes: Option<Task<()>>,
@@ -219,6 +227,7 @@ impl PaneChatLayer {
             modes_status: ModesStatus::Loading,
             decided_modes: HashMap::new(),
             saved_chat_panes_awaiting_agent: HashSet::new(),
+            saved_chat_panes_loading: HashSet::new(),
             probing_panes: HashSet::new(),
             active_provider: None,
             reprobe_panes: HashSet::new(),
@@ -239,6 +248,7 @@ impl PaneChatLayer {
             window_handle: None,
             _read: None,
             _poll_timer: None,
+            _layout_refresh: None,
             _switch: None,
             _rename: None,
             _modes: None,
@@ -284,6 +294,10 @@ impl PaneChatLayer {
         &self.task_id
     }
 
+    pub fn terminal_prefixes(&self) -> &[String] {
+        &self.terminal_prefixes
+    }
+
     pub fn terminal_tab_id(&self) -> Option<&str> {
         self.terminal_tab_id.as_deref()
     }
@@ -321,12 +335,28 @@ impl PaneChatLayer {
             .then_some(active_pane)
     }
 
-    /// 배치를 다시 읽는 동안 채팅 pane 자리에 보이는 연결 화면
+    /// 채팅 pane(또는 채팅으로 열 pane)의 자리를 아직 잡지 못한 동안 터미널 대신 보이는 연결 화면.
+    /// 배치를 다시 읽는 동안과, 터미널 크기가 바뀐 뒤 배치를 다시 읽기 전까지가 그렇다
     pub fn is_loading_shown(&self) -> bool {
+        if !self.is_visible || self.is_layout_failed {
+            return false;
+        }
+        let mut waiting_panes = self.chat_panes.iter().chain(&self.saved_chat_panes_loading);
+        let Some(layout) = self.layout.as_ref() else {
+            return waiting_panes.next().is_some();
+        };
+        waiting_panes.any(|pane_id| {
+            let is_in_layout = layout.panes.iter().any(|pane| &pane.id == pane_id);
+            is_in_layout && self.area_of(pane_id).is_none()
+        })
+    }
+
+    /// 채팅으로 저장된 pane이 첫 확인을 기다리는 동안 터미널 대신 보이는 로딩 화면
+    pub fn is_pane_loading_shown(&self, pane_id: &str) -> bool {
         self.is_visible
-            && self.layout.is_none()
-            && !self.is_layout_failed
-            && !self.chat_panes.is_empty()
+            && self.layout.is_some()
+            && self.saved_chat_panes_loading.contains(pane_id)
+            && !self.chat_panes.contains(pane_id)
     }
 
     /// 아래쪽 안내(배치를 읽지 못함·터미널로 돌아가지 못함)
@@ -385,8 +415,15 @@ impl PaneChatLayer {
                 }));
         }
         if self.grid != grid {
+            let cells =
+                |grid: &Option<TerminalChatGrid>| grid.map(|grid| (grid.columns, grid.rows));
+            let is_resized = cells(&self.grid) != cells(&grid);
             self.grid = grid;
             self.sync_children(window, cx);
+            // 칸 수가 바뀌면 tmux도 pane을 다시 나누므로, 다음 주기를 기다리지 않고 새 배치를 읽는다
+            if is_resized && self.is_visible && is_visible {
+                self.load_layout(true, window, cx);
+            }
         }
         if self.is_visible != is_visible {
             self.is_visible = is_visible;
@@ -401,6 +438,7 @@ impl PaneChatLayer {
         self.failed_terminal_pane = None;
         self._read = None;
         self._poll_timer = None;
+        self._layout_refresh = None;
         self.is_reading = false;
         self.needs_fresh_read = false;
         self.pending_toggle = None;
@@ -416,7 +454,7 @@ impl PaneChatLayer {
             self.is_chat_focused = self.is_chat_focused || has_focused_chat;
             self.load_layout(false, window, cx);
         } else {
-            self.layout = None;
+            // 마지막 배치는 남겨 두어, 다시 보일 때 연결 화면 없이 채팅을 바로 보이고 뒤에서 새 배치로 맞춘다
             self.is_chat_focused = false;
         }
         self.sync_children(window, cx);
@@ -469,6 +507,7 @@ impl PaneChatLayer {
             }
             self.decided_modes.insert(pane_id.clone(), is_chat);
             if is_chat {
+                self.saved_chat_panes_loading.insert(pane_id.clone());
                 self.saved_chat_panes_awaiting_agent.insert(pane_id);
             }
         }
@@ -559,6 +598,7 @@ impl PaneChatLayer {
         } else {
             self.complete_pending_toggle(window, cx);
             self.schedule_layout_poll(window, cx);
+            cx.emit(PaneChatLayerEvent::LayoutRead);
         }
         self.sync_children(window, cx);
         self.probe_agent_panes(cx);
@@ -586,6 +626,8 @@ impl PaneChatLayer {
         cx: &mut Context<Self>,
     ) {
         self.is_layout_failed = false;
+        self.saved_chat_panes_loading
+            .retain(|loading| layout.panes.iter().any(|pane| &pane.id == loading));
         // 배치를 읽었으면 세션이 있으므로, 세션이 생기기 전에 실패한 prefix 읽기를 다시 한다
         if self.terminal_prefixes_status == TerminalPrefixesStatus::Failed {
             self.load_terminal_prefixes(cx);
@@ -688,6 +730,20 @@ impl PaneChatLayer {
         .detach();
     }
 
+    /// 터미널에서 배치를 바꿀 수 있는 키를 쳤거나 탭을 옮겼다. 1초 주기를 기다리지 않고 `delay` 뒤에 배치를 다시 읽는다.
+    /// 늦게 받은 배치는 pane 머리줄 수를 바꿔 터미널 크기를 한 번 더 바꾸므로, 화면이 두 번 흔들리지 않게 바로 맞춘다
+    pub fn refresh_layout_soon(&mut self, delay: std::time::Duration, cx: &mut Context<Self>) {
+        let Some(window_handle) = self.window_handle.filter(|_| self.is_visible) else {
+            return;
+        };
+        self._layout_refresh = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let _ = cx.update_window(window_handle, |_, window, cx| {
+                this.update(cx, |layer, cx| layer.load_layout(true, window, cx))
+            });
+        }));
+    }
+
     fn schedule_layout_poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_visible || !window.is_window_active() {
             return;
@@ -760,7 +816,9 @@ impl PaneChatLayer {
         self.is_toggle_pending = true;
         let active_before = layout.active_pane_id.clone();
         let pointer_before = self.terminal_pointer_generation;
+        // 에이전트 확인과 함께 대화 읽기를 시작한다. 확인되면 채팅을 바로 열고, 이 읽기를 그 화면의 첫 읽기로 넘긴다
         let check = self.client.get_agent_provider(&self.task_id, &pane, cx);
+        let mut first_read = Some(self.client.get_snapshot(&self.task_id, Some(&pane), cx));
         self._switch = Some(cx.spawn_in(window, async move |this, cx| {
             let provider = check.await.ok().flatten();
             let _ = this.update_in(cx, |layer, window, cx| {
@@ -786,7 +844,7 @@ impl PaneChatLayer {
                         active == &active_before
                     };
                     if selection_matches && layout.panes.iter().any(|entry| entry.id == pane) {
-                        layer.open_selected_chat(pane, provider, window, cx);
+                        layer.open_selected_chat(pane, provider, first_read.take(), window, cx);
                     }
                 }
             });
@@ -797,11 +855,13 @@ impl PaneChatLayer {
         &mut self,
         pane: String,
         provider: AiSessionProvider,
+        first_read: Option<Task<PaneChatResult<PaneChatSnapshot>>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.saved_chat_panes_awaiting_agent.remove(&pane);
-        self.open_pane(&pane, None, Some(provider), window, cx);
+        self.saved_chat_panes_loading.remove(&pane);
+        self.open_pane(&pane, None, first_read, Some(provider), window, cx);
         self.save_mode(&pane, true, cx);
         self.chat_panes.insert(pane.clone());
         self.sync_children(window, cx);
@@ -949,11 +1009,13 @@ impl PaneChatLayer {
         cx.notify();
     }
 
-    /// `initial_snapshot`은 자동으로 열기 전에 방금 확인한 그 pane의 상태다. 화면은 그것으로 첫 화면을 그리고 곧바로 다시 읽는다
+    /// `initial_snapshot`은 자동으로 열기 전에 방금 확인한 그 pane의 상태다. 화면은 그것으로 첫 화면을 그린다.
+    /// `first_read`가 있으면 화면은 새로 읽지 않고 그 결과를 첫 읽기로 쓴다
     fn open_pane(
         &mut self,
         pane_id: &str,
         initial_snapshot: Option<PaneChatSnapshot>,
+        first_read: Option<Task<PaneChatResult<PaneChatSnapshot>>>,
         initial_provider: Option<AiSessionProvider>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -970,6 +1032,7 @@ impl PaneChatLayer {
             preferences: self.preferences.clone(),
             initial_snapshot,
             initial_provider,
+            first_read,
         };
         let view = cx.new(|cx| PaneChatView::new(props, window, cx));
         let terminal_prefixes = self.terminal_prefixes.clone();
@@ -1088,6 +1151,10 @@ impl PaneChatLayer {
             let window_handle = this
                 .update(cx, |layer, cx| {
                     layer.probing_panes.remove(&pane_id);
+                    // 열 수 없다고 확인되면 로딩 화면을 걷고 터미널을 보인다. 열 수 있으면 채팅을 연 뒤에 걷는다
+                    if !is_ready && layer.saved_chat_panes_loading.remove(&pane_id) {
+                        cx.notify();
+                    }
                     if layer.generation != generation {
                         return None;
                     }
@@ -1146,13 +1213,16 @@ impl PaneChatLayer {
         cx: &mut Context<Self>,
     ) {
         let is_saved_chat_pane = self.saved_chat_panes_awaiting_agent.remove(&pane_id);
+        self.saved_chat_panes_loading.remove(&pane_id);
         if !is_saved_chat_pane && self.decided_modes.contains_key(&pane_id) {
             return;
         }
         if !is_saved_chat_pane {
             self.save_mode(&pane_id, true, cx);
         }
-        self.open_pane(&pane_id, Some(snapshot), None, window, cx);
+        // 방금 확인한 상태를 첫 화면과 첫 읽기로 함께 써 같은 pane을 바로 다시 읽지 않는다
+        let first_read = Task::ready(Ok(snapshot.clone()));
+        self.open_pane(&pane_id, Some(snapshot), Some(first_read), None, window, cx);
         self.chat_panes.insert(pane_id.clone());
         self.sync_children(window, cx);
         // 채팅이 덮는 pane이 지금 쓰는 pane이면 입력도 채팅으로 옮겨야, 가려진 터미널에 글자가 들어가지 않는다
@@ -1163,7 +1233,7 @@ impl PaneChatLayer {
 }
 
 impl PaneChatLayer {
-    fn render_loading(&self, theme: &ThemeTokens) -> AnyElement {
+    fn render_loading(&self, theme: &ThemeTokens, is_animated: bool) -> AnyElement {
         let title = self
             .task_title
             .clone()
@@ -1198,13 +1268,27 @@ impl PaneChatLayer {
                 div()
                     .flex()
                     .flex_1()
-                    .items_center()
                     .justify_center()
-                    .text_scale(text_scale::SM)
-                    .text_color(theme.text.secondary)
-                    .child(self.translator.translate("paneChat.loading")),
+                    .px(spacing(4.0))
+                    .py(spacing(6.0))
+                    .child(div().w_full().max_w(px(768.0)).child(skeleton_conversation(
+                        theme,
+                        self.translator.translate("paneChat.loading"),
+                        is_animated,
+                    ))),
             )
             .into_any_element()
+    }
+
+    fn render_loading_message(&self, theme: &ThemeTokens) -> gpui_kit::Div {
+        div()
+            .flex()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .text_scale(text_scale::SM)
+            .text_color(theme.text.secondary)
+            .child(self.translator.translate("paneChat.loading"))
     }
 
     fn positioned(area: PaneArea) -> gpui_kit::Div {
@@ -1258,7 +1342,8 @@ impl PaneChatLayer {
                 let chat = self
                     .chat_view(&pane.id)
                     .filter(|_| self.chat_panes.contains(&pane.id));
-                let frame = self.pane_frame(pane, chat.is_some())?;
+                let is_loading = chat.is_none() && self.is_pane_loading_shown(&pane.id);
+                let frame = self.pane_frame(pane, chat.is_some() || is_loading)?;
                 let foreground = self
                     .active_provider
                     .as_ref()
@@ -1334,6 +1419,18 @@ impl PaneChatLayer {
                             .into_any_element(),
                     );
                 }
+                if is_loading {
+                    return Some(
+                        panel
+                            .flex()
+                            .flex_col()
+                            .bg(theme.background.page)
+                            .occlude()
+                            .child(header)
+                            .child(self.render_loading_message(theme))
+                            .into_any_element(),
+                    );
+                }
                 Some(panel.child(header).into_any_element())
             })
             .collect()
@@ -1386,7 +1483,10 @@ impl Render for PaneChatLayer {
             .absolute()
             .inset_0()
             .overflow_hidden()
-            .children(self.is_loading_shown().then(|| self.render_loading(&theme)))
+            .children(
+                self.is_loading_shown()
+                    .then(|| self.render_loading(&theme, is_spinner_animated(cx))),
+            )
             .children(self.render_panes(&theme, cx))
             .children(self.render_alert(&theme, cx))
     }

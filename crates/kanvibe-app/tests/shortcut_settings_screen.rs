@@ -257,6 +257,21 @@ fn resetting_to_a_default_taken_by_another_command_is_refused() {
     );
 }
 
+#[test]
+fn an_assigned_open_command_resets_to_unassigned_beside_other_unassigned_commands() {
+    let mut model = loaded_model();
+    let mut bindings = ShortcutBindings::defaults();
+    bindings.set_shortcut(ShortcutCommandId::OpenIdea, "Mod+Alt+I");
+    model.finish_load(Ok(bindings));
+
+    let reset = model
+        .reset_command(ShortcutCommandId::OpenIdea)
+        .expect("reset is saved");
+
+    assert_eq!(reset.shortcut(ShortcutCommandId::OpenIdea), "");
+    assert_eq!(model.notice, None);
+}
+
 #[gpui::test]
 fn escape_cancels_recording(cx: &mut TestAppContext) {
     let _data_dir = init_app_with_database(cx);

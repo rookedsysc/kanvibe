@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::DesktopServices;
-use super::errors::{from_mobile, from_serde};
+use super::errors::{from_mobile, from_pane_chat, from_serde};
 use crate::bridge::{BridgeError, BridgeResult, FeatureCall};
 
 /// `{ <name>: value }`
@@ -31,25 +31,6 @@ fn spread<T: Serialize>(value: T) -> BridgeResult<Map<String, Value>> {
 impl DesktopServices {
     pub(super) fn run_feature_call(&self, call: FeatureCall) -> BridgeResult<Map<String, Value>> {
         match call {
-            FeatureCall::TaskMemo { task_id } => {
-                let memo =
-                    kanvibe_db::repositories::task_memo::read(self.runtime.database(), &task_id)
-                        .map_err(|error| BridgeError::Internal(error.to_string()))?
-                        .ok_or_else(missing_task)?;
-                field("memo", memo)
-            }
-            FeatureCall::SaveTaskMemo { task_id, memo } => {
-                if !kanvibe_db::repositories::task_memo::save(
-                    self.runtime.database(),
-                    &task_id,
-                    &memo,
-                )
-                .map_err(|error| BridgeError::Internal(error.to_string()))?
-                {
-                    return Err(missing_task());
-                }
-                field("memo", memo)
-            }
             FeatureCall::TaskHooks { task_id } => {
                 let hooks = self
                     .runtime
@@ -88,6 +69,27 @@ impl DesktopServices {
             | FeatureCall::PaneLayouts
             | FeatureCall::SavePaneLayout { .. }
             | FeatureCall::DeletePaneLayout { .. } => self.run_workspace_feature(call),
+            FeatureCall::ChatTabs { .. }
+            | FeatureCall::CreateChatTab { .. }
+            | FeatureCall::ChatTabSnapshot { .. }
+            | FeatureCall::SetChatTabProvider { .. }
+            | FeatureCall::ChatTabAgentSettings { .. }
+            | FeatureCall::SetChatTabAgentSettings { .. }
+            | FeatureCall::CloseChatTab { .. }
+            | FeatureCall::SendChatTabPrompt { .. }
+            | FeatureCall::InterruptChatTab { .. }
+            | FeatureCall::AnswerChatTabApproval { .. } => self.run_chat_tab_feature(call),
+            FeatureCall::RenamePane {
+                task_id,
+                pane_id,
+                name,
+            } => {
+                self.pane_chat
+                    .service()
+                    .rename_pane_chat_pane(&task_id, &pane_id, &name)
+                    .map_err(from_pane_chat)?;
+                Ok(Map::new())
+            }
             _ => self.run_settings_feature(call),
         }
     }

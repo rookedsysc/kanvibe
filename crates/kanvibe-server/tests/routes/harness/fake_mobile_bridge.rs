@@ -310,6 +310,12 @@ impl MobileBridge for FakeBridge {
             .record("clear_pane_chat_subscriptions", json!(owner));
     }
 
+    fn set_chat_tab_subscription(&self, owner: u64, task_ids: &[String], send: EventSink) {
+        lock(&self.chat_tab_senders).push(send);
+        self.recorder
+            .record("set_chat_tab_subscription", json!([owner, task_ids]));
+    }
+
     fn get_pane_chat_modes(&self, task_id: &str) -> BridgeResult<Value> {
         self.call("get_pane_chat_modes", json!(task_id))
     }

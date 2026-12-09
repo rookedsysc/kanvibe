@@ -32,6 +32,9 @@ pub enum ShortcutCommandId {
     TaskDetailDock8,
     TaskDetailUsage,
     ToggleTaskList,
+    OpenPr,
+    OpenVscode,
+    OpenIdea,
     TaskSearch,
     BoardNotification,
     BoardProjectFilter,
@@ -149,7 +152,7 @@ pub struct ShortcutCommandDefinition {
 }
 
 /// 번호 없이 하나씩 정의된 명령: (명령, 묶음, 기본 단축키, 라벨 키)
-const FIXED_COMMANDS: [(ShortcutCommandId, ShortcutCommandGroup, &str, &str); 19] = {
+const FIXED_COMMANDS: [(ShortcutCommandId, ShortcutCommandGroup, &str, &str); 22] = {
     use ShortcutCommandGroup::{Board, TaskDetail, Terminal};
     use ShortcutCommandId as Id;
     [
@@ -165,6 +168,14 @@ const FIXED_COMMANDS: [(ShortcutCommandId, ShortcutCommandGroup, &str, &str); 19
             defaults::TOGGLE_TASK_LIST,
             "toggleTaskList",
         ),
+        (Id::OpenPr, TaskDetail, defaults::UNASSIGNED, "openPr"),
+        (
+            Id::OpenVscode,
+            TaskDetail,
+            defaults::UNASSIGNED,
+            "openVscode",
+        ),
+        (Id::OpenIdea, TaskDetail, defaults::UNASSIGNED, "openIdea"),
         (Id::TaskSearch, Board, defaults::TASK_SEARCH, "taskSearch"),
         (
             Id::BoardNotification,
@@ -398,7 +409,7 @@ impl ShortcutBindings {
         self.find_command(|shortcut| match_key_transition(transition, shortcut, platform))
     }
 
-    /// 이미 같은 조합을 쓰고 있는 다른 명령
+    /// 이미 같은 조합을 쓰고 있는 다른 명령. 지정 안 된 빈 조합은 어느 명령과도 겹치지 않는다
     pub fn find_conflict(
         &self,
         command_id: ShortcutCommandId,
@@ -406,6 +417,9 @@ impl ShortcutBindings {
         platform: ShortcutPlatform,
     ) -> Option<ShortcutCommandId> {
         let canonical_shortcut = canonicalize_shortcut_for_platform(shortcut, platform);
+        if canonical_shortcut.is_empty() {
+            return None;
+        }
         shortcut_command_definitions()
             .iter()
             .map(|definition| definition.id)
@@ -775,13 +789,80 @@ mod tests {
     fn default_table_has_no_duplicate_combinations() {
         let mut used_shortcuts = std::collections::HashSet::new();
 
-        for definition in shortcut_command_definitions() {
+        let assigned_definitions = shortcut_command_definitions()
+            .iter()
+            .filter(|definition| definition.default_shortcut != defaults::UNASSIGNED);
+        for definition in assigned_definitions {
             assert!(
                 used_shortcuts.insert(definition.default_shortcut.clone()),
                 "{definition:?}"
             );
         }
         assert_eq!(used_shortcuts.len(), 33);
+    }
+
+    const OPEN_COMMANDS: [ShortcutCommandId; 3] = [
+        ShortcutCommandId::OpenPr,
+        ShortcutCommandId::OpenVscode,
+        ShortcutCommandId::OpenIdea,
+    ];
+
+    #[test]
+    fn open_commands_start_unassigned_in_the_task_detail_group() {
+        let bindings = ShortcutBindings::defaults();
+
+        for command_id in OPEN_COMMANDS {
+            let definition = shortcut_command_definitions()
+                .iter()
+                .find(|definition| definition.id == command_id)
+                .unwrap();
+            assert_eq!(definition.group, ShortcutCommandGroup::TaskDetail);
+            assert_eq!(command_id.scope(), ShortcutScope::TaskDetail);
+            assert_eq!(bindings.shortcut(command_id), "");
+            assert_eq!(
+                bindings.find_conflict(command_id, "Mod+Shift+K", LINUX),
+                None
+            );
+            assert_eq!(
+                bindings.find_conflict(command_id, defaults::UNASSIGNED, LINUX),
+                None
+            );
+        }
+        assert!(bindings.collect_overrides(LINUX).is_empty());
+    }
+
+    #[test]
+    fn unassigned_open_commands_match_no_key() {
+        let bindings = ShortcutBindings::defaults();
+
+        for (key, modifiers) in [("o", ""), ("o", "ctrl"), ("i", "ctrl+shift"), ("", "")] {
+            let matched = bindings.find_command_for_event(&key_event(key, modifiers), LINUX);
+            assert!(
+                matched.is_none_or(|command_id| !OPEN_COMMANDS.contains(&command_id)),
+                "{key} {modifiers}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_assigned_open_command_resolves_its_combination() {
+        let bindings = ShortcutBindings::with_overrides(&overrides_from(&[(
+            ShortcutCommandId::OpenIdea,
+            "Mod+Alt+I",
+        )]));
+
+        assert_eq!(
+            bindings.find_command_in_scope(
+                &key_event("i", "ctrl+alt"),
+                LINUX,
+                ShortcutScope::TaskDetail
+            ),
+            Some(ShortcutCommandId::OpenIdea)
+        );
+        assert_eq!(
+            bindings.collect_overrides(LINUX),
+            overrides_from(&[(ShortcutCommandId::OpenIdea, "Mod+Alt+I")])
+        );
     }
 
     #[test]

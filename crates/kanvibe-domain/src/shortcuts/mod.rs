@@ -29,6 +29,8 @@ pub mod defaults {
     pub const TERMINAL_TOGGLE_CHAT: &str = "Mod+Shift+J";
     pub const TERMINAL_KEYBOARD_FOCUS: &str = "Mod+Alt+Shift+J";
     pub const TASK_DETAIL_USAGE: &str = "Mod+0";
+    /// 기본 키 없이 사용자가 설정 화면에서 지정하는 명령. 빈 조합은 어떤 키에도 맞지 않는다
+    pub const UNASSIGNED: &str = "";
 
     /// Electron과 같이 일반 Mod+R은 앱이 삼키며 사용자 단축키로도 배정할 수 없다
     pub const BLOCKED_DESKTOP_SHORTCUTS: [&str; 1] = ["Mod+R"];

@@ -18,6 +18,8 @@ use super::text_menu::ChatTextField;
 use super::view::PaneChatView;
 use super::widgets::PaneChatButton;
 use crate::components::TailwindText;
+use crate::components::skeleton::skeleton_list;
+use crate::components::spinner::is_spinner_animated;
 use crate::qa::targets::{
     QaTargetBehavior, QaTargetDescription, qa_target_layer, qa_target_layer_with,
 };
@@ -342,7 +344,17 @@ impl PaneChatView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut notes = Vec::new();
-        if results.is_loading {
+        // skill·명령 목록을 처음 받는 동안에는 빈 메뉴 대신 줄 모양을 보인다. 파일 검색과, 지난 목록을 보이며 다시 받는 동안은 글로 알린다
+        let is_first_catalog_load = results.is_loading
+            && results.items.is_empty()
+            && self.completion_context().catalog_key.is_some();
+        if is_first_catalog_load {
+            notes.push(skeleton_list(
+                theme,
+                self.t("loadingSuggestions"),
+                is_spinner_animated(cx),
+            ));
+        } else if results.is_loading {
             notes.push(menu_note(
                 self.t("loadingSuggestions"),
                 theme.text.secondary,

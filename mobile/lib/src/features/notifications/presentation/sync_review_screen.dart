@@ -7,6 +7,7 @@ import '../../../common/network/desktop_client.dart';
 import '../../../common/providers.dart';
 import '../application/sync_review_controller.dart';
 import '../application/sync_review_cleanup_controller.dart';
+import '../../../common/constants/app_theme.dart';
 
 const _syncReviewDialogHeightFraction = 0.85;
 
@@ -54,11 +55,13 @@ class SyncReviewScreen extends ConsumerWidget {
           ),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
+            style: dialogCancelButtonStyle(context),
             onPressed: () => Navigator.of(context).pop(false),
             child: Text(context.tr('취소')),
           ),
           TextButton(
+            style: dialogDangerButtonStyle(context),
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(context.tr('선택 항목 삭제')),
           ),

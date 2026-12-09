@@ -294,6 +294,18 @@ fn scope_name(id: ShortcutCommandId) -> &'static str {
     }
 }
 
+/// 행에 보일 조합. 기본 키가 없는 명령은 빈 칸 대신 "지정 안 됨"을 보인다
+fn shortcut_display_text(
+    shortcut: &str,
+    platform: ShortcutPlatform,
+    locale: kanvibe_domain::i18n::Locale,
+) -> String {
+    match shortcut.is_empty() {
+        true => Translator::new(locale, "settings").translate("shortcuts.unassigned"),
+        false => format_shortcut_for_display(shortcut, platform),
+    }
+}
+
 /// 명령 라벨(`settings.shortcuts.commands.<labelKey>`). 도크 명령은 도크가 쓰는 항목 이름을 그대로 끼운다
 pub fn describe_command(
     definition: &ShortcutCommandDefinition,
@@ -903,12 +915,14 @@ impl ShortcutSettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let label = describe_command(definition, self.screen.route.locale);
-        let display = format_shortcut_for_display(
+        let locale = self.screen.route.locale;
+        let display = shortcut_display_text(
             self.model.bindings.shortcut(definition.id),
             self.model.platform,
+            locale,
         );
         let defaults =
-            format_shortcut_for_display(&definition.default_shortcut, self.model.platform);
+            shortcut_display_text(&definition.default_shortcut, self.model.platform, locale);
         let scope = scope_name(definition.id);
         let detail = format!(
             "{} · {} {}",
@@ -1086,5 +1100,19 @@ mod tests {
             assert!(shortcut_matches("Mod+Shift+O", "mod+shift+o", platform));
             assert!(!shortcut_matches("Mod+Shift+P", displayed, platform));
         }
+    }
+
+    #[test]
+    fn unassigned_commands_read_as_not_assigned() {
+        let locale = kanvibe_domain::i18n::Locale::Ko;
+
+        assert_eq!(
+            shortcut_display_text("", ShortcutPlatform::Linux, locale),
+            "지정 안 됨"
+        );
+        assert_eq!(
+            shortcut_display_text("Mod+Alt+I", ShortcutPlatform::Linux, locale),
+            "Ctrl+Alt+I"
+        );
     }
 }

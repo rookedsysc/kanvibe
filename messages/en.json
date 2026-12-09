@@ -129,6 +129,7 @@
     "saveFailure": "Could not save the session sort."
   },
   "board": {
+    "hookServerUnavailable": "The hook server (port {port}) is not running, so task status changes and notifications are not delivered.",
     "noProjectsSelected": "No projects selected",
     "filterStatus": {
       "todo": "To do",
@@ -473,6 +474,7 @@
       "graphKeys": "Agent Sessions fixed keys · move, preview and zoom",
       "apply": "Save",
       "defaultLabel": "Default",
+      "unassigned": "Not assigned",
       "contexts": {
         "global": "Global",
         "board": "Board",
@@ -506,6 +508,9 @@
         "terminalToggleChat": "Toggle current pane terminal/chat",
         "terminalKeyboardFocus": "Switch keyboard focus between terminal and chat",
         "taskDetailUsage": "AI usage panel",
+        "openPr": "Open pull request (find if missing)",
+        "openVscode": "Open in VS Code",
+        "openIdea": "Open in IntelliJ IDEA",
         "taskSearch": "Task quick search",
         "boardNotification": "Notification center",
         "toggleTaskList": "Toggle task list",
@@ -628,9 +633,7 @@
     "paneRouteUnavailable": "The requested terminal window or pane is unavailable.",
     "paneRouteRetry": "Could not open the requested terminal. Try again.",
     "notificationPaneUnavailable": "The pane that sent this notification is gone, so the task terminal was opened.",
-    "findPullRequest": "Find pull request",
-    "memo": "Memo",
-    "memoTooLong": "Enter up to 16,000 characters without NUL.",
+    "description": "Description",
     "taskSessionTab": "Task session",
     "shellWindowTab": "Shell {index}",
     "dockTabs": {
@@ -680,6 +683,11 @@
       "stopResponse": "Stop response",
       "agentWorking": "Working…",
       "agentWorkingElapsed": "{seconds}s",
+      "thinking": "Thinking…",
+      "runningTool": "Running a tool…",
+      "thoughtForSeconds": "Thought for {seconds}s",
+      "thoughtForMinutes": "Thought for {minutes}m {seconds}s",
+      "toolCallCount": "{count}",
       "controls": "CLI controls",
       "closeControls": "Hide controls",
       "confirm": "Select / Confirm",
@@ -744,7 +752,9 @@
       "promptPrevious": "Previous question",
       "promptNext": "Next question",
       "promptTextEntered": "This is your typed answer. To change it, edit it in the terminal.",
-      "promptHiddenOptions": "The pane is too short to show every option. Check the rest in the terminal."
+      "promptHiddenOptions": "The pane is too short to show every option. Check the rest in the terminal.",
+      "agentMode": "Mode",
+      "agentUltracode": "Ultracode"
     },
     "backToBoard": "Back to Board",
     "moveToTodo": "Todo",
@@ -855,7 +865,9 @@
       "search": "Search",
       "searchLabel": "Search AI chats",
       "searchPlaceholder": "Search chats...",
-      "providerFilterLabel": "Filter {provider}",
+      "agentFilter": "Agent filter",
+      "allAgents": "All agents",
+      "selectedAgents": "{count} agents",
       "selectSession": "Select an AI session from the list.",
       "loadingDetail": "Loading messages...",
       "detailError": "Failed to load session details.",
@@ -1010,8 +1022,9 @@
       },
       "manageAccounts": "Manage accounts"
     },
-    "openInVsCode": "Open in VS Code",
     "openInVsCodeFailed": "Could not launch VS Code. Check that the `code` command is on your PATH.",
+    "openInIdeaFailed": "Could not launch IntelliJ IDEA. Check that the `idea` command is on your PATH.",
+    "openInIdeaRemoteUnsupported": "Remote tasks cannot be opened in IntelliJ IDEA.",
     "pullRequestNotFound": "No pull request is linked to this branch.",
     "movingStatus": "Moving to {status}…",
     "statusChangeFailed": "Could not change status: {reason}",

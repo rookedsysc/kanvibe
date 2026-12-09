@@ -1,6 +1,6 @@
 //! 화면이 사용자에게 보이는 상태를 읽는 자리. 테스트와 QA가 그린 결과와 같은 판정 함수를 거쳐 읽는다.
 
-use gpui_kit::{App, Context, Focusable, Window};
+use gpui_kit::{App, Context, Window};
 
 use super::attachments::PickedFile;
 use super::drafts::{AttachmentError, DraftAttachment, DraftError};
@@ -29,7 +29,7 @@ impl PaneChatView {
 
     /// 입력창에 포커스가 있는지
     pub fn is_input_focused(&self, window: &Window, cx: &App) -> bool {
-        self.composer.textarea.focus_handle(cx).is_focused(window)
+        self.composer.is_focused(window, cx)
     }
 
     /// 대화 영역이 아래 끝에서 위로 올라가 있는 거리(논리 px). 0이면 최신 메시지까지 보인다

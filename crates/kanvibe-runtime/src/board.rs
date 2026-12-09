@@ -12,6 +12,7 @@ use kanvibe_process::github_project_icon::{
 use kanvibe_process::host_file_access::HostFileAccess;
 use kanvibe_process::kanvibe_state_store::HostKanvibeStateStore;
 use kanvibe_process::task_state_service::TaskStateService;
+use kanvibe_process::task_state_service::status_sync::TaskStatusFileMismatch;
 use kanvibe_process::task_target_propagation::{HookServerUrlResolver, TaskTargetPropagation};
 use kanvibe_services::background_task_sync::timer::ThreadSyncTimer;
 use kanvibe_services::background_task_sync::{
@@ -31,9 +32,11 @@ use kanvibe_services::project::adapters::{
 use kanvibe_services::project::{ProjectService, ProjectServiceParts};
 use kanvibe_services::session_dependency::SessionDependencyService;
 use kanvibe_services::terminal_ports::TaskTerminalSessions;
+use serde_json::json;
 
 use crate::ai::AiParts;
 use crate::config::RuntimeConfig;
+use crate::diagnostics::{DesktopDiagnostics, resolve_desktop_log_path};
 use crate::foundation::{Foundation, leak_for_process_lifetime};
 use crate::hooks::{HookParts, HookServerAddress};
 use crate::qa_network::TableIconHttpClient;
@@ -104,6 +107,7 @@ pub(crate) fn build_board(inputs: &BoardInputs<'_>) -> BoardParts {
             board: Arc::clone(&foundation.board),
             kanban: Arc::clone(&kanban),
             project: Arc::clone(&project),
+            report_status_file_mismatch: status_file_mismatch_reporter(inputs.config),
         }),
         Arc::new(DatabaseBackgroundSyncSettings {
             database: Arc::clone(&foundation.database),
@@ -229,4 +233,32 @@ fn build_hook_status(inputs: &BoardInputs<'_>) -> Arc<HookStatusService> {
             local_host: inputs.ai.session_host.clone(),
         }),
     ))
+}
+
+/// 상태 파일 어긋남을 데스크톱 진단 로그와 표준 오류에 남긴다(#417). 진단 로그는 줄 단위로 덧붙이므로 앱의 진단
+/// 기록기와 같은 파일을 함께 써도 된다
+fn status_file_mismatch_reporter(
+    config: &RuntimeConfig,
+) -> Arc<dyn Fn(&TaskStatusFileMismatch) + Send + Sync> {
+    let diagnostics = DesktopDiagnostics::new(
+        resolve_desktop_log_path(&config.app_data_directory),
+        &config.app_version,
+    );
+    Arc::new(move |mismatch: &TaskStatusFileMismatch| {
+        eprintln!(
+            "[kanvibe] Task {} status file says {} but the board had {}; its hook status request did not reach the app",
+            mismatch.task_id,
+            mismatch.file_status.as_str(),
+            mismatch.database_status.as_str()
+        );
+        diagnostics.log(
+            "sync:task-status-file-mismatch",
+            json!({
+                "taskId": mismatch.task_id,
+                "databaseStatus": mismatch.database_status.as_str(),
+                "fileStatus": mismatch.file_status.as_str(),
+                "sshHost": mismatch.ssh_host,
+            }),
+        );
+    })
 }

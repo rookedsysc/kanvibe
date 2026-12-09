@@ -20,6 +20,7 @@ const SUPPORTED: &[&str] = &[
     "set-pane-chat-subscription",
     "get-pane-chat-modes",
     "set-pane-chat-mode",
+    "set-chat-tab-subscription",
 ];
 
 /// 응답이 없어야 하는 메시지 다음에 확인용 명령을 보내 그 결과가 곧바로 오는지 본다

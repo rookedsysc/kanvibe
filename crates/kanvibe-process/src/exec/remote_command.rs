@@ -92,7 +92,8 @@ pub(crate) fn attach_output(error: ExecGitError, stdout: &str, stderr: &str) -> 
 
 pub(crate) use crate::worktree::quote_for_posix_shell;
 
-/// 원격 로그인 셸에서 명령을 돌리고 종료 코드를 marker 줄로 찍는 래퍼
+/// 원격 로그인 셸에서 명령을 돌리고 종료 코드를 marker 줄로 찍는 래퍼.
+/// 바깥 셸은 marker만 찍으므로 로그인 profile을 읽지 않는다. 명령마다 profile을 두 번 읽으면 원격 읽기가 그만큼 느려진다
 pub(crate) fn build_remote_shell_command(command: &str) -> String {
     let wrapped_command = [
         format!("sh -lc {}", quote_for_posix_shell(command)),
@@ -101,7 +102,7 @@ pub(crate) fn build_remote_shell_command(command: &str) -> String {
         "exit \"$__kanvibe_status\"".to_string(),
     ]
     .join("; ");
-    format!("sh -lc {}", quote_for_posix_shell(&wrapped_command))
+    format!("sh -c {}", quote_for_posix_shell(&wrapped_command))
 }
 
 /// 문자열 끝 `max_length` 바이트. 문자 중간에서 자르지 않도록 시작을 다음 문자 경계로 민다
@@ -528,7 +529,7 @@ mod tests {
 
         assert_eq!(
             wrapped,
-            "sh -lc 'sh -lc '\"'\"'printf '\"'\"'\"'\"'\"'\"'\"'\"'a'\"'\"'\"'\"'\"'\"'\"'\"''\"'\"'; __kanvibe_status=$?; printf '\"'\"'\\n__KANVIBE_REMOTE_COMMAND_EXIT_7b3f6e5d__:%s\\n'\"'\"' \"$__kanvibe_status\"; exit \"$__kanvibe_status\"'"
+            "sh -c 'sh -lc '\"'\"'printf '\"'\"'\"'\"'\"'\"'\"'\"'a'\"'\"'\"'\"'\"'\"'\"'\"''\"'\"'; __kanvibe_status=$?; printf '\"'\"'\\n__KANVIBE_REMOTE_COMMAND_EXIT_7b3f6e5d__:%s\\n'\"'\"' \"$__kanvibe_status\"; exit \"$__kanvibe_status\"'"
         );
     }
 }

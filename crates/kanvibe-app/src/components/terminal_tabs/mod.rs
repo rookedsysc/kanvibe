@@ -5,6 +5,8 @@
 
 mod loader;
 mod tab_bar;
+
+pub use tab_bar::tab_shortcut_label;
 mod tab_close;
 
 use std::sync::Arc;
@@ -127,6 +129,10 @@ pub enum TerminalTabsEvent {
     WindowCloseRequested,
     /// 채팅 탭을 보는 중에 터미널 탭을 눌렀다. 화면은 본문을 터미널로 돌린다
     TerminalReselected,
+    /// 탭 고르기를 보낸다. 화면은 새 배치가 올 때까지 터미널 화면을 멈춘다
+    TabSelectStarted,
+    /// 멀티플렉서가 탭 고르기를 마쳤다. 고른 창의 pane 배치가 다를 수 있어 화면은 배치를 곧 다시 읽는다
+    TabSelected,
 }
 
 /// 작업 하나의 터미널 탭. 화면이 작업마다 하나씩 만들고, 버리면 진행 중인 조회·명령도 함께 멈춘다
@@ -140,6 +146,8 @@ pub struct TerminalTabsController {
     /// 터미널이 보이고 창이 활성이라 탭 목록을 주기적으로 읽는 중인지
     should_poll: bool,
     is_refresh_queued: bool,
+    /// 앞 명령이 처리 중일 때 마지막으로 고른 탭. 앞 명령이 끝나면 보낸다
+    queued_select: Option<String>,
     is_closing_tab: bool,
     /// 같은 줄의 채팅 탭을 골라 터미널이 보이지 않는 중. 활성 터미널 탭의 선택 표시를 내린다
     is_selection_elsewhere: bool,
@@ -164,6 +172,7 @@ impl TerminalTabsController {
             common: Translator::new(locale, "common"),
             should_poll: false,
             is_refresh_queued: false,
+            queued_select: None,
             is_closing_tab: false,
             is_selection_elsewhere: false,
             trailing_tabs: None,
@@ -326,9 +335,15 @@ impl TerminalTabsController {
         cx.notify();
     }
 
-    /// 탭 명령을 보낸다. 처리 중이면 새 명령은 받지 않는다(TS `useTrackedAction`)
+    /// 탭 명령을 보낸다. 처리 중이면 새 명령은 받지 않는다(TS `useTrackedAction`).
+    /// 다만 탭 고르기는 버리지 않고 화면을 먼저 바꾼 뒤, 앞 명령이 끝나면 마지막으로 고른 탭을 보낸다
     pub fn run_command(&mut self, command: TabCommand, cx: &mut Context<Self>) {
         if self.state.pending.is_some() {
+            if let TabCommand::Select(tab_id) = &command {
+                self.state.select_optimistically(tab_id);
+                self.queued_select = Some(tab_id.clone());
+                cx.notify();
+            }
             return;
         }
         let Some(runtime) = desktop_runtime(cx) else {
@@ -336,6 +351,7 @@ impl TerminalTabsController {
         };
         if let TabCommand::Select(tab_id) = &command {
             self.state.select_optimistically(tab_id);
+            cx.emit(TerminalTabsEvent::TabSelectStarted);
         }
         self.state.pending = Some(command.clone());
         self.state.action_error = None;
@@ -367,6 +383,7 @@ impl TerminalTabsController {
         cx: &mut Context<Self>,
     ) {
         self.state.pending = None;
+        let is_select = matches!(command, TabCommand::Select(_));
         let failure = match result {
             Ok(mutation) if mutation.is_ok => None,
             Ok(mutation) => Some(mutation.error.unwrap_or_default()),
@@ -378,6 +395,14 @@ impl TerminalTabsController {
                 self.state.failed_command = Some(command);
             }
             None => self.state.failed_command = None,
+        }
+        if let Some(tab_id) = self.queued_select.take() {
+            // 실제 상태를 읽어 덮기 전에 기다리던 고르기를 보낸다. 그 명령이 끝나면 다시 읽는다
+            self.run_command(TabCommand::Select(tab_id), cx);
+            return;
+        }
+        if is_select && self.state.failed_command.is_none() {
+            cx.emit(TerminalTabsEvent::TabSelected);
         }
         self._refresh = None;
         self.refresh(cx);

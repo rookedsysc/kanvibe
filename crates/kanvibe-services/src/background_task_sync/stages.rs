@@ -6,7 +6,9 @@ use std::sync::Arc;
 use kanvibe_db::Database;
 use kanvibe_process::host_file_access::HostFileAccess;
 use kanvibe_process::kanvibe_state_store::HostKanvibeStateStore;
-use kanvibe_process::task_state_service::status_sync::{TaskStatusSync, TaskStatusSyncResult};
+use kanvibe_process::task_state_service::status_sync::{
+    TaskStatusFileMismatch, TaskStatusSync, TaskStatusSyncResult,
+};
 
 use super::{
     BackgroundSyncStages, PullRequestSyncOutcome, TaskPullSyncOutcome, WorktreeSyncOutcome,
@@ -21,13 +23,20 @@ pub struct ServiceBackgroundSyncStages {
     pub board: Arc<BoardNotifier>,
     pub kanban: Arc<KanbanService>,
     pub project: Arc<ProjectService>,
+    /// 상태 파일이 DB와 달랐던 task를 남길 곳(진단 로그)
+    pub report_status_file_mismatch: Arc<dyn Fn(&TaskStatusFileMismatch) + Send + Sync>,
 }
 
 impl BackgroundSyncStages for ServiceBackgroundSyncStages {
     fn sync_task_statuses_from_files(&self) -> Result<TaskStatusSyncResult, String> {
         let state_store = HostKanvibeStateStore::new(&self.files);
-        TaskStatusSync::new(&self.database, &state_store, self.board.as_ref())
-            .sync_task_statuses_from_files()
+        let result = TaskStatusSync::new(&self.database, &state_store, self.board.as_ref())
+            .sync_task_statuses_from_files()?;
+        // hook POST가 닿지 않았다는 신호라 기록만 한다. 여기서 알림을 대신 보내면 늦게 닿은 POST와 알림이 두 번 뜬다
+        for mismatch in &result.status_file_mismatches {
+            (self.report_status_file_mismatch)(mismatch);
+        }
+        Ok(result)
     }
 
     fn sync_registered_project_worktrees(&self) -> Result<WorktreeSyncOutcome, String> {

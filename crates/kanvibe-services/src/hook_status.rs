@@ -288,9 +288,7 @@ impl HookStatusService {
         else {
             return false;
         };
-        let ssh_host = non_empty(task.ssh_host.as_ref())
-            .or_else(|| non_empty(project.and_then(|project| project.ssh_host.as_ref())))
-            .cloned();
+        let ssh_host = task_ssh_host(task, project);
         let is_from_task_host = match &ssh_host {
             None => true,
             Some(host) => source_ssh_hosts.is_some_and(|hosts| hosts.contains(host)),
@@ -333,6 +331,7 @@ impl HookStatusService {
                 task_id: task.id.clone(),
                 pane_id,
                 last_assistant_message,
+                ssh_host: task_ssh_host(task, project),
             });
         HookStatusUpdated {
             id: task.id.clone(),
@@ -341,6 +340,13 @@ impl HookStatusService {
             project_name,
         }
     }
+}
+
+/// 작업이 도는 원격 호스트. 작업에 없으면 프로젝트의 호스트를 쓰고, 둘 다 없으면 로컬이다
+fn task_ssh_host(task: &KanbanTask, project: Option<&Project>) -> Option<String> {
+    non_empty(task.ssh_host.as_ref())
+        .or_else(|| non_empty(project.and_then(|project| project.ssh_host.as_ref())))
+        .cloned()
 }
 
 #[cfg(test)]

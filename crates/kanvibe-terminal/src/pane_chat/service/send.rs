@@ -14,9 +14,7 @@ use kanvibe_domain::pane_chat::MAX_PANE_CHAT_ATTACHMENTS;
 use regex::Regex;
 use serde_json::json;
 
-use super::actions::{
-    PROMPT_SUBMIT_DELAY_MS, bracketed_paste, empty_codex_composer, format_file_mention,
-};
+use super::actions::{bracketed_paste, empty_codex_composer, format_file_mention};
 use super::conversation::reader_scope;
 use super::dependencies::{CodexThreadAddress, CodexThreadDelivery};
 use super::queue::{Receipt, SharedOutcome};
@@ -293,7 +291,7 @@ impl PaneChatService {
     fn paste_prompt(
         &self,
         request: &PromptRequest<'_>,
-        lease: &TargetLease,
+        lease: &Arc<TargetLease>,
         body: &str,
         images: &[&ResolvedPaneChatAttachment],
     ) -> Result<(), PaneChatError> {
@@ -317,10 +315,16 @@ impl PaneChatService {
             expected_composer = expect_codex_composer_texts("", index + 1);
             self.sleep_ms(IMAGE_ATTACHMENT_SETTLE_MS);
         }
-        if !body.is_empty() {
-            write(&bracketed_paste(body), &expected_composer)?;
+        match (body.is_empty(), images.is_empty()) {
+            (true, _) => {}
+            // 이 동작을 시작할 때 확인한 대상과 빈 입력란에 바로 붙여넣는다. 다시 확인은 Enter 직전에 한 번만 한다
+            (false, true) => {
+                request.write_attempted.store(true, Ordering::SeqCst);
+                self.write_to_verified_target(task_id, token, lease, &bracketed_paste(body))?;
+            }
+            (false, false) => write(&bracketed_paste(body), &expected_composer)?,
         }
-        self.sleep_ms(PROMPT_SUBMIT_DELAY_MS);
+        self.wait_for_pasted_input(task_id, lease, body, images.len());
         if lease.process.provider == PaneChatProvider::Claude {
             self.require_claude_composer_shows_paste(task_id, lease, body, images.len())?;
         }

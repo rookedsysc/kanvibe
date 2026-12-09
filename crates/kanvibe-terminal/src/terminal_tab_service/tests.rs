@@ -1091,6 +1091,7 @@ fn mirror_pane(id: &str, tab_id: &str, command: &str) -> MirrorPane {
         top: 0,
         width: 80,
         height: 38,
+        title: None,
     }
 }
 

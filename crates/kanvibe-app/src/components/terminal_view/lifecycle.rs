@@ -10,10 +10,13 @@ use serde_json::Value;
 use super::pane::{TerminalPane, TerminalPaneEvent};
 use super::status::TerminalConnection;
 use crate::qa::faults::FaultOutcome;
+use crate::qa::perf_markers::mark_screen_phase;
 use crate::services::{AppServices, apply_fault, format_service_error_for};
 
 /// TS preload `openTerminal`이 부르던 IPC 채널. QA 고장 주입의 대상 이름이다
 pub const TERMINAL_OPEN_CHANNEL: &str = "kanvibe:terminal-open";
+/// 성능 표식(`--perf-markers`)의 화면 이름. 크기 조절(`terminal:resize`) 횟수를 동작마다 센다
+const PERF_SCREEN: &str = "terminal";
 
 impl TerminalPane {
     /// 처음 칸 수를 알게 되면 연결하고, 그 뒤에는 크기만 알린다
@@ -27,7 +30,9 @@ impl TerminalPane {
             self.open(cx);
             return;
         }
+        mark_screen_phase(PERF_SCREEN, "resize");
         self.reassert_size();
+        cx.emit(TerminalPaneEvent::Resized);
     }
 
     /// PTY에 지금 칸 수를 다시 알린다. 다른 창이 같은 세션 크기를 바꿨을 수 있어 창이 앞으로 올 때도 부른다

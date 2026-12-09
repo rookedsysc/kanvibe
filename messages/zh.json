@@ -128,6 +128,7 @@
     "saveFailure": "无法保存会话排序。"
   },
   "board": {
+    "hookServerUnavailable": "hook 服务器（端口 {port}）未运行，任务状态变更和通知无法送达。",
     "noProjectsSelected": "未选择项目",
     "filterStatus": {
       "todo": "待办",
@@ -472,6 +473,7 @@
       "graphKeys": "智能体会话固定按键 · 移动、预览与缩放",
       "apply": "保存",
       "defaultLabel": "默认值",
+      "unassigned": "未设置",
       "contexts": {
         "global": "全局",
         "board": "看板",
@@ -505,6 +507,9 @@
         "terminalToggleChat": "切换当前窗格终端/聊天",
         "terminalKeyboardFocus": "切换终端与聊天的键盘焦点",
         "taskDetailUsage": "AI 用量面板",
+        "openPr": "打开拉取请求（没有则查找）",
+        "openVscode": "在 VS Code 中打开",
+        "openIdea": "在 IntelliJ IDEA 中打开",
         "taskSearch": "任务快速搜索",
         "boardNotification": "通知中心",
         "toggleTaskList": "切换任务列表",
@@ -627,9 +632,7 @@
     "paneRouteUnavailable": "无法找到请求的终端窗口或窗格。",
     "paneRouteRetry": "无法打开请求的终端。请重试。",
     "notificationPaneUnavailable": "找不到发送此通知的窗格，已打开任务终端。",
-    "findPullRequest": "查找拉取请求",
-    "memo": "备注",
-    "memoTooLong": "最多输入 16,000 个字符，不可包含 NUL。",
+    "description": "描述",
     "taskSessionTab": "任务会话",
     "shellWindowTab": "Shell {index}",
     "dockTabs": {
@@ -650,6 +653,11 @@
       "stopResponse": "停止响应",
       "agentWorking": "处理中…",
       "agentWorkingElapsed": "{seconds} 秒",
+      "thinking": "思考中…",
+      "runningTool": "正在运行工具…",
+      "thoughtForSeconds": "思考 {seconds} 秒",
+      "thoughtForMinutes": "思考 {minutes} 分 {seconds} 秒",
+      "toolCallCount": "{count} 个",
       "showInstructions": "显示指令",
       "preferencesError": "无法读取或保存聊天显示设置，请重试。",
       "loadOlder": "加载更早的消息",
@@ -712,7 +720,9 @@
       "promptPrevious": "上一个问题",
       "promptNext": "下一个问题",
       "promptTextEntered": "这是直接输入的内容。如需修改，请在终端中编辑。",
-      "promptHiddenOptions": "窗格太矮，还有未显示的选项。其余选项请在终端中查看。"
+      "promptHiddenOptions": "窗格太矮，还有未显示的选项。其余选项请在终端中查看。",
+      "agentMode": "模式",
+      "agentUltracode": "Ultracode"
     },
     "backToBoard": "返回看板",
     "moveToTodo": "待办",
@@ -823,7 +833,9 @@
       "search": "搜索",
       "searchLabel": "搜索 AI 聊天",
       "searchPlaceholder": "搜索聊天...",
-      "providerFilterLabel": "筛选 {provider}",
+      "agentFilter": "代理筛选",
+      "allAgents": "所有代理",
+      "selectedAgents": "{count} 个代理",
       "selectSession": "从左侧列表选择 AI 会话。",
       "loadingDetail": "正在加载消息...",
       "detailError": "加载会话详情失败。",
@@ -978,8 +990,9 @@
       },
       "manageAccounts": "管理账号"
     },
-    "openInVsCode": "在 VS Code 中打开",
     "openInVsCodeFailed": "无法启动 VS Code。请确认 `code` 命令在 PATH 中。",
+    "openInIdeaFailed": "无法启动 IntelliJ IDEA。请确认 `idea` 命令在 PATH 中。",
+    "openInIdeaRemoteUnsupported": "远程任务无法在 IntelliJ IDEA 中打开。",
     "pullRequestNotFound": "该分支没有关联的 PR。",
     "movingStatus": "正在移动到 {status}…",
     "statusChangeFailed": "无法更改状态：{reason}",

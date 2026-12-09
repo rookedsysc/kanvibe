@@ -185,6 +185,11 @@ class FakeDesktopClient implements DesktopClient {
   /// 지정하면 구독을 아는 데스크탑처럼 답한다
   Map<String, dynamic> Function(DesktopCommand command)? onPaneChatSubscription;
 
+  final chatTabSubscriptionCalls = <DesktopCommand>[];
+
+  /// 참이면 채팅 탭 변화 구독을 아는 데스크탑처럼 받아들인다
+  bool supportsChatTabSubscription = false;
+
   /// 데스크탑 앱 설정에 저장된 작업별 pane 채팅 모드. 저장 명령이 여기에 쌓인다
   final paneChatModesByTask = <String, Map<String, bool>>{};
 
@@ -447,6 +452,14 @@ class FakeDesktopClient implements DesktopClient {
     DesktopCommand command, {
     Duration? timeout,
   }) async {
+    if (command.name == 'set-chat-tab-subscription') {
+      chatTabSubscriptionCalls.add(command);
+      // 기본은 구독을 모르는 데스크탑이다. 그러면 앱은 주기 조회로 동작한다
+      if (!supportsChatTabSubscription) {
+        throw const DesktopUpdateRequiredException();
+      }
+      return {};
+    }
     if (command.name == 'set-pane-chat-subscription') {
       paneChatSubscriptionCalls.add(command);
       final answer = onPaneChatSubscription;

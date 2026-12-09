@@ -39,12 +39,12 @@ import 'widgets/board_session_destination.dart';
 import '../../ai_sessions/application/running_ai_panes.dart';
 import 'widgets/done_pagination_control.dart';
 import 'widgets/task_project_icon.dart';
+import 'widgets/task_unread_badge.dart';
 import '../../task_create/presentation/create_task_screen.dart';
 import '../../project_registry/presentation/project_registry_screen.dart';
 import '../../task_detail/presentation/task_detail_screen.dart';
 import '../../connection/presentation/desktop_connections_screen.dart';
 import '../../notifications/presentation/notification_center_screen.dart';
-import '../../notifications/application/notification_inbox_controller.dart';
 import '../application/board_project_filter_controller.dart';
 import '../application/task_deletion.dart';
 import '../data/board_snapshot.dart';
@@ -1140,23 +1140,19 @@ class _TaskCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final unreadCount = ref.watch(
-      notificationInboxProvider.select(
-        (value) => value.value?.unreadCountForTask(task.id) ?? 0,
-      ),
-    );
     final isDeleting = ref.watch(
       taskDeletionProvider.select(
         (progress) => progress[task.id] is TaskDeletionRunning,
       ),
     );
     final hasFooter = task.branchName != null || task.prUrl != null;
+    final cardColor = Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xff1b1c20)
+        : context.colors.bgSurface;
     return Semantics(
       identifier: 'kanban-card-${task.id}',
       child: Material(
-        color: Theme.of(context).brightness == Brightness.dark
-            ? const Color(0xff1b1c20)
-            : context.colors.bgSurface,
+        color: cardColor,
         borderRadius: BorderRadius.circular(AppSizes.radiusLg),
         child: InkWell(
           focusNode: focusNode,
@@ -1202,21 +1198,16 @@ class _TaskCard extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    if (unreadCount > 0) ...[
-                      const SizedBox(width: AppSizes.p12),
-                      Semantics(
-                        key: ValueKey('task-unread-${task.id}'),
-                        identifier: 'task-unread-${task.id}',
-                        label: '읽지 않은 알림 $unreadCount개',
-                        excludeSemantics: true,
-                        child: Badge.count(
-                          count: unreadCount,
-                          child: const Icon(
-                            Icons.notifications_outlined,
-                            size: 20,
-                            color: AppColors.statusProgress,
-                          ),
-                        ),
+                    TaskUnreadBadge(
+                      taskId: task.id,
+                      identifier: 'task-unread-${task.id}',
+                      leadingGap: AppSizes.p12,
+                    ),
+                    if (displayPriority case final priority?) ...[
+                      const SizedBox(width: AppSizes.p8),
+                      _PriorityMark(
+                        priority: priority,
+                        isInherited: isPriorityInherited,
                       ),
                     ],
                   ],
@@ -1233,51 +1224,6 @@ class _TaskCard extends ConsumerWidget {
                     ),
                   ),
                 const SizedBox(height: AppSizes.p8),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.circle_outlined,
-                      size: 12,
-                      color: task.status.color,
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        context.tr(task.status.labelKey),
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                    ),
-                    if (displayPriority case final priority?) ...[
-                      Text(
-                        '${switch (priority) {
-                          TaskPriority.high => 'P1',
-                          TaskPriority.medium => 'P2',
-                          TaskPriority.low => 'P3',
-                        }}${isPriorityInherited ? ' ↓' : ''}',
-                        style: monoStyle(
-                          fontSize: 10,
-                          color: priority == TaskPriority.high
-                              ? const Color(0xffd2a26d)
-                              : context.colors.textSecondary,
-                        ),
-                      ),
-                      Flexible(
-                        child: Text(
-                          ' · ${context.tr(priority.label)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: monoStyle(
-                            fontSize: 10,
-                            color: priority == TaskPriority.high
-                                ? const Color(0xffd2a26d)
-                                : context.colors.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 7),
                 if (task.projectName case final name?)
                   Row(
                     children: [
@@ -1293,7 +1239,15 @@ class _TaskCard extends ConsumerWidget {
                       Expanded(
                         child: Text(
                           name,
-                          style: Theme.of(context).textTheme.bodySmall,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: projectNameColor(
+                                  name,
+                                  task.projectColor,
+                                  cardColor,
+                                ),
+                              ),
                         ),
                       ),
                     ],
@@ -1351,13 +1305,6 @@ class _TaskCard extends ConsumerWidget {
                         plain: true,
                         color: context.colors.textSecondary,
                       ),
-                    if (task.isRemote)
-                      _TaskBadge(
-                        label: task.sshHost!,
-                        isMono: true,
-                        color: const Color(0xFF9BE6B4),
-                        background: const Color(0x2965D08A),
-                      ),
                   ],
                 ),
                 RunningAiBadge(
@@ -1381,14 +1328,10 @@ class _TaskCard extends ConsumerWidget {
                     ),
                   ),
                 ),
-                if (task.updatedAt case final updated?) ...[
-                  const Divider(height: 12),
-                  Text(
-                    '${MaterialLocalizations.of(context).formatCompactDate(updated.toLocal())} '
-                    '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(updated.toLocal()), alwaysUse24HourFormat: true)}',
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ],
+                _TaskMachineLine(
+                  taskId: task.id,
+                  machine: task.isRemote ? task.sshHost! : context.tr('로컬'),
+                ),
                 if (hasFooter)
                   Row(
                     children: [
@@ -1457,6 +1400,68 @@ class _TaskDeletingIndicator extends StatelessWidget {
   }
 }
 
+/// 제목 오른쪽의 우선순위 표시. 좁은 카드에서 제목 폭을 지키려고 이름은 툴팁과 읽기 라벨로만 보인다
+class _PriorityMark extends StatelessWidget {
+  const _PriorityMark({required this.priority, required this.isInherited});
+
+  final TaskPriority priority;
+  final bool isInherited;
+
+  @override
+  Widget build(BuildContext context) {
+    final code = switch (priority) {
+      TaskPriority.high => 'P1',
+      TaskPriority.medium => 'P2',
+      TaskPriority.low => 'P3',
+    };
+    return Tooltip(
+      message: context.tr(priority.label),
+      child: Text(
+        '$code${isInherited ? ' ↓' : ''}',
+        style: monoStyle(
+          fontSize: 10,
+          color: priority == TaskPriority.high
+              ? const Color(0xffd2a26d)
+              : context.colors.textSecondary,
+        ),
+      ),
+    );
+  }
+}
+
+/// 카드 맨 아래에 작업이 실행되는 데스크톱(로컬 또는 SSH 호스트)을 모니터 아이콘과 함께 보인다
+class _TaskMachineLine extends StatelessWidget {
+  const _TaskMachineLine({required this.taskId, required this.machine});
+
+  final String taskId;
+  final String machine;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.colors.textSecondary;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSizes.p4),
+      child: Semantics(
+        identifier: 'task-machine-$taskId',
+        child: Row(
+          children: [
+            Icon(Icons.desktop_windows_outlined, size: 13, color: color),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                machine,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: monoStyle(fontSize: 11, color: color),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _TaskBadge extends StatelessWidget {
   const _TaskBadge({
     required this.label,
@@ -1464,7 +1469,6 @@ class _TaskBadge extends StatelessWidget {
     this.plain = false,
     this.provider,
     this.color,
-    this.background,
   });
 
   final String label;
@@ -1472,7 +1476,6 @@ class _TaskBadge extends StatelessWidget {
   final bool isMono;
   final bool plain;
   final Color? color;
-  final Color? background;
 
   @override
   Widget build(BuildContext context) {
@@ -1493,10 +1496,9 @@ class _TaskBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: plain
             ? Colors.transparent
-            : background ??
-                  (color == null
-                      ? context.colors.buttonNeutral
-                      : AppColors.brandSubtle),
+            : color == null
+            ? context.colors.buttonNeutral
+            : AppColors.brandSubtle,
         borderRadius: BorderRadius.circular(AppSizes.radiusSm),
       ),
       child: Row(
