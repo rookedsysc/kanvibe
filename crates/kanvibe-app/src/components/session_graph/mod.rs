@@ -519,9 +519,10 @@ impl SessionGraph {
             {
                 return None;
             }
+            // 레이아웃은 넘긴 pane이 든 창을 읽는다. 창 ID를 넘기면 그런 pane이 없어 늘 빈 목록이 온다
             let layout = chat
                 .service()
-                .get_pane_chat_layout(&binding.task_id, Some(&binding.pane.window_id))
+                .get_pane_chat_layout(&binding.task_id, Some(&pane_id))
                 .ok()?;
             if !layout
                 .panes
