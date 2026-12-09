@@ -1,11 +1,11 @@
 ---
 title: Installation
-description: "Install KanVibe Desktop on macOS with Homebrew and build the Mobile companion for iOS or Android."
+description: "Install KanVibe Desktop on macOS with Homebrew or on Linux with a .deb or tar.gz and build the Mobile companion for iOS or Android."
 ---
 
 # Installation
 
-Install KanVibe Desktop on your Mac to manage AI coding work. Then pair the iOS or Android Mobile companion to continue from your phone or tablet. Desktop uses Homebrew Cask; Mobile is currently built from source. [Mobile build and pairing guide](/en/mobile).
+Install KanVibe Desktop on your Mac or Linux machine to manage AI coding work. Then pair the iOS or Android Mobile companion to continue from your phone or tablet. Desktop uses Homebrew Cask on macOS and a `.deb` or `tar.gz` on Linux; Mobile is currently built from source. [Mobile build and pairing guide](/en/mobile).
 
 ## Prerequisites
 
@@ -33,6 +33,19 @@ After KanVibe is accepted into the official Homebrew Cask repository, the comman
 ```bash
 brew install --cask kanvibe
 ```
+
+## Install on Linux
+
+Download the `.deb` package or the `tar.gz` bundle from [GitHub Releases](https://github.com/rookedsysc/kanvibe/releases).
+
+On Debian or Ubuntu, install the `.deb`:
+
+```bash
+sudo apt install ./kanvibe_<version>_amd64.deb
+kanvibe
+```
+
+On other distributions, extract the `tar.gz` and run `bin/kanvibe` inside it.
 
 ## Update or remove
 

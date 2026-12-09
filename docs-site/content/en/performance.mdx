@@ -1,9 +1,29 @@
 ---
 title: Performance benchmark
-description: "KanVibe SSH burst input, paste, screen response, and pane chat connection timings measured in an isolated Linux environment."
+description: "Memory, CPU, and input response before and after moving from Electron to Rust, plus SSH input, paste, and pane chat connection timings measured in an isolated Linux environment."
 ---
 
 # Performance benchmark
+
+## From Electron to Rust
+
+The KanVibe desktop app moved from Electron and TypeScript to Rust and GPUI. At the last commit that had both apps (`7caaf4cb`), we ran each app 10 times in turns on the same machine, with the same data and the same window size. Values are medians, with p90 in parentheses.
+
+| Item | Electron | Rust | Difference |
+| --- | ---: | ---: | --- |
+| Terminal key press → echo on screen | 33.1 ms (35.2) | 19.8 ms (21.4) | Rust 1.7× faster |
+| Memory while running (PSS, all processes) | 339.1 MiB (341.5) | 222.5 MiB (223.6) | Rust uses 34% less |
+| Idle CPU over 60 s (one core) | 1.091% (1.133) | 0.225% (0.235) | Rust uses 4.8× less |
+| Launch → first board paint | 751.2 ms (760.5) | 930.7 ms (940.4) | **Electron 24% faster** |
+| Board key press → screen update | 15.9 ms (16.9) | 19.8 ms (19.9) | **Electron 24% faster** |
+
+Rust is clearly better on memory, idle CPU, and terminal input. Electron was faster to launch and to react to keys on the board. The current Rust build from December 2026 (`a9c0cfdb`) is close to the switch-over build (first board 946 ms, memory 227.5 MiB, idle CPU 0.225%, board key 19.8 ms).
+
+<div className="kv-note">
+  <p><strong>Environment:</strong> a Linux VM without a GPU (16 virtual CPUs, 30 GiB RAM, Ubuntu 26.04) with an Xvfb 1600×1000 screen. Rust draws with llvmpipe, and Electron 32.3.3 with GPU disabled, in software. This is a relative comparison on one machine; the order may differ on macOS with a GPU. The tool is <code>parity/tools/perf/run_perf.py</code> in the repository.</p>
+</div>
+
+## Remote terminal and pane chat improvements (November 2026)
 
 With simulated SSH round-trip latency (RTT) of 60 ms, the median time to paste 280 KB and confirm receipt on the remote host dropped from **556 ms to 124 ms**, and the time to echo a burst of eight characters dropped from **487 ms to 61 ms**. In pane chat, the time until a message can be sent again after Claude's `/clear` dropped from **1,215 ms to 63 ms**, and the time from first opening the chat to the first conversation row dropped from **354 ms to 170 ms**. The p95 time from a single keystroke to its echo on screen was 115.0 ms for the baseline and 115.8 ms with both the board and remote changes applied.
 
