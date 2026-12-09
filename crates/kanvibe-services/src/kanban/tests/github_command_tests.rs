@@ -10,6 +10,7 @@ use kanvibe_process::exec::ExecGitError;
 
 use super::fakes::KanbanFixture;
 use super::{add_project, add_task, with_branch};
+use crate::kanban::github_cli::{DIRENV_NOT_FOUND_GUIDANCE, KNOWN_DIRENV_FOLDERS};
 use crate::test_support::LoopbackShellRunner;
 
 const GH_STUB: &str = "#!/bin/sh\nprintf \"gh:%s\" \"$(pwd)\"\n";
@@ -233,4 +234,206 @@ fn the_command_has_no_quiet_probe_redirections() {
 
     assert!(!command.contains(">/dev/null 2>&1"));
     assert!(!command.contains("2>/dev/null"));
+}
+
+/// 만료된 기본 토큰으로 조회한 gh. gh는 인증 실패에 종료 코드 4를 쓴다
+const AUTH_FAILING_GH_STUB: &str =
+    "#!/bin/sh\necho \"HTTP 401: Bad credentials (https://api.github.com/graphql)\" >&2\nexit 4\n";
+const WARNING_GH_STUB: &str =
+    "#!/bin/sh\necho \"warning: gh update available\" >&2\nprintf \"gh:%s\" \"$(pwd)\"\n";
+
+/// PATH에 direnv가 없는 원격 로그인 sh처럼 gh만 둔 stub 디렉터리
+fn create_gh_only_stubs(workspace: &Path, gh_stub: &str) -> PathBuf {
+    let stub_directory = workspace.join("__gh_only_bin");
+    std::fs::create_dir_all(&stub_directory).unwrap();
+    write_executable(&stub_directory.join("gh"), gh_stub);
+    stub_directory
+}
+
+/// 이 호스트처럼 알려진 절대 경로에 진짜 direnv가 있어도 결과가 바뀌지 않게, 절대 경로 설치 폴더만 비어 있는 임시 폴더로 바꾼다.
+/// `$HOME` 아래 폴더는 실행할 때 준 HOME으로 정해진다
+fn redirect_absolute_direnv_folders(command: &str, workspace: &Path) -> String {
+    KNOWN_DIRENV_FOLDERS
+        .iter()
+        .filter(|folder| folder.starts_with('/'))
+        .fold(command.to_string(), |redirected, folder| {
+            let absent_folder = format!("{}/absent{folder}", workspace.display());
+            redirected.replace(&format!("\"{folder}\""), &format!("\"{absent_folder}\""))
+        })
+}
+
+/// HOME을 정해 원격 로그인 sh처럼 실행한다. 종료 코드와 stderr를 함께 보려고 출력 전체를 돌려준다
+fn run_login_shell(command: &str, stub_directory: &Path, home: &Path) -> std::process::Output {
+    std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(command)
+        .env_clear()
+        .env("HOME", home)
+        .env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", stub_directory.display()),
+        )
+        .output()
+        .unwrap()
+}
+
+/// 원격 오류 메시지는 stderr의 마지막 줄만 남긴다(`normalize_ssh_exec_error`)
+fn last_stderr_line(output: &std::process::Output) -> String {
+    String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .rfind(|line| !line.trim().is_empty())
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn create_envrc_repository(workspace: &Path, relative_path: &str) -> PathBuf {
+    let repository = create_repository(workspace, relative_path);
+    std::fs::write(repository.join(".envrc"), "export GH_TOKEN=token\n").unwrap();
+    repository
+}
+
+/// 원격 로그인 sh의 PATH에는 linuxbrew 같은 설치 폴더가 없다. 알려진 폴더의 direnv로 .envrc 계정을 써야 한다
+#[test]
+fn a_direnv_outside_path_in_a_known_install_folder_runs_gh_through_it() {
+    let workspace = tempfile::tempdir().unwrap();
+    let repository = create_envrc_repository(workspace.path(), "linuxbrew-direnv");
+    let home = workspace.path().join("home");
+    std::fs::create_dir_all(home.join(".local/bin")).unwrap();
+    write_executable(&home.join(".local/bin/direnv"), DIRENV_STUB);
+    let command = redirect_absolute_direnv_folders(
+        &capture_github_cli_command(&repository),
+        workspace.path(),
+    );
+
+    let output = run_login_shell(
+        &command,
+        &create_gh_only_stubs(workspace.path(), GH_STUB),
+        &home,
+    );
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("direnv:{}", repository.display())
+    );
+}
+
+/// 401만 보이면 원인을 알 수 없다. 원래 오류와 종료 코드는 그대로 두고 같은 마지막 줄에 안내를 붙인다
+#[test]
+fn a_failing_gh_without_direnv_keeps_its_exit_code_and_adds_the_guidance() {
+    let workspace = tempfile::tempdir().unwrap();
+    let repository = create_envrc_repository(workspace.path(), "missing-direnv");
+    let command = redirect_absolute_direnv_folders(
+        &capture_github_cli_command(&repository),
+        workspace.path(),
+    );
+
+    let output = run_login_shell(
+        &command,
+        &create_gh_only_stubs(workspace.path(), AUTH_FAILING_GH_STUB),
+        &workspace.path().join("home"),
+    );
+
+    assert_eq!(output.status.code(), Some(4));
+    let last_line = last_stderr_line(&output);
+    assert!(
+        last_line.contains("HTTP 401: Bad credentials"),
+        "{last_line}"
+    );
+    assert!(last_line.contains(DIRENV_NOT_FOUND_GUIDANCE), "{last_line}");
+}
+
+/// 기본 gh 토큰으로 잘 되던 사용자는 안내도, 출력 변화도 없어야 한다
+#[test]
+fn a_succeeding_gh_without_direnv_prints_its_output_without_the_guidance() {
+    let workspace = tempfile::tempdir().unwrap();
+    let repository = create_envrc_repository(workspace.path(), "plain-token");
+    let command = redirect_absolute_direnv_folders(
+        &capture_github_cli_command(&repository),
+        workspace.path(),
+    );
+
+    let output = run_login_shell(
+        &command,
+        &create_gh_only_stubs(workspace.path(), WARNING_GH_STUB),
+        &workspace.path().join("home"),
+    );
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("gh:{}", repository.display())
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "warning: gh update available\n"
+    );
+}
+
+/// .envrc가 없으면 direnv와 무관한 실패이므로 안내를 붙이지 않는다
+#[test]
+fn a_failing_gh_without_envrc_gets_no_guidance() {
+    let workspace = tempfile::tempdir().unwrap();
+    let repository = create_repository(workspace.path(), "no-envrc");
+    let command = redirect_absolute_direnv_folders(
+        &capture_github_cli_command(&repository),
+        workspace.path(),
+    );
+
+    let output = run_login_shell(
+        &command,
+        &create_gh_only_stubs(workspace.path(), AUTH_FAILING_GH_STUB),
+        &workspace.path().join("home"),
+    );
+
+    assert!(!output.status.success());
+    assert!(!last_stderr_line(&output).contains(DIRENV_NOT_FOUND_GUIDANCE));
+}
+
+/// 사용자에게 보이는 원격 PR 조회 실패에 안내가 남고, 같은 저장소의 다음 자동 조회는 인증 실패로 기억돼 건너뛴다
+#[test]
+fn a_remote_pr_lookup_without_direnv_shows_the_guidance_and_is_still_an_auth_failure() {
+    let workspace = tempfile::tempdir().unwrap();
+    let repository = create_envrc_repository(workspace.path(), "remote-envrc");
+    let stub_directory = create_gh_only_stubs(workspace.path(), AUTH_FAILING_GH_STUB);
+    let fixture = KanbanFixture::new();
+    let project = add_project(&fixture, &repository.to_string_lossy(), Some("dev-vm"));
+    let tasks: Vec<_> = ["feat/a", "feat/b"]
+        .into_iter()
+        .map(|branch| {
+            add_task(
+                &fixture,
+                branch,
+                TaskStatus::Progress,
+                with_branch(&project, branch, None),
+            )
+        })
+        .collect();
+    let workspace_path = workspace.path().to_path_buf();
+    fixture.responses.set(move |call| {
+        let command = redirect_absolute_direnv_folders(&call.command, &workspace_path);
+        let output = run_login_shell(&command, &stub_directory, &workspace_path.join("home"));
+        if output.status.success() {
+            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        }
+        Err(ExecGitError::new(format!(
+            "dev-vm 원격 명령 실패: {}",
+            last_stderr_line(&output)
+        )))
+    });
+
+    let error = fixture
+        .service
+        .fetch_and_save_pr_url(&tasks[0].id, true)
+        .unwrap_err();
+    let next_lookup = fixture.service.fetch_and_save_pr_url(&tasks[1].id, true);
+
+    assert!(error.message.contains("HTTP 401"), "{}", error.message);
+    assert!(
+        error.message.contains(DIRENV_NOT_FOUND_GUIDANCE),
+        "{}",
+        error.message
+    );
+    assert_eq!(next_lookup, Ok(None));
+    assert_eq!(fixture.runner.calls().len(), 1);
 }

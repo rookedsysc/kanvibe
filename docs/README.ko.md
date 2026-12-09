@@ -199,6 +199,7 @@ brew untap rookedsysc/kanvibe
 - `~/.ssh/config`를 읽는 SSH 원격 터미널 지원
 - [성능 벤치마크](https://kanvibe.rookedsysc.com/ko/performance): SSH 연속 입력·붙여넣기 전송 시간과 Pane 채팅 연결 지연
 - 비대화형 원격 SSH 명령은 `~/.kanvibe` 아래의 앱 전용 ControlMaster 소켓 풀을 재사용하며 host별 동시성을 사용 가능한 CPU 코어 수의 4배까지 제한합니다
+- SSH 호스트의 PR 조회는 저장소나 상위 폴더에 `.envrc`가 있으면 `direnv exec`로 `gh`를 실행합니다. 원격 로그인 `sh`는 `~/.profile`만 읽으므로, 그 `PATH`에 `direnv`가 없으면 흔한 설치 폴더(`/home/linuxbrew/.linuxbrew/bin`, `~/.linuxbrew/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.nix-profile/bin`, `/nix/var/nix/profiles/default/bin`, `~/.local/bin`)도 찾아봅니다. 그래도 `direnv`를 찾지 못하고 `gh`가 실패하면 오류에 그 사실을 알려 줍니다. 그 호스트의 `~/.profile`에서 `direnv`가 있는 폴더를 `PATH`에 추가하세요.
 - 원격 터미널 attach는 SSH에서 Herdr/tmux/zellij를 직접 실행하며, 로컬 `DISPLAY`, 원격 `X11Forwarding`, `xauth`가 준비된 경우에만 trusted X11 forwarding(`ssh -Y`)을 요청합니다
 - Nerd Font 렌더링 지원
 

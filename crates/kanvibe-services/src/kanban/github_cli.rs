@@ -1,5 +1,5 @@
 //! task 브랜치의 PR을 `gh pr list`로 조회한다. 등록 경로가 저장소의 부모면 유일한 하위 저장소로 내려가고,
-//! `.envrc`가 있으면 direnv 환경으로 gh를 부른다. gh가 저장소를 판별하지 못하면 origin remote로 다시 조회한다.
+//! `.envrc`가 있으면 PATH나 알려진 설치 폴더의 direnv 환경으로 gh를 부른다. gh가 저장소를 판별하지 못하면 origin remote로 다시 조회한다.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -14,6 +14,20 @@ use regex::Regex;
 /// 저장소 경로가 사라졌을 때 셸이 stdout으로 내보내는 표식.
 /// 경로 없음은 재시도해도 회복되지 않아 sync 실패로 올리지 않고 조용히 건너뛴다
 pub(super) const MISSING_REPOSITORY_MARKER: &str = "kanvibe-missing-repository";
+/// 원격 로그인 sh는 `~/.profile`만 읽어 `~/.zshrc`에만 넣은 PATH의 direnv를 못 찾는다. 그때 차례로 살펴볼 설치 폴더다.
+/// 셸이 `$HOME`을 펼치도록 명령에는 큰따옴표로 넣는다
+pub(super) const KNOWN_DIRENV_FOLDERS: [&str; 7] = [
+    "/home/linuxbrew/.linuxbrew/bin",
+    "$HOME/.linuxbrew/bin",
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "$HOME/.nix-profile/bin",
+    "/nix/var/nix/profiles/default/bin",
+    "$HOME/.local/bin",
+];
+/// `.envrc`가 있는데 direnv를 끝내 못 찾아 그 환경 없이 실행한 명령이 실패했을 때 오류 끝에 붙이는 안내.
+/// 원격 오류는 stderr 마지막 줄만 남으므로 원래 오류의 마지막 줄 뒤에 이어 붙인다
+pub(super) const DIRENV_NOT_FOUND_GUIDANCE: &str = "(KanVibe: .envrc가 있지만 direnv를 찾지 못해 .envrc 없이 실행했습니다. direnv가 설치된 폴더를 ~/.profile의 PATH에 추가하세요)";
 const GITHUB_CLI_TIMEOUT: Duration = Duration::from_millis(10_000);
 /// gh 인증은 사용자가 그 호스트에서 직접 고쳐야 풀린다. 그 전까지 같은 저장소의 자동 조회는 기억한 실패를 그대로 쓴다
 const GITHUB_CLI_AUTH_FAILURE_COOLDOWN: Duration = Duration::from_secs(5 * 60);
@@ -47,11 +61,33 @@ pub(super) fn build_repository_command(repo_path: &str, command: &str) -> String
             quote_for_shell(MISSING_REPOSITORY_MARKER)
         ),
         r#"envrcDirectory=""; directory="$PWD"; while :; do if [ -f "$directory/.envrc" ]; then envrcDirectory="$directory"; break; fi; if [ "$directory" = "/" ]; then break; fi; directory=$(dirname "$directory"); done"#.to_string(),
+        find_direnv_command(),
         format!(
-            r#"if [ -n "$envrcDirectory" ] && command -v direnv >/dev/null; then direnv exec "$repo" {command} || {command}; else {command}; fi"#
+            r#"if [ -z "$envrcDirectory" ]; then {command}; elif [ -n "$direnvPath" ]; then "$direnvPath" exec "$repo" {command} || {command}; else {}; fi"#,
+            run_with_direnv_not_found_guidance(command)
         ),
     ]
     .join("; ")
+}
+
+/// `.envrc`가 있을 때만 direnv를 PATH에서, 없으면 알려진 설치 폴더에서 찾아 셸 변수 `direnvPath`에 담는다
+fn find_direnv_command() -> String {
+    let quoted_folders = KNOWN_DIRENV_FOLDERS
+        .iter()
+        .map(|folder| format!("\"{folder}\""))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        r#"direnvPath=""; if [ -n "$envrcDirectory" ]; then direnvPath=$(command -v direnv); if [ -z "$direnvPath" ]; then for direnvFolder in {quoted_folders}; do if [ -x "$direnvFolder/direnv" ]; then direnvPath="$direnvFolder/direnv"; break; fi; done; fi; fi"#
+    )
+}
+
+/// stdout은 그대로 흘리고 stderr만 받아 둔다. 실패하면 원래 오류의 마지막 줄 뒤에 안내를 붙이고 종료 코드는 그대로 돌려준다
+fn run_with_direnv_not_found_guidance(command: &str) -> String {
+    format!(
+        r#"{{ commandError=$( {{ {command}; }} 2>&1 >&3 3>&- ); commandStatus=$?; }} 3>&1; if [ "$commandStatus" -ne 0 ]; then printf '%s %s\n' "$commandError" {guidance} >&2; elif [ -n "$commandError" ]; then printf '%s\n' "$commandError" >&2; fi; exit "$commandStatus""#,
+        guidance = quote_for_shell(DIRENV_NOT_FOUND_GUIDANCE)
+    )
 }
 
 pub(super) fn is_missing_repository_output(output: &str) -> bool {

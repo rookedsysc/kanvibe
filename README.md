@@ -246,6 +246,7 @@ Each pane can run a custom command (e.g., `vim`, `htop`, `lazygit`, test runner,
 - SSH remote terminal support that reads `~/.ssh/config`
 - [Performance benchmark](https://kanvibe.rookedsysc.com/en/performance): SSH burst input and paste timings, and pane chat connection latency
 - Non-interactive remote SSH commands reuse an app-local ControlMaster socket pool under `~/.kanvibe`, with per-host concurrency capped at 4x available CPU cores
+- PR lookup on an SSH host runs `gh` through `direnv exec` when the repository or a parent folder has an `.envrc`. The remote login `sh` reads only `~/.profile`, so when `direnv` is not on that `PATH`, KanVibe also checks common install folders (`/home/linuxbrew/.linuxbrew/bin`, `~/.linuxbrew/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.nix-profile/bin`, `/nix/var/nix/profiles/default/bin`, `~/.local/bin`). If it still cannot find `direnv` and `gh` fails, the error says so; add the `direnv` folder to `PATH` in `~/.profile` on that host.
 - Remote terminal attach executes tmux/zellij/Herdr directly over SSH; trusted X11 forwarding (`ssh -Y`) is requested only when local `DISPLAY`, remote `X11Forwarding`, and `xauth` are available
 - Nerd Font rendering support
 
