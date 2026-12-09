@@ -29,6 +29,8 @@ cargo run -p kanvibe-app
 
 源码构建（debug 和 release）使用开发数据目录和 hook 端口 `19736`。参见[运行桌面应用](../CONTRIBUTING.md#running-the-desktop-app)（英文）。
 
+在 macOS 上，`cargo run` 启动的是不在应用包内的二进制文件，因此不会显示桌面通知。要在 debug 构建中看到通知，请运行 `packaging/macos/run-dev-bundle.sh`（应用参数放在 `--` 之后）。它会把 debug 二进制文件放入 bundle ID 为 `com.kanvibe.desktop.dev` 的 `target/debug/KanVibe-Dev.app`，并使用同一个开发数据目录打开。
+
 ### 发布构建
 
 ```bash

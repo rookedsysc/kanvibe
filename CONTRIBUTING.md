@@ -29,6 +29,8 @@ cargo run -p kanvibe-app
 
 A source build, debug or release, uses the development data directory and hook port `19736`. See [Running the desktop app](#running-the-desktop-app).
 
+On macOS, `cargo run` starts a bare binary, so desktop notifications never appear. To see them from a debug build, run `packaging/macos/run-dev-bundle.sh` (pass app arguments after `--`). It wraps the debug binary in `target/debug/KanVibe-Dev.app` with the bundle identifier `com.kanvibe.desktop.dev` and opens it with the same development data directory.
+
 ### Release Build
 
 ```bash
@@ -172,7 +174,7 @@ Each kind of run has its own SQLite database (`kanvibe.db`) and hook port, so di
 - One instance runs per data directory; a second launch stops at startup. Debug and release source builds share `kanvibe-dev`, so close one before starting the other.
 - A new database starts empty. Schema migrations run on startup, so a kept database also tests upgrades.
 - The import uses SQLite's [Online Backup API](https://www.sqlite.org/backup.html) and includes committed WAL data from a running installed app. It copies only the SQLite data: repository and worktree paths still point to the same files on disk, and running terminals and OS credentials are not copied. If the installed database does not exist, KanVibe prints a warning and keeps the current database. A corrupt source database or a data directory linked to the installed one stops startup.
-- On macOS, banner notifications need an app bundle. Source builds show notifications only in the in-app notification center.
+- On macOS, banner notifications need an app bundle. `cargo run` shows notifications only in the in-app notification center; to see banners from a debug build, run `packaging/macos/run-dev-bundle.sh` (see above).
 
 ### AI Agent Hooks - Automatic Status Tracking
 KanVibe integrates with **Claude Code Hooks**, **Gemini CLI Hooks**, **Codex CLI**, and **OpenCode** to automatically track task status. Tasks are managed through 5 statuses:
