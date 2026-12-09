@@ -111,7 +111,8 @@ class _TerminalShortcutSettingsPageState
         title: Text(context.tr('단축키를 삭제할까요?')),
         content: Text(shortcut.label),
         actions: [
-          TextButton(
+          OutlinedButton(
+            style: dialogCancelButtonStyle(context),
             onPressed: () => Navigator.pop(context, false),
             child: Text(context.tr('취소')),
           ),
@@ -152,11 +153,13 @@ class _TerminalShortcutSettingsPageState
           }),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
+            style: dialogCancelButtonStyle(context),
             onPressed: () => Navigator.pop(context, false),
             child: Text(context.tr('취소')),
           ),
-          TextButton(
+          FilledButton(
+            style: dialogConfirmButtonStyle,
             onPressed: () => Navigator.pop(context, true),
             child: Text(context.tr('복원')),
           ),

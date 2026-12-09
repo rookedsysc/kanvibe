@@ -11,6 +11,7 @@ class MirrorPane {
     required this.top,
     required this.width,
     required this.height,
+    this.title,
   });
 
   final String id;
@@ -21,6 +22,17 @@ class MirrorPane {
   final int top;
   final int width;
   final int height;
+
+  /// 사용자가 붙인 pane 이름. 멀티플렉서가 스스로 붙인 기본 이름이면 없다
+  final String? title;
+
+  /// pane 목록에 보일 이름. 붙인 이름이 있으면 실행 명령보다 먼저 보인다(데스크탑 pane 머리글과 같다)
+  String get displayName {
+    final named = title?.trim();
+    if (named != null && named.isNotEmpty) return named;
+    if (command.trim().isNotEmpty) return command;
+    return tabName.trim().isEmpty ? 'pane' : tabName;
+  }
 
   static MirrorPane? fromJson(Map<String, dynamic> json) {
     final id = json['id'];
@@ -37,6 +49,7 @@ class MirrorPane {
       top: _readInt(json['top']),
       width: _readInt(json['width']),
       height: _readInt(json['height']),
+      title: json['title'] is String ? json['title'] as String : null,
     );
   }
 

@@ -79,6 +79,16 @@ class TerminalManagementController extends Notifier<TerminalManagementState> {
         .rename(connection, taskId, tabId, name.trim());
     return (message: '탭 이름을 변경했습니다.', didChange: true);
   });
+  Future<void> renamePane(String paneId, String name) =>
+      _run((connection) async {
+        if (name.trim().isEmpty || name.trim().length > 128) {
+          return (message: 'pane 이름은 1자에서 128자 사이로 입력해 주세요.', didChange: false);
+        }
+        await ref
+            .read(terminalManagementRepositoryProvider)
+            .renamePane(connection, taskId, paneId, name.trim());
+        return (message: 'pane 이름을 변경했습니다.', didChange: true);
+      });
   Future<void> move(String tabId, int index) => _run((connection) async {
     await ref
         .read(terminalManagementRepositoryProvider)

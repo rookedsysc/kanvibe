@@ -44,6 +44,9 @@ impl SocketBehavior for EventsSocket {
     fn on_close(&self) {
         let bridge = self.state.bridge.clone();
         let owner = self.socket.id;
-        tokio::task::spawn_blocking(move || bridge.clear_pane_chat_subscriptions(owner));
+        tokio::task::spawn_blocking(move || {
+            bridge.clear_pane_chat_subscriptions(owner);
+            bridge.set_chat_tab_subscription(owner, &[], Arc::new(|_| {}));
+        });
     }
 }

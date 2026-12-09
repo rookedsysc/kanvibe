@@ -301,7 +301,7 @@ fn diff_stats_badge(
 }
 
 /// 작업이 도는 머신 줄. 칸반 카드와 작업 상세 왼쪽 목록이 같은 모양으로 쓴다
-pub(super) fn desktop_line(theme: &ThemeTokens, desktop: String) -> AnyElement {
+pub(crate) fn desktop_line(theme: &ThemeTokens, desktop: String) -> AnyElement {
     div()
         .relative()
         .flex()

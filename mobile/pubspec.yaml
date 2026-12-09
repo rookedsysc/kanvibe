@@ -43,6 +43,7 @@ flutter:
     - assets/branding/kanvibe-logo.png
     - assets/providers/
     - assets/fonts/NerdFontsSymbolsOnly-LICENSE.txt
+    - assets/icons/lucide/
   fonts:
     - family: JetBrainsMono
       fonts:

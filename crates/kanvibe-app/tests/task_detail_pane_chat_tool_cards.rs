@@ -26,7 +26,6 @@ fn transcript() -> Value {
             "ls\n\nfile-a",
             json!({ "kind": "shell", "subject": "ls", "commands": ["ls"], "outputStart": 4 })
         ),
-        message("assistant", "Now the status."),
         tool(
             "exec_command",
             "failed",
@@ -65,8 +64,11 @@ fn open_transcript(cx: &mut TestAppContext) -> &mut VisualTestContext {
     cx
 }
 
-/// QA 대상 표를 새로 채우며 그린다
+/// QA 대상 표를 새로 채우며 그린다. 누른 뒤 펼침·접힘이 끝나도록 시계를 전환 시간보다 길게 앞당긴다
 fn redraw(cx: &mut VisualTestContext) {
+    settle(cx);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(300));
     cx.run_until_parked();
     cx.update(|window, cx| {
         let window_id = window.window_handle().window_id();

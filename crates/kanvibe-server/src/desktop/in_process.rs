@@ -3,8 +3,10 @@
 //!
 //! 서버는 자기 tokio 런타임을 갖고, GPUI 앱과 QA 실행기가 같은 순서로 띄우고 내린다. 평문 포트를 잡은 뒤에만 hook 터널을
 //! 연다. 포트를 잡지 못한 인스턴스가 터널을 열면 먼저 뜬 인스턴스의 원격 소켓을 지우기 때문이다(TS `logListenerLifecycle`).
+//! 다른 프로세스가 포트를 쥐고 있으면 호출자가 정한 대로 기다렸다 다시 잡고, 잡은 뒤에 터널을 연다(#417).
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -45,21 +47,38 @@ impl InProcessServer {
         remote: RemoteHostWiring,
         listen: &InProcessServerListen,
     ) -> Result<Self, String> {
+        Self::start_retrying(services, remote, listen, |_| ControlFlow::Break(()))
+    }
+
+    /// [`Self::start`]와 같되, 다른 프로세스가 평문 포트를 쥐고 있으면(`AddrInUse`) 오류 문구를 `on_port_taken`에 알리고
+    /// `Continue`를 돌려받으면 다시 잡는다. 기다리는 간격은 `on_port_taken`이 정한다. `Break`나 다른 오류는 그 오류를 돌려준다
+    pub fn start_retrying(
+        services: Arc<DesktopServices>,
+        remote: RemoteHostWiring,
+        listen: &InProcessServerListen,
+        mut on_port_taken: impl FnMut(&str) -> ControlFlow<()>,
+    ) -> Result<Self, String> {
         let tokio_runtime = tokio::runtime::Builder::new_multi_thread()
             .thread_name("kanvibe-server")
             .enable_all()
             .build()
             .map_err(|error| error.to_string())?;
         let config = server_config(&services, listen);
-        let state = server_state(&services, listen.route_options);
-        let server = tokio_runtime
-            .block_on(start_server(&config, state))
-            .map_err(|error| {
-                format!(
-                    "Hook server failed on {}: {error}",
-                    config.plaintext_address
-                )
-            })?;
+        let server = loop {
+            let state = server_state(&services, listen.route_options);
+            let error = match tokio_runtime.block_on(start_server(&config, state)) {
+                Ok(server) => break server,
+                Err(error) => error,
+            };
+            let message = format!(
+                "Hook server failed on {}: {error}",
+                config.plaintext_address
+            );
+            let is_port_taken = error.kind() == std::io::ErrorKind::AddrInUse;
+            if !is_port_taken || on_port_taken(&message).is_break() {
+                return Err(message);
+            }
+        };
         eprintln!(
             "[kanvibe] Hook server listening on {} (mobile TLS {:?})",
             server.plaintext_address, server.tls_address

@@ -2311,7 +2311,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('이 창을 닫으면 vim 프로세스가 종료됩니다.'), findsOneWidget);
-      await tester.tap(find.widgetWithText(TextButton, '취소'));
+      await tester.tap(find.widgetWithText(OutlinedButton, '취소'));
       await tester.pumpAndSettle();
       expect(selectedPaneId(tester), '%19');
       expect(client.commandCalls.map((command) => command.name), [

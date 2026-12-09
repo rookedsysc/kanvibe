@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/constants/app_colors.dart';
+import '../../../common/constants/project_colors.dart';
 import '../../../common/l10n/app_localizations.dart';
 import '../../../common/network/desktop_connection.dart';
 import '../../board/domain/board_project.dart';
@@ -18,6 +19,7 @@ import '../../notifications/presentation/notification_center_screen.dart';
 import 'project_registry_screen.dart';
 import '../../board/presentation/widgets/task_project_icon.dart';
 import '../application/registered_projects_controller.dart';
+import '../../../common/constants/app_theme.dart';
 
 class RegisteredProjectsScreen extends ConsumerWidget {
   const RegisteredProjectsScreen({required this.connection, super.key});
@@ -46,7 +48,8 @@ class RegisteredProjectsScreen extends ConsumerWidget {
           '${project.name}\n${context.tr('프로젝트와 연결된 태스크 등록을 삭제합니다. Git 저장소와 폴더는 보존됩니다.')}',
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
+            style: dialogCancelButtonStyle(context),
             onPressed: () => Navigator.of(context).pop(false),
             child: Text(context.tr('취소')),
           ),
@@ -166,7 +169,15 @@ class RegisteredProjectsScreen extends ConsumerWidget {
                                       style: Theme.of(context)
                                           .textTheme
                                           .titleSmall
-                                          ?.copyWith(fontSize: 13, height: 1.4),
+                                          ?.copyWith(
+                                            fontSize: 13,
+                                            height: 1.4,
+                                            color: projectNameColor(
+                                              project.name,
+                                              project.color,
+                                              context.managementCard,
+                                            ),
+                                          ),
                                     ),
                                   ),
                                 ],
@@ -430,7 +441,8 @@ class _ProjectEditorState extends State<_ProjectEditor> {
       ],
     ),
     actions: [
-      TextButton(
+      OutlinedButton(
+        style: dialogCancelButtonStyle(context),
         onPressed: _busy ? null : () => Navigator.of(context).pop(),
         child: Text(context.tr('취소')),
       ),

@@ -335,6 +335,7 @@ impl HerdrService {
             top: rect.map_or(0, |rect| rect.y as i64),
             width: width as i64,
             height: viewport_rows.unwrap_or_default() as i64,
+            title: pane.label.clone().filter(|label| !label.is_empty()),
         })
     }
 

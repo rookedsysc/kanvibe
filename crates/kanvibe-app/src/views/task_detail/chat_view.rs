@@ -39,6 +39,8 @@ const PERF_SCREEN: &str = "history";
 const NARROW_LAYOUT_WIDTH: f32 = 720.0;
 /// 고른 대화 글자를 복사하는 단축키(브라우저 기본 복사)
 const COPY_SELECTION_SHORTCUT: &str = "Mod+C";
+/// 기록 목록의 첫 입력 미리보기는 이 줄 수까지만 보이고 나머지는 `…`로 줄인다
+const SESSION_PREVIEW_MAX_LINES: usize = 4;
 
 /// 화면 폭이 좁은 배치인지. 아직 재지 못했으면 넓은 배치로 그린다
 pub fn is_narrow_layout(container_width: Option<f32>) -> bool {
@@ -57,6 +59,8 @@ pub fn should_show_jump_to_latest(distance_from_bottom: f32) -> bool {
     distance_from_bottom > NEAR_BOTTOM
 }
 
+mod agent_filter;
+
 pub struct InlineAiChatView {
     pub(super) task_id: String,
     pub(super) translator: Translator,
@@ -67,6 +71,8 @@ pub struct InlineAiChatView {
     pub(super) focus_handle: FocusHandle,
     /// 작업 상세의 dock 패널이 대화 위에 떠 있는지. HTML 미리보기 WebView는 네이티브 창이라 그동안 숨긴다
     pub(super) is_covered_by_panel: bool,
+    /// 기록 목록 위의 에이전트 필터 메뉴
+    agent_menu: agent_filter::AgentFilterMenu,
     /// 지난 프레임에서 잰 화면 폭(TS 컨테이너 쿼리 `@container`)
     container_width: Option<f32>,
     search: Entity<InputState>,
@@ -111,6 +117,7 @@ impl InlineAiChatView {
             file_preview: None,
             focus_handle: cx.focus_handle(),
             is_covered_by_panel: false,
+            agent_menu: agent_filter::AgentFilterMenu::new(cx),
             container_width: None,
             search,
             messages_scroll: ScrollHandle::new(),
@@ -428,7 +435,7 @@ impl InlineAiChatView {
                     .child(self.render_history_heading(theme))
                     .child(self.render_search_form(theme, cx)),
             )
-            .child(self.render_provider_filters(theme, cx))
+            .child(self.render_agent_filter(theme, cx))
             .child(
                 div()
                     .id("ai-session-list")
@@ -498,60 +505,6 @@ impl InlineAiChatView {
                     view.reload_history(&query, cx);
                 })),
             )
-    }
-
-    fn render_provider_filters(&self, theme: &ThemeTokens, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .flex_none()
-            .gap(spacing(1.0))
-            .px(spacing(3.0))
-            .pb(spacing(2.0))
-            .children(
-                self.state
-                    .provider_filters()
-                    .into_iter()
-                    .map(|(provider, count)| {
-                        let is_active = self.state.active_providers.contains(&provider);
-                        let name = self.translator.translate_with(
-                            "aiSessions.providerFilterLabel",
-                            &[("provider", provider.label())],
-                        );
-                        let hover = theme.background.surface;
-                        let button = div()
-                            .id(SharedString::from(format!(
-                                "ai-session-filter-{}",
-                                provider.id()
-                            )))
-                            .relative()
-                            .flex()
-                            .flex_none()
-                            .min_h(px(36.0))
-                            .items_center()
-                            .gap(spacing(1.5))
-                            .rounded(radius::MD)
-                            .px(spacing(2.0))
-                            .text_scale(text_scale::XS)
-                            .cursor_pointer()
-                            .child(ai_provider_icon(provider, 16.0))
-                            .child(count.to_string())
-                            .child(qa_target_layer(QaTargetDescription {
-                                role: "button",
-                                name: name.into(),
-                                text: count.to_string().into(),
-                            }))
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.toggle_provider(provider, cx)
-                            }));
-                        match is_active {
-                            true => button.bg(theme.brand.subtle).text_color(theme.text.brand),
-                            false => button
-                                .text_color(theme.text.secondary)
-                                .hover(move |style| style.bg(hover)),
-                        }
-                    }),
-            )
-            .into_any_element()
     }
 
     fn render_session_list(&self, theme: &ThemeTokens, cx: &mut Context<Self>) -> AnyElement {
@@ -632,7 +585,8 @@ impl InlineAiChatView {
             .children(session_preview(session).map(|preview| {
                 div()
                     .mt(spacing(1.5))
-                    .line_clamp(2)
+                    .line_clamp(SESSION_PREVIEW_MAX_LINES)
+                    .text_ellipsis()
                     .text_scale(text_scale::XS)
                     .line_height(px(20.0))
                     .text_color(theme.text.secondary)
@@ -1112,6 +1066,7 @@ fn inline_empty(theme: &ThemeTokens, text: String, is_compact: bool) -> AnyEleme
 mod tests {
     use super::*;
     use crate::qa::options::{DEFAULT_WINDOW_SIZE, LaunchOptions};
+    use crate::qa::targets::{DescribedTarget, QaTargetRegistry, TargetQuery};
     use gpui_kit::TestAppContext;
     use kanvibe_domain::i18n::Locale;
 
@@ -1124,7 +1079,10 @@ mod tests {
             window_size: DEFAULT_WINDOW_SIZE,
             qa: None,
         };
-        cx.update(|cx| crate::init_app(&launch, cx).expect("app init"));
+        cx.update(|cx| {
+            crate::init_app(&launch, cx).expect("app init");
+            cx.set_global(QaTargetRegistry::default());
+        });
         let translator = Translator::new(Locale::Ko, "taskDetail");
         let (view, cx) = cx.add_window_view(|window, cx| {
             InlineAiChatView::new("task-1".into(), translator, window, cx)
@@ -1155,6 +1113,148 @@ mod tests {
             assert!(view.file_preview.is_none());
             assert!(view.state.preview_file.is_none());
         });
+    }
+
+    fn numbered_lines(count: usize) -> String {
+        (1..=count)
+            .map(|line| format!("입력 {line}번째 줄"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn history_session(
+        id: &str,
+        provider: AiSessionProvider,
+        prompt: String,
+    ) -> AggregatedAiSession {
+        AggregatedAiSession {
+            id: id.into(),
+            provider,
+            started_at: None,
+            updated_at: Some("2026-01-01T00:03:00.000Z".into()),
+            matched_path: Some("/repo".into()),
+            match_scope: kanvibe_ai::types::AiSessionMatchScope::Worktree,
+            title: Some(format!("{id} 제목")),
+            first_user_prompt: Some(prompt),
+            message_count: 2,
+            source_ref: Some(format!("{id}.jsonl")),
+        }
+    }
+
+    /// 읽은 기록을 넣고 QA 대상을 새로 그린다
+    fn show_history(
+        view: &Entity<InlineAiChatView>,
+        cx: &mut gpui_kit::VisualTestContext,
+        sessions: Vec<AggregatedAiSession>,
+    ) {
+        view.update(cx, |view, cx| {
+            view.state.history = Some(kanvibe_ai::types::AggregatedAiSessionsResult {
+                sessions,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        redraw(cx);
+    }
+
+    fn redraw(cx: &mut gpui_kit::VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let window_id = window.window_handle().window_id();
+            cx.global_mut::<QaTargetRegistry>().begin_frame(window_id);
+            window.refresh();
+        });
+        cx.run_until_parked();
+    }
+
+    fn find(
+        cx: &mut gpui_kit::VisualTestContext,
+        role: &str,
+        name: &str,
+    ) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
+        let query = TargetQuery::Described(DescribedTarget {
+            role: Some(role.into()),
+            name: Some(name.into()),
+            exact: Some(true),
+            ..DescribedTarget::default()
+        });
+        cx.update(|window, cx| {
+            cx.global::<QaTargetRegistry>()
+                .find(window.window_handle().window_id(), &query)
+        })
+    }
+
+    fn click(cx: &mut gpui_kit::VisualTestContext, role: &str, name: &str) {
+        let bounds = find(cx, role, name).unwrap_or_else(|| panic!("{role} {name} not found"));
+        cx.simulate_click(bounds.center(), gpui_kit::Modifiers::default());
+        redraw(cx);
+    }
+
+    #[gpui_kit::test]
+    fn long_first_prompt_preview_stops_at_four_lines(cx: &mut TestAppContext) {
+        let (view, cx) = open_chat_view(cx);
+        show_history(
+            &view,
+            cx,
+            vec![
+                history_session("short", AiSessionProvider::Claude, numbered_lines(4)),
+                history_session("long0", AiSessionProvider::Claude, numbered_lines(30)),
+            ],
+        );
+
+        let short_row = find(cx, "button", "Claude short 제목").unwrap();
+        let long_row = find(cx, "button", "Claude long0 제목").unwrap();
+
+        assert_eq!(
+            long_row.size.height, short_row.size.height,
+            "30줄 첫 입력도 4줄 미리보기와 같은 높이에서 잘려야 한다"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn agent_menu_lists_agents_with_conversations_and_picks_several(cx: &mut TestAppContext) {
+        let (view, cx) = open_chat_view(cx);
+        show_history(
+            &view,
+            cx,
+            vec![
+                history_session("claude-1", AiSessionProvider::Claude, "질문".into()),
+                history_session("codex-1", AiSessionProvider::Codex, "질문".into()),
+                history_session("hermes-1", AiSessionProvider::Hermes, "질문".into()),
+            ],
+        );
+
+        click(cx, "button", "에이전트 필터");
+        assert!(find(cx, "dialog", "에이전트 필터").is_some());
+        assert!(find(cx, "checkbox", "전체 에이전트").is_some());
+        assert!(find(cx, "checkbox", "Hermes").is_some());
+        assert!(
+            find(cx, "checkbox", "Gemini").is_none(),
+            "대화가 없는 에이전트는 메뉴에 없다"
+        );
+
+        click(cx, "checkbox", "Claude");
+        click(cx, "checkbox", "Codex");
+        view.read_with(cx, |view, _| {
+            assert_eq!(
+                view.state.active_providers,
+                [AiSessionProvider::Claude, AiSessionProvider::Codex]
+            );
+            assert_eq!(view.state.filtered_sessions().len(), 2);
+        });
+        assert!(
+            find(cx, "dialog", "에이전트 필터").is_some(),
+            "에이전트를 골라도 메뉴는 열린 채 남는다"
+        );
+
+        click(cx, "checkbox", "전체 에이전트");
+        view.read_with(cx, |view, _| {
+            assert!(view.state.active_providers.is_empty())
+        });
+
+        cx.simulate_keystrokes("escape");
+        redraw(cx);
+        assert!(find(cx, "dialog", "에이전트 필터").is_none());
     }
 
     #[test]

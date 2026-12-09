@@ -8,6 +8,7 @@ import '../../../task_create/domain/session_type.dart';
 import '../../application/pc_settings_controller.dart';
 import '../../domain/pc_settings.dart';
 import 'pc_request_failure.dart';
+import '../../../../common/constants/app_theme.dart';
 
 class BulkSessionChangeSection extends ConsumerStatefulWidget {
   const BulkSessionChangeSection({super.key});
@@ -43,11 +44,13 @@ class _BulkSessionChangeSectionState
           ),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
+            style: dialogCancelButtonStyle(context),
             onPressed: () => Navigator.of(context).pop(false),
             child: Text(context.tr('취소')),
           ),
           FilledButton(
+            style: dialogConfirmButtonStyle,
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(context.tr('일괄 변경')),
           ),

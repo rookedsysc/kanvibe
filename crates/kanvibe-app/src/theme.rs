@@ -115,6 +115,8 @@ pub struct BrandColors {
     pub active: Rgba,
     pub subtle: Rgba,
     pub muted: Rgba,
+    /// 대화 본문처럼 읽기만 하는 글자에서 끌어 고른 범위의 배경
+    pub text_selection: Rgba,
 }
 
 /// 작업 도구와 터미널 창 탭의 서로 다른 선택 표시를 그리는 색.
@@ -187,6 +189,8 @@ pub struct TextColors {
     pub inverse: Rgba,
     pub brand: Rgba,
     pub link: Rgba,
+    /// 위험한 선택지(Bypass·Full access) 글자. 밝은 면에서는 노란 경고색이 읽히지 않아 어두운 호박색을 쓴다
+    pub warning: Rgba,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -377,6 +381,8 @@ impl ThemeTokens {
             active: hex(0x0052D9),
             subtle: rgba_css(0, 100, 255, 0.16),
             muted: rgba_css(0, 100, 255, 0.24),
+            // `muted`(24%)는 어두운 바탕에서 고른 범위가 거의 보이지 않아 더 진하게 칠한다
+            text_selection: rgba_css(0, 100, 255, 0.5),
         };
         let text = TextColors {
             primary: hex(0xf3f4f7),
@@ -385,6 +391,7 @@ impl ThemeTokens {
             inverse: hex(0xffffff),
             brand: POINT_BLUE,
             link: POINT_BLUE,
+            warning: DARK_STATUS.warning,
         };
         let button_neutral = NeutralButtonColors {
             base: BUTTON_GRAY,
@@ -438,6 +445,7 @@ impl ThemeTokens {
             active: hex(0x0044B8),
             subtle: hex(0xEAF2FF),
             muted: hex(0xD6E6FF),
+            text_selection: hex(0xD6E6FF),
         };
         let text = TextColors {
             primary: hex(0x17181c),
@@ -446,6 +454,7 @@ impl ThemeTokens {
             inverse: hex(0xffffff),
             brand: POINT_BLUE,
             link: POINT_BLUE,
+            warning: hex(0x9a6700),
         };
         let button_neutral = NeutralButtonColors {
             subtle: rgba_css(32, 38, 50, 0.1),
@@ -648,6 +657,15 @@ mod tests {
         assert_eq!(light.terminal, dark.terminal);
         assert_ne!(light.background.page, dark.background.page);
         assert_ne!(light.group_line, dark.group_line);
+    }
+
+    #[test]
+    fn warning_text_stays_readable_on_both_surfaces() {
+        let dark = ThemeTokens::for_mode(ThemeMode::Dark);
+        let light = ThemeTokens::for_mode(ThemeMode::Light);
+
+        assert_eq!(dark.text.warning, dark.status.warning);
+        assert_eq!(light.text.warning, hex(0x9a6700));
     }
 
     #[test]

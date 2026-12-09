@@ -24,6 +24,7 @@ use kanvibe_process::ssh_config::SshConfigReader;
 use kanvibe_process::task_target_propagation::TaskTargetPropagation;
 use kanvibe_services::background_task_sync::BackgroundTaskSync;
 use kanvibe_services::board_notifier::BoardNotifier;
+use kanvibe_services::chat_tabs::ChatTabRegistry;
 use kanvibe_services::desktop_notification::DesktopNotificationService;
 use kanvibe_services::diff::DiffService;
 use kanvibe_services::hook_status::HookStatusService;
@@ -72,6 +73,8 @@ pub struct DesktopRuntime {
     task_cli_backend: Arc<DesktopTaskCliBackend>,
     pane_chat: PaneChatParts,
     desktop: DesktopParts,
+    /// New chat 채팅 탭. 데스크톱 화면과 모바일 서버가 같은 엔진·CLI 프로세스를 함께 쓴다
+    chat_tabs: ChatTabRegistry,
     /// [`DesktopRuntime::start`]를 이미 불렀는지. 두 번째 호출은 아무것도 하지 않는다
     is_started: AtomicBool,
 }
@@ -104,6 +107,12 @@ impl DesktopRuntime {
             ai: &ai,
         });
         let desktop = build_desktop(&config, &foundation, &board);
+        // 채팅 탭의 CLI는 터미널과 같은 좁힌 환경으로 띄운다
+        let chat_tabs = ChatTabRegistry::with_local_processes(
+            Arc::clone(&foundation.database),
+            foundation.environment.shell_environment.clone(),
+            ai.session_host.clone(),
+        );
         Ok(Self {
             app_data_directory: config.app_data_directory,
             shortcut_platform: config.shortcut_platform,
@@ -117,6 +126,7 @@ impl DesktopRuntime {
             task_cli_backend,
             pane_chat,
             desktop,
+            chat_tabs,
             is_started: AtomicBool::new(false),
         })
     }
@@ -352,6 +362,11 @@ impl DesktopRuntime {
     /// pane chat 서비스(협력자 8개)와 구독 감시·모드 저장소
     pub fn pane_chat(&self) -> &Arc<PaneChatRuntime> {
         &self.pane_chat.pane_chat
+    }
+
+    /// New chat 채팅 탭의 엔진·CLI 프로세스. 데스크톱 작업 상세와 모바일 채팅 탭이 같은 인스턴스를 쓴다
+    pub fn chat_tabs(&self) -> &ChatTabRegistry {
+        &self.chat_tabs
     }
 
     pub fn ai_desktop_login_bridge(&self) -> &Arc<DesktopLoginBridge> {

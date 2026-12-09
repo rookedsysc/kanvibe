@@ -483,7 +483,7 @@ impl PaneChatService {
 }
 
 /// Codex 입력란이 기대한 글 중 하나를 그대로 보여 주는지. 빈 입력란을 기대하면 Codex 고유의 빈 입력란 표시까지 본다
-fn verify_codex_composer(
+pub(super) fn verify_codex_composer(
     surface: &PaneChatSurface,
     process: &PaneChatProcess,
     expected: &[String],

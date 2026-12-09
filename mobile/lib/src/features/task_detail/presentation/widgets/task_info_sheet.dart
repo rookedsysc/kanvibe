@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../../common/l10n/app_localizations.dart';
 
 import '../../../../common/constants/app_colors.dart';
+import '../../../../common/constants/project_colors.dart';
 import '../../../../common/constants/app_sizes.dart';
 import '../../../../common/constants/app_theme.dart';
 import '../../../board/domain/board_task.dart';
@@ -14,11 +15,17 @@ import '../../../board/domain/board_task.dart';
 /// 데스크탑은 화면 왼쪽에 겹쳐 열지만 폰에는 그만한 가로 여유가 없어 아래에서 올려 연다.
 /// 담는 항목과 순서는 데스크탑 정보 패널을 따른다. 변경량과 날짜를 함께 보여 준다.
 /// 날짜는 현재 기기의 시간대와 언어로 표시한다.
+/// dock 개요 패널로 쓸 때는 데스크탑 개요처럼 설명을 제목 바로 아래에 둔다.
 class TaskInfoSheet extends StatelessWidget {
-  const TaskInfoSheet({required this.task, this.memo, this.onEdit, super.key});
+  const TaskInfoSheet({
+    required this.task,
+    this.isDockPanel = false,
+    this.onEdit,
+    super.key,
+  });
 
   final BoardTask task;
-  final Widget? memo;
+  final bool isDockPanel;
   final VoidCallback? onEdit;
 
   String _date(BuildContext context, DateTime value) {
@@ -33,16 +40,16 @@ class TaskInfoSheet extends StatelessWidget {
       /// 설명은 길이에 상한이 없다. 흐르게 두지 않으면 긴 설명을 단 태스크에서만 시트가 넘친다
       child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
-          memo == null ? AppSizes.p24 : AppSizes.p12,
+          isDockPanel ? AppSizes.p12 : AppSizes.p24,
           AppSizes.p12,
-          memo == null ? AppSizes.p24 : AppSizes.p12,
+          isDockPanel ? AppSizes.p12 : AppSizes.p24,
           AppSizes.p24,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (memo == null)
+            if (!isDockPanel)
               _SheetHandle()
             else
               Row(
@@ -67,7 +74,7 @@ class TaskInfoSheet extends StatelessWidget {
             SizedBox(height: AppSizes.p16),
             Text(task.title, style: Theme.of(context).textTheme.titleMedium),
             SizedBox(height: AppSizes.p16),
-            if (memo != null) ...[
+            if (isDockPanel) ...[
               Text(
                 context.tr('설명'),
                 style: Theme.of(context).textTheme.labelLarge,
@@ -77,8 +84,6 @@ class TaskInfoSheet extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Text(task.description!),
                 ),
-              const SizedBox(height: 20),
-              memo!,
               if (task.createdAt != null || task.updatedAt != null) ...[
                 const SizedBox(height: 24),
                 Text(
@@ -106,7 +111,15 @@ class TaskInfoSheet extends StatelessWidget {
               value: context.tr(task.status.label),
             ),
             if (task.projectName != null)
-              _InfoRow(label: context.tr('프로젝트'), value: task.projectName!),
+              _InfoRow(
+                label: context.tr('프로젝트'),
+                value: task.projectName!,
+                valueColor: projectNameColor(
+                  task.projectName!,
+                  task.projectColor,
+                  Theme.of(context).colorScheme.surfaceContainerLow,
+                ),
+              ),
             if (task.branchName != null)
               _InfoRow(
                 label: context.tr('브랜치'),
@@ -142,7 +155,7 @@ class TaskInfoSheet extends StatelessWidget {
                 label: context.tr('우선순위'),
                 value: context.tr(task.priority!.label),
               ),
-            if (memo == null && task.description != null) ...[
+            if (!isDockPanel && task.description != null) ...[
               SizedBox(height: AppSizes.p16),
               Text(
                 context.tr('설명'),
@@ -186,11 +199,15 @@ class _InfoRow extends StatelessWidget {
     required this.label,
     required this.value,
     this.isMono = false,
+    this.valueColor,
   });
 
   final String label;
   final String value;
   final bool isMono;
+
+  /// 값 글자색. 없으면 본문 기본색을 쓴다
+  final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
@@ -208,7 +225,8 @@ class _InfoRow extends StatelessWidget {
               value,
               style: isMono
                   ? monoStyle(fontSize: 12, color: context.colors.textPrimary)
-                  : Theme.of(context).textTheme.bodyMedium,
+                  : Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: valueColor),
             ),
           ),
         ],

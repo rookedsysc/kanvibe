@@ -244,7 +244,7 @@ fn navigate_task(
         return TaskNavigationOutcome::FocusedExistingWindow;
     }
     if request.should_open_new_window {
-        return open_new_window(&href, cx);
+        return open_new_window(&href, request.origin_window, cx);
     }
     let target_view = request
         .origin_window
@@ -256,7 +256,7 @@ fn navigate_task(
             view.update(cx, |app_window, cx| app_window.navigate(&href, cx));
             TaskNavigationOutcome::NavigatedInWindow
         }
-        None => open_new_window(&href, cx),
+        None => open_new_window(&href, request.origin_window, cx),
     }
 }
 
@@ -294,7 +294,7 @@ pub fn open_href(
             }
         }
         WindowOpenAction::OpenInternal { route } => {
-            open_new_window(route, cx);
+            open_new_window(route, origin_window, cx);
         }
     }
     action
@@ -304,8 +304,14 @@ fn activate(handle: AnyWindowHandle, cx: &mut App) {
     let _ = handle.update(cx, |_, window, _| window.activate_window());
 }
 
-fn open_new_window(href: &str, cx: &mut App) -> TaskNavigationOutcome {
-    if let Err(error) = open_app_window(href, crate::qa::options::DEFAULT_WINDOW_SIZE, cx) {
+/// 출발 창이 있으면 새 창이 그 창의 보드 필터를 이어받는다
+fn open_new_window(
+    href: &str,
+    parent_window: Option<WindowId>,
+    cx: &mut App,
+) -> TaskNavigationOutcome {
+    let window_size = crate::qa::options::DEFAULT_WINDOW_SIZE;
+    if let Err(error) = open_app_window(href, window_size, parent_window, cx) {
         eprintln!("[kanvibe] failed to open task window: {error:#}");
     }
     TaskNavigationOutcome::OpenedNewWindow

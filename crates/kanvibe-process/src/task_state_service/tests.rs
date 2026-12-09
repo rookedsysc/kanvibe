@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use kanvibe_db::{Database, DatabaseLocation};
 use kanvibe_domain::task::{KanbanTask, TASK_STATUS_ORDER, TaskStatus};
 
-use super::status_sync::{TaskStatusSync, TaskStatusSyncResult};
+use super::status_sync::{TaskStatusFileMismatch, TaskStatusSync, TaskStatusSyncResult};
 use super::*;
 use crate::exec::testing::ScriptedCommandRunner;
 use crate::host_file_access::{HostFileAccess, TextFileReadResult};
@@ -486,8 +486,46 @@ fn sync_from_files(database: &Database, store: &RecordingStateStore) -> TaskStat
 fn changed() -> TaskStatusSyncResult {
     TaskStatusSyncResult {
         has_changed: true,
-        errors: Vec::new(),
+        ..TaskStatusSyncResult::default()
     }
+}
+
+/// 반영 여부와 오류만 비교할 때 어긋남 목록을 비운다
+fn without_mismatches(result: TaskStatusSyncResult) -> TaskStatusSyncResult {
+    TaskStatusSyncResult {
+        status_file_mismatches: Vec::new(),
+        ..result
+    }
+}
+
+#[test]
+fn a_file_status_that_differs_from_the_database_is_reported_as_a_mismatch() {
+    let fixture = database_fixture();
+    insert_task(&fixture.database, "local", &[]);
+    insert_task(&fixture.database, "remote", &[("ssh_host", Some("host-a"))]);
+    insert_task(&fixture.database, "same", &[("status", Some("review"))]);
+    let store = single_file_reader("{\"status\":\"review\"}");
+
+    let result = sync_from_files(&fixture.database, &store);
+
+    assert!(result.has_changed);
+    assert_eq!(
+        result.status_file_mismatches,
+        [
+            TaskStatusFileMismatch {
+                task_id: "local".into(),
+                database_status: TaskStatus::Progress,
+                file_status: TaskStatus::Review,
+                ssh_host: None,
+            },
+            TaskStatusFileMismatch {
+                task_id: "remote".into(),
+                database_status: TaskStatus::Progress,
+                file_status: TaskStatus::Review,
+                ssh_host: Some("host-a".into()),
+            },
+        ]
+    );
 }
 
 #[test]
@@ -510,7 +548,10 @@ fn file_status_corrects_existing_tasks_without_git_discovery() {
             ..RecordingStateStore::default()
         };
 
-        assert_eq!(sync_from_files(&fixture.database, &store), changed());
+        assert_eq!(
+            without_mismatches(sync_from_files(&fixture.database, &store)),
+            changed()
+        );
         assert_eq!(
             task_status(&fixture.database, "standalone").as_deref(),
             Some(status.as_str())
@@ -551,7 +592,10 @@ fn one_batch_read_per_host_using_the_project_host_and_root_task_path() {
     );
     let store = single_file_reader("{\"schemaVersion\":1,\"status\":\"review\"}");
 
-    assert_eq!(sync_from_files(&fixture.database, &store), changed());
+    assert_eq!(
+        without_mismatches(sync_from_files(&fixture.database, &store)),
+        changed()
+    );
 
     let mut reads = store.calls_of("read_text_files");
     reads.sort();

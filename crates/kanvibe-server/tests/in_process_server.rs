@@ -7,9 +7,10 @@ mod support;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kanvibe_runtime::DesktopRuntime;
 use kanvibe_server::desktop::in_process::{InProcessServer, InProcessServerListen};
@@ -144,4 +145,83 @@ fn a_taken_hook_port_is_reported_instead_of_starting_a_second_server() {
         Some("HTTP/1.1 200 OK")
     );
     first.stop();
+}
+
+#[test]
+fn a_taken_hook_port_is_retried_and_the_hook_tunnels_open_once_it_is_free() {
+    let fixture = RuntimeFixture::new();
+    let (services, wiring) = open_services(&fixture);
+    let pool = Arc::clone(wiring.pool());
+    let hook_port = free_hook_port();
+    let mut occupant = Some(TcpListener::bind(("127.0.0.1", hook_port)).expect("포트 점유"));
+    let mut port_taken_errors = Vec::new();
+    let mut namespaces_while_taken = Vec::new();
+
+    let server = InProcessServer::start_retrying(
+        services,
+        wiring,
+        &listen_on(&fixture, hook_port),
+        |error| {
+            port_taken_errors.push(error.to_string());
+            namespaces_while_taken.push(pool.namespace());
+            drop(occupant.take());
+            ControlFlow::Continue(())
+        },
+    )
+    .expect("포트가 풀린 뒤 다시 잡아야 한다");
+
+    assert_eq!(port_taken_errors.len(), 1, "{port_taken_errors:?}");
+    assert!(
+        port_taken_errors[0].contains("Hook server failed"),
+        "{port_taken_errors:?}"
+    );
+    assert_eq!(
+        namespaces_while_taken,
+        [None],
+        "포트를 잡기 전에는 hook 터널을 열지 않는다"
+    );
+    assert_eq!(server.plaintext_address().port(), hook_port);
+    assert_eq!(
+        health_status(server.plaintext_address()).as_deref(),
+        Some("HTTP/1.1 200 OK")
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while pool.namespace().is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        pool.namespace().as_deref(),
+        Some("qa-in-process"),
+        "포트를 잡은 뒤 hook 터널이 daemon 연결을 설정해야 한다"
+    );
+    server.stop();
+}
+
+#[test]
+fn retrying_stops_when_the_caller_gives_up() {
+    let fixture = RuntimeFixture::new();
+    let (services, wiring) = open_services(&fixture);
+    let pool = Arc::clone(wiring.pool());
+    let hook_port = free_hook_port();
+    let _occupant = TcpListener::bind(("127.0.0.1", hook_port)).expect("포트 점유");
+    let mut attempts = 0;
+
+    let result =
+        InProcessServer::start_retrying(services, wiring, &listen_on(&fixture, hook_port), |_| {
+            attempts += 1;
+            match attempts {
+                3 => ControlFlow::Break(()),
+                _ => ControlFlow::Continue(()),
+            }
+        });
+
+    let error = result.err().expect("포기하면 오류를 돌려준다");
+    assert!(error.contains("Hook server failed"), "{error}");
+    assert_eq!(attempts, 3);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(
+        pool.namespace(),
+        None,
+        "포트를 잡지 못하면 hook 터널을 열지 않는다"
+    );
 }
