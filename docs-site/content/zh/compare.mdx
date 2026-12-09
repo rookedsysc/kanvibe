@@ -1,0 +1,32 @@
+---
+title: 与其他工具对比
+description: "从桌面系统、移动端、看板、worktree、tmux/zellij/Herdr 集成、聊天和价格几个方面对比 KanVibe 与 Paseo、Orca、cmux、Vibe Kanban，并列出 KanVibe 目前还做不到的事。"
+---
+
+import { CompareGaps, CompareTable } from '../../components/landing/compare-table.jsx'
+
+# 与其他工具对比
+
+KanVibe 在你已经在用的终端会话（tmux、zellij、Herdr）之上加上看板和任务列表。与 Paseo、Orca、cmux、Vibe Kanban 相比，KanVibe 的长处是看板和终端会话集成，短处是平台支持和外部集成。
+
+<CompareTable lang="zh" tableLabel="KanVibe 与 Paseo、Orca、cmux、Vibe Kanban 功能对比" isSummaryOnly={false} />
+
+<CompareGaps lang="zh" title="KanVibe 目前还做不到的事" />
+
+## 哪个工具适合你？
+
+- **想在终端里完成所有工作：** 选 KanVibe。界面以终端为中心，用键盘就能在看板、任务列表和终端之间切换；作为 Rust 原生应用，它很轻量。它直接使用你现有的 tmux、zellij 或 Herdr 会话，在外部打开的窗口也会出现在标签栏。
+- **需要 Windows：** 选 Paseo 或 Orca。
+- **想用 Slack、Linear、GitHub 事件启动代理：** Paseo Hub 和 Orca Bots 可以做到。
+- **想把终端本身换成 macOS 原生应用：** 看看 cmux。
+- **想在浏览器里运行代理并在 diff 上留行内评论：** 可以用 Vibe Kanban。开发公司于 2026 年 4 月宣布关闭，现在由社区维护。托管云已关闭，看板 issue 需要自托管服务器才能使用。
+
+如果表格内容有变化或有误，请在 [issue](https://github.com/rookedsysc/kanvibe/issues) 中告诉我们。
+
+## 来源
+
+- KanVibe：本仓库的代码（[rookedsysc/kanvibe](https://github.com/rookedsysc/kanvibe)）
+- Paseo v0.20.2：[下载](https://paseo.sh/download)、[仓库 public-docs](https://github.com/getpaseo/paseo/tree/main/public-docs)、[Hub](https://paseo.sh/hub)
+- Orca v1.4.300：[README](https://github.com/stablyai/orca/blob/main/README.md)、[文档源文件](https://github.com/stablyai/orca/tree/main/docs/site/content/docs)
+- cmux v0.65.2.2：[README](https://github.com/manaflow-ai/cmux/blob/main/README.md)、[文档](https://cmux.com/docs/custom-commands)、[价格](https://cmux.com/pricing)
+- Vibe Kanban v0.1.48：[README](https://github.com/BloopAI/vibe-kanban/blob/main/README.md)、[文档](https://vibekanban.com/docs)、[关闭公告](https://www.vibekanban.com/blog/shutdown)

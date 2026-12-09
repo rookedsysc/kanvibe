@@ -16,6 +16,9 @@ export default {
   features: {
     title: '功能'
   },
+  compare: {
+    title: '对比'
+  },
   performance: {
     title: '性能基准测试'
   },
@@ -27,5 +30,8 @@ export default {
   },
   shortcuts: {
     title: '快捷键'
+  },
+  contributing: {
+    title: '参与贡献'
   }
 }

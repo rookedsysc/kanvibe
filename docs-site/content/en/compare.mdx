@@ -1,0 +1,32 @@
+---
+title: Compare with other tools
+description: "KanVibe compared with Paseo, Orca, cmux, and Vibe Kanban on desktop OS, mobile, Kanban, worktrees, tmux, zellij, and Herdr support, chat, and price, including what KanVibe cannot do yet."
+---
+
+import { CompareGaps, CompareTable } from '../../components/landing/compare-table.jsx'
+
+# Compare with other tools
+
+KanVibe puts a Kanban board and a task list on top of the terminal sessions you already use (tmux, zellij, Herdr). Compared with Paseo, Orca, cmux, and Vibe Kanban, KanVibe is strong on the Kanban board and terminal session integration, and weak on platform support and external integrations.
+
+<CompareTable lang="en" tableLabel="Feature comparison of KanVibe, Paseo, Orca, cmux, and Vibe Kanban" isSummaryOnly={false} />
+
+<CompareGaps lang="en" title="What KanVibe cannot do yet" />
+
+## Which tool fits?
+
+- **You want to do all your work from the terminal:** KanVibe. Its UI is built around the terminal: you move between the board, the task list, and the terminal with the keyboard, and as a native Rust app it stays light. It uses your tmux, zellij, or Herdr sessions as they are, and windows you open outside it show up as tabs.
+- **You need Windows:** use Paseo or Orca.
+- **You want Slack, Linear, or GitHub events to start agents:** Paseo Hub and Orca Bots do that.
+- **You want the terminal itself to be a native macOS app:** look at cmux.
+- **You want to run agents in the browser and leave line comments on diffs:** Vibe Kanban does that. The company behind it announced its shutdown in April 2026, and the community now maintains it. With the hosted cloud closed, its Kanban issue board needs a self-hosted server.
+
+If something in the table changed or is wrong, tell us in an [issue](https://github.com/rookedsysc/kanvibe/issues).
+
+## Sources
+
+- KanVibe: source code in this repository ([rookedsysc/kanvibe](https://github.com/rookedsysc/kanvibe))
+- Paseo v0.20.2: [Download](https://paseo.sh/download), [public-docs in the repository](https://github.com/getpaseo/paseo/tree/main/public-docs), [Hub](https://paseo.sh/hub)
+- Orca v1.4.300: [README](https://github.com/stablyai/orca/blob/main/README.md), [docs source](https://github.com/stablyai/orca/tree/main/docs/site/content/docs)
+- cmux v0.65.2.2: [README](https://github.com/manaflow-ai/cmux/blob/main/README.md), [docs](https://cmux.com/docs/custom-commands), [pricing](https://cmux.com/pricing)
+- Vibe Kanban v0.1.48: [README](https://github.com/BloopAI/vibe-kanban/blob/main/README.md), [docs](https://vibekanban.com/docs), [shutdown announcement](https://www.vibekanban.com/blog/shutdown)

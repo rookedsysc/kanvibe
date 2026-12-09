@@ -1,3 +1,5 @@
+<!-- docs-site/scripts/generate-readme.mjs가 만든 파일입니다. 직접 고치지 말고 docs-site 홈 문구를 고친 뒤 다시 실행하세요. -->
+
 <div align="center">
 
 <picture>
@@ -5,465 +7,288 @@
   <img src="./public/branding/kanvibe-logo.png" alt="KanVibe" width="320" height="87">
 </picture>
 
-# KanVibe
+<sub>TERMINAL-FIRST KANBAN FOR AI CODING AGENTS</sub>
 
-**Your AI coding work, on one board. Keep it moving from your phone.**
+# Keep your terminal.<br>Put the work on a board.
 
-KanVibe is a keyboard-first macOS Kanban workspace for AI coding agents. Run Claude Code, Codex, Gemini CLI, and OpenCode in task workspaces that keep each branch, git worktree, and terminal together. See progress on one Kanban board, then open the same running terminal from your phone or tablet to read output and send the next command.
+KanVibe puts a Kanban board on top of your tmux, zellij, or Herdr sessions. Each task gets its own branch, git worktree, and terminal session, and CLIs such as Claude Code and Codex keep running in the terminal you already use. It is a light native Rust app, and the keyboard takes you from the board to the terminal.
 
-**[Install Desktop](https://kanvibe.rookedsysc.com/en/installation)** → [Pair your phone](https://kanvibe.rookedsysc.com/en/mobile) · [Documentation](https://kanvibe.rookedsysc.com/en)
+[Install](#install) · [Docs](https://kanvibe.rookedsysc.com/en) · [Contributing](#open-source)
+
+<sub>Native Rust + GPUI app · AGPL-3.0 open source · macOS · Linux</sub>
 
 [KO](./docs/README.ko.md) | [ZH](./docs/README.zh.md)
 
 </div>
 
-<table>
-  <tr>
-    <td width="77%" valign="top">
-      <img src="./docs/images/readme/kanvibe-main.png" alt="Desktop: see every task and its status" width="100%">
-      <br><strong>Desktop: see every task and its status</strong>
-    </td>
-    <td width="23%" valign="top">
-      <img src="./docs-site/public/screenshots/mobile-board.png" alt="Mobile: keep the board with you" width="100%">
-      <br><strong>Mobile: keep the board with you</strong>
-    </td>
-  </tr>
-</table>
+<img src="./docs-site/public/screenshots/board.png" alt="KanVibe Kanban board with task cards in five columns from Todo to Done" width="100%">
 
-<p align="center">
-  <a href="https://www.youtube.com/watch?v=8JTrvd3T_Z0">
-    <img src="https://img.youtube.com/vi/8JTrvd3T_Z0/maxresdefault.jpg" alt="Watch the KanVibe Desktop demo on YouTube" width="640">
-  </a>
-  <br><strong>Watch the Desktop demo on YouTube</strong>
-</p>
+---
 
-## Get Started
-
-Install the macOS desktop app from the KanVibe Homebrew tap:
+## Install
 
 ```bash
+# macOS
 brew install --cask rookedsysc/kanvibe/kanvibe
-open -a KanVibe
+
+# Linux (Debian/Ubuntu): the .deb from Releases
+sudo apt install ./kanvibe_<version>_amd64.deb
 ```
 
-**Mobile (iOS / Android):** build the Flutter app from source, then pair it under **Desktop Settings → Mobile Connection** using the PC address, port, and one-time code. Keep KanVibe running on the PC. The phone must reach that address over your local network or a network such as Tailscale. Mobile is an early preview with Korean interface labels for now. [Connection, usage, and notification guide](https://kanvibe.rookedsysc.com/en/mobile).
+On other Linux distributions, extract the `tar.gz` from [Releases](https://github.com/rookedsysc/kanvibe/releases) and run `bin/kanvibe`.
 
-**Mobile terminal compatibility:** `herdr`, `tmux`, `zellij`, and `terminal` sessions are all supported. Herdr sessions keep their original grid and are read by scrolling.
+---
 
-### Running the desktop app
+<sub>01 · BOARD</sub>
 
-Each kind of run has its own SQLite database (`kanvibe.db`) and hook port, so different kinds can run at the same time. The mobile TLS port is the hook port + 10.
+## One task, one card, one branch.
 
-| Run | Command | Data directory | Hook / mobile TLS port |
-| --- | --- | --- | --- |
-| Installed app | `open -a KanVibe` | `<appData>/KanVibe` | `9736` / `9746` |
-| From source (debug or release) | `cargo run -p kanvibe-app` or `cargo run --release -p kanvibe-app` | `<appData>/kanvibe-dev` | `19736` / `19746` |
-| Installed app, manual QA | `open -na KanVibe --args --qa` (Linux: `kanvibe --qa`) | `<appData>/kanvibe-qa` | `29736` / `29746` |
-| Automated QA | `kanvibe --qa-harness --data-dir <dir> ...` | The run's `--data-dir` | Only with `--kanvibe-hook-port=<port>` |
+Create a card with a branch name and KanVibe creates the git worktree and opens a terminal with the session type you chose. While an agent works, the card moves between columns on its own, driven by the agent hooks.
 
-`<appData>` is `~/Library/Application Support` on macOS and `$XDG_CONFIG_HOME` (default `~/.config`) on Linux. Contract replay (`kanvibe-server-qa serve`) and `cargo nextest run` use their own temporary directories.
-
-| Option | Effect |
+| | |
 | --- | --- |
-| `--import-app-data` | Before startup, replaces this run's database with a copy of the installed app's database. For example, `cargo run --release -p kanvibe-app -- --import-app-data` tests release performance with your real data. Later launches without the option keep the copy and your changes. Automated QA ignores it. |
-| `--data-dir <dir>` | Uses another data directory. |
-| `--kanvibe-hook-port=<port>` | Uses another hook port, for launchers that pick the port themselves. |
+| **Columns** | Todo · Progress · Pending · Review · Done |
+| **Card** | Project, branch, session type, running agents, PR, priority |
+| **Status** | Hooks for Claude Code, Codex, Gemini CLI, and OpenCode move the card to Progress, Pending, and Review |
+| **Machines** | Local projects and projects on SSH hosts on the same board |
 
-- Only the binary built by `packaging/macos/build-macos.sh` or `packaging/linux/build-linux.sh` is the installed app: those scripts enable the `packaged` cargo feature. `cargo build --release` is a source build and never opens the installed app's database or port `9736`. `--qa` is only for the installed app.
-- One instance runs per data directory; a second launch stops at startup. Debug and release source builds share `kanvibe-dev`, so close one before starting the other.
-- A new database starts empty. Schema migrations run on startup, so a kept database also tests upgrades.
-- The import uses SQLite's [Online Backup API](https://www.sqlite.org/backup.html) and includes committed WAL data from a running installed app. It copies only the SQLite data: repository and worktree paths still point to the same files on disk, and running terminals and OS credentials are not copied. If the installed database does not exist, KanVibe prints a warning and keeps the current database. A corrupt source database or a data directory linked to the installed one stops startup.
-- On macOS, banner notifications need an app bundle. Source builds show notifications only in the in-app notification center.
+---
 
-## From your desk to your phone
+<sub>02 · TASK LIST + TERMINAL</sub>
 
-1. **See what needs attention.** Agent hooks update the board as work moves through progress, waiting, and review.
-2. **Work in context.** Open a task’s terminal alongside its branch, worktree, chat history, and PR actions. Use shortcuts to move between tasks without hunting through terminal tabs.
-3. **Keep work moving from Mobile.** Check the board, open the running terminal, enter a follow-up, or switch to another paired PC.
+## Task list on the left, terminal on the right.
 
-<p align="center">
-  <img src="./docs-site/public/screenshots/mobile-terminal.png" alt="Read output and type into the same task terminal" width="240">
-  <br><strong>Read output and type into the same task terminal</strong>
-</p>
+Move to the next task without going back to the board. Pick a task in the list on the left and the terminal on the right switches to that task session.
+
+[![Task list on the left and the terminal of the selected task on the right](./docs-site/public/videos/worktree-view-arrow-keys.jpg)](./docs-site/public/videos/worktree-view-arrow-keys.mp4)
+
+<sub>Click the image to play the video</sub>
+
+| | |
+| --- | --- |
+| **Move** | ↑ ↓ picks a task, Enter focuses its terminal |
+| **Search** | Quick search finds any task, including finished ones, and opens it |
+| **Detail** | The task detail screen keeps the same list in its left sidebar |
+
+---
+
+<sub>03 · NOTIFICATIONS</sub>
+
+## Just watch the notification center.
+
+Run agents on several tasks and keep an eye on the notification center. Tasks that are waiting for you or done show up there, and opening one takes you straight to the pane that sent it, in that task's terminal. The notification button and usage sit at the top of both the board and the detail view.
+
+[![Opening the notification center and pressing Enter to go to the Claude pane that sent the notification](./docs-site/public/videos/notification-open.jpg)](./docs-site/public/videos/notification-open.mp4)
+
+<sub>Click the image to play the video</sub>
+
+| | |
+| --- | --- |
+| **Notification** | Project and branch, machine (local or SSH host), new status, task description, and the agent's last answer |
+| **Open** | Enter goes to that task's tab and pane, Shift+Enter opens a new window. Space only marks it read |
+| **Badges** | Unread counts appear on Kanban cards and in the task list |
+| **Usage** | Claude and Codex 5-hour usage is always at the top; click it for per-account details |
+
+---
+
+<sub>04 · TERMINAL FIRST</sub>
+
+## Keep the multiplexer you already use.
+
+KanVibe does not build a terminal world of its own. Task sessions are real tmux, zellij, or Herdr sessions, and they keep running after you close the app. You can attach to the same session from any terminal.
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="./docs-site/public/screenshots/session-tmux.png" alt="Task terminal with a tmux session split into two panes" width="100%"><h3>tmux</h3>
+
+tmux windows and KanVibe tabs stay in sync both ways. A window opened outside with `tmux new-window` shows up in the tab bar.
+
+</td>
+<td width="33%" valign="top"><img src="./docs-site/public/screenshots/session-zellij.png" alt="Task terminal running a zellij session" width="100%"><h3>zellij</h3>
+
+zellij tabs become KanVibe tabs, and split panes show as they are.
+
+</td>
+<td width="33%" valign="top"><img src="./docs-site/public/screenshots/session-herdr.png" alt="Task terminal showing a Herdr workspace" width="100%"><h3>Herdr</h3>
+
+The default session type. Each task gets a workspace, and `herdr session attach kanvibe` opens the same workspace from another terminal.
+
+</td>
+</tr>
+</table>
+
+[![A window created outside KanVibe with tmux new-window appearing in the KanVibe tab bar](./docs-site/public/videos/tmux-window-sync.jpg)](./docs-site/public/videos/tmux-window-sync.mp4)
+
+<sub>Click the image to play the video</sub>
+
+| | |
+| --- | --- |
+| **CLI** | Any CLI that runs in a terminal works as is. Status hooks install automatically for Claude Code, Codex, Gemini CLI, and OpenCode |
+| **plain** | A terminal session, where KanVibe starts the shell itself without a multiplexer, is also available |
+| **SSH** | Projects on an SSH host open in sessions on that host |
+
+---
+
+<sub>05 · PANE CHAT</sub>
+
+## Chat with the CLI inside your terminal.
+
+Read the conversation of a Claude Code, Codex, Gemini CLI, or OpenCode CLI running in a pane as a chat, and send it messages. The terminal stays where it is, so you can switch back at any time.
+
+[![Sending a message in pane chat and receiving the reply](./docs-site/public/videos/pane-chat-send.jpg)](./docs-site/public/videos/pane-chat-send.mp4)
+
+<sub>Click the image to play the video</sub>
+
+| | |
+| --- | --- |
+| **Tools** | Commands and file edits fold into cards, and failures are marked in red |
+| **Input** | Photo and file attachments, model selection, stop |
+| **new chat** | Open a Claude or Codex chat tab without a terminal and approve file writes and commands on cards |
+
+---
+
+<sub>06 · KEYBOARD</sub>
+
+## One shortcut, or one line in the palette.
+
+Everything a shortcut does is also in the command palette, and the palette shows the keys assigned right now.
+
+<img src="./docs-site/public/screenshots/command-palette.png" alt="Command palette listing commands with their assigned shortcuts" width="100%">
+
+| | |
+| --- | --- |
+| <kbd>Mod</kbd> + <kbd>Alt</kbd> + <kbd>1…</kbd> | **Task dock** Overview, hook status, terminal, chat. PR is fifth when the task has one. |
+| <kbd>Mod</kbd> + <kbd>1…</kbd> | **Terminal tabs** Rename tabs and panes with the rename commands in the palette. |
+| <kbd>h</kbd> + <kbd>j</kbd> + <kbd>k</kbd> + <kbd>l</kbd> | **Vim-style board** Find with /, move with :move progress. |
+
+<sub>Mod is Cmd on macOS and Ctrl on Linux.</sub>
+
+---
+
+<sub>07 · MOBILE · IOS · ANDROID</sub>
+
+## Step away, keep the same terminal.
+
+> App Store and Google Play release in preparation
+
+See the board on your phone and type into the task terminals and chats that run on your computer. Repositories and processes stay on the computer. Until the store release, build the app from source and pair it.
+
+<table>
+<tr>
+<td width="25%"><img src="./docs-site/public/screenshots/mobile-board.png" alt="KanVibe task board on a phone"></td>
+<td width="25%"><img src="./docs-site/public/screenshots/mobile-terminal.png" alt="Task terminal opened on a phone"></td>
+<td width="25%"><img src="./docs-site/public/screenshots/mobile-chat.png" alt="Pane chat opened on a phone"></td>
+<td width="25%"><img src="./docs-site/public/screenshots/mobile-notifications.png" alt="KanVibe notifications on a phone"></td>
+</tr>
+</table>
+
+1. Build the Flutter app in the `mobile/` folder.
+2. Enter the computer address, port, and one-time code from Mobile connection in the desktop settings.
+3. It connects once the phone reaches the computer on the same network or over Tailscale.
+
+[Mobile build and pairing guide](https://kanvibe.rookedsysc.com/en/mobile)
+
+---
+
+<sub>08 · ELECTRON → RUST</sub>
+
+## Rewritten from Electron to Rust.
+
+We moved the desktop app from Electron and TypeScript to a native Rust and GPUI app. Both apps ran in turns with the same data, the same window size, and the same machine.
+
+| | Electron | Rust | |
+| --- | --- | --- | --- |
+| Terminal key press → echo on screen | 33.1 ms | 19.8 ms | **1.7× faster** |
+| Memory while running (PSS, all processes) | 339.1 MiB | 222.5 MiB | **34% less** |
+| Idle CPU over 60 s (one core) | 1.091% | 0.225% | **4.8× less** |
+
+Some things got slower. From launch to the first board paint went from 751 ms to 931 ms, and a key press on the board to the next paint from 15.9 ms to 19.8 ms; Electron was faster there. Measured on a Linux VM without a GPU.
+
+[Method and full results](https://kanvibe.rookedsysc.com/en/performance)
+
+---
+
+<sub>09 · COMPARE</sub>
+
+## Next to Paseo, Orca, cmux, and Vibe Kanban.
+
+What KanVibe does and what it does not do yet, in one table. If you want to do all your work from the terminal, KanVibe fits. If you need a built-in browser or voice input, another tool may fit better.
+
+| Item | KanVibe | Paseo | Orca | cmux | Vibe Kanban |
+| --- | --- | --- | --- | --- | --- |
+| Desktop OS | macOS · Linux. No Windows | macOS · Windows · Linux | macOS · Windows · Linux | macOS only | macOS · Windows · Linux. Run with `npx vibe-kanban` and use it in the browser (a `--desktop` app also exists) |
+| Mobile app | iOS · Android. Store release in preparation, build from source for now | App Store · Play Store | App Store · Google Play | iOS TestFlight beta (paid plans), no Android | No. Phone browser access needs a self-hosted server and relay |
+| Kanban board | Yes. Five columns, moved by you or by agent hooks | No. The sidebar groups workspaces by agent status automatically | Experimental Agent Dashboard (not offered to new users), GitHub and Linear issue lists | No. Vertical tab sidebar | Yes, but since the hosted cloud shut down in April 2026 the issue board needs a self-hosted server |
+| git worktree per task | Yes. Created from the branch name | Optional (new worktree, existing worktree, or project folder) | Yes. One workspace is one worktree | Not built in. Set up with custom commands | Yes. Each workspace gets a branch and worktree |
+| tmux | Creates and attaches sessions. Windows and tabs sync both ways | No (own PTY) | Own terminal. Only tracks agent status inside tmux you start there | Creates and attaches sessions. Remote tmux in beta | No (built-in terminal) |
+| zellij | Creates and attaches sessions. Tabs sync | No | No | Creates and attaches sessions | No |
+| Herdr | Default session type. One workspace per task | No | No | Code to reattach to Herdr inside its terminal is in the repository (not in the release notes) | No |
+| Chat view | Chat over the CLI running in a pane (4 CLIs), plus terminal-free new chat (Claude, Codex) | Paseo runs agents itself through SDKs, app-server, and ACP | Structured chat (20 agents) and a transcript view over terminal agents | Beta, off by default | Vibe Kanban runs the agent itself and shows the conversation as chat |
+| Built-in browser | No | Yes | Yes | Yes | Yes (desktop and mobile sizes, inspect, devtools) |
+| External triggers | No. Create tasks from scripts with `.kanvibe/task.sh` | Paseo Hub: GitHub, Linear, Slack, Discord, schedules, webhooks | Orca Bots: Slack, GitHub, Linear, webhooks, schedules | Rules on in-app events. No external service triggers | No. GitHub and Azure Repos integrations create pull requests |
+| Stack | Rust + GPUI | Electron + Expo | Electron | Swift + AppKit (libghostty) | Rust + React (browser, Tauri desktop) |
+| License · price | AGPL-3.0, free | Apache-2.0, free app · paid Hub plan | MIT, free | GPL-3.0 (app) · BUSL-1.1 (server), free + paid plans | Apache-2.0, free. The company behind it announced its shutdown in April 2026; the community maintains it |
+
+**What KanVibe does not do yet**
+
+- No Windows support
+- Mobile apps not yet in the stores (release in preparation)
+- No web client, built-in browser, or voice input
+- No Slack, Linear, GitHub, or schedule triggers
+- Pane chat and status hooks cover only Claude Code, Codex, Gemini CLI, and OpenCode
+- zellij pane chat input turns on only when KanVibe finds the exact CLI process in that pane
+
+[Details and sources for each row](https://kanvibe.rookedsysc.com/en/compare)
+
+---
+
+<a id="open-source"></a>
+
+<sub>10 · OPEN SOURCE</sub>
+
+## Contributions welcome.
+
+KanVibe is AGPL-3.0 open source. Bug reports, doc fixes, translations, feature ideas, and code are all welcome. If this is your first time, pick an issue and open a pull request.
+
+1. Fork the repository and start the app with `cargo run -p kanvibe-app`.
+2. After your change, pass `cargo fmt`, `cargo clippy`, and `cargo nextest`.
+3. Open a pull request with screenshots of the changed screens. If a mobile screen changes, update the mobile app too.
+
+[Read the contributing guide](./CONTRIBUTING.md) · [See open issues](https://github.com/rookedsysc/kanvibe/issues)
+
+**Sponsor**: You can also back the project with a coffee instead of code. [Buy Me a Coffee](https://buymeacoffee.com/rookedsysc)
+
+---
+
+## Project stats
+
+<img src="https://raw.githubusercontent.com/rookedsysc/kanvibe/main/docs/images/readme/downloads-chart-monthly.svg" alt="KanVibe download trend (monthly)" width="100%">
+
+Downloads, all-time monthly trend. Updated daily from GitHub Release asset download counts.
 
 <details>
-<summary>Keyboard workflows and screenshots</summary>
+<summary>Last 30 days</summary>
 
-## Key Workflows
-
-### 1. Quick Task Search
-
-Open task search from anywhere and filter by project or branch name. In Worktree view, selecting a result keeps the split view open, selects and scrolls to the task on the left, and shows its terminal on the right. In Kanban view, selecting a result opens task detail as before.
-
-<img src="./docs/images/readme/kanvibe-search-shortcut.png" alt="Quick task search shortcut" width="100%">
-
-### 2. Task Detail Shortcuts
-
-Use numbered dock shortcuts on a task detail page to open task metadata, hook status, AI chat history, and PR actions before the keystroke reaches the embedded terminal.
-
-Use the terminal header chat icon or `Mod+Shift+J` (`Command` on macOS, `Control` elsewhere) to switch the focused pane between terminal and chat. The shortcut can be reassigned in Settings. Each pane retains its own mode and draft; other split panes and terminal tabs remain available. The existing AI chat dock icon opens history directly. AI chat controls the CLI in the focused desktop pane or selected mobile pane and provides a composer, interrupt, the CLI's native model picker, and confirmation controls. History opens separately and shares the message design. Claude/Codex transcripts are matched to the running process through hook session identity or an exact open file; unavailable mappings show the current CLI screen. Prompt delivery requires a verified empty CLI input line.
-
-Claude and Codex chat composers support photos and files, including image-only messages. Choose attachments, paste an image, or drop files into the composer; review thumbnails and remove or retry individual uploads before sending. Mobile also provides photo/file selection and supported native image-paste/drop actions. Each message accepts up to 10 attachments of 10 MiB each. PNG, JPEG, GIF, and WebP are supported as images. Drafts and pending attachments stay with their pane, and failed sends preserve them.
-
-Use the skill button to search installed skills, or type `$`, `/`, or `@` for skill, command, and worktree-file suggestions. Arrow keys and Enter/Tab select a suggestion; Escape closes the list. The inserted syntax matches the current CLI. Conversation history preserves image-only messages and loads images through the connected desktop, including after the CLI has stopped. Deleted or unavailable files show a retry state. Uploaded files remain on the CLI host for its use; removing an unsent attachment deletes only that staged upload.
-
-The desktop implementation lives in `crates/kanvibe-app/src/views/task_detail/pane_chat/` (view and composer) and `crates/kanvibe-terminal/src/pane_chat/` (service), with wire types in `crates/kanvibe-domain/src/pane_chat.rs`. Mobile uses `features/pane_chat` and authenticated `/api/mobile/tasks/:taskId/pane-chat` endpoints. Local terminal, tmux, and Herdr input are supported. Zellij prompt controls stay disabled without an exact process identity; automatic desktop targeting of remote tmux sessions is not yet supported.
-
-Close Herdr's own dialogs before switching to chat. Herdr pane placement uses the attached client's negotiated workspace size and tab bar configuration; an unrecognized configuration or stale size keeps the original terminal visible.
-
-<img src="./docs/images/readme/kanvibe-detail-shortcut.png" alt="Task detail shortcut panel" width="100%">
-
-### 3. Project Filter
-
-Narrow the board to the active projects you care about, with keyboard navigation for switching between repositories quickly.
-
-<img src="./docs/images/readme/kanvibe-project-search-shortcut.png" alt="Project filter shortcut" width="100%">
-
-### 4. Notifications
-
-Open the notification panel to review AI agent status changes, background sync results, and task events, then jump to the related task.
-
-<img src="./docs/images/readme/kanvibe-notification-shortcut.png" alt="Notification shortcut panel" width="100%">
-
-### 5. Quick Task Actions
-
-Create follow-up branch TODOs directly from the highlighted search result, preserving project and branch context for the next piece of work.
-
-<img src="./docs/images/readme/kanvibe-quick-action-shortcut.png" alt="Quick task action shortcut" width="100%">
-
-### 6. Vim-Style Board Controls
-
-Turn on Vim-style board controls in **Settings → Keyboard**, then move across task cards with `h/j/k/l`, find visible task text with `/`, open the new-task modal with `n`, move statuses with `:move progress`, and delete a focused task with `dd`.
-
-<video src="./docs/images/readme/kanvibe-vim-controls.mp4" poster="./docs/images/readme/kanvibe-vim-controls.png" controls muted playsinline width="100%"></video>
-
-[Open the Vim controls demo video](./docs/images/readme/kanvibe-vim-controls.mp4)
-
-### 7. Live AI Session Tracking
-
-See which AI agents are running on which task, and how many, straight from the board, then jump into the terminal that owns one. Focus or hover a card and hold for a moment to open the session panel; it lists each running session with what it is doing and the subtasks branching off it right now. Clicking a session switches to the tmux window or Herdr tab that session is attached to and moves input focus to the terminal.
-
-<img src="./docs/images/readme/kanvibe-live-sessions-board.png" alt="Board card showing a running claude session with two subtasks" width="100%">
-
-The same panel opens from the task detail dock, so you can keep watching subtasks while you work in the terminal.
-
-<img src="./docs/images/readme/kanvibe-live-sessions-panel.png" alt="Task detail live session panel with running claude session" width="100%">
+<img src="https://raw.githubusercontent.com/rookedsysc/kanvibe/main/docs/images/readme/downloads-chart.svg" alt="KanVibe download trend (last 30 days)" width="100%">
 
 </details>
 
-## Prerequisites
+<img src="https://raw.githubusercontent.com/rookedsysc/kanvibe/main/docs/images/readme/star-history-chart-monthly.svg" alt="KanVibe GitHub star trend (monthly)" width="100%">
 
-| Dependency | Version | Required | Install |
-|------------|---------|----------|---------|
-| [git](https://git-scm.com/) | latest | Yes | `brew install git` |
-| [tmux](https://github.com/tmux/tmux) | latest | For Mobile terminals (or Herdr, zellij) | `brew install tmux` |
-| [gh](https://cli.github.com/) | latest | Yes | `brew install gh` (requires `gh auth login`) |
-| [zellij](https://github.com/zellij-org/zellij) | latest | For Mobile terminals (or Herdr, tmux) | `brew install zellij` |
-| [Herdr](https://herdr.dev/tui/docs/) | 0.9.5 verified | Default backend | In-app install prompt |
+GitHub stars, all-time monthly trend.
 
-### Update or Remove
+<details>
+<summary>Last 30 days</summary>
 
-```bash
-brew update
-brew upgrade --cask kanvibe
-```
+<img src="https://raw.githubusercontent.com/rookedsysc/kanvibe/main/docs/images/readme/star-history-chart.svg" alt="KanVibe GitHub star trend (last 30 days)" width="100%">
 
-```bash
-brew uninstall --cask kanvibe
-brew untap rookedsysc/kanvibe
-```
-
----
-
-## Usage Flow
-
-### 1. Register a Project
-
-Click the **magnifying-glass directory scan button** on the main board toolbar — it sits between the project filter and **+ New Task** — to open the project registry dialog. In the dialog, choose a local or remote git repository path and click **Scan & Register**; KanVibe then registers the repository, detects existing worktree branches, and installs supported agent hooks.
-
-To stop managing a project, delete it from the registered-project list in the registry dialog. This removes only the SQLite project record and associated KanVibe task records; git branches, worktrees, and files on disk are kept.
-
-### 2. Create Tasks
-
-Add a TODO task from the Kanban board. When creating a task with a branch name, KanVibe automatically:
-- Creates a **git worktree** for the branch
-- Spawns a **Herdr tab**, **tmux window**, or **zellij tab** for the session
-- Links the terminal session to the task
-
-### 3. Work with the Kanban Board
-
-Tasks are managed through 5 statuses: **TODO** → **PROGRESS** → **PENDING** → **REVIEW** → **DONE**
-
-Change statuses via drag & drop, or let [AI Agent Hooks](#ai-agent-hooks---automatic-status-tracking) transition them automatically. Moving a task to **DONE** preserves its branch, worktree, and terminal session. Deleting the task triggers resource cleanup; the project root branch is protected.
-
-### 4. Select Pane Layouts
-
-Each task's terminal page supports multiple pane layouts:
-
-| Layout | Description |
-|--------|-------------|
-| **Single** | One full-screen pane |
-| **Horizontal 2** | Two panes side by side |
-| **Vertical 2** | Two panes stacked |
-| **Left + Right TB** | Left pane + right top/bottom split |
-| **Left TB + Right** | Left top/bottom split + right pane |
-| **Quad** | Four equal panes |
-
-Each pane can run a custom command (e.g., `vim`, `htop`, `lazygit`, test runner, etc.). Configure layouts globally or per-project from the settings dialog.
-
----
-
-## Features
-
-### Real-Time Kanban Board
-- 5-status task management (TODO / PROGRESS / PENDING / REVIEW / DONE)
-- Drag & drop task ordering with project colors, priority markers, PR badges, and session labels
-- Multi-project filtering with keyboard search for visible project and task text
-- Done column pagination for long-running projects
-- Real-time WebSocket updates across browser and desktop windows
-
-### Worktree View
-
-- Keep the task list on the left and the selected task's terminal on the right
-- Read the same project icon, title, description, and badges as Kanban cards, without the outer card border; selection and keyboard focus have separate indicators
-- Select a quick-search result in place, including DONE tasks and tasks hidden by the current filters
-- Press and release `Cmd+Option` on macOS or `Ctrl+Alt` on Linux, without another key, to focus the selected task in the list. Use `↑ / ↓` to switch tasks in displayed order and `Enter` to focus the selected task's terminal
-
-### Branch-Based Task Workspace
-- Create branch TODOs that automatically prepare a git worktree and terminal session
-- Use the board toolbar magnifying-glass scan dialog to register repositories and detect existing worktree branches as TODO tasks
-- Open each task into a dedicated terminal workspace with task metadata, hook controls, chat, and PR actions in the side dock
-- Keep resources when a task moves to DONE; delete the task to clean up its branch, worktree, and terminal session, with the project root branch protected
-- Delete a project from the scan dialog without touching existing git branches, worktrees, or files on disk
-
-### Terminal Sessions (tmux / zellij / Herdr)
-- **tmux**, **zellij**, and **Herdr** are supported as terminal multiplexers
-- Native in-app terminal (alacritty_terminal) attached to the task session
-- SSH remote terminal support that reads `~/.ssh/config`
-- [Performance benchmark](https://kanvibe.rookedsysc.com/en/performance): SSH burst input and paste timings, and pane chat connection latency
-- Non-interactive remote SSH commands reuse an app-local ControlMaster socket pool under `~/.kanvibe`, with per-host concurrency capped at 4x available CPU cores
-- PR lookup on an SSH host runs `gh` through `direnv exec` when the repository or a parent folder has an `.envrc`. The remote login `sh` reads only `~/.profile`, so when `direnv` is not on that `PATH`, KanVibe also checks common install folders (`/home/linuxbrew/.linuxbrew/bin`, `~/.linuxbrew/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.nix-profile/bin`, `/nix/var/nix/profiles/default/bin`, `~/.local/bin`). If it still cannot find `direnv` and `gh` fails, the error says so; add the `direnv` folder to `PATH` in `~/.profile` on that host.
-- Remote terminal attach executes tmux/zellij/Herdr directly over SSH; trusted X11 forwarding (`ssh -Y`) is requested only when local `DISPLAY`, remote `X11Forwarding`, and `xauth` are available
-- Nerd Font rendering support
-
-- **Herdr** is the default when no valid session preference is saved. Existing tmux, zellij, and terminal preferences are preserved; choose `terminal` to work without a multiplexer. New Herdr tasks share a persistent `kanvibe` server on each host, with one workspace per task listed under Spaces. Each task keeps its configured pane layout and startup commands; reopening it reuses its running shells. Existing independent named sessions remain connected until explicitly replaced.
-- Select `herdr` when creating, branching, or connecting a task. If it is missing, KanVibe offers to run the [official installer](https://herdr.dev/tui/docs/install/) on the selected local or SSH host; cancelling leaves the task unchanged. The installer uses `~/.local/bin` without changing shell startup files.
-- Herdr tabs support creating, selecting, renaming, closing, and reordering by stable IDs. Reordering stays within each task workspace. Selecting a Space or tab in one task window preserves other task windows. The last tab stays alive when KanVibe closes; deleting a shared task closes only its workspace and keeps other tasks running. Workspace IDs are stored beside the Herdr session so renaming a Space preserves its task connection.
-- Herdr 0.9.5 is the verified version. Its first-run setup and personal configuration remain managed by Herdr. Tab reordering uses its [local socket API](https://herdr.dev/tui/docs/socket-api/); SSH hosts do not need Python or netcat for this operation.
-
-#### Open the same Herdr Spaces in an external terminal
-
-After opening a Herdr task in KanVibe, run this in a new Ghostty or other terminal on the same host:
-
-```sh
-herdr session attach kanvibe
-```
-
-This connects to KanVibe's shared Herdr session. Select the task's workspace under **Spaces** to continue working in its running shells. Spaces lists workspaces in the connected session only: a separate session named `kanvibe-dev` does not show the workspaces inside `kanvibe`, even if one of those workspaces is also named `kanvibe-dev`.
-
-For an SSH task, connect to that task's SSH host first, then run the command there. Older tasks that still use independent named sessions need their original session name instead of `kanvibe`; run `herdr session list` on that host to find it.
-
-### Live AI Session Tracking
-- Board cards show a per-agent icon and count next to the tmux badge, so you can tell at a glance which agents are running on which task and how many
-- Focus or hover a card to open a session panel that shows what each running session is doing, taken from its most recent AI response, along with the subtasks it is driving as branches hanging off the session; sweeping past cards does not open it
-- Running sessions carry a moving progress bar that conveys progress through motion rather than a ratio, and holds still when the environment asks for reduced motion
-- Task detail exposes the same panel through the live sessions dock item (`Mod+Alt+6` without a PR, `Mod+Alt+7` with one)
-- Clicking a session switches to its tmux window or Herdr tab and moves input focus to the terminal
-- Running state combines two signals: an agent attached to a tmux or Herdr pane counts as running even while it waits for input, and a session whose transcript was just updated counts as running even when no pane is visible
-- Subtask counts are available for Claude Code and Codex, depend on version for OpenCode, and are not available for Gemini CLI
-- Sessions outside tmux (zellij, plain terminal) are judged by transcript activity alone, so one waiting for input may appear idle
-
-### Keyboard-First Controls
-- Open quick task search by branch or project name from anywhere
-- Filter projects, inspect notifications, and trigger task actions without leaving the board
-- Use numbered detail shortcuts to switch task info, status/hooks, AI chat, PR, and other dock panels before keystrokes reach the terminal
-- Create a branch TODO directly from quick search with the configured shortcut
-
-### AI Usage and Accounts
-
-- Read remaining Claude, Codex, and Gemini subscription usage from the task detail dock or `Cmd/Ctrl+0`
-- Uses the sign-in each CLI already stored locally, so no extra API key is required
-- Normalizes each provider's different window shapes (5-hour, 7-day, per-model) into one bar with reset times and plan tier
-- Queries every registered account per provider and labels them when more than one is signed in
-- Shows the last saved result immediately and refreshes above it, so the panel never opens blank after a restart
-- Manage accounts under **Settings → AI accounts**: add an account per provider, sign in, sign in again, or remove one
-- Adding an account creates its home and launches that CLI's own sign-in command in an in-app terminal, pointed at it
-- An expired sign-in is refreshed by asking that CLI to do it; KanVibe never rewrites the credentials a CLI stores
-- Account homes follow the sibling-directory convention (`~/.claude-work` and so on), so the same account works from a terminal by switching one environment variable
-- Signed-out accounts stay listed so there is still somewhere to sign in again, and removing one deletes only the account home KanVibe created
-
-### Mobile Companion (Flutter)
-
-- View tasks by status on phones; tablets at 768dp and wider show Kanban columns. Filter projects and switch between saved PCs.
-- Select multiple local and SSH desktops together with projects. Selecting desktops narrows the project filter to those desktops' projects and clears project selections from other desktops. Each whole row in the desktop list toggles its desktop. Filters use neutral checkmarks without selected accent colors. The desktop control lives in `crates/kanvibe-app/src/views/board/header_popovers.rs`; mobile uses the board feature's snapshot and per-connection filter controllers.
-- Sync cleans registrations for deleted repository directories and task worktrees. Connection or permission failures preserve records; files, branches, and running sessions stay intact.
-- Open the task’s existing tmux, Zellij, or plain terminal session. Each tab shows one pane on both phones and tablets; add a shell tab without returning to the PC.
-- Read terminal output and type with the on-screen keyboard, including in SSH remote tasks. Create tasks, change status, inspect task details, and open the linked PR.
-- tmux and plain terminals adapt their rows and columns to the mobile viewport. The PC’s shared terminal size changes while you view it and restores after you leave; Herdr and Zellij use scrolling instead.
-- Pair using a 6-digit, single-use code that expires after five minutes. Save multiple PCs and remove each pairing separately.
-- Read the selected PC’s notification inbox, mark items read, and jump to the related task. Foreground hook updates work over WebSocket; background push requires Firebase/APNs configuration and a desktop push relay.
-- Mobile currently builds from source. The desktop must stay running and reachable over LAN or a network such as Tailscale. See the [Mobile guide](https://kanvibe.rookedsysc.com/en/mobile) and [build instructions](./mobile/README.md).
-
-### Keyboard Shortcuts
-
-| Shortcut | Scope | Action |
-|----------|-------|--------|
-| `Cmd/Ctrl+F` or `/` with Vim-style controls enabled | Board | Open page find for visible project/task text; press `Enter` for next and `Shift+Enter` for previous |
-| `h / j / k / l` or `← / ↓ / ↑ / →` | Board task cards | Move focus left/down/up/right across visible task cards; if no task is focused, enter the first visible task |
-| `n` | Board | Open the new task modal immediately |
-| `:move todo\|progress\|pending\|review\|done` | Focused board task card | Move the focused task to the target status without drag-and-drop; press `Tab` in the command input to autocomplete a unique status prefix |
-| `dd` | Focused board task card | Delete the focused task after confirmation |
-| `Cmd/Ctrl+Shift+O` | Global | Open quick task search by branch or project name (default, configurable) |
-| `Cmd+Option` (macOS), `Ctrl+Alt` (Linux), press and release | Worktree view | Focus the selected task in the left list; does not run when combined with another key |
-| `↑ / ↓` | Focused Worktree task list | Select the previous/next task and show its terminal; stop at the first/last task |
-| `Enter` | Focused Worktree task list | Focus the selected task's terminal |
-| `Cmd/Ctrl+Shift+P` | Board | Open the project filter dropdown |
-| `Cmd/Ctrl+Shift+I` | Board | Open the notifications dropdown |
-| `Cmd/Ctrl+Shift+D` | Board | Open the desktop filter (default, configurable) |
-| `Cmd+[` / `Cmd+]` (macOS), `Alt+[` / `Alt+]` (Linux) | Global | Navigate back/forward through app history; back falls back to board home when there is no previous page |
-| `Cmd+Option+1/2/3/4` (macOS), `Ctrl+Alt+1/2/3/4` (Linux) | Task detail | Activate the numbered detail dock items: overview, hook status, terminal, and chat history. These shortcuts are intercepted before terminal input |
-| `Cmd+Option+5` (macOS), `Ctrl+Alt+5` (Linux) | Task detail | Open the task PR in the browser when a PR exists; otherwise the shortcut belongs to the fifth numbered dock item when present |
-| `Cmd/Ctrl+0` | Task detail | Toggle the AI usage panel. It sits outside the numbered dock order, so dock numbering is unaffected |
-| `Cmd/Ctrl+N` | Quick task search | Create a new branch TODO from the currently highlighted task |
-| `↑ / ↓ / Enter / Shift+Enter / Esc` | Quick task search | Move selection, open task, open task in a new window, close dialog |
-| `↑ / ↓ / Enter / Esc` | Project filter dropdown | Move selection, toggle project filter, close dropdown |
-| `↑ / ↓ / Enter / Esc` | Notifications dropdown | Move selection, open notification target, close dropdown |
-
-Task detail dock numbering excludes the back-to-board button and follows the visible dock item order. If a task has a PR URL, PR takes slot 4 and later dock items shift to 5+; without a PR, the next dock item uses slot 4.
-
-Vim-style board controls (`h/j/k/l`, `/`, `n`, `dd`, and `:move ...`) can be turned on or off in **Settings → Keyboard**. Arrow-key task navigation and `Cmd/Ctrl+F` page find remain available even when Vim-style controls are disabled.
-
-### AI Agent Hooks - Automatic Status Tracking
-KanVibe integrates with **Claude Code Hooks**, **Gemini CLI Hooks**, **Codex CLI**, and **OpenCode** to automatically track task status. Tasks are managed through 5 statuses:
-
-| Status | Description |
-|--------|-------------|
-| **TODO** | Initial state when a task is created |
-| **PROGRESS** | AI is actively working on the task |
-| **PENDING** | AI asked a follow-up question; waiting for user response (Claude Code only) |
-| **REVIEW** | AI has finished; awaiting review |
-| **DONE** | Task complete — branch, worktree, and terminal session are retained until the task is deleted |
-
-#### Claude Code
-```
-User sends prompt          → PROGRESS
-AI asks question (AskUser) → PENDING
-User answers               → PROGRESS
-AI finishes response       → REVIEW
-```
-
-#### Gemini CLI
-```
-BeforeAgent (user prompt)  → PROGRESS
-AfterAgent (agent done)    → REVIEW
-```
-
-> Gemini CLI does not have an equivalent to Claude Code's `AskUserQuestion`, so the PENDING state is not available.
-
-#### Codex CLI
-```
-UserPromptSubmit                → PROGRESS
-PermissionRequest (Bash only)  → PENDING
-PreToolUse (Bash only)         → PROGRESS
-Stop                           → REVIEW
-```
-
-KanVibe now uses Codex's current lifecycle hooks model with `.codex/hooks.json` plus `[features].hooks = true` in `.codex/config.toml`:
-
-- https://developers.openai.com/codex/hooks
-- https://developers.openai.com/codex/config-reference
-
-Codex loads project-local `.codex/` hooks only for trusted project/worktree paths. If a task runs in a generated worktree, trust that worktree in Codex before expecting the local hook file to fire.
-
-> Codex's current `PermissionRequest` and `PreToolUse` matchers are Bash-scoped, so `PENDING` represents approval waits rather than every kind of conversational follow-up question.
-
-#### OpenCode
-```
-User sends message (message.updated, role=user) → PROGRESS
-AI asks a question (question.asked)             → PENDING
-User answers question (question.replied)        → PROGRESS
-Session idle (session.idle)                     → REVIEW
-```
-
-OpenCode uses its own [plugin system](https://opencode.ai/docs/plugins/) instead of shell-script hooks. KanVibe generates a TypeScript plugin at `.opencode/plugins/kanvibe-plugin.ts` that subscribes to OpenCode's native event hooks (`message.updated`, `question.asked`, `question.replied`, and `session.idle`) via the `@opencode-ai/plugin` SDK. This means status updates are handled in-process without spawning external shell commands.
-
-All agent hooks are **auto-installed** when you register a project through KanVibe's directory scan or create a task with a worktree. You can also install them individually from the task detail page.
-
-| Agent | Hook Directory | Config File |
-|-------|---------------|-------------|
-| Claude Code | `.claude/hooks/` | `.claude/settings.json` |
-| Gemini CLI | `.gemini/hooks/` | `.gemini/settings.json` |
-| Codex CLI | `.codex/hooks/` | `.codex/config.toml`, `.codex/hooks.json` |
-| OpenCode | `.opencode/plugins/` | Plugin auto-discovery |
-
-#### Browser Notifications
-
-Task status changes via AI Agent Hooks trigger **browser notifications** with project, branch, and status. **Click to jump directly to the task detail page.**
-
-- **Real-time alerts** — Instant notifications for task status changes
-- **Background mode** — Notifications work even when KanVibe is not focused
-- **Smart navigation** — Click notification → task detail page (with correct language)
-
-- **Configurable** — Enable/disable per project and filter by status (PROGRESS, PENDING, REVIEW, DONE)
-
-Setup: Browser will prompt for permission on first visit. Configure filters in **Project Settings** → **Notifications**.
-
-Background sync runs once per desktop, even when automatic, desktop, and mobile requests overlap. The notification center shows worktree discovery, PR checks, pull progress, and completion; a detected-item button opens the review dialog. Deletion starts in the background and closes the dialog; the Cleaning up button reopens the same progress and results. Closing the dialog or changing screens does not stop cleanup. Sync results stay in the inbox even when OS notifications are disabled.
-
-The service owns sync status (`crates/kanvibe-services/src/background_task_sync`); the notification center (`crates/kanvibe-app/src/components/notification_center.rs`) and the review dialog (`crates/kanvibe-app/src/views/locale_shell/sync_review.rs`) render the desktop notification flow. Mobile uses the notifications feature's shared `backgroundSyncProvider` and `BackgroundSyncCard`. Mobile status/start requests use `GET /api/mobile/sync/status` and `POST /api/mobile/sync/start`; both return a status snapshot immediately, and subsequent stages arrive over the existing event socket.
-
-#### Hook API Endpoints
-
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/hooks/status` | POST | Update task status by `taskId` + `status`; if the target is missing, KanVibe still sends a browser notification and returns `404` without changing status. Requires `Authorization: Bearer <task token>` from `.kanvibe/targets.json`, otherwise `401` |
-
-### GitHub-style Diff View
-
-Review code changes directly in the browser with a GitHub-style diff viewer. Click the **Diff** badge on the task detail page to see all modified files compared to the base branch.
-
-- File tree sidebar with changed file count
-- Inline diff viewer with find/replace, folding, and syntax highlighting
-- Edit mode for quick fixes directly in the browser
-- Viewed file tracking with checkboxes
-
-### Pane Layout Editor
-- 6 layout presets (Single, Horizontal 2, Vertical 2, Left+Right TB, Left TB+Right, Quad)
-- Per-pane custom command configuration
-- Global and per-project layout settings
-
-### Internationalization (i18n)
-- Supported languages: Korean (ko), English (en), Chinese (zh)
-- Messages live in `messages/{ko,en,zh}.json` and are bundled into the app binary
-
----
-
-## Tech Stack
-
-| Category | Technology |
-|----------|------------|
-| Desktop app | Rust workspace (`crates/`) + GPUI (`gpui-kit`) |
-| Database | SQLite + rusqlite (`kanvibe-db`) |
-| Hook / mobile server | hyper + rustls, in the app process (`kanvibe-server`) |
-| Terminal | alacritty_terminal + portable-pty (`kanvibe-terminal`) |
-| Markdown / Mermaid | Native renderers (`kanvibe-markdown`, `kanvibe-diagram`) |
-| HTML preview | gpui-webview (WKWebView on macOS, WebKitGTK on Linux) |
-| SSH | system ssh binary |
-| i18n | `messages/*.json` (`kanvibe-domain` i18n) |
-| Desktop Packaging | `packaging/linux/build-linux.sh` (tarball, .deb), `packaging/macos/build-macos.sh` (.app, DMG) |
-| Mobile | Flutter + xterm.dart |
+</details>
 
 ---
 
 ## License
 
-This project is licensed under the **AGPL-3.0**. You are free to use, modify, and extend it for open-source purposes. Commercial SaaS distribution is not permitted under this license. See [LICENSE](./LICENSE) for details.
-
----
-
-## Contributing
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines.
+[AGPL-3.0](./LICENSE)
 
 ---
 
@@ -471,5 +296,3 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines.
 
 - [workmux](https://github.com/raine/workmux) — tmux workspace manager
 - [vibe-kanban](https://github.com/BloopAI/vibe-kanban) — AI-powered Kanban board
-
-[Buy Me a Coffee](https://buymeacoffee.com/rookedsysc)
