@@ -27,7 +27,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
     IntoElement, MouseButton, MouseMoveEvent, ParentElement, PathBuilder, Pixels, Point, Render,
-    ScrollEvent, Size, Styled, Subscription, Task, Window, canvas, div, img, px,
+    ScrollEvent, SharedString, Size, Styled, Subscription, Task, Window, canvas, div, img, px,
 };
 use kanvibe_ai::pane_chat::snapshot::PaneChatAgentActivity;
 use kanvibe_ai::types::AggregatedAiMessage;
@@ -526,22 +526,13 @@ impl SessionGraph {
             {
                 return None;
             }
-            // 레이아웃은 넘긴 pane이 든 창을 읽는다. 창 ID를 넘기면 그런 pane이 없어 늘 빈 목록이 온다
-            let layout = chat
+            // 화면 좌표를 구하는 레이아웃 조회는 Herdr 터미널이 화면에 붙기 전에는 빈 목록이라, pane이 든 탭만 묻는다
+            let tab_id = chat
                 .service()
-                .get_pane_chat_layout(&binding.task_id, Some(&pane_id))
-                .ok()?;
-            if !layout
-                .panes
-                .iter()
-                .any(|pane| pane.id == pane_id && pane.tab_id == binding.pane.window_id)
-            {
-                return None;
-            }
-            chat.service()
-                .focus_pane_chat_terminal(&binding.task_id, &pane_id)
-                .ok()?;
-            Some(event)
+                .get_pane_chat_tab(&binding.task_id, &pane_id)
+                .ok()??;
+            // pane 포커스는 태스크 화면의 pane 링크가 탭을 고른 뒤 맡는다. Herdr는 태스크 터미널이 붙기 전에는 포커스할 수 없다
+            (tab_id == binding.pane.window_id).then_some(event)
         });
         self.open = cx.spawn(async move |this, cx| {
             let event = read.await;
@@ -829,12 +820,25 @@ impl SessionGraph {
         if let Some(binding) = &node.pane
             && let Some(preview) = self.preview(node.id.clone(), binding, cx)
         {
-            card = card.child(transcript_frame(
-                theme,
-                z,
-                ("graph-pane-preview", index),
-                preview,
-            ));
+            // 카드는 미리보기가 그 pane의 대화를 확인한 뒤에야 pane을 연다. e2e 시나리오가 그때를 기다린다
+            let is_pane_confirmed = self
+                .previews
+                .get(&node.id)
+                .is_some_and(|(preview, _)| preview.read(cx).launch().is_some());
+            card = card
+                .child(transcript_frame(
+                    theme,
+                    z,
+                    ("graph-pane-preview", index),
+                    preview,
+                ))
+                .when(is_pane_confirmed, |card| {
+                    card.child(qa_target_layer(QaTargetDescription {
+                        role: "status",
+                        name: format!("{} preview", binding.pane.provider.label()).into(),
+                        text: "pane confirmed".into(),
+                    }))
+                });
         }
         if node.pane.is_some() {
             card = card.child(self.card_resize_handle(node.id.clone(), b.h, index, theme, cx));
@@ -853,6 +857,7 @@ impl SessionGraph {
     ) -> AnyElement {
         let z = self.zoom;
         let labels = Translator::new(self.locale, "taskDetail");
+        let label: SharedString = labels.translate("liveSessions.resizeCard").into();
         div()
             .id(("graph-card-resize", index))
             .absolute()
@@ -864,7 +869,13 @@ impl SessionGraph {
             .items_center()
             .justify_center()
             .cursor_row_resize()
-            .aria_label(labels.translate("liveSessions.resizeCard"))
+            .aria_label(label.clone())
+            // e2e 시나리오가 손잡이 위치를 물어 끌고, 끈 뒤 다시 물어 높이가 바뀌었는지 본다
+            .child(qa_target_layer(QaTargetDescription {
+                role: "separator",
+                name: label.clone(),
+                text: label,
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| {
