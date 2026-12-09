@@ -1104,30 +1104,24 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                     if (node.child
                                                         case final child?)
                                                       Expanded(
-                                                        child: ListView(
+                                                        child: Padding(
                                                           padding:
-                                                              const EdgeInsets.symmetric(
-                                                                horizontal: 8,
+                                                              const EdgeInsets.fromLTRB(
+                                                                8,
+                                                                4,
+                                                                8,
+                                                                6,
                                                               ),
-                                                          children: [
-                                                            if (child
+                                                          child: GraphTranscriptPreview(
+                                                            messages: child
                                                                 .preview
-                                                                .isEmpty)
-                                                              Text(
-                                                                context.tr(
-                                                                  '출력을 확인할 수 없습니다.',
-                                                                ),
-                                                                style: Theme.of(
-                                                                  context,
-                                                                ).textTheme.labelSmall,
-                                                              ),
-                                                            for (final row
-                                                                in child
-                                                                    .preview)
-                                                              GraphMessagePreview(
-                                                                row,
-                                                              ),
-                                                          ],
+                                                                .reversed
+                                                                .toList(),
+                                                            provider:
+                                                                node.childProvider ??
+                                                                '',
+                                                            taskId: node.id.$2,
+                                                          ),
                                                         ),
                                                       ),
                                                     if (node.child
@@ -1329,7 +1323,6 @@ class _PanePreview extends ConsumerStatefulWidget {
 class _PanePreviewState extends ConsumerState<_PanePreview> {
   Timer? _treeRefresh;
   String? _epoch;
-  (PaneChatTarget, String?)? _screenRequested;
   int? _seq;
 
   @override
@@ -1390,16 +1383,6 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
         chat?.paneId == binding.paneId && chat?.provider == binding.provider
         ? chat
         : null;
-    if (verified != null &&
-        _screenRequested != (target, verified.targetToken)) {
-      _screenRequested = (target, verified.targetToken);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted) {
-          ref.read(paneChatProvider(target).notifier).setWantsScreen(true);
-        }
-      });
-    }
-    if (verified == null) _screenRequested = null;
     final session = verified?.targetToken == null
         ? null
         : verified?.transcript.sessionId;
@@ -1438,9 +1421,7 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
       PaneChatAgentActivity.idle => context.tr('대기 중'),
       _ => context.tr('상태를 확인할 수 없습니다.'),
     };
-    final fullScreen = verified?.screen.trimRight() ?? '';
-    final screen = fullScreen.substring(math.max(0, fullScreen.length - 1024));
-    final messages = verified?.transcript.messages.take(3).toList().reversed;
+    final messages = verified?.transcript.messages.take(24).toList();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Column(
@@ -1500,21 +1481,14 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
             ),
           ),
           Expanded(
-            child: ListView(
+            child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 5),
-              children: [
-                for (final message in messages ?? const <ChatMessage>[])
-                  GraphMessagePreview(message),
-                GraphTerminalPreview(
-                  screen
-                      .split('\n')
-                      .reversed
-                      .take(5)
-                      .toList()
-                      .reversed
-                      .join('\n'),
-                ),
-              ],
+              child: GraphTranscriptPreview(
+                messages: messages ?? const <ChatMessage>[],
+                provider: binding.provider,
+                taskId: binding.task.id,
+                sessionId: verified?.transcript.sessionId,
+              ),
             ),
           ),
           Text(

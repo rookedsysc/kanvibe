@@ -28,6 +28,7 @@ const graphTask = BoardTask(
 class GraphDesktop extends FakeDesktopClient {
   String launch = 'first-pane-launch';
   String? session;
+  List<Map<String, Object?>> messages = const [];
   final activities = <String, String>{};
   @override
   Future<PaneChatSnapshot> fetchPaneChat(
@@ -44,7 +45,7 @@ class GraphDesktop extends FakeDesktopClient {
     'transcript': {
       'status': session == null ? 'unavailable' : 'available',
       'sessionId': session,
-      'messages': [],
+      'messages': messages,
     },
   });
 }
@@ -205,7 +206,10 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final client = GraphDesktop();
+      final client = GraphDesktop()
+        ..messages = const [
+          {'role': 'user', 'text': 'latest request'},
+        ];
       const other = BoardTask(
         id: 'other',
         title: 'Feature work',
@@ -253,7 +257,8 @@ void main() {
         }
         expect(find.text('Repository'), findsOneWidget);
         expect(find.text('Another repository'), findsNothing);
-        expect(find.text('actual terminal tail'), findsOneWidget);
+        expect(find.text('latest request'), findsOneWidget);
+        expect(find.text('actual terminal tail'), findsNothing);
         expect(find.text('대기 중 1'), findsOneWidget);
         await tester.tap(find.byTooltip('터미널 열기'));
         await tester.pump();
@@ -264,7 +269,7 @@ void main() {
         expect(opens, hasLength(1));
         await tester.tap(find.text('Feature work'));
         await tester.pump();
-        expect(find.text('actual terminal tail'), findsNothing);
+        expect(find.text('latest request'), findsNothing);
         expect(find.text('Repository'), findsOneWidget);
       } finally {
         await tester.pumpWidget(const SizedBox());
