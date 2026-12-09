@@ -58,8 +58,17 @@ fn create_repository(workspace: &Path, relative_path: &str) -> PathBuf {
 
 /// 등록 경로가 `repo_path`인 프로젝트의 task로 PR을 조회해 실행된 명령을 얻는다
 fn capture_github_cli_command(repo_path: &Path) -> String {
+    capture_github_cli_command_on(repo_path, None)
+}
+
+/// SSH 호스트에서 돌릴 명령. direnv 안내는 원격 실행에만 붙는다
+fn capture_remote_github_cli_command(repo_path: &Path) -> String {
+    capture_github_cli_command_on(repo_path, Some("dev-vm"))
+}
+
+fn capture_github_cli_command_on(repo_path: &Path, ssh_host: Option<&str>) -> String {
     let fixture = KanbanFixture::new();
-    let project = add_project(&fixture, &repo_path.to_string_lossy(), None);
+    let project = add_project(&fixture, &repo_path.to_string_lossy(), ssh_host);
     let task = add_task(
         &fixture,
         "login",
@@ -324,7 +333,7 @@ fn a_failing_gh_without_direnv_keeps_its_exit_code_and_adds_the_guidance() {
     let workspace = tempfile::tempdir().unwrap();
     let repository = create_envrc_repository(workspace.path(), "missing-direnv");
     let command = redirect_absolute_direnv_folders(
-        &capture_github_cli_command(&repository),
+        &capture_remote_github_cli_command(&repository),
         workspace.path(),
     );
 
@@ -349,7 +358,7 @@ fn a_succeeding_gh_without_direnv_prints_its_output_without_the_guidance() {
     let workspace = tempfile::tempdir().unwrap();
     let repository = create_envrc_repository(workspace.path(), "plain-token");
     let command = redirect_absolute_direnv_folders(
-        &capture_github_cli_command(&repository),
+        &capture_remote_github_cli_command(&repository),
         workspace.path(),
     );
 
@@ -376,7 +385,7 @@ fn a_failing_gh_without_envrc_gets_no_guidance() {
     let workspace = tempfile::tempdir().unwrap();
     let repository = create_repository(workspace.path(), "no-envrc");
     let command = redirect_absolute_direnv_folders(
-        &capture_github_cli_command(&repository),
+        &capture_remote_github_cli_command(&repository),
         workspace.path(),
     );
 
@@ -388,6 +397,18 @@ fn a_failing_gh_without_envrc_gets_no_guidance() {
 
     assert!(!output.status.success());
     assert!(!last_stderr_line(&output).contains(DIRENV_NOT_FOUND_GUIDANCE));
+}
+
+/// 로컬 실패 메시지는 명령 원문을 담는다. 명령에 안내가 있으면 direnv와 무관한 로컬 실패에도 안내가 보인다
+#[test]
+fn a_local_pr_lookup_command_carries_no_direnv_guidance() {
+    let workspace = tempfile::tempdir().unwrap();
+    let repository = create_envrc_repository(workspace.path(), "local-envrc");
+
+    let command = capture_github_cli_command(&repository);
+
+    assert!(!command.contains(DIRENV_NOT_FOUND_GUIDANCE), "{command}");
+    assert!(capture_remote_github_cli_command(&repository).contains(DIRENV_NOT_FOUND_GUIDANCE));
 }
 
 /// 사용자에게 보이는 원격 PR 조회 실패에 안내가 남고, 같은 저장소의 다음 자동 조회는 인증 실패로 기억돼 건너뛴다

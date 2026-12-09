@@ -51,8 +51,19 @@ pub(super) fn quote_for_shell(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\"'\"'"))
 }
 
-/// gh와 Git fallback이 같은 디렉터리와 direnv 환경을 쓰도록 저장소 안에서 명령을 실행한다
-pub(super) fn build_repository_command(repo_path: &str, command: &str) -> String {
+/// gh와 Git fallback이 같은 디렉터리와 direnv 환경을 쓰도록 저장소 안에서 명령을 실행한다.
+/// direnv를 못 찾았을 때의 안내는 원격 로그인 sh의 `~/.profile`을 가리키므로 SSH 실행에만 붙인다.
+/// 로컬 실패 메시지는 명령 원문을 담아, 명령에 안내 문구를 넣으면 direnv와 무관한 실패에도 안내가 보이기 때문이다
+pub(super) fn build_repository_command(
+    repo_path: &str,
+    command: &str,
+    should_explain_missing_direnv: bool,
+) -> String {
+    let command_without_direnv = if should_explain_missing_direnv {
+        run_with_direnv_not_found_guidance(command)
+    } else {
+        command.to_string()
+    };
     [
         format!("repo={}", quote_for_shell(repo_path)),
         r#"if [ ! -e "$repo/.git" ]; then nested=""; nestedCount=0; for candidate in "$repo"/*/; do if [ -e "$candidate.git" ]; then nested="${candidate%/}"; nestedCount=$((nestedCount + 1)); fi; done; if [ "$nestedCount" -eq 1 ]; then repo="$nested"; fi; fi"#.to_string(),
@@ -63,8 +74,7 @@ pub(super) fn build_repository_command(repo_path: &str, command: &str) -> String
         r#"envrcDirectory=""; directory="$PWD"; while :; do if [ -f "$directory/.envrc" ]; then envrcDirectory="$directory"; break; fi; if [ "$directory" = "/" ]; then break; fi; directory=$(dirname "$directory"); done"#.to_string(),
         find_direnv_command(),
         format!(
-            r#"if [ -z "$envrcDirectory" ]; then {command}; elif [ -n "$direnvPath" ]; then "$direnvPath" exec "$repo" {command} || {command}; else {}; fi"#,
-            run_with_direnv_not_found_guidance(command)
+            r#"if [ -z "$envrcDirectory" ]; then {command}; elif [ -n "$direnvPath" ]; then "$direnvPath" exec "$repo" {command} || {command}; else {command_without_direnv}; fi"#
         ),
     ]
     .join("; ")
@@ -187,7 +197,7 @@ impl GitHubCliQuery<'_> {
     fn exec(&self, command: &str) -> Result<String, ExecGitError> {
         let options = github_cli_exec_options(self.ssh_host);
         self.runner.exec_git(
-            &build_repository_command(self.cwd, command),
+            &build_repository_command(self.cwd, command, self.ssh_host.is_some()),
             self.ssh_host,
             &options,
         )
