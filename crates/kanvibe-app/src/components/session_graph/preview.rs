@@ -517,7 +517,7 @@ impl Render for PanePreview {
         let column = div().flex().flex_col().flex_none().w_full().gap(px(4. * z));
         if self.tail.rows.is_empty() {
             return column
-                .text_size(px(11. * z))
+                .text_size(px(super::zoomed_raster_size(11., z)))
                 .text_color(theme.text.muted)
                 .child(labels.translate("liveSessions.noPreview"));
         }

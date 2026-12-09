@@ -1,0 +1,60 @@
+---
+title: 参与贡献
+description: "KanVibe 是 AGPL-3.0 开源项目。欢迎提交问题报告、文档修正、翻译和功能 PR。本页介绍从准备开发环境到提交 PR 的步骤。"
+---
+
+# 参与贡献
+
+KanVibe 是 [AGPL-3.0](https://github.com/rookedsysc/kanvibe/blob/main/LICENSE) 开源项目，欢迎参与贡献。问题报告、错别字修正、翻译、新的会话类型或代理支持，无论大小我们都接受 PR。
+
+完整规则以仓库中的 [CONTRIBUTING.md](https://github.com/rookedsysc/kanvibe/blob/main/CONTRIBUTING.md) 为准。本页为第一次贡献的人做了精简。
+
+## 从哪里开始？
+
+- **使用中遇到问题：** 请提交 [issue](https://github.com/rookedsysc/kanvibe/issues)。写明复现步骤、操作系统和会话类型（tmux、zellij、Herdr、terminal），我们能更快确认。
+- **文档有误：** 修改本站源文件 `docs-site/content/` 下的 MDX 并提交 PR。韩文、英文、中文三种语言一起修改。
+- **想提议较大的功能：** 动手之前，请先在 issue 中对齐方向。
+
+## 开发环境
+
+- Rust stable（edition 2024）以及 `rustfmt`、`clippy`
+- [cargo-nextest](https://nexte.st/)
+- 用于测试终端功能的 Herdr、tmux、zellij 中至少一个
+- Linux 上需要 GPUI 和 WebKitGTK 开发包（列表见 CONTRIBUTING.md）
+
+```bash
+git clone https://github.com/rookedsysc/kanvibe.git
+cd kanvibe
+cargo run -p kanvibe-app
+```
+
+源码构建使用与已安装应用不同的数据目录和 hook 端口（`19736`）。与已安装的 KanVibe 同时运行也不会影响彼此的数据。
+
+## 提交 PR
+
+<div className="kv-note">
+  <p>请在 PR 中附上展示改动效果的截图或 GIF。无法在画面上确认的 PR 不会被合并。</p>
+</div>
+
+1. Fork 仓库，并从 `main` 创建分支。
+2. 完成修改后，确保以下检查全部通过。
+
+   ```bash
+   cargo fmt --all --check
+   cargo clippy --workspace --all-targets -- -D warnings
+   cargo nextest run --workspace
+   ```
+
+3. 按 [Conventional Commits](https://www.conventionalcommits.org/) 格式（`feat(scope): …`、`fix(scope): …`）提交。
+4. 打开 PR，并附上截图或 GIF。
+
+## 请注意
+
+- **界面文字** 需同时写入 `messages/ko.json`、`messages/en.json`、`messages/zh.json`。
+- **修改数据库结构时，** 同时更新 `crates/kanvibe-db` 中的迁移和结构修复代码。
+- **修改桌面端功能时，** 如果移动应用（`mobile/`）有相同功能，也请一并修改。
+- **修改用户可见的行为时，** 同时更新三种语言的 README。
+
+## 赞助
+
+如果想用支持代替代码，可以通过 [Buy Me a Coffee](https://buymeacoffee.com/rookedsysc) 赞助。

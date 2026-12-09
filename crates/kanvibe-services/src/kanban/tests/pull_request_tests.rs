@@ -31,11 +31,16 @@ fn assert_github_cli_command(command: &str, repo_path: &str, gh_arguments: &str)
         "{command}"
     );
     assert!(command.contains(r#"if [ ! -e "$repo/.git" ]"#));
-    assert!(command.contains(r#"if [ -n "$envrcDirectory" ] && command -v direnv"#));
+    assert!(command.contains(r#"direnvPath=$(command -v direnv)"#));
+    assert!(command.contains(
+        r#"for direnvFolder in "/home/linuxbrew/.linuxbrew/bin" "$HOME/.linuxbrew/bin" "/opt/homebrew/bin" "/usr/local/bin" "$HOME/.nix-profile/bin" "/nix/var/nix/profiles/default/bin" "$HOME/.local/bin"; do"#
+    ));
     assert!(command.contains(&format!(
-        r#"direnv exec "$repo" gh {gh_arguments} || gh {gh_arguments}"#
+        r#"if [ -z "$envrcDirectory" ]; then gh {gh_arguments}; elif"#
     )));
-    assert!(command.contains(&format!("else gh {gh_arguments}")));
+    assert!(command.contains(&format!(
+        r#""$direnvPath" exec "$repo" gh {gh_arguments} || gh {gh_arguments}"#
+    )));
 }
 
 fn last_command(fixture: &KanbanFixture) -> String {

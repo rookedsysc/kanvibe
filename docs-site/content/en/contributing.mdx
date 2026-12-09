@@ -1,0 +1,60 @@
+---
+title: Contributing
+description: "KanVibe is AGPL-3.0 open source. Bug reports, docs fixes, translations, and feature PRs are all welcome. This page walks you from setting up the project to opening a PR."
+---
+
+# Contributing
+
+KanVibe is [AGPL-3.0](https://github.com/rookedsysc/kanvibe/blob/main/LICENSE) open source, and contributions are welcome. Bug reports, typo fixes, translations, support for a new session type or agent: we take PRs of any size.
+
+The full rules live in [CONTRIBUTING.md](https://github.com/rookedsysc/kanvibe/blob/main/CONTRIBUTING.md) in the repository. This page is a shorter version for your first contribution.
+
+## Where to start
+
+- **Something got in your way?** Open an [issue](https://github.com/rookedsysc/kanvibe/issues). Include the steps to reproduce, your OS, and the session type (tmux, zellij, Herdr, terminal) so we can check it quickly.
+- **The docs are wrong?** Fix the MDX under `docs-site/content/`, the source of this site, and send a PR. Update Korean, English, and Chinese together.
+- **Want to propose a big feature?** Agree on the direction in an issue before you start.
+
+## Development setup
+
+- Rust stable (edition 2024) with `rustfmt` and `clippy`
+- [cargo-nextest](https://nexte.st/)
+- At least one of Herdr, tmux, or zellij to try the terminal features
+- On Linux, the GPUI and WebKitGTK development packages (listed in CONTRIBUTING.md)
+
+```bash
+git clone https://github.com/rookedsysc/kanvibe.git
+cd kanvibe
+cargo run -p kanvibe-app
+```
+
+A source build uses its own data folder and hook port (`19736`), separate from the installed app. You can run it next to an installed KanVibe without touching its data.
+
+## Sending a PR
+
+<div className="kv-note">
+  <p>Attach a screenshot or GIF that shows your change working. PRs without visual proof are not merged.</p>
+</div>
+
+1. Fork the repository and create a branch from `main`.
+2. When you are done, make all of these checks pass.
+
+   ```bash
+   cargo fmt --all --check
+   cargo clippy --workspace --all-targets -- -D warnings
+   cargo nextest run --workspace
+   ```
+
+3. Commit in [Conventional Commits](https://www.conventionalcommits.org/) format (`feat(scope): …`, `fix(scope): …`).
+4. Open the PR and attach the screenshot or GIF.
+
+## Please keep in mind
+
+- **UI text** goes into `messages/ko.json`, `messages/en.json`, and `messages/zh.json` together.
+- **If you change the database structure,** update both the migrations and the schema repair code in `crates/kanvibe-db`.
+- **If you change a desktop feature,** update the same feature in the mobile app (`mobile/`) when it has one.
+- **If you change behavior users see,** update all three language versions of the README.
+
+## Sponsor
+
+If you would rather support the project than write code, you can sponsor it on [Buy Me a Coffee](https://buymeacoffee.com/rookedsysc).

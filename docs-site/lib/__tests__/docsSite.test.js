@@ -100,19 +100,25 @@ describe('resolveSiteUrlFromRequestHeaders', () => {
   })
 })
 
+describe('DOCS_LOCALES', () => {
+  it('언어 헤더가 없는 방문자도 기본 로케일로 가도록 기본 로케일이 맨 앞에 있다', () => {
+    expect(DOCS_LOCALES[0]).toBe(DEFAULT_LOCALE)
+  })
+})
+
 describe('buildLanguageAlternates', () => {
   it('자기 자신을 포함한 모든 로케일과 x-default를 절대 URL로 만든다', () => {
     expect(buildLanguageAlternates('https://docs.example.com', '/features')).toEqual({
       ko: 'https://docs.example.com/ko/features',
       en: 'https://docs.example.com/en/features',
       zh: 'https://docs.example.com/zh/features',
-      'x-default': 'https://docs.example.com/ko/features'
+      'x-default': 'https://docs.example.com/en/features'
     })
   })
 
   it('홈은 로케일 경로만 남긴다', () => {
     expect(buildLanguageAlternates('https://docs.example.com', '/')['x-default']).toBe(
-      'https://docs.example.com/ko'
+      'https://docs.example.com/en'
     )
   })
 })
@@ -144,7 +150,7 @@ describe('buildDocsSitemapEntries', () => {
       ko: `${SERVED_SITE_URL}/ko/features`,
       en: `${SERVED_SITE_URL}/en/features`,
       zh: `${SERVED_SITE_URL}/zh/features`,
-      'x-default': `${SERVED_SITE_URL}/ko/features`
+      'x-default': `${SERVED_SITE_URL}/en/features`
     })
   })
 

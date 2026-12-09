@@ -17,6 +17,7 @@ use kanvibe_domain::i18n::Translator;
 use super::super::message_content::render_message;
 use super::super::pane_chat::icons::check_mark;
 use crate::components::icon::{IconName, icon};
+use crate::components::session_graph::zoomed_raster_size;
 use crate::components::spinner::spinner_ring;
 use crate::components::{TailwindText, focus_ring};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
@@ -34,8 +35,9 @@ impl RowScale {
     pub(crate) fn text(self) -> TextScale {
         match self {
             Self::Regular => text_scale::SM,
+            // 글자와 아이콘 래스터가 배율마다 캐시에 쌓이지 않도록 그래프와 같은 크기 단위로 맞춘다
             Self::Compact(zoom) => TextScale {
-                font_size: px(11.0 * zoom),
+                font_size: px(zoomed_raster_size(11.0, zoom)),
                 line_height: px(15.0 * zoom),
             },
         }
@@ -44,7 +46,7 @@ impl RowScale {
     pub(crate) fn icon_size(self) -> Pixels {
         match self {
             Self::Regular => px(14.0),
-            Self::Compact(zoom) => px(11.0 * zoom),
+            Self::Compact(zoom) => px(zoomed_raster_size(11.0, zoom)),
         }
     }
 
