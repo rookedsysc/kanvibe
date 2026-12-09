@@ -11,6 +11,7 @@ use gpui_kit::{
 };
 use kanvibe_markdown::{Alignment, Block, Inline, Table, TableCaption, TableCell};
 
+use super::horizontal_scroll::keep_horizontal_wheel_in_frame;
 use super::markdown_inline::{InlinePiece, InlineStyle, inline_pieces};
 use super::markdown_view::{MarkdownContext, render_blocks};
 use crate::theme::spacing;
@@ -237,6 +238,7 @@ impl RenderOnce for MarkdownTable {
             .w_full()
             .overflow_x_scroll()
             .restrict_scroll_to_axis()
+            .on_scroll(keep_horizontal_wheel_in_frame)
             .child(table)
     }
 }

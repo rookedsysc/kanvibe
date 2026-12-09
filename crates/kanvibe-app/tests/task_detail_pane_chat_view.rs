@@ -717,7 +717,7 @@ fn draft_is_accepted_only_after_the_target_is_confirmed(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn multiline_draft_goes_to_the_exact_process_and_clears_only_after_acceptance(
+fn multiline_draft_goes_to_the_exact_process_and_clears_as_soon_as_it_is_sent(
     cx: &mut TestAppContext,
 ) {
     init(cx);
@@ -737,13 +737,34 @@ fn multiline_draft_goes_to_the_exact_process_and_clears_only_after_acceptance(
         ]
     );
     assert!(call[4].is_string());
-    assert_eq!(
-        view.read_with(cx, |view, _| view.draft_text()),
-        "First line\nSecond line"
-    );
+    assert_eq!(view.read_with(cx, |view, _| view.draft_text()), "");
     accept.send(Ok(success())).unwrap();
     settle(cx);
     assert_eq!(view.read_with(cx, |view, _| view.draft_text()), "");
+}
+
+#[gpui::test]
+fn rejected_send_returns_the_text_unless_new_text_was_typed(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(snapshot("process-a"));
+    let reject = backend.hold(SEND);
+    let (view, cx) = open_view(cx, &backend, None, None);
+    type_text(&view, cx, "Return me");
+    send(&view, cx);
+    assert_eq!(view.read_with(cx, |view, _| view.draft_text()), "");
+    reject.send(Ok(json!({ "success": false }))).unwrap();
+    settle(cx);
+    assert_eq!(view.read_with(cx, |view, _| view.draft_text()), "Return me");
+
+    let reject = backend.hold(SEND);
+    send(&view, cx);
+    type_text(&view, cx, "Typed while sending");
+    reject.send(Ok(json!({ "success": false }))).unwrap();
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.draft_text()),
+        "Typed while sending"
+    );
 }
 
 #[gpui::test]
@@ -856,6 +877,24 @@ fn visible_chat_keeps_polling_while_the_window_is_inactive(cx: &mut TestAppConte
     let reads = backend.call_count(SNAPSHOT);
     advance(cx, 6_000);
     assert!(backend.call_count(SNAPSHOT) > reads);
+}
+
+#[gpui::test]
+fn returning_to_an_editable_chat_focuses_the_input_before_the_recheck_lands(
+    cx: &mut TestAppContext,
+) {
+    init(cx);
+    let backend = backend(snapshot("process-a"));
+    let (view, cx) = open_view(cx, &backend, None, None);
+    set_visible(&view, cx, false);
+    let deliver = backend.hold(SNAPSHOT);
+    set_visible(&view, cx, true);
+    view.update_in(cx, |view, window, cx| view.focus_input(window, cx));
+    assert!(cx.update(|window, cx| view.read(cx).is_input_focused(window, cx)));
+    deliver.send(Ok(snapshot("process-a"))).unwrap();
+    settle(cx);
+    assert!(cx.update(|window, cx| view.read(cx).is_input_focused(window, cx)));
+    assert!(view.read_with(cx, |view, _| view.is_input_editable()));
 }
 
 #[gpui::test]
@@ -1288,4 +1327,62 @@ fn longer_record_starting_with_the_sent_text_is_not_its_record(cx: &mut TestAppC
     let (view, cx) = send_then_record(cx, "Deploy now", "Deploy now please");
     assert_eq!(pending_count(&view, cx), 1);
     assert!(view.read_with(cx, |view, _| view.is_agent_working()));
+}
+
+/// 화면이 다시 그려 달라고 알린 횟수를 센다
+fn count_notifications(
+    view: &Entity<PaneChatView>,
+    cx: &mut VisualTestContext,
+) -> Arc<std::sync::atomic::AtomicUsize> {
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let sink = count.clone();
+    cx.update(|_, cx| {
+        cx.observe(view, move |_, _| {
+            sink.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        })
+        .detach()
+    });
+    count
+}
+
+#[gpui::test]
+fn a_poll_that_reads_the_same_pane_state_does_not_redraw_the_chat(cx: &mut TestAppContext) {
+    init(cx);
+    let value = with_transcript(
+        snapshot("process-a"),
+        "messages",
+        json!([message("assistant", "Exact pane response")]),
+    );
+    let backend = backend(value.clone());
+    let (view, cx) = open_view(cx, &backend, None, None);
+    refresh(&view, cx);
+    let notifications = count_notifications(&view, cx);
+
+    refresh(&view, cx);
+    refresh(&view, cx);
+
+    assert_eq!(notifications.load(std::sync::atomic::Ordering::SeqCst), 0);
+    let mut changed = value;
+    changed["transcript"]["messages"] = json!([
+        message("assistant", "Exact pane response"),
+        message("assistant", "Next pane response")
+    ]);
+    backend.respond(SNAPSHOT, changed);
+    refresh(&view, cx);
+    assert!(notifications.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    assert!(texts(&view, cx).contains(&"Next pane response".to_string()));
+}
+
+#[gpui::test]
+fn typing_in_the_composer_does_not_ask_the_transcript_to_redraw(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(long_conversation());
+    let (view, cx) = open_view(cx, &backend, None, None);
+    let notifications = count_notifications(&view, cx);
+
+    for text in ["H", "He", "Hel", "Hell", "Hello"] {
+        type_text(&view, cx, text);
+    }
+
+    assert_eq!(notifications.load(std::sync::atomic::Ordering::SeqCst), 0);
 }

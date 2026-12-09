@@ -443,9 +443,7 @@ fn a_cli_started_in_an_unlabelled_terminal_is_detected_on_the_exact_pane(cx: &mu
 }
 
 #[gpui::test]
-fn reshown_tab_shows_the_connecting_screen_only_while_rereading_the_layout(
-    cx: &mut TestAppContext,
-) {
+fn reshown_tab_shows_the_chat_at_once_while_rereading_the_layout(cx: &mut TestAppContext) {
     init(cx);
     let backend = backend(&saved_modes(), false);
     let (layer, cx) = open_layer(cx, &backend, "task-1", true);
@@ -453,7 +451,8 @@ fn reshown_tab_shows_the_connecting_screen_only_while_rereading_the_layout(
     set_layer_visible(&layer, cx, false);
     let layout = backend.hold(LAYOUT);
     set_layer_visible(&layer, cx, true);
-    assert!(is_loading(&layer, cx));
+    assert!(!is_loading(&layer, cx));
+    assert!(is_visible(&layer, cx, "%1"));
     layout.send(Ok(split("%1"))).unwrap();
     settle(cx);
     assert!(!is_loading(&layer, cx));
@@ -1418,6 +1417,28 @@ fn prefix_follow_up_rereads_the_layout_and_returns_to_the_same_chat(cx: &mut Tes
     assert_eq!(changes.get(), 1);
     follow_active_pane(&layer, cx, &terminal);
     assert!(is_chat_input_focused(&layer, cx, "%1"));
+}
+
+/// 터미널에서 prefix+z처럼 배치를 바꾸는 키를 치면, 1초 주기를 기다리지 않고 곧 배치를 다시 읽는다.
+/// 활성 pane을 따라 채팅으로 키보드를 옮기지는 않는다(그건 채팅에서 넘긴 prefix일 때만이다)
+#[gpui::test]
+fn a_layout_key_typed_in_the_terminal_rereads_the_layout_soon_without_moving_the_keyboard(
+    cx: &mut TestAppContext,
+) {
+    init(cx);
+    let backend = backend(&saved_modes(), false);
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    toggle(&layer, cx, None);
+    let terminal = focus_new_handle(cx);
+    let layout_reads = backend.calls(LAYOUT).len();
+
+    layer.update(cx, |layer, cx| {
+        layer.refresh_layout_soon(std::time::Duration::from_millis(30), cx)
+    });
+    advance(cx, 100);
+
+    assert_eq!(backend.calls(LAYOUT).len(), layout_reads + 1);
+    assert!(cx.update(|window, _| terminal.is_focused(window)));
 }
 
 #[gpui::test]

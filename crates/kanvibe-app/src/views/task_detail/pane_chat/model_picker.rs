@@ -8,6 +8,7 @@ use gpui_kit::{
 use kanvibe_ai::pane_chat::model_settings::{
     PaneChatModelOption, PaneChatModelSettingChange, PaneChatModelSettings,
 };
+use kanvibe_ai::pane_chat::snapshot::PaneChatModelPickerMode;
 
 use super::view::PaneChatView;
 use crate::components::TailwindText;
@@ -73,6 +74,14 @@ fn is_current_choice(
 impl PaneChatView {
     pub fn model_picker(&self) -> Option<&ModelPickerState> {
         self.model_picker.as_ref()
+    }
+
+    /// 새 채팅 탭의 빈 대화는 입력창이 가운데라 그 위 공간이 좁다. 그때 모델 팝오버는 pane 전체 높이에 띄운다
+    pub(super) fn is_model_picker_overlaid(&self, is_new_conversation: bool) -> bool {
+        is_new_conversation
+            && self.session.snapshot().is_some_and(|snapshot| {
+                snapshot.model_picker.mode == PaneChatModelPickerMode::AgentSettings
+            })
     }
 
     /// 열 때와 다시 시도할 때 모델 목록을 새로 읽는다
@@ -386,7 +395,110 @@ impl PaneChatView {
                 blocks.push(self.render_fast_mode(theme, settings, picker.is_busy, cx));
             }
         }
+        if let Some(is_ultracode) = settings.is_ultracode {
+            blocks.push(self.render_ultracode(theme, is_ultracode, picker.is_busy, cx));
+        }
+        if !settings.modes.is_empty() {
+            blocks.push(self.render_modes(theme, settings, picker.is_busy, cx));
+        }
         blocks
+    }
+
+    /// 새 채팅 탭의 Claude ultracode 스위치. Fast 줄과 같은 모양이다
+    fn render_ultracode(
+        &self,
+        theme: &ThemeTokens,
+        is_ultracode: bool,
+        is_busy: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let label = self.translator.translate("paneChat.agentUltracode");
+        let switch = fast_switch(theme, "pane-chat-ultracode", is_ultracode, label.clone());
+        let switch = match is_busy {
+            true => switch.opacity(0.4),
+            false => switch
+                .cursor_pointer()
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    let change = PaneChatModelSettingChange::Ultracode {
+                        is_ultracode: !is_ultracode,
+                    };
+                    view.change_model_setting(change, window, cx)
+                })),
+        };
+        settings_row(theme)
+            .child(
+                div()
+                    .text_scale(text_scale::XS)
+                    .text_color(theme.text.secondary)
+                    .child(label),
+            )
+            .child(switch)
+            .into_any_element()
+    }
+
+    /// 새 채팅 탭의 권한 모드. 위험한 모드는 이름을 경고 색으로 그린다
+    fn render_modes(
+        &self,
+        theme: &ThemeTokens,
+        settings: &PaneChatModelSettings,
+        is_busy: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut rows = div().flex().flex_col();
+        for mode in &settings.modes {
+            let is_checked = settings.mode.as_ref() == Some(&mode.id);
+            let color = match mode.is_dangerous {
+                true => theme.text.warning,
+                false => theme.text.primary,
+            };
+            let mut row = div()
+                .id(gpui_kit::SharedString::from(format!(
+                    "pane-chat-mode-{}",
+                    mode.id
+                )))
+                .relative()
+                .flex()
+                .min_h(px(32.0))
+                .items_center()
+                .justify_between()
+                .gap(spacing(2.0))
+                .rounded(radius::BASE)
+                .px(spacing(2.0))
+                .text_scale(text_scale::SM)
+                .text_color(color)
+                .child(div().min_w_0().truncate().child(mode.label.clone()))
+                .children(is_checked.then(|| check_icon(theme)))
+                .child(qa_target_layer(QaTargetDescription {
+                    role: "menuitemradio",
+                    name: mode.label.clone().into(),
+                    text: mode.label.clone().into(),
+                }));
+            if is_busy {
+                row = row.opacity(0.5);
+            } else if !is_checked {
+                let change = PaneChatModelSettingChange::Mode {
+                    mode: mode.id.clone(),
+                };
+                row = row
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.background.page))
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        view.change_model_setting(change.clone(), window, cx)
+                    }));
+            }
+            rows = rows.child(row);
+        }
+        div()
+            .border_t_1()
+            .border_color(theme.border.subtle)
+            .px(spacing(2.0))
+            .py(spacing(3.0))
+            .child(div().px(spacing(2.0)).child(section_heading(
+                theme,
+                self.translator.translate("paneChat.agentMode"),
+            )))
+            .child(rows)
+            .into_any_element()
     }
 
     fn render_model_option(
@@ -502,14 +614,7 @@ impl PaneChatView {
                     view.change_model_setting(change, window, cx)
                 })),
         };
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .border_t_1()
-            .border_color(theme.border.subtle)
-            .px(spacing(4.0))
-            .py(spacing(3.0))
+        settings_row(theme)
             .child(
                 div()
                     .text_scale(text_scale::XS)
@@ -559,6 +664,18 @@ impl PaneChatView {
             .child(button)
             .into_any_element()
     }
+}
+
+/// 이름과 스위치를 양 끝에 둔 팝오버 줄(Fast, Ultracode)
+fn settings_row(theme: &ThemeTokens) -> gpui_kit::Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .border_t_1()
+        .border_color(theme.border.subtle)
+        .px(spacing(4.0))
+        .py(spacing(3.0))
 }
 
 /// 팝오버 틀(`rounded-xl border bg-bg-surface shadow-xl`, 넘치면 안에서 스크롤)
@@ -763,16 +880,6 @@ pub(super) fn fast_switch(
             name: label.into(),
             text: String::new().into(),
         }))
-}
-
-pub(super) fn status_text(theme: &ThemeTokens, text: String) -> AnyElement {
-    div()
-        .px(spacing(4.0))
-        .py(spacing(5.0))
-        .text_scale(text_scale::SM)
-        .text_color(theme.text.secondary)
-        .child(text)
-        .into_any_element()
 }
 
 /// TS `m3 8 3 3 7-7` 체크 표시

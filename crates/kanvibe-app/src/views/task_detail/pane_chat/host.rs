@@ -15,6 +15,9 @@ use crate::components::terminal_view::paint::measure_cell_size;
 use crate::qa::targets::{QaTargetBehavior, QaTargetDescription, qa_target_layer_with};
 use crate::shortcuts::SendTerminalPrefix;
 
+/// prefix 뒤 키를 멀티플렉서가 처리할 틈. 이만큼 기다린 뒤 읽어야 바뀐 배치를 받는다
+const LAYOUT_KEY_SETTLE_DELAY: std::time::Duration = std::time::Duration::from_millis(30);
+
 /// 재생 상태 정의가 터미널 화면을 가리키는 TS DOM 선택자(`.xterm-screen`). 터미널 영역 전체를 그 선택자의 대상으로 남긴다
 pub fn terminal_screen_target() -> impl IntoElement {
     div().absolute().inset_0().child(qa_target_layer_with(
@@ -76,6 +79,15 @@ impl TaskDetailView {
                 &layer,
                 window,
                 |view, layer, event, window, cx| match event {
+                    PaneChatLayerEvent::LayoutRead => {
+                        if let Some(term) = &view.terminal {
+                            let prefixes = layer.read(cx).terminal_prefixes().to_vec();
+                            term.update(cx, |term, cx| {
+                                term.set_multiplexer_prefixes(prefixes);
+                                term.release_frame_hold(cx);
+                            });
+                        }
+                    }
                     PaneChatLayerEvent::PaneHeadersChanged => {
                         if let Some(term) = &view.terminal {
                             let headers = layer.read(cx).pane_headers.clone();
@@ -165,6 +177,32 @@ impl TaskDetailView {
     pub(in super::super) fn follow_active_pane_after_prefix(&self, cx: &mut App) {
         if let Some(layer) = &self.pane_chat {
             layer.update(cx, |layer, cx| layer.follow_active_pane_after_prefix(cx));
+        }
+    }
+
+    /// 터미널에서 prefix 뒤 키를 보냈다. 멀티플렉서가 그 키를 처리할 틈을 두고 배치를 다시 읽는다
+    pub(in super::super) fn refresh_pane_layout_after_key(&self, cx: &mut App) {
+        if let Some(layer) = &self.pane_chat {
+            layer.update(cx, |layer, cx| {
+                layer.refresh_layout_soon(LAYOUT_KEY_SETTLE_DELAY, cx)
+            });
+        }
+    }
+
+    /// 탭을 고르거나 터미널 크기가 바뀌어 pane 배치가 다시 짜인다. 새 배치가 오기 전에 옛 머리줄과 새 화면이
+    /// 섞여 보이지 않게 터미널 화면을 멈춘다. 배치를 읽는 층이 없으면 놓아 줄 쪽도 없어 멈추지 않는다
+    pub(in super::super) fn hold_terminal_until_layout_read(&self, cx: &mut App) {
+        if let (Some(_), Some(terminal)) = (&self.pane_chat, &self.terminal) {
+            terminal.update(cx, |terminal, cx| terminal.hold_frame(cx));
+        }
+    }
+
+    /// 멀티플렉서가 탭 고르기를 마쳐 새 배치가 이미 정해졌다. 기다리지 않고 바로 읽는다
+    pub(in super::super) fn refresh_pane_layout_after_tab_select(&self, cx: &mut App) {
+        if let Some(layer) = &self.pane_chat {
+            layer.update(cx, |layer, cx| {
+                layer.refresh_layout_soon(std::time::Duration::ZERO, cx)
+            });
         }
     }
 

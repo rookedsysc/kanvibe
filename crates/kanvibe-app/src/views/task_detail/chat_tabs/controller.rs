@@ -32,6 +32,8 @@ pub struct ChatTabsController {
     views: Vec<(String, Entity<PaneChatView>)>,
     /// 다음 그리기에서 고른 탭의 입력란으로 포커스를 옮긴다
     needs_input_focus: bool,
+    /// 같은 줄에서 채팅 탭 앞에 오는 터미널 탭 수. 채팅 탭의 번호 단축키는 그 뒤부터 센다
+    leading_tab_count: usize,
     _signals: Option<Task<()>>,
     _close: Option<Task<()>>,
     _view_events: Vec<Subscription>,
@@ -59,6 +61,7 @@ impl ChatTabsController {
             selected: None,
             views: Vec::new(),
             needs_input_focus: false,
+            leading_tab_count: 0,
             _signals: None,
             _close: None,
             _view_events: Vec::new(),
@@ -80,6 +83,17 @@ impl ChatTabsController {
     pub fn selected_view(&self) -> Option<Entity<PaneChatView>> {
         let selected = self.selected.as_deref()?;
         self.view_for(selected)
+    }
+
+    pub fn leading_tab_count(&self) -> usize {
+        self.leading_tab_count
+    }
+
+    pub fn set_leading_tab_count(&mut self, count: usize, cx: &mut Context<Self>) {
+        if self.leading_tab_count != count {
+            self.leading_tab_count = count;
+            cx.notify();
+        }
     }
 
     pub fn translator(&self) -> Translator {
@@ -242,6 +256,7 @@ impl ChatTabsController {
             preferences,
             initial_provider: initial_snapshot.provider,
             initial_snapshot: Some(initial_snapshot),
+            first_read: None,
         };
         let view = cx.new(|cx| PaneChatView::new(props, window, cx));
         self._view_events

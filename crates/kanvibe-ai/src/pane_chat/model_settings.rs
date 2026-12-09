@@ -53,7 +53,7 @@ impl Serialize for PaneChatModelOption {
 }
 
 /// pane에서 돌고 있는 CLI의 현재 모델 설정과 고를 수 있는 선택지
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaneChatModelSettings {
     /// models 중 하나의 id. 목록에 없는 모델을 쓰고 있으면 그 모델도 목록에 넣어 준다
@@ -62,6 +62,24 @@ pub struct PaneChatModelSettings {
     /// 기록에서 알아내지 못했으면 `None`이다
     pub is_fast: Option<bool>,
     pub models: Vec<PaneChatModelOption>,
+    /// KanVibe 채팅 탭의 권한 모드 선택지. CLI pane은 비워 두고, 비어 있으면 직렬화하지 않는다
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<PaneChatModeOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    /// KanVibe 채팅 탭의 Claude ultracode. 지금 모델이 고를 수 없으면 `None`이다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_ultracode: Option<bool>,
+}
+
+/// 권한 모드 한 줄
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneChatModeOption {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+    pub is_dangerous: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +97,15 @@ pub enum PaneChatModelSettingChange {
     },
     /// effort를 그 모델의 기본값으로 되돌린다
     Reset,
+    /// KanVibe 채팅 탭만 받는다
+    Mode {
+        mode: String,
+    },
+    /// KanVibe 채팅 탭만 받는다
+    Ultracode {
+        #[serde(rename = "isUltracode")]
+        is_ultracode: bool,
+    },
 }
 
 /// 모델 설정을 다루는 CLI
@@ -368,6 +395,7 @@ fn build_claude_model_settings(state: PaneChatModelState) -> PaneChatModelSettin
         model,
         effort: state.effort,
         is_fast: state.is_fast,
+        ..PaneChatModelSettings::default()
     }
 }
 
@@ -408,6 +436,7 @@ pub fn build_pane_chat_model_settings(
         model: state.model,
         effort: state.effort,
         is_fast: state.is_fast,
+        ..PaneChatModelSettings::default()
     }
 }
 
@@ -451,6 +480,10 @@ pub fn build_pane_chat_model_command(
                 (false, true) => "/model --speed=priority".to_string(),
                 (false, false) => "/model --speed=standard".to_string(),
             })
+        }
+        // 모드와 ultracode는 CLI 명령이 없다. KanVibe 채팅 탭만 받는다
+        PaneChatModelSettingChange::Mode { .. } | PaneChatModelSettingChange::Ultracode { .. } => {
+            None
         }
         PaneChatModelSettingChange::Reset => {
             let model = current_model.filter(|model| !model.effort_levels.is_empty())?;

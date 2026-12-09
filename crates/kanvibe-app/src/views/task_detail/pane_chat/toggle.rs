@@ -124,22 +124,9 @@ pub(super) fn render_pane_header(
             .justify_end()
             .children(chat_header_controls(chat, pane.id, theme, cx));
     }
-    let header = div()
-        .flex()
-        .w_full()
-        .min_w_0()
-        .bg(colors.face)
-        .occlude()
-        .items_center()
-        .px(px(9.))
-        .gap(px(4.))
-        .border_b_1()
-        .border_r_1()
-        .border_color(colors.divider)
-        .text_size(text_scale::XS.font_size)
-        .text_color(colors.foreground);
+    let header = header_frame(theme);
     let header = if is_chat {
-        header.flex_none().min_h(px(35.)).py(px(4.)).flex_wrap()
+        chat_header_frame(header)
     } else {
         header.h_full()
     };
@@ -154,7 +141,76 @@ pub(super) fn render_pane_header(
         .into_any_element()
 }
 
-fn pane_header_control(
+/// pane 헤더와 채팅 탭 헤더가 함께 쓰는 줄
+fn header_frame(theme: &ThemeTokens) -> Div {
+    let colors = theme.task_tabs();
+    div()
+        .flex()
+        .w_full()
+        .min_w_0()
+        .bg(colors.face)
+        .occlude()
+        .items_center()
+        .px(px(9.))
+        .gap(px(4.))
+        .border_b_1()
+        .border_r_1()
+        .border_color(colors.divider)
+        .text_size(text_scale::XS.font_size)
+        .text_color(colors.foreground)
+}
+
+/// 채팅 헤더는 조작이 많아 좁으면 줄을 바꾼다
+fn chat_header_frame(header: Div) -> Div {
+    header.flex_none().min_h(px(35.)).py(px(4.)).flex_wrap()
+}
+
+/// 채팅 탭의 상단 헤더. pane 채팅 헤더와 같은 모양으로 CLI 아이콘·제목·상태와 안내 표시·기록을 둔다.
+/// 채팅 탭에는 pane 번호와 터미널 전환이 없다. `leading_controls`는 첫 메시지 전 CLI 선택처럼 탭이 앞에 더하는 조작이다
+pub(in super::super) fn render_chat_tab_header(
+    chat: &Entity<PaneChatView>,
+    tab_id: &str,
+    title: String,
+    provider: AiSessionProvider,
+    leading_controls: Vec<AnyElement>,
+    theme: &ThemeTokens,
+    cx: &App,
+) -> AnyElement {
+    let colors = theme.task_tabs();
+    let heading = div()
+        .flex()
+        .flex_1()
+        .flex_basis(px(140.))
+        .items_center()
+        .gap(px(6.))
+        .h(px(26.))
+        .min_w_0()
+        .child(ai_provider_icon(provider, 16.0))
+        .child(div().truncate().child(title))
+        .child(
+            div()
+                .truncate()
+                .text_size(px(11.))
+                .text_color(colors.muted)
+                .child(chat.read(cx).header_subtitle()),
+        );
+    let controls = div()
+        .ml_auto()
+        .flex()
+        .flex_none()
+        .max_w_full()
+        .flex_wrap()
+        .justify_end()
+        .gap(px(4.))
+        .children(leading_controls)
+        .children(chat_header_controls(chat, tab_id, theme, cx));
+    chat_header_frame(header_frame(theme))
+        .child(heading)
+        .child(controls)
+        .into_any_element()
+}
+
+pub(in super::super) fn pane_header_control(
     theme: &ThemeTokens,
     id: SharedString,
     role: &'static str,

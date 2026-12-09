@@ -4,6 +4,7 @@
 //! 조각 사이는 `space-y-3`(12px)이고 Mermaid 틀은 `my-3`이다. 같은 원문이면 해석 결과를 다시 쓰므로 다시 그려도
 //! 글자 요소 id가 그대로라 고른 글자와 다이어그램이 유지된다. 사용자 요청은 해석하지 않고 쓴 그대로 둔다.
 
+mod horizontal_scroll;
 mod markdown_inline;
 mod markdown_table;
 mod markdown_view;
@@ -21,6 +22,7 @@ use kanvibe_ai::types::AiMessageRole;
 use kanvibe_domain::i18n::Translator;
 use kanvibe_markdown::{Block, Segment};
 
+pub(super) use horizontal_scroll::keep_horizontal_wheel_in_frame;
 pub(super) use markdown_view::{CODE_FONT_SIZE, highlighted_code_spans, syntax_color};
 
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
@@ -248,6 +250,8 @@ impl RenderOnce for CodeCopyButton {
 #[cfg(test)]
 mod tests {
     use super::markdown_table::MARKDOWN_TABLE_BODY_SELECTOR;
+    use super::markdown_view::{MARKDOWN_CODE_TEXT_SELECTOR, MARKDOWN_PRE_TEXT_SELECTOR};
+    use super::mermaid_view::MERMAID_FALLBACK_TEXT_SELECTOR;
     use super::*;
     use kanvibe_markdown::Inline;
 
@@ -428,6 +432,159 @@ mod tests {
             .debug_bounds(MARKDOWN_TABLE_BODY_SELECTOR)
             .expect("표 본체");
         assert_eq!(after.origin.x, before.origin.x);
+    }
+
+    /// 메시지를 대화처럼 세로로 스크롤하는 틀 안에 둔다. 틀은 메시지보다 아래로 길어 위아래로 움직일 수 있다
+    struct TranscriptTestView {
+        content: String,
+        transcript_scroll: gpui_kit::ScrollHandle,
+    }
+
+    impl gpui_kit::Render for TranscriptTestView {
+        fn render(
+            &mut self,
+            _window: &mut Window,
+            cx: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let theme = *cx.global::<ThemeTokens>();
+            div()
+                .id("transcript")
+                .h(px(400.0))
+                .w(px(600.0))
+                .overflow_y_scroll()
+                .track_scroll(&self.transcript_scroll)
+                .child(render_message(
+                    "row-1",
+                    &self.content,
+                    AiMessageRole::Assistant,
+                    &theme,
+                ))
+                .child(div().h(px(2000.0)))
+        }
+    }
+
+    fn open_transcript<'a>(
+        cx: &'a mut gpui_kit::TestAppContext,
+        content: &str,
+    ) -> (gpui_kit::ScrollHandle, &'a mut gpui_kit::VisualTestContext) {
+        let launch = crate::qa::options::LaunchOptions {
+            data_dir: None,
+            initial_route: "/ko".into(),
+            window_size: crate::qa::options::DEFAULT_WINDOW_SIZE,
+            qa: None,
+        };
+        cx.update(|cx| crate::init_app(&launch, cx).expect("app init"));
+        let transcript_scroll = gpui_kit::ScrollHandle::new();
+        let view_scroll = transcript_scroll.clone();
+        let content = content.to_string();
+        let (_view, cx) = cx.add_window_view(move |_, _| TranscriptTestView {
+            content,
+            transcript_scroll: view_scroll,
+        });
+        cx.run_until_parked();
+        (transcript_scroll, cx)
+    }
+
+    fn wide_table() -> String {
+        let long_cell =
+            "Deployment에 값 자체를 넣고 main에 머지한 뒤 Argo CD sync로 새 파드를 띄웁니다";
+        format!("| A | B |\n| --- | --- |\n| {long_cell} | {long_cell} |")
+    }
+
+    #[gpui_kit::test]
+    fn sliding_a_wide_table_sideways_leaves_the_transcript_where_it_was(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let (transcript_scroll, cx) = open_transcript(cx, &wide_table());
+        let before = cx
+            .debug_bounds(MARKDOWN_TABLE_BODY_SELECTOR)
+            .expect("표 본체");
+
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: before.origin + gpui_kit::point(px(100.0), px(10.0)),
+            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(-200.0), px(0.0))),
+            touch_phase: gpui_kit::TouchPhase::Started,
+            ..Default::default()
+        });
+        let after = cx
+            .debug_bounds(MARKDOWN_TABLE_BODY_SELECTOR)
+            .expect("표 본체");
+        assert_eq!(after.origin.x, before.origin.x - px(200.0));
+        assert_eq!(transcript_scroll.offset().y, px(0.0));
+    }
+
+    /// 대화 안에서 `selector`가 가리키는 넓은 글을 가로로 200px 밀면 글만 옆으로 가고 대화는 그대로다
+    fn assert_wide_text_slides_sideways_inside_the_transcript(
+        cx: &mut gpui_kit::TestAppContext,
+        content: &str,
+        selector: &'static str,
+    ) {
+        let (transcript_scroll, cx) = open_transcript(cx, content);
+        let before = cx.debug_bounds(selector).expect("넓은 글");
+
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: before.origin + gpui_kit::point(px(100.0), px(5.0)),
+            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(-200.0), px(0.0))),
+            touch_phase: gpui_kit::TouchPhase::Started,
+            ..Default::default()
+        });
+        let after = cx.debug_bounds(selector).expect("넓은 글");
+        assert_eq!(after.origin.x, before.origin.x - px(200.0));
+        assert_eq!(transcript_scroll.offset().y, px(0.0));
+    }
+
+    #[gpui_kit::test]
+    fn sliding_a_wide_code_block_sideways_leaves_the_transcript_where_it_was(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let long_line = "TMP_ENV=/private/tmp/scratchpad/deactivate_run.env ".repeat(8);
+        assert_wide_text_slides_sideways_inside_the_transcript(
+            cx,
+            &format!("```sh\n{long_line}\n```"),
+            MARKDOWN_CODE_TEXT_SELECTOR,
+        );
+    }
+
+    #[gpui_kit::test]
+    fn sliding_a_wide_raw_pre_sideways_leaves_the_transcript_where_it_was(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let long_line = "TMP_ENV=/private/tmp/scratchpad/deactivate_run.env ".repeat(8);
+        assert_wide_text_slides_sideways_inside_the_transcript(
+            cx,
+            &format!("<pre>{long_line}</pre>"),
+            MARKDOWN_PRE_TEXT_SELECTOR,
+        );
+    }
+
+    #[gpui_kit::test]
+    fn sliding_an_undrawn_wide_diagram_source_sideways_leaves_the_transcript_where_it_was(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let long_line = "A_very_long_node_name_that_does_not_fit --> ".repeat(8);
+        assert_wide_text_slides_sideways_inside_the_transcript(
+            cx,
+            &format!("```mermaid\nnotADiagram {long_line}\n```"),
+            MERMAID_FALLBACK_TEXT_SELECTOR,
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_vertical_swipe_over_a_wide_table_still_scrolls_the_transcript(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let (transcript_scroll, cx) = open_transcript(cx, &wide_table());
+        let table = cx
+            .debug_bounds(MARKDOWN_TABLE_BODY_SELECTOR)
+            .expect("표 본체");
+
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: table.origin + gpui_kit::point(px(100.0), px(10.0)),
+            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(-120.0))),
+            touch_phase: gpui_kit::TouchPhase::Started,
+            ..Default::default()
+        });
+        assert_eq!(transcript_scroll.offset().y, px(-120.0));
     }
 
     #[gpui_kit::test]

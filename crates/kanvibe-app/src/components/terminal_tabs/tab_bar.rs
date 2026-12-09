@@ -89,7 +89,9 @@ impl Render for TerminalTabsController {
         let mut bar = bar
             .children(self.trailing_tabs.clone())
             .child(render_new_tab_button(&theme, tabs, &self.translator, cx));
+        // 채팅 탭이 보이는 동안에는 채팅 탭의 닫기가 보이는 탭을 닫는다. 여기 닫기는 숨긴 터미널 탭을 닫으므로 내린다
         if tabs.tabs.len() > 1
+            && !self.is_selection_elsewhere
             && let Some(active) = tabs.active_tab()
         {
             bar = bar.child(render_close_button(active, &self.translator, &theme, cx));

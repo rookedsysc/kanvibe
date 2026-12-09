@@ -667,6 +667,7 @@ fn reading_api_model_settings_keeps_the_bound_codex_conversation() {
         effort: Some("low".to_string()),
         is_fast: None,
         models: Vec::new(),
+        ..PaneChatModelSettings::default()
     };
     let returned = api_settings.clone();
     fixture

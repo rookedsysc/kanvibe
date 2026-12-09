@@ -306,3 +306,23 @@ fn hidden_chat_ignores_signals(cx: &mut TestAppContext) {
     assert_eq!(backend.call_count(SNAPSHOT), reads);
     assert_eq!(backend.connection_watch_count("task-1"), 1);
 }
+
+#[gpui::test]
+fn toggling_reads_the_conversation_while_the_agent_is_checked_and_does_not_read_it_twice(
+    cx: &mut TestAppContext,
+) {
+    init(cx);
+    let backend = layer_backend(false);
+    backend.respond(SNAPSHOT, on_layer_pane(snapshot("confirmed")));
+    let (layer, cx) = open_layer(cx, &backend, "task-1", true);
+    let check = backend.hold(PROVIDER);
+    let reads_before = backend.call_count(SNAPSHOT);
+    layer.update_in(cx, |layer, window, cx| layer.toggle(None, window, cx));
+    settle(cx);
+    assert_eq!(backend.call_count(SNAPSHOT), reads_before + 1);
+
+    check.send(Ok(json!("claude"))).unwrap();
+    settle(cx);
+    assert!(opened_view(&layer, cx).is_some());
+    assert_eq!(backend.call_count(SNAPSHOT), reads_before + 1);
+}

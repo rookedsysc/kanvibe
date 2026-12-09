@@ -434,6 +434,8 @@ impl TaskDetailView {
             TerminalPaneEvent::Connected => view.refresh_tabs(cx),
             TerminalPaneEvent::Closed => view.refresh_tabs_after_shell_exit(cx),
             TerminalPaneEvent::PrefixCommandSent => view.follow_active_pane_after_prefix(cx),
+            TerminalPaneEvent::LayoutKeySent => view.refresh_pane_layout_after_key(cx),
+            TerminalPaneEvent::Resized => view.hold_terminal_until_layout_read(cx),
         });
         self._terminal_events.push(subscription);
     }
@@ -491,7 +493,15 @@ impl TaskDetailView {
                 self.chat_tabs
                     .update(cx, |chat_tabs, cx| chat_tabs.show_terminal(cx));
             }
-            TerminalTabsEvent::TabsRead => self.sync_terminal_tab_pane(cx),
+            TerminalTabsEvent::TabsRead => {
+                let terminal_tab_count = self.terminal_tabs.read(cx).state().tabs.len();
+                self.chat_tabs.update(cx, |chat_tabs, cx| {
+                    chat_tabs.set_leading_tab_count(terminal_tab_count, cx)
+                });
+                self.sync_terminal_tab_pane(cx)
+            }
+            TerminalTabsEvent::TabSelectStarted => self.hold_terminal_until_layout_read(cx),
+            TerminalTabsEvent::TabSelected => self.refresh_pane_layout_after_tab_select(cx),
             TerminalTabsEvent::RenameEnded => {
                 self.should_refocus_terminal = true;
                 cx.notify();
@@ -571,6 +581,13 @@ impl TaskDetailView {
     pub(crate) fn focus_terminal(&self, window: &mut Window, cx: &mut App) {
         if self.pane_route.blocks_input() || self.layout.visible_panel(self.has_task()).is_some() {
             window.focus(&self.focus_handle, cx);
+            return;
+        }
+        // 채팅 탭이 보이면 터미널은 가려져 있다. 그 채팅의 입력란으로 보낸다
+        if self.layout.main_view == MainView::Terminal
+            && let Some(chat_view) = self.chat_tabs.read(cx).selected_view()
+        {
+            chat_view.update(cx, |view, cx| view.focus_input(window, cx));
             return;
         }
         match self.terminal.as_ref() {
@@ -1107,7 +1124,10 @@ impl TaskDetailView {
                                     });
                                 }
                             })
-                            .child(terminal)
+                            // 채팅 입력처럼 다른 자리만 바뀐 그리기에서는 터미널 화면을 다시 만들지 않는다
+                            .child(
+                                terminal.cached(gpui_kit::StyleRefinement::default().size_full()),
+                            )
                             .child(pane_chat::terminal_screen_target()),
                     )
                     .children(self.pane_chat.clone())

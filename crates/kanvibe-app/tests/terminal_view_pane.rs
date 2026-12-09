@@ -480,6 +480,29 @@ fn coming_back_to_the_window_reports_the_terminal_size_again(cx: &mut TestAppCon
     assert_eq!(transport.resizes.lock().unwrap().len(), 1);
 }
 
+/// 열린 터미널의 칸 수가 바뀌면 멀티플렉서가 pane 배치를 다시 짜므로, 화면이 새 배치를 기다리도록 한 번 알린다
+#[gpui::test]
+fn a_size_change_after_opening_tells_the_screen_once(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    init_app(cx, dir.path().to_path_buf());
+    let transport = Arc::new(RecordingTransport::default());
+    let mut pane = open_pane(cx, target("task-1", None, false), &transport);
+    let terminal = pane.entity();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let recorded = events.clone();
+    let _subscription = pane.cx.update(|_, cx| {
+        cx.subscribe(&terminal, move |_, event: &TerminalPaneEvent, _| {
+            recorded.lock().unwrap().push(*event)
+        })
+    });
+
+    pane.cx
+        .simulate_resize(gpui_kit::size(gpui_kit::px(1600.0), gpui_kit::px(900.0)));
+    pane.draw();
+
+    assert_eq!(*events.lock().unwrap(), vec![TerminalPaneEvent::Resized]);
+}
+
 #[gpui::test]
 fn a_size_change_while_opening_is_reported_again_once_connected(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -602,6 +625,49 @@ fn prefix_from_chat_reports_once_after_the_next_typed_key(cx: &mut TestAppContex
     assert_eq!(
         *events.lock().unwrap(),
         vec![TerminalPaneEvent::PrefixCommandSent]
+    );
+}
+
+/// 멀티플렉서 prefix 뒤에 친 키는 pane 배치를 바꿀 수 있어 화면에 배치를 다시 읽으라고 한 번 알린다.
+/// 글자나 prefix가 아닌 Ctrl 키(Ctrl+C 같은) 뒤에는 알리지 않는다
+#[gpui::test]
+fn a_key_typed_after_the_multiplexer_prefix_asks_once_to_reread_the_pane_layout(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    init_app(cx, dir.path().to_path_buf());
+    let transport = Arc::new(RecordingTransport::default());
+    let mut pane = open_pane(cx, target("task-1", None, false), &transport);
+    pane.cx.update(|window, _| window.activate_window());
+    let terminal = pane.entity();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let recorded = events.clone();
+    let _subscription = pane.cx.update(|_, cx| {
+        cx.subscribe(&terminal, move |_, event: &TerminalPaneEvent, _| {
+            recorded.lock().unwrap().push(*event)
+        })
+    });
+
+    terminal.update(&mut pane.cx, |view, _| {
+        view.set_multiplexer_prefixes(vec!["Ctrl+B".into()])
+    });
+
+    pane.keys("a");
+    pane.keys("ctrl-c");
+    terminal.update_in(&mut pane.cx, |view, window, cx| {
+        view.replace_text_in_range(None, "b", window, cx);
+    });
+    assert!(events.lock().unwrap().is_empty());
+
+    pane.keys("ctrl-b");
+    terminal.update_in(&mut pane.cx, |view, window, cx| {
+        view.replace_text_in_range(None, "z", window, cx);
+        view.replace_text_in_range(None, "c", window, cx);
+    });
+
+    assert_eq!(
+        *events.lock().unwrap(),
+        vec![TerminalPaneEvent::LayoutKeySent]
     );
 }
 

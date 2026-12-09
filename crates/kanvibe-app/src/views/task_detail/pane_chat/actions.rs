@@ -2,9 +2,7 @@
 //! 한 번에 하나만 보내고, 보내는 동안 대상이 바뀌면 그 결과의 오류는 새 대상 화면에 보이지 않는다.
 
 use gpui_kit::{Context, Window};
-use kanvibe_ai::pane_chat::snapshot::{
-    PaneChatModelPickerMode, PaneChatPrompt, get_pane_chat_prompt_dialog_key,
-};
+use kanvibe_ai::pane_chat::snapshot::{PaneChatPrompt, get_pane_chat_prompt_dialog_key};
 use kanvibe_domain::pane_chat::PaneChatPromptAnswer;
 
 use super::client::{OutgoingMessage, PaneChatResult};
@@ -83,10 +81,6 @@ impl PaneChatView {
         let Some(snapshot) = self.session.snapshot() else {
             return;
         };
-        if snapshot.model_picker.mode == PaneChatModelPickerMode::AgentSettings {
-            self.toggle_agent_settings_sheet(window, cx);
-            return;
-        }
         let has_popover = snapshot.model_settings.is_some()
             || snapshot.model_picker.is_api_supported == Some(true);
         if has_popover {

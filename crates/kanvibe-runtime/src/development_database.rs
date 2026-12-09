@@ -1,10 +1,10 @@
-//! 소스로 띄운 개발 실행의 DB 고르기(TS `electron/developmentDatabase.js` `prepareDevelopmentDatabase`).
+//! 소스 빌드·수동 QA 실행의 DB 고르기(TS `electron/developmentDatabase.js` `prepareDevelopmentDatabase`).
 //!
-//! 개발 실행은 설치된 앱과 다른 데이터 디렉터리를 쓰고, 기본값(`existing`)이면 그 디렉터리의 DB를 그대로 쓴다.
-//! `--data-source application`이면 설치된 앱 DB(기본 `<appData>/KanVibe/kanvibe.db`, `--application-data-dir`로 바꿈)를
-//! SQLite 온라인 백업으로 복사한다. 설치된 앱이 열려 있어도 커밋된 WAL 페이지까지 들어간다. 두 실행이 같은 DB 파일을
-//! 쓰지 않도록 디렉터리·심볼릭 링크·하드 링크를 막고, 같은 데이터 디렉터리를 쓰는 개발 실행은 하나만 허용한다.
-//! 설치된 앱·자동 QA·수동 QA 실행은 아무것도 하지 않는다.
+//! 소스 빌드(`kanvibe-dev`)와 설치된 앱 `--qa`(`kanvibe-qa`)는 설치된 앱과 다른 데이터 디렉터리를 쓰고,
+//! 기본으로는 그 디렉터리의 DB를 그대로 쓴다.
+//! `--import-app-data`이면 설치된 앱 DB(`<appData>/KanVibe/kanvibe.db`)를 SQLite 온라인 백업으로 복사한다. 설치된 앱이 열려 있어도 커밋된 WAL 페이지까지 들어간다. 두 실행이 같은 DB 파일을
+//! 쓰지 않도록 디렉터리·심볼릭 링크·하드 링크를 막고, 같은 데이터 디렉터리를 쓰는 실행은 하나만 허용한다.
+//! 설치된 앱이 자기 데이터로 뜬 실행과 자동 QA 실행은 아무것도 하지 않는다.
 
 use std::fs::File;
 use std::os::unix::fs::MetadataExt;
@@ -15,23 +15,19 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 const DATABASE_FILE_NAME: &str = "kanvibe.db";
 /// 설치된 앱의 데이터 디렉터리 이름(Electron `productName`)
 pub const INSTALLED_APP_DATA_DIRECTORY_NAME: &str = "KanVibe";
-/// 같은 데이터 디렉터리를 쓰는 개발 실행을 하나로 묶는 잠금 파일(Electron `requestSingleInstanceLock` 대신)
+/// 같은 데이터 디렉터리를 쓰는 개발·수동 QA 실행을 하나로 묶는 잠금 파일(Electron `requestSingleInstanceLock` 대신)
 const INSTANCE_LOCK_FILE_NAME: &str = "kanvibe-development.lock";
 /// targets.json 항목과 원격 터널 소켓 이름을 정하는 설치별 ID
 const HOOK_CLIENT_ID_KEY: &str = "hook_client_id";
 
 #[derive(Debug, thiserror::Error)]
 pub enum DevelopmentDatabaseError {
-    #[error("--data-source must be application or existing")]
-    UnknownDataSource,
     #[error("Development and application must use separate database directories")]
     SharedDirectory,
     #[error("Development and application must use separate database files without links")]
     LinkedDatabaseFile,
-    #[error("Another development app is using this data directory. Close it before restarting.")]
+    #[error("Another KanVibe instance is using this data directory. Close it before restarting.")]
     AnotherInstance,
-    #[error("Application database not found: {0}")]
-    ApplicationDatabaseNotFound(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
@@ -41,15 +37,12 @@ pub enum DevelopmentDatabaseError {
 /// 이 실행이 어떤 실행인지와 명령줄 값. 모두 호출자가 시작할 때 정해 넘긴다
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DevelopmentDatabaseRequest {
-    /// 소스로 띄운 개발 실행인지(TS `KANVIBE_RENDERER_URL`, Rust는 디버그 빌드)
-    pub is_development: bool,
-    pub is_packaged: bool,
-    /// 자동 QA·수동 QA 실행인지
-    pub is_qa: bool,
-    /// `--data-source` 원문. 없거나 비면 `existing`이다
-    pub data_source: Option<String>,
-    /// `--application-data-dir` 원문
-    pub application_data_directory: Option<PathBuf>,
+    /// 설치된 앱이 `--qa` 없이 자기 데이터 디렉터리로 뜬 실행인지
+    pub is_installed_app: bool,
+    /// 자동 QA 실행인지. 고정 fixture를 쓰므로 설치된 앱 데이터를 가져오지 않는다
+    pub is_automated_qa: bool,
+    /// `--import-app-data`. 켜면 설치된 앱 DB로 이 실행의 DB를 바꾼다
+    pub should_import_application_data: bool,
     /// OS 앱 데이터 루트(Electron `appData`)
     pub platform_app_data: PathBuf,
     /// 이 실행이 쓸 데이터 디렉터리(Electron `userData`)
@@ -59,9 +52,9 @@ pub struct DevelopmentDatabaseRequest {
 /// 어떻게 끝났는지. 잠금은 프로세스가 끝날 때까지 쥐고 있어야 한다
 #[derive(Debug)]
 pub enum DevelopmentDatabaseOutcome {
-    /// 개발 실행이 아니라 아무것도 하지 않았다
+    /// 설치된 앱·자동 QA 실행이라 아무것도 하지 않았다
     NotDevelopmentRun,
-    /// 개발 DB를 그대로 쓴다
+    /// 이 실행의 DB를 그대로 쓴다
     KeptExisting(InstanceLock),
     /// 설치된 앱 DB가 없어 개발 DB(또는 시드)를 그대로 쓴다. TS는 경고를 남겼다
     ApplicationDatabaseMissing {
@@ -97,7 +90,7 @@ impl DevelopmentDatabaseOutcome {
     }
 }
 
-/// 개발 실행 데이터 디렉터리 잠금. 놓으면 풀린다
+/// 개발·수동 QA 실행 데이터 디렉터리 잠금. 놓으면 풀린다
 #[derive(Debug)]
 pub struct InstanceLock {
     _file: File,
@@ -106,19 +99,13 @@ pub struct InstanceLock {
 pub fn prepare_development_database(
     request: &DevelopmentDatabaseRequest,
 ) -> Result<DevelopmentDatabaseOutcome, DevelopmentDatabaseError> {
-    if !request.is_development || request.is_packaged || request.is_qa {
+    if request.is_installed_app || request.is_automated_qa {
         return Ok(DevelopmentDatabaseOutcome::NotDevelopmentRun);
     }
-    let is_application_mode = parse_data_source(request.data_source.as_deref())?;
     let source_directory = std::path::absolute(
         request
-            .application_data_directory
-            .clone()
-            .unwrap_or_else(|| {
-                request
-                    .platform_app_data
-                    .join(INSTALLED_APP_DATA_DIRECTORY_NAME)
-            }),
+            .platform_app_data
+            .join(INSTALLED_APP_DATA_DIRECTORY_NAME),
     )?;
     let target_directory = &request.target_directory;
     let source_path = source_directory.join(DATABASE_FILE_NAME);
@@ -126,15 +113,10 @@ pub fn prepare_development_database(
     assert_separate_database(&source_directory, target_directory)?;
     let lock = acquire_instance_lock(target_directory)?;
 
-    if !is_application_mode {
+    if !request.should_import_application_data {
         return Ok(DevelopmentDatabaseOutcome::KeptExisting(lock));
     }
     if !source_path.exists() {
-        if request.application_data_directory.is_some() {
-            return Err(DevelopmentDatabaseError::ApplicationDatabaseNotFound(
-                source_path.display().to_string(),
-            ));
-        }
         return Ok(DevelopmentDatabaseOutcome::ApplicationDatabaseMissing { lock, source_path });
     }
     let target_path = target_directory.join(DATABASE_FILE_NAME);
@@ -144,18 +126,6 @@ pub fn prepare_development_database(
         source_path,
         target_path,
     })
-}
-
-/// `application`이면 `true`, `existing`(기본)이면 `false`
-fn parse_data_source(data_source: Option<&str>) -> Result<bool, DevelopmentDatabaseError> {
-    match data_source
-        .filter(|mode| !mode.is_empty())
-        .unwrap_or("existing")
-    {
-        "application" => Ok(true),
-        "existing" => Ok(false),
-        _ => Err(DevelopmentDatabaseError::UnknownDataSource),
-    }
 }
 
 /// TS `assertSeparateDatabase`. 대상 디렉터리를 만든 뒤 같은 디렉터리(링크 포함)와 같은 DB 파일을 막는다

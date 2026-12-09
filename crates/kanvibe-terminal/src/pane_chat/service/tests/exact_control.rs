@@ -2275,3 +2275,47 @@ fn claude_conversation_file_without_messages_yet_is_an_empty_new_conversation() 
         }
     }
 }
+
+#[test]
+fn claude_message_enter_follows_as_soon_as_the_paste_is_shown_with_one_target_check_before_it() {
+    let harness = Harness::new();
+    harness.respond_all_commands(&claude_table());
+    harness.surfaces.set(Some(PaneChatSurface {
+        cursor_column: Some(2),
+        ..claude_composer(&["❯\u{a0}"])
+    }));
+    let token = token_of(&snapshot(&harness, Some("%3")));
+    replace_surface_after_first_write(
+        &harness,
+        claude_composer(&["❯\u{a0}Reply with exactly: OK"]),
+    );
+    let lookups_before = harness.process_lookups().len();
+    harness
+        .service
+        .send_pane_chat_prompt(
+            TASK,
+            &token,
+            "Reply with exactly: OK",
+            &[],
+            Some("claude-message"),
+        )
+        .unwrap();
+    assert_eq!(harness.clock.sleeps(), vec![50]);
+    assert_eq!(
+        harness.bridge.written_bytes(),
+        vec![bracketed("Reply with exactly: OK"), "\r".to_string()]
+    );
+    // 동작을 시작할 때 한 번, Enter 직전에 한 번만 대상을 다시 확인한다
+    assert_eq!(harness.process_lookups().len() - lookups_before, 2);
+}
+
+#[test]
+fn claude_message_waits_at_most_the_old_delay_when_the_paste_never_shows() {
+    let (harness, result) = send_with_claude_screen_after_paste(
+        "Reply with exactly: OK",
+        claude_composer(&["❯\u{a0}Something else"]),
+    );
+    assert_eq!(name_of(result), "PaneChatDeliveryUncertainError");
+    assert_eq!(harness.clock.sleeps(), vec![50; 10]);
+    assert_eq!(harness.bridge.written_bytes().len(), 1);
+}

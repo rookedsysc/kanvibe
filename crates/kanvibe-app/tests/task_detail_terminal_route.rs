@@ -8,11 +8,14 @@ use std::time::Duration;
 
 use gpui_kit::gpui;
 use gpui_kit::{
-    Bounds, Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
-    TestAppContext, VisualTestContext, WeakEntity, WindowHandle,
+    AppContext, Bounds, Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
+    Pixels, TestAppContext, VisualTestContext, WeakEntity, WindowHandle,
 };
 use kanvibe_app::app_events::{RefreshScope, trigger_refresh};
 use kanvibe_app::app_window::AppWindow;
+use kanvibe_app::components::terminal_tabs::{
+    TabCommand, TerminalTabsController, TerminalTabsEvent,
+};
 use kanvibe_app::qa::QaRuntime;
 use kanvibe_app::qa::faults::{FaultMode, ServiceFault};
 use kanvibe_app::qa::options::{DEFAULT_WINDOW_SIZE, LaunchOptions, QaOptions};
@@ -29,6 +32,7 @@ use kanvibe_db::Database;
 use kanvibe_db::repositories::app_settings::save_app_setting;
 use kanvibe_db::repositories::projects::{NewProject, insert_project};
 use kanvibe_db::repositories::tasks::{NewKanbanTask, insert_task, update_task};
+use kanvibe_domain::i18n::Locale;
 use kanvibe_domain::platform::ShortcutPlatform;
 use kanvibe_domain::shortcuts::bindings::ShortcutCommandId;
 use kanvibe_domain::task::{KanbanTask, SessionType, TaskStatus};
@@ -1981,6 +1985,117 @@ fn pressing_an_inactive_tab_selects_it(cx: &mut TestAppContext) {
     add_fault(cx, failure("terminalTabs.selectTerminalTab", "select sent"));
     detail.click("tab", "logs");
     assert!(has_tab_error(&mut detail, "select sent"));
+}
+
+/// 고른 탭은 pane 배치가 다를 수 있다. 고르기를 보낼 때 화면이 터미널을 멈추도록 알리고, 멀티플렉서가 고르기를
+/// 마치면 배치를 다시 읽으라고 알린다. 고르기가 실패하면 배치가 그대로라 끝 알림은 보내지 않는다
+#[gpui::test]
+fn a_tab_select_tells_the_screen_when_it_starts_and_when_it_finishes(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    init_app(cx, dir.path().to_path_buf());
+    let tabs = cx.new(|_| TerminalTabsController::new("task-1".into(), Locale::Ko));
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = events.clone();
+    let _subscription = cx.update(|cx| {
+        cx.subscribe(&tabs, move |_, event: &TerminalTabsEvent, _| match event {
+            TerminalTabsEvent::TabSelectStarted => recorded.lock().unwrap().push("started"),
+            TerminalTabsEvent::TabSelected => recorded.lock().unwrap().push("selected"),
+            _ => {}
+        })
+    });
+    let select = |cx: &mut TestAppContext| {
+        tabs.update(cx, |tabs, cx| {
+            tabs.run_command(TabCommand::Select("logs".into()), cx)
+        });
+        cx.run_until_parked();
+    };
+
+    add_fault(
+        cx,
+        result("terminalTabs.selectTerminalTab", json!({"ok": true})),
+    );
+    select(cx);
+    assert_eq!(*events.lock().unwrap(), ["started", "selected"]);
+
+    clear_fault(cx, "terminalTabs.selectTerminalTab");
+    add_fault(cx, failure("terminalTabs.selectTerminalTab", "select sent"));
+    select(cx);
+    assert_eq!(*events.lock().unwrap(), ["started", "selected", "started"]);
+}
+
+#[gpui::test]
+fn a_tab_shortcut_pressed_while_a_select_is_running_is_sent_after_it(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let database = init_app(cx, dir.path().to_path_buf());
+    let stored = task(&database, "task title", |_| {});
+    add_fault(
+        cx,
+        result(
+            "terminalTabs.listTerminalTabs",
+            tabs(&[("shell", true), ("logs", false), ("build", false)]),
+        ),
+    );
+    add_fault(
+        cx,
+        matching(
+            "\"build\"",
+            failure("terminalTabs.selectTerminalTab", "build select sent"),
+        ),
+    );
+    add_fault(cx, delay("terminalTabs.selectTerminalTab", 500));
+    let mut detail = open_detail(cx, &stored.id);
+    let next = || RunTerminalTabCommand {
+        command: TerminalTabShortcutCommand::NextTab,
+    };
+    detail.dispatch(next());
+    detail.dispatch(next());
+    assert!(!has_tab_error(&mut detail, "build select sent"));
+    detail.advance(Duration::from_millis(500));
+    assert!(has_tab_error(&mut detail, "build select sent"));
+}
+
+fn open_new_chat(detail: &mut Detail) {
+    let entity = detail.entity();
+    detail
+        .cx
+        .update(|window, cx| entity.update(cx, |view, cx| view.open_new_chat_tab(window, cx)));
+    detail.draw();
+}
+
+#[gpui::test]
+fn a_new_chat_offers_the_cli_in_its_header_and_tab_shortcuts_reach_it_after_the_terminal_tabs(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut detail = two_tab_bar(cx, &dir);
+    add_fault(
+        cx,
+        result("terminalTabs.selectTerminalTab", json!({"ok": true})),
+    );
+    let claude_choice = "CLI Claude";
+    open_new_chat(&mut detail);
+    assert!(
+        detail.has("button", claude_choice),
+        "draft header offers the CLI"
+    );
+    assert!(detail.has("button", "CLI Codex"));
+
+    // 터미널 탭(shell, logs) 뒤에 채팅 탭이 이어진다. 앞으로 가면 마지막 터미널 탭이다
+    detail.dispatch(RunTerminalTabCommand {
+        command: TerminalTabShortcutCommand::PreviousTab,
+    });
+    assert!(!detail.has("button", claude_choice), "terminal is shown");
+    detail.dispatch(RunTerminalTabCommand {
+        command: TerminalTabShortcutCommand::GoToTab { position: 3 },
+    });
+    assert!(detail.has("button", claude_choice), "third tab is the chat");
+    detail.dispatch(RunTerminalTabCommand {
+        command: TerminalTabShortcutCommand::NextTab,
+    });
+    assert!(
+        !detail.has("button", claude_choice),
+        "wraps to the first tab"
+    );
 }
 
 #[gpui::test]

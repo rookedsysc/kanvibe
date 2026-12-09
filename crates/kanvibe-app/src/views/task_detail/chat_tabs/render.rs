@@ -7,11 +7,15 @@ use gpui_kit::{
 };
 use kanvibe_domain::chat_tabs::{ChatProvider, ChatTab};
 
+use super::backend::session_provider;
 use super::controller::ChatTabsController;
+use crate::components::terminal_tabs::tab_shortcut_label;
 use crate::components::tooltip::text_tooltip;
 use crate::components::{TailwindText, focus_ring};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
+use crate::shortcuts::ShortcutState;
 use crate::theme::{ThemeTokens, text_scale};
+use crate::views::task_detail::pane_chat::{pane_header_control, render_chat_tab_header};
 
 fn provider_color(theme: &ThemeTokens, provider: ChatProvider) -> Rgba {
     match provider {
@@ -37,19 +41,11 @@ impl Render for ChatTabsController {
             .flex_none()
             .items_center()
             .gap(px(3.0));
-        if !self.tabs().is_empty() {
-            strip = strip.child(
-                div()
-                    .flex_none()
-                    .w(px(1.0))
-                    .h(px(16.0))
-                    .mx(px(3.0))
-                    .bg(theme.task_tabs().divider),
-            );
-        }
-        for tab in self.tabs().to_vec() {
+        let leading_tab_count = self.leading_tab_count();
+        for (index, tab) in self.tabs().to_vec().into_iter().enumerate() {
             let is_selected = selected.as_deref() == Some(tab.id.as_str());
-            strip = strip.child(self.render_tab(&theme, &tab, is_selected, cx));
+            let position = leading_tab_count + index;
+            strip = strip.child(self.render_tab(&theme, &tab, position, is_selected, cx));
         }
         strip
     }
@@ -60,6 +56,7 @@ impl ChatTabsController {
         &self,
         theme: &ThemeTokens,
         tab: &ChatTab,
+        position: usize,
         is_selected: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -99,10 +96,14 @@ impl ChatTabsController {
             } else {
                 colors.secondary
             })
-            .tooltip(text_tooltip(format!(
-                "{title} · {}",
-                provider_name(tab.provider)
-            )))
+            .tooltip(text_tooltip(
+                match tab_shortcut_label(position, cx.global::<ShortcutState>()) {
+                    Some(shortcut) => {
+                        format!("{title} · {} ({shortcut})", provider_name(tab.provider))
+                    }
+                    None => format!("{title} · {}", provider_name(tab.provider)),
+                },
+            ))
             .hover(move |style| style.bg(colors.selected).text_color(colors.foreground))
             .cursor_pointer();
         if is_selected {
@@ -153,7 +154,7 @@ impl ChatTabsController {
     }
 }
 
-/// 고른 채팅 탭의 본문. 고른 탭이 없거나 화면이 아직 없으면 `None`이라 작업 상세는 터미널을 그린다
+/// 고른 채팅 탭의 헤더와 채팅 화면. 헤더는 기존 CLI 채팅과 같고, 첫 메시지 전에만 CLI를 고를 수 있다
 pub fn render_chat_body(
     controller: &Entity<ChatTabsController>,
     theme: &ThemeTokens,
@@ -162,90 +163,77 @@ pub fn render_chat_body(
     let state = controller.read(cx);
     let view = state.selected_view()?;
     let tab = state.selected_tab()?.clone();
-    let toolbar = ChatTabsController::is_draft(&tab)
-        .then(|| render_provider_toolbar(controller, &tab, theme, state.translator()));
+    let translator = state.translator();
+    let provider_choices = match ChatTabsController::is_draft(&tab) {
+        true => render_provider_choices(controller, &tab, theme, translator),
+        false => Vec::new(),
+    };
+    let title = match tab.title.is_empty() {
+        true => translator.translate("newChat"),
+        false => tab.title.clone(),
+    };
+    let header = render_chat_tab_header(
+        &view,
+        &tab.id,
+        title,
+        session_provider(tab.provider),
+        provider_choices,
+        theme,
+        cx,
+    );
     Some(
         div()
             .size_full()
             .flex()
             .flex_col()
             .min_h_0()
-            .children(toolbar)
+            .child(header)
             .child(div().flex_1().min_h_0().child(view))
             .into_any_element(),
     )
 }
 
-/// 첫 메시지 전 CLI 선택 줄. 고른 CLI는 첫 메시지를 보내면 그 탭에 묶인다
-fn render_provider_toolbar(
+/// 첫 메시지 전 CLI 선택. 헤더 조작과 같은 모양이고, 고른 CLI는 첫 메시지를 보내면 그 탭에 묶인다
+fn render_provider_choices(
     controller: &Entity<ChatTabsController>,
     tab: &ChatTab,
     theme: &ThemeTokens,
     translator: kanvibe_domain::i18n::Translator,
-) -> AnyElement {
-    let colors = theme.task_tabs();
-    let mut row = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(6.0))
-        .px(px(12.0))
-        .py(px(6.0))
-        .border_b_1()
-        .border_color(colors.edge)
-        .text_scale(text_scale::XS)
-        .text_color(colors.secondary)
-        .child(translator.translate("providerLabel"));
-    for provider in ChatProvider::ALL {
-        let is_current = tab.provider == provider;
-        let color = provider_color(theme, provider);
-        let name = provider_name(provider);
-        let mut chip = div()
-            .id(SharedString::from(format!(
-                "chat-provider-{}",
-                provider.as_str()
-            )))
+) -> Vec<AnyElement> {
+    let label = translator.translate("providerLabel");
+    ChatProvider::ALL
+        .into_iter()
+        .map(|provider| {
+            let is_current = tab.provider == provider;
+            let name = provider_name(provider);
+            let mut choice = pane_header_control(
+                theme,
+                SharedString::from(format!("chat-provider-{}", provider.as_str())),
+                "button",
+                SharedString::from(format!("{label} {name}")),
+                name.to_string(),
+            )
             .role(gpui_kit::Role::Button)
-            .aria_label(name)
             .aria_selected(is_current)
-            .relative()
-            .flex()
-            .items_center()
-            .gap(px(5.0))
-            .h(px(24.0))
-            .px(px(8.0))
-            .rounded(px(5.0))
-            .border_1()
-            .border_color(if is_current {
-                theme.brand.primary
+            .child(
+                div()
+                    .size(px(7.0))
+                    .rounded_full()
+                    .bg(provider_color(theme, provider)),
+            )
+            .child(name);
+            if is_current {
+                choice = choice.border_color(theme.brand.primary);
             } else {
-                colors.edge
-            })
-            .text_color(if is_current {
-                colors.foreground
-            } else {
-                colors.secondary
-            })
-            .child(div().size(px(7.0)).rounded_full().bg(color))
-            .child(name)
-            .child(qa_target_layer(QaTargetDescription {
-                role: "button",
-                name: name.into(),
-                text: name.into(),
-            }));
-        if !is_current {
-            let controller = controller.clone();
-            let tab_id = tab.id.clone();
-            chip = chip
-                .cursor_pointer()
-                .hover(move |style| style.bg(colors.selected))
-                .on_click(move |_, _, cx| {
+                let controller = controller.clone();
+                let tab_id = tab.id.clone();
+                choice = choice.on_click(move |_, _, cx| {
                     controller.update(cx, |controller, cx| {
                         controller.set_provider(&tab_id, provider, cx)
                     });
                 });
-        }
-        row = row.child(chip);
-    }
-    row.into_any_element()
+            }
+            choice.into_any_element()
+        })
+        .collect()
 }
