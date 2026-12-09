@@ -1012,6 +1012,7 @@
       "unknown": "상태 미확인",
       "noPreview": "미리보기 없음",
       "openPane": "터미널 pane 열기",
+      "resizeCard": "카드 높이 조절",
       "unavailable": "세션을 불러오지 못했습니다",
       "loading": "세션 불러오는 중…",
       "fit": "전체 보기",

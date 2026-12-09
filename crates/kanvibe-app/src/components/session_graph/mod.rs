@@ -141,6 +141,10 @@ pub struct SessionGraph {
     error: bool,
     scope: SessionScope,
     collapsed: HashSet<NodeId>,
+    /// 사용자가 아래 모서리를 끌어 바꾼 에이전트 카드 높이
+    card_heights: HashMap<NodeId, f32>,
+    /// 높이를 끌고 있는 카드, 끌기 시작한 포인터 y, 그때의 카드 높이
+    card_resize: Option<(NodeId, f32, f32)>,
     filter: SessionFilter,
     sort_picker: Entity<SessionSortPicker>,
     sort_keys: Vec<SessionSortKey>,
@@ -287,6 +291,8 @@ impl SessionGraph {
             error: false,
             scope: SessionScope::All,
             collapsed: HashSet::new(),
+            card_heights: HashMap::new(),
+            card_resize: None,
             filter: SessionFilter::All,
             branches: HashMap::new(),
             layout: None,
@@ -425,6 +431,7 @@ impl SessionGraph {
                     &self.scope,
                     &self.branches,
                     &self.collapsed,
+                    &self.card_heights,
                     self.filter,
                     &self.sort_keys,
                     self.view_size.0,
@@ -587,6 +594,15 @@ impl SessionGraph {
     fn drag(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         if event.pressed_button != Some(MouseButton::Left) {
             self.drag = None;
+            self.card_resize = None;
+            return;
+        }
+        if let Some((key, start_y, start_height)) = &self.card_resize {
+            let moved = (f32::from(event.position.y) - start_y) / self.zoom;
+            let height = (start_height + moved).clamp(MIN_CARD_HEIGHT, MAX_CARD_HEIGHT);
+            self.card_heights.insert(key.clone(), height);
+            self.layout = None;
+            cx.notify();
             return;
         }
         let p = (f32::from(event.position.x), f32::from(event.position.y));
@@ -820,9 +836,56 @@ impl SessionGraph {
                 preview,
             ));
         }
+        if node.pane.is_some() {
+            card = card.child(self.card_resize_handle(node.id.clone(), b.h, index, theme, cx));
+        }
         card.into_any_element()
     }
+
+    /// 에이전트 카드 아래 모서리의 손잡이. 끌면 카드 높이가 바뀌고, 캔버스 끌기(화면 이동)는 시작하지 않는다
+    fn card_resize_handle(
+        &self,
+        key: NodeId,
+        height: f32,
+        index: usize,
+        theme: &ThemeTokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let z = self.zoom;
+        let labels = Translator::new(self.locale, "taskDetail");
+        div()
+            .id(("graph-card-resize", index))
+            .absolute()
+            .left_0()
+            .bottom_0()
+            .w_full()
+            .h(px(10. * z))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_row_resize()
+            .aria_label(labels.translate("liveSessions.resizeCard"))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| {
+                    this.card_resize = Some((key.clone(), e.position.y.into(), height));
+                    cx.stop_propagation();
+                }),
+            )
+            .child(
+                div()
+                    .w(px(28. * z))
+                    .h(px(3. * z))
+                    .rounded(px(2. * z))
+                    .bg(theme.border.default),
+            )
+            .into_any_element()
+    }
 }
+
+/// 끌어서 줄이거나 늘릴 수 있는 에이전트 카드 높이의 범위. 머리줄과 채팅 몇 줄은 늘 보이고, 한 화면을 넘지 않는다
+const MIN_CARD_HEIGHT: f32 = 160.;
+const MAX_CARD_HEIGHT: f32 = 1200.;
 
 /// 카드 안의 작은 채팅 화면. 대화를 아래에 붙이고 넘친 위쪽을 잘라, 맨 아래까지 내린 채팅처럼 마지막 줄들이 보인다
 fn transcript_frame(

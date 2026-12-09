@@ -591,4 +591,73 @@ void main() {
       }
     },
   );
+
+  testWidgets('dragging the pane card handle resizes only that card', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = GraphDesktop();
+    final container = ProviderContainer(
+      overrides: [
+        desktopClientProvider.overrideWithValue(client),
+        connectionStoreProvider.overrideWithValue(
+          FakeConnectionStore(
+            initial: const SavedConnections(
+              connections: [_pc],
+              activeId: 'a:19746',
+            ),
+          ),
+        ),
+        sessionGraphProvider.overrideWith(
+          (_) => const SessionGraphSnapshot([
+            SessionPaneBinding(graphTask, '%21', '@7', 'codex'),
+          ]),
+        ),
+      ],
+    );
+    try {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: AgentSessionGraph(
+                tasks: const [graphTask],
+                onOpenPane: (_, _, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      for (var frame = 0; frame < 6; frame++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      final cardFinder = find.byKey(
+        const ValueKey(('pane', 'task', '%21', 'codex')),
+      );
+      expect(tester.getRect(cardFinder).height, 420);
+
+      await tester.drag(
+        find.bySemanticsLabel('카드 높이 조절'),
+        const Offset(0, -120),
+      );
+      await tester.pump();
+      expect(tester.getRect(cardFinder).height, closeTo(300, .01));
+
+      // 카드 몸통을 끌면 높이는 그대로이고 화면만 움직인다
+      final top = tester.getRect(cardFinder).top;
+      await tester.drag(cardFinder, const Offset(0, 80));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(cardFinder).height, closeTo(300, .01));
+      expect(tester.getRect(cardFinder).top, greaterThan(top));
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+      client.close();
+      await tester.pump();
+    }
+  });
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals, setEquals;
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -337,6 +338,9 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
   }
 
   final _collapsed = <_NodeId>{};
+
+  /// 사용자가 아래 모서리를 끌어 바꾼 에이전트 카드 높이
+  final _cardHeights = <_NodeId, double>{};
   final _trees = <_BindingKey, _ChildTree>{};
   final _statusRevision = ValueNotifier<int>(0);
   bool _treeDirty = true, _recentTimeChanged = false;
@@ -348,6 +352,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
   List<_GraphNode>? _geometryRoots;
   double? _geometryWidth;
   int? _collapseSignature;
+  int? _cardHeightSignature;
   late _VerticalIndex _cardIndex, _edgeIndex;
   Offset _graphExtent = Offset.zero;
   static const _statusBatchSize = 4;
@@ -564,6 +569,15 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
 
   // Keyboard selection changes only the semantics and focus paint. The pane
   // preview keeps its subtree, and no Material border tween delays the cue.
+  /// 손잡이를 끈 거리만큼 에이전트 카드 높이를 바꾼다. 처음 끌 때는 지금 그려진 높이에서 시작한다
+  void _resizeCard(_GraphNode node, double distance) => setState(() {
+    final height = _cardHeights[node.id] ?? node.box.height;
+    _cardHeights[node.id] = (height + distance).clamp(
+      _minCardHeight,
+      _maxCardHeight,
+    );
+  });
+
   Widget _focusFrame(_GraphNode node, Widget child) =>
       ValueListenableBuilder<_NodeId?>(
         valueListenable: _selected,
@@ -767,14 +781,21 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                         34.0,
                       );
                       final collapsed = Object.hashAllUnordered(_collapsed);
+                      final cardHeights = Object.hashAllUnordered(
+                        _cardHeights.entries.map(
+                          (entry) => Object.hash(entry.key, entry.value),
+                        ),
+                      );
                       final geometryChanged =
                           !identical(roots, _geometryRoots) ||
                           _geometryWidth != constraints.maxWidth ||
-                          _collapseSignature != collapsed;
+                          _collapseSignature != collapsed ||
+                          _cardHeightSignature != cardHeights;
                       if (geometryChanged) {
                         _geometryRoots = roots;
                         _geometryWidth = constraints.maxWidth;
                         _collapseSignature = collapsed;
+                        _cardHeightSignature = cardHeights;
                         final nodes = <_GraphNode>[];
                         var extent = Offset.zero;
                         double layout(
@@ -784,7 +805,8 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                           int depth,
                         ) {
                           final width = widths[math.min(3, depth)];
-                          final height = node.heightFor(width);
+                          final height =
+                              _cardHeights[node.id] ?? node.heightFor(width);
                           node.box = Rect.fromLTWH(x, y, width, height);
                           nodes.add(node);
                           extent = Offset(
@@ -1100,6 +1122,14 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                                 snapshot,
                                                               ),
                                                         ),
+                                                      ),
+                                                    if (node.pane != null)
+                                                      _CardResizeHandle(
+                                                        onDrag: (distance) =>
+                                                            _resizeCard(
+                                                              node,
+                                                              distance,
+                                                            ),
                                                       ),
                                                     if (node.child
                                                         case final child?)
@@ -1589,4 +1619,42 @@ Future<void> _openGraphPane(
   ScaffoldMessenger.maybeOf(
     context,
   )?.showSnackBar(SnackBar(content: Text(context.tr('해당 터미널 탭을 찾지 못했습니다.'))));
+}
+
+/// 끌어서 줄이거나 늘릴 수 있는 에이전트 카드 높이의 범위. 머리줄과 채팅 몇 줄은 늘 보이고, 한 화면을 넘지 않는다
+const _minCardHeight = 160.0;
+const _maxCardHeight = 1200.0;
+
+/// 에이전트 카드 맨 아래 줄의 손잡이. 위아래로 끌면 카드 높이가 바뀌고, 캔버스 이동은 시작하지 않는다.
+/// 카드 내용 위에 겹치지 않도록 자기 줄을 차지한다
+class _CardResizeHandle extends StatelessWidget {
+  const _CardResizeHandle({required this.onDrag});
+
+  /// 카드 좌표로 옮긴 세로 거리. 캔버스 확대와 상관없이 카드 높이에 그대로 더한다
+  final ValueChanged<double> onDrag;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    label: context.tr('카드 높이 조절'),
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      // 누른 자리부터 센다. 손잡이가 손가락을 그대로 따라오고, 끌기로 인정되기 전 움직임도 높이에 들어간다
+      dragStartBehavior: DragStartBehavior.down,
+      onVerticalDragUpdate: (details) => onDrag(details.delta.dy),
+      child: SizedBox(
+        height: 16,
+        child: Center(
+          child: Container(
+            width: 28,
+            height: 3,
+            decoration: BoxDecoration(
+              color: Theme.of(context).dividerColor,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }

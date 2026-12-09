@@ -61,6 +61,8 @@ pub(super) struct Node {
     agent: String,
     status: &'static str,
     last_activity: Option<i64>,
+    /// 사용자가 아래 모서리를 끌어 정한 카드 높이. 없으면 기본 높이다
+    dragged_height: Option<f32>,
     pub bounds: Box2,
 }
 
@@ -118,11 +120,13 @@ pub(super) struct Layout {
     pub height: f32,
 }
 impl Layout {
+    #[allow(clippy::too_many_arguments)]
     pub fn build(
         source: &SessionGraphSnapshot,
         scope: &SessionScope,
         trees: &HashMap<NodeId, BranchUpdate>,
         collapsed: &HashSet<NodeId>,
+        card_heights: &HashMap<NodeId, f32>,
         filter: SessionFilter,
         sort: &[SessionSortKey],
         view_width: f32,
@@ -183,12 +187,14 @@ impl Layout {
                     task.branch_name.clone(),
                 )
             });
+            let dragged_height = card_heights.get(&key).copied();
             let index = this.add(
                 Some(task_index),
                 key,
                 binding.pane.provider.id().to_string(),
                 Some(binding.pane.window_name.clone()),
             );
+            this.nodes[index].dragged_height = dragged_height;
             this.nodes[index].pane = Some(binding.clone());
             this.nodes[project_index].project = project.name.clone();
             this.nodes[task_index].project = project.name.clone();
@@ -304,6 +310,7 @@ impl Layout {
             agent: String::new(),
             status: "unknown",
             last_activity: None,
+            dragged_height: None,
             bounds: Box2::default(),
         });
         if let Some(p) = parent {
@@ -383,13 +390,9 @@ impl Layout {
         let (x, y) = origin;
         let width = widths[depth.min(3)];
         let h = match self.nodes[index].id {
-            NodeId::Pane(..) => {
-                if widths[2] <= 244. {
-                    420.
-                } else {
-                    366.
-                }
-            }
+            NodeId::Pane(..) => self.nodes[index]
+                .dragged_height
+                .unwrap_or(if widths[2] <= 244. { 420. } else { 366. }),
             NodeId::Child(..) => {
                 if self.nodes[index].preview.is_empty() {
                     108.
@@ -441,6 +444,40 @@ mod tests {
         .expect("graph fixture")
     }
 
+    // 사용자가 끌어 바꾼 에이전트 카드 높이가 배치에 쓰이고, 바꾸지 않은 카드는 기본 높이다
+    #[test]
+    fn a_pane_card_takes_the_height_the_user_dragged_it_to() {
+        let pane = NodeId::Pane("t1".into(), "%1".into());
+        let build = |heights: &HashMap<NodeId, f32>| {
+            Layout::build(
+                &one_pane(),
+                &SessionScope::All,
+                &HashMap::new(),
+                &HashSet::new(),
+                heights,
+                SessionFilter::All,
+                &[],
+                1200.,
+            )
+        };
+        let height_of = |layout: &Layout| {
+            layout
+                .nodes
+                .iter()
+                .find(|node| node.id == pane)
+                .expect("pane node")
+                .bounds
+                .h
+        };
+
+        let resized = build(&HashMap::from([(pane.clone(), 600.)]));
+        let untouched = build(&HashMap::new());
+
+        assert_eq!(height_of(&resized), 600.);
+        assert!(resized.height >= 34. + 600.);
+        assert_eq!(height_of(&untouched), 366.);
+    }
+
     // 하위 에이전트 노드는 자기 대화의 마지막 메시지를 미리보기로, 부모 대화와 노드 id를 "전체 보기" 조회 조건으로 갖는다
     #[test]
     fn a_child_node_keeps_its_preview_messages_and_the_request_that_opens_its_conversation() {
@@ -480,6 +517,7 @@ mod tests {
             &SessionScope::All,
             &trees,
             &HashSet::new(),
+            &HashMap::new(),
             SessionFilter::All,
             &[],
             1200.,
