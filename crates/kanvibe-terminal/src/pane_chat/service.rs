@@ -17,6 +17,7 @@ mod queue;
 mod reading;
 mod reveal;
 mod send;
+mod sub_agent_summaries;
 mod target;
 mod terminal_prefixes;
 #[cfg(test)]

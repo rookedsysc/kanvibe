@@ -426,6 +426,13 @@ impl PaneChatService {
         };
         let mut transcript = available_transcript(detail.session_id);
         transcript.messages = detail.messages;
+        self.sessions.fill_sub_agent_summaries(
+            process.provider,
+            &reader_scope(&surface.task),
+            &binding.session_id,
+            &binding.source_ref,
+            &mut transcript.messages,
+        );
         transcript.next_cursor = detail.next_cursor;
         Ok(ReadTranscript {
             transcript,

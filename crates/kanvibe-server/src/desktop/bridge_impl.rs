@@ -434,6 +434,20 @@ impl MobileBridge for DesktopServices {
         )
     }
 
+    fn get_pane_chat_sub_agent_messages(
+        &self,
+        task_id: &str,
+        target_token: &str,
+        link_key: &str,
+    ) -> BridgeResult<Value> {
+        let messages = self.pane_chat.service().get_pane_chat_sub_agent_messages(
+            task_id,
+            target_token,
+            link_key,
+        );
+        to_json(messages.map_err(from_pane_chat)?)
+    }
+
     fn get_sequenced_pane_chat_snapshot(
         &self,
         task_id: &str,

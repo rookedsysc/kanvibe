@@ -11,8 +11,11 @@ use kanvibe_ai::live_sessions::read_live_ai_sessions;
 use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_ai::running_agent_panes::RunningAgentPaneSource;
 use kanvibe_ai::session_attachment::read_ai_session_attachment;
+use kanvibe_ai::sub_agents::{
+    fill_sub_agent_summaries, find_sub_agent_transcript, read_sub_agent_messages,
+};
 use kanvibe_ai::types::{
-    AgentCallGraph, AggregatedAiSessionDetail, AggregatedAiSessionsResult,
+    AgentCallGraph, AggregatedAiMessage, AggregatedAiSessionDetail, AggregatedAiSessionsResult,
     AiSessionAttachmentContent, AiSessionReaderContext, LiveAiSession, RunningAgentPane,
 };
 use kanvibe_db::Database;
@@ -48,7 +51,8 @@ use kanvibe_process::worktree::{
 use super::ports::{
     AiSessionAttachmentRequest, AiSessionDetailRequest, AiSessionListRequest, AiSessionScope,
     BranchSessions, HookInstallFailure, HookInstallSuccess, ProjectHookOperations,
-    ProjectIconSource, ProjectRepositoryProbe, ProjectStateFiles, TaskAiSessionReader,
+    ProjectIconSource, ProjectRepositoryProbe, ProjectStateFiles, SubAgentMessagesRequest,
+    TaskAiSessionReader,
 };
 use crate::terminal_ports::TaskTerminalSessions;
 
@@ -445,7 +449,7 @@ impl TaskAiSessionReader for LocalTaskAiSessionReader {
         let mut context = self.reader_context(scope);
         context.query = request.query.clone();
         context.roles = request.roles.clone();
-        get_ai_session_detail(
+        let mut detail = get_ai_session_detail(
             &context,
             request.provider,
             &request.session_id,
@@ -453,7 +457,18 @@ impl TaskAiSessionReader for LocalTaskAiSessionReader {
             request.cursor.as_deref(),
             Some(request.limit),
         )
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+        if let Some(detail) = detail.as_mut() {
+            fill_sub_agent_summaries(
+                &context,
+                request.provider,
+                &detail.session_id,
+                request.source_ref.as_deref(),
+                &mut detail.messages,
+                (self.clock)(),
+            );
+        }
+        Ok(detail)
     }
 
     fn session_attachment(
@@ -494,5 +509,28 @@ impl TaskAiSessionReader for LocalTaskAiSessionReader {
             session_id,
             (self.clock)(),
         )
+    }
+
+    fn sub_agent_messages(
+        &self,
+        scope: &AiSessionScope,
+        request: &SubAgentMessagesRequest,
+    ) -> Result<Option<Vec<AggregatedAiMessage>>, String> {
+        let context = self.reader_context(scope);
+        let transcript = find_sub_agent_transcript(
+            &context,
+            request.provider,
+            &request.parent_session_id,
+            request.parent_source_ref.as_deref(),
+            &request.locator,
+            (self.clock)(),
+        )
+        .map_err(|error| error.to_string())?;
+        let Some(transcript) = transcript else {
+            return Ok(None);
+        };
+        read_sub_agent_messages(&context, &transcript)
+            .map(Some)
+            .map_err(|error| error.to_string())
     }
 }

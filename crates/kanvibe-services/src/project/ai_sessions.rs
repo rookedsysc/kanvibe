@@ -5,7 +5,7 @@ use std::thread;
 
 use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_ai::types::{
-    AgentCallGraph, AggregatedAiSessionDetail, AggregatedAiSessionsResult,
+    AgentCallGraph, AggregatedAiMessage, AggregatedAiSessionDetail, AggregatedAiSessionsResult,
     AiSessionAttachmentContent, LiveAiSessionsResult, RunningAgentPane,
 };
 use kanvibe_domain::project::Project;
@@ -14,6 +14,7 @@ use kanvibe_domain::task::KanbanTask;
 use super::ProjectService;
 use super::ports::{
     AiSessionAttachmentRequest, AiSessionDetailRequest, AiSessionListRequest, AiSessionScope,
+    SubAgentMessagesRequest,
 };
 use crate::error::{ServiceError, ServiceResult};
 
@@ -146,5 +147,19 @@ impl ProjectService {
             self.ai_sessions
                 .agent_call_graph(&scope, provider, session_id)
         }))
+    }
+
+    /// task 대화가 띄운 하위 에이전트의 대화 전체. 최신 메시지가 먼저 오고, 못 찾으면 `None`이다
+    pub fn get_task_sub_agent_messages(
+        &self,
+        task_id: &str,
+        request: &SubAgentMessagesRequest,
+    ) -> ServiceResult<Option<Vec<AggregatedAiMessage>>> {
+        let Some(scope) = self.task_session_scope(task_id)? else {
+            return Ok(None);
+        };
+        self.ai_sessions
+            .sub_agent_messages(&scope, request)
+            .map_err(ServiceError::new)
     }
 }

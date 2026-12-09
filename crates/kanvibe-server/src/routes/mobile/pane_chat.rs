@@ -14,7 +14,8 @@ use crate::routes::js_semantics::{decode_uri_component, match_path, optional_pro
 /// 10 MiB 파일의 base64와 JSON 메타데이터를 받는다. 다른 요청의 64 KiB 한도는 그대로다
 const MAX_PANE_CHAT_ATTACHMENT_BODY_BYTES: usize = 14 * 1024 * 1024;
 const TOKEN_REQUIRED_ERROR: &str = "CLI 대상 토큰이 필요합니다";
-const PANE_CHAT_ACTIONS: [&str; 7] = [
+const LINK_KEY_REQUIRED_ERROR: &str = "하위 에이전트 호출 열쇠가 필요합니다";
+const PANE_CHAT_ACTIONS: [&str; 8] = [
     "prompt",
     "interrupt",
     "model-picker",
@@ -22,6 +23,7 @@ const PANE_CHAT_ACTIONS: [&str; 7] = [
     "key",
     "attachments",
     "suggestions",
+    "sub-agent",
 ];
 
 /// `…/pane-chat`이면 `Some(None)`, `…/pane-chat/<동작>`이면 `Some(Some(동작))`
@@ -38,7 +40,7 @@ fn match_pane_chat_path(pathname: &str) -> Option<(String, Option<&'static str>)
 fn is_supported_combination(method: &Method, action: Option<&str>) -> bool {
     match action {
         None => method == Method::GET,
-        Some("suggestions") => method == Method::GET,
+        Some("suggestions" | "sub-agent") => method == Method::GET,
         Some("attachments") => method == Method::POST || method == Method::DELETE,
         Some(_) => method == Method::POST,
     }
@@ -102,6 +104,21 @@ async fn read_pane_chat(
             .bridge(move |bridge| bridge.get_pane_chat_suggestions(&task_id, &query))
             .await?;
         return Ok(json_response(200, &spread_success(Value::Object(result))));
+    }
+    if action == Some("sub-agent") {
+        let Some(target_token) = url.param("targetToken").filter(|token| !token.is_empty()) else {
+            return Ok(failure_response(400, TOKEN_REQUIRED_ERROR));
+        };
+        let Some(link_key) = url.param("linkKey").filter(|key| !key.is_empty()) else {
+            return Ok(failure_response(400, LINK_KEY_REQUIRED_ERROR));
+        };
+        let (target_token, link_key) = (target_token.to_string(), link_key.to_string());
+        let messages = mobile
+            .bridge(move |bridge| {
+                bridge.get_pane_chat_sub_agent_messages(&task_id, &target_token, &link_key)
+            })
+            .await?;
+        return Ok(success_with("messages", messages));
     }
     let pane_id = url.param("paneId").map(str::to_string);
     if url.param("detail") == Some("agent")
