@@ -1,11 +1,11 @@
 ---
 title: 설치
-description: "Homebrew로 macOS용 KanVibe Desktop을 설치하고 iOS·Android용 Mobile 앱을 빌드해 연결합니다."
+description: "macOS는 Homebrew로, Linux는 .deb나 tar.gz로 KanVibe Desktop을 설치하고 iOS·Android용 Mobile 앱을 빌드해 연결합니다."
 ---
 
 # 설치
 
-Mac에 KanVibe Desktop을 설치해 AI 코딩 작업을 관리하고, iOS·Android Mobile 앱을 연결해 휴대폰이나 태블릿에서 이어가세요. Desktop은 Homebrew Cask로 설치하며, Mobile은 현재 소스에서 빌드해 사용합니다. [Mobile 빌드와 연결 안내](/ko/mobile)를 확인하세요.
+Mac이나 Linux에 KanVibe Desktop을 설치해 AI 코딩 작업을 관리하고, iOS·Android Mobile 앱을 연결해 휴대폰이나 태블릿에서 이어가세요. Desktop은 macOS에서 Homebrew Cask로, Linux에서 `.deb`나 `tar.gz`로 설치하며, Mobile은 현재 소스에서 빌드해 사용합니다. [Mobile 빌드와 연결 안내](/ko/mobile)를 확인하세요.
 
 ## 사전 요구사항
 
@@ -33,6 +33,19 @@ open -a KanVibe
 ```bash
 brew install --cask kanvibe
 ```
+
+## Linux에 설치
+
+[GitHub Releases](https://github.com/rookedsysc/kanvibe/releases)에서 `.deb` 패키지나 `tar.gz` 묶음을 받습니다.
+
+Debian·Ubuntu 계열은 `.deb`로 설치합니다:
+
+```bash
+sudo apt install ./kanvibe_<version>_amd64.deb
+kanvibe
+```
+
+다른 배포판은 `tar.gz`를 풀고 안의 `bin/kanvibe`를 실행합니다.
 
 ## 업데이트와 제거
 

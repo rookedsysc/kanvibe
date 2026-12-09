@@ -27,7 +27,7 @@ cd kanvibe
 cargo run -p kanvibe-app
 ```
 
-A source build, debug or release, uses the development data directory and hook port `19736`. See [Running the desktop app](./README.md#running-the-desktop-app).
+A source build, debug or release, uses the development data directory and hook port `19736`. See [Running the desktop app](#running-the-desktop-app).
 
 On macOS, `cargo run` starts a bare binary, so desktop notifications never appear. To see them from a debug build, run `packaging/macos/run-dev-bundle.sh` (pass app arguments after `--`). It wraps the debug binary in `target/debug/KanVibe-Dev.app` with the bundle identifier `com.kanvibe.desktop.dev` and opens it with the same development data directory.
 
@@ -117,10 +117,10 @@ When making changes that affect user-facing behavior, update the corresponding d
 
 | Changed | Update |
 |---------|--------|
-| Features or UI | `README.md`, `docs/README.ko.md`, `docs/README.zh.md` |
+| Features or UI | `docs-site/content/{en,ko,zh}/*.mdx`. If the docs-site home copy changes (`docs-site/components/landing/*.mjs`), run `node docs-site/scripts/generate-readme.mjs` to regenerate `README.md`, `docs/README.ko.md`, and `docs/README.zh.md`; never edit those three files by hand |
 | Contributing process | `docs/CONTRIBUTING.md`, `docs/CONTRIBUTING.ko.md`, `docs/CONTRIBUTING.zh.md` |
-| Environment variables | `.env.example` + all README files |
-| Hook API | All README files (Hook API section) |
+| Environment variables | `.env.example` + the Developer Reference in every CONTRIBUTING file |
+| Hook API | The AI Agent Hooks section in every CONTRIBUTING file |
 
 All three language versions (EN, KO, ZH) must be updated together.
 
@@ -147,6 +147,137 @@ For significant changes or new features:
 
 ---
 
+## Developer Reference
+
+These sections moved here from the README, which now introduces the product. Keep them in this guide when the behavior changes.
+
+### Running the desktop app
+
+Each kind of run has its own SQLite database (`kanvibe.db`) and hook port, so different kinds can run at the same time. The mobile TLS port is the hook port + 10.
+
+| Run | Command | Data directory | Hook / mobile TLS port |
+| --- | --- | --- | --- |
+| Installed app | `open -a KanVibe` | `<appData>/KanVibe` | `9736` / `9746` |
+| From source (debug or release) | `cargo run -p kanvibe-app` or `cargo run --release -p kanvibe-app` | `<appData>/kanvibe-dev` | `19736` / `19746` |
+| Installed app, manual QA | `open -na KanVibe --args --qa` (Linux: `kanvibe --qa`) | `<appData>/kanvibe-qa` | `29736` / `29746` |
+| Automated QA | `kanvibe --qa-harness --data-dir <dir> ...` | The run's `--data-dir` | Only with `--kanvibe-hook-port=<port>` |
+
+`<appData>` is `~/Library/Application Support` on macOS and `$XDG_CONFIG_HOME` (default `~/.config`) on Linux. Contract replay (`kanvibe-server-qa serve`) and `cargo nextest run` use their own temporary directories.
+
+| Option | Effect |
+| --- | --- |
+| `--import-app-data` | Before startup, replaces this run's database with a copy of the installed app's database. For example, `cargo run --release -p kanvibe-app -- --import-app-data` tests release performance with your real data. Later launches without the option keep the copy and your changes. Automated QA ignores it. |
+| `--data-dir <dir>` | Uses another data directory. |
+| `--kanvibe-hook-port=<port>` | Uses another hook port, for launchers that pick the port themselves. |
+
+- Only the binary built by `packaging/macos/build-macos.sh` or `packaging/linux/build-linux.sh` is the installed app: those scripts enable the `packaged` cargo feature. `cargo build --release` is a source build and never opens the installed app's database or port `9736`. `--qa` is only for the installed app.
+- One instance runs per data directory; a second launch stops at startup. Debug and release source builds share `kanvibe-dev`, so close one before starting the other.
+- A new database starts empty. Schema migrations run on startup, so a kept database also tests upgrades.
+- The import uses SQLite's [Online Backup API](https://www.sqlite.org/backup.html) and includes committed WAL data from a running installed app. It copies only the SQLite data: repository and worktree paths still point to the same files on disk, and running terminals and OS credentials are not copied. If the installed database does not exist, KanVibe prints a warning and keeps the current database. A corrupt source database or a data directory linked to the installed one stops startup.
+- On macOS, banner notifications need an app bundle. `cargo run` shows notifications only in the in-app notification center; to see banners from a debug build, run `packaging/macos/run-dev-bundle.sh` (see above).
+
+### AI Agent Hooks - Automatic Status Tracking
+KanVibe integrates with **Claude Code Hooks**, **Gemini CLI Hooks**, **Codex CLI**, and **OpenCode** to automatically track task status. Tasks are managed through 5 statuses:
+
+| Status | Description |
+|--------|-------------|
+| **TODO** | Initial state when a task is created |
+| **PROGRESS** | AI is actively working on the task |
+| **PENDING** | AI asked a follow-up question; waiting for user response (Claude Code only) |
+| **REVIEW** | AI has finished; awaiting review |
+| **DONE** | Task complete — branch, worktree, and terminal session are retained until the task is deleted |
+
+#### Claude Code
+```
+User sends prompt          → PROGRESS
+AI asks question (AskUser) → PENDING
+User answers               → PROGRESS
+AI finishes response       → REVIEW
+```
+
+#### Gemini CLI
+```
+BeforeAgent (user prompt)  → PROGRESS
+AfterAgent (agent done)    → REVIEW
+```
+
+> Gemini CLI does not have an equivalent to Claude Code's `AskUserQuestion`, so the PENDING state is not available.
+
+#### Codex CLI
+```
+UserPromptSubmit                → PROGRESS
+PermissionRequest (Bash only)  → PENDING
+PreToolUse (Bash only)         → PROGRESS
+Stop                           → REVIEW
+```
+
+KanVibe now uses Codex's current lifecycle hooks model with `.codex/hooks.json` plus `[features].hooks = true` in `.codex/config.toml`:
+
+- https://developers.openai.com/codex/hooks
+- https://developers.openai.com/codex/config-reference
+
+Codex loads project-local `.codex/` hooks only for trusted project/worktree paths. If a task runs in a generated worktree, trust that worktree in Codex before expecting the local hook file to fire.
+
+> Codex's current `PermissionRequest` and `PreToolUse` matchers are Bash-scoped, so `PENDING` represents approval waits rather than every kind of conversational follow-up question.
+
+#### OpenCode
+```
+User sends message (message.updated, role=user) → PROGRESS
+AI asks a question (question.asked)             → PENDING
+User answers question (question.replied)        → PROGRESS
+Session idle (session.idle)                     → REVIEW
+```
+
+OpenCode uses its own [plugin system](https://opencode.ai/docs/plugins/) instead of shell-script hooks. KanVibe generates a TypeScript plugin at `.opencode/plugins/kanvibe-plugin.ts` that subscribes to OpenCode's native event hooks (`message.updated`, `question.asked`, `question.replied`, and `session.idle`) via the `@opencode-ai/plugin` SDK. This means status updates are handled in-process without spawning external shell commands.
+
+All agent hooks are **auto-installed** when you register a project through KanVibe's directory scan or create a task with a worktree. You can also install them individually from the task detail page.
+
+| Agent | Hook Directory | Config File |
+|-------|---------------|-------------|
+| Claude Code | `.claude/hooks/` | `.claude/settings.json` |
+| Gemini CLI | `.gemini/hooks/` | `.gemini/settings.json` |
+| Codex CLI | `.codex/hooks/` | `.codex/config.toml`, `.codex/hooks.json` |
+| OpenCode | `.opencode/plugins/` | Plugin auto-discovery |
+
+#### Browser Notifications
+
+Task status changes via AI Agent Hooks trigger **browser notifications** with project, branch, and status. **Click to jump directly to the task detail page.**
+
+- **Real-time alerts** — Instant notifications for task status changes
+- **Background mode** — Notifications work even when KanVibe is not focused
+- **Smart navigation** — Click notification → task detail page (with correct language)
+
+- **Configurable** — Enable/disable per project and filter by status (PROGRESS, PENDING, REVIEW, DONE)
+
+Setup: Browser will prompt for permission on first visit. Configure filters in **Project Settings** → **Notifications**.
+
+Background sync runs once per desktop, even when automatic, desktop, and mobile requests overlap. The notification center shows worktree discovery, PR checks, pull progress, and completion; a detected-item button opens the review dialog. Deletion starts in the background and closes the dialog; the Cleaning up button reopens the same progress and results. Closing the dialog or changing screens does not stop cleanup. Sync results stay in the inbox even when OS notifications are disabled.
+
+The service owns sync status (`crates/kanvibe-services/src/background_task_sync`); the notification center (`crates/kanvibe-app/src/components/notification_center.rs`) and the review dialog (`crates/kanvibe-app/src/views/locale_shell/sync_review.rs`) render the desktop notification flow. Mobile uses the notifications feature's shared `backgroundSyncProvider` and `BackgroundSyncCard`. Mobile status/start requests use `GET /api/mobile/sync/status` and `POST /api/mobile/sync/start`; both return a status snapshot immediately, and subsequent stages arrive over the existing event socket.
+
+#### Hook API Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/hooks/status` | POST | Update task status by `taskId` + `status`; if the target is missing, KanVibe still sends a browser notification and returns `404` without changing status. Requires `Authorization: Bearer <task token>` from `.kanvibe/targets.json`, otherwise `401` |
+
+### Tech Stack
+
+| Category | Technology |
+|----------|------------|
+| Desktop app | Rust workspace (`crates/`) + GPUI (`gpui-kit`) |
+| Database | SQLite + rusqlite (`kanvibe-db`) |
+| Hook / mobile server | hyper + rustls, in the app process (`kanvibe-server`) |
+| Terminal | alacritty_terminal + portable-pty (`kanvibe-terminal`) |
+| Markdown / Mermaid | Native renderers (`kanvibe-markdown`, `kanvibe-diagram`) |
+| HTML preview | gpui-webview (WKWebView on macOS, WebKitGTK on Linux) |
+| SSH | system ssh binary |
+| i18n | `messages/*.json` (`kanvibe-domain` i18n) |
+| Desktop Packaging | `packaging/linux/build-linux.sh` (tarball, .deb), `packaging/macos/build-macos.sh` (.app, DMG) |
+| Mobile | Flutter + xterm.dart |
+
+---
+
 ## License
 
-By contributing to KanVibe, you agree that your contributions will be licensed under the [AGPL-3.0 License](../LICENSE).
+By contributing to KanVibe, you agree that your contributions will be licensed under the [AGPL-3.0 License](./LICENSE).

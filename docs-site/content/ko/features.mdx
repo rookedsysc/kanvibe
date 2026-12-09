@@ -7,6 +7,53 @@ description: "Desktop의 보드, worktree, 에이전트 상태, 터미널, 사�
 
 KanVibe Desktop은 작업 상태, 브랜치별 작업 공간, 터미널, 에이전트 맥락을 하나로 모읍니다. KanVibe Mobile에서는 휴대폰이나 태블릿으로 같은 태스크를 확인하고 터미널에서 작업을 이어갑니다.
 
+## 터미널이 먼저입니다
+
+KanVibe는 터미널을 새로 만들지 않고, 이미 쓰는 세션 위에 칸반과 작업 목록을 얹습니다.
+
+- **tmux, zellij, Herdr 세션을 그대로 씁니다.** 태스크마다 세션(Herdr는 workspace)을 만들고, KanVibe 탭과 tmux window·zellij tab·Herdr tab이 양방향으로 맞춰집니다. 자세한 동작은 [터미널 탭](#터미널-탭)에 있습니다.
+- **KanVibe 밖에서도 같은 세션을 엽니다.** `tmux attach`나 `herdr session attach kanvibe`로 다른 터미널에서 붙어도 같은 셸이 이어집니다.
+- **에이전트 CLI도 터미널에서 실행합니다.** Claude Code, Codex, Gemini CLI, OpenCode를 pane에서 띄우면 hook이 카드 상태를 옮기고, [채팅 화면](#태스크별-ai-채팅-히스토리)은 그 pane의 대화를 읽어 보여 줍니다.
+
+## 알림 센터만 보면 됩니다
+
+여러 작업에 에이전트를 돌려 두었다면 보드를 계속 훑을 필요가 없습니다. 알림 센터만 보고 있다가, 에이전트가 답을 기다리거나 일을 끝냈다는 알림이 오면 그 알림을 열어 바로 이어서 작업합니다. 알림을 열면 그 작업의 터미널에서 hook을 보낸 pane이 열려 있습니다.
+
+<figure className="kv-shot">
+  <video autoPlay muted loop playsInline preload="metadata" poster="/videos/notification-open.jpg" width={1280} height={800} aria-label="알림 센터를 열고 Enter로 알림을 보낸 Claude pane으로 이동하는 화면">
+    <source src="/videos/notification-open.mp4" type="video/mp4" />
+  </video>
+  <figcaption>알림 센터에서 <code>Enter</code>를 누르면 그 작업의 터미널에서 알림을 보낸 pane이 열립니다.</figcaption>
+</figure>
+
+### 알림에 담기는 것
+
+<figure className="kv-shot">
+  <img src="/screenshots/notifications.png" alt="머신, 상태, 작업 설명, 에이전트의 마지막 답변이 보이는 알림 센터" />
+  <figcaption>작업 알림마다 머신, 바뀐 상태, 작업 설명, 에이전트의 마지막 답변이 함께 보입니다.</figcaption>
+</figure>
+
+- **제목:** 프로젝트와 브랜치
+- **머신:** 작업이 도는 곳. 로컬이거나 SSH 호스트 이름입니다.
+- **상태:** 진행 중, 대기 중, 검토 중 같은 바뀐 상태
+- **작업 설명:** 2줄까지
+- **마지막 답변:** 에이전트가 마지막으로 한 말, 4줄까지. 전문은 작업을 열어 봅니다. Claude Code, Codex, Gemini CLI, OpenCode의 hook이 보냅니다.
+
+### 열면 그 pane으로 갑니다
+
+- 알림을 누르거나 `Enter`를 누르면 읽음으로 바꾸고 그 작업의 상세 화면으로 갑니다. hook을 보낸 tmux, zellij, Herdr pane이 있는 탭을 골라 그 pane에 맞춘 채 열립니다.
+- 그 pane이 이미 닫혔으면 작업 터미널을 열고 안내합니다.
+- 같은 작업의 창이 이미 열려 있으면 새로 열지 않고 그 창을 앞으로 가져옵니다. `Shift+Enter`는 새 창에서 엽니다.
+- 같은 내용이 시스템 알림으로도 떠서 다른 앱을 보고 있어도 놓치지 않습니다. 시스템 알림을 눌러도 같은 곳으로 갑니다. 알림 받을 상태는 [설정](/ko/settings)에서 고릅니다.
+
+### 어디서나 열립니다
+
+- 알림 버튼은 보드와 작업 상세 화면 모두 상단 오른쪽에 있고, `Cmd/Ctrl+Shift+I`로도 엽니다. 버튼의 숫자는 읽지 않은 알림 수입니다.
+- **전체 / 안 읽음** 탭으로 거르고, **모두 읽음 처리**로 한 번에 비웁니다. `↑ / ↓`로 고르고, `Space`는 열지 않고 읽음만 표시합니다.
+- 칸반 카드와 상세 화면의 작업 목록에도 읽지 않은 알림 수가 배지로 붙습니다. 작업 상세 화면에 들어가면 그 작업의 알림은 읽음으로 바뀝니다.
+- merge된 PR이나 새로 찾은 worktree 같은 백그라운드 Sync 검토 항목도 같은 곳에 모입니다.
+- 휴대폰 앱의 알림함과 읽음 상태를 함께 씁니다.
+
 ## 실시간 칸반 보드
 
 <figure className="kv-shot">
@@ -141,6 +188,13 @@ tmux를 쓰지 않는 zellij와 terminal 세션은 기록 활동만으로 판정
 - 계정을 여러 개 등록해 두면 계정마다 따로 조회하고, 어느 계정의 사용량인지 라벨로 구분합니다.
 - 패널을 열면 마지막 조회 결과를 먼저 보여주고 위에서 갱신 중임을 알립니다. 앱을 껐다 켜도 빈 화면으로 열리지 않습니다.
 
+### 헤더에서 늘 보이는 사용량
+
+- 보드와 작업 상세 화면 상단에 Claude와 Codex 사용량이 늘 보입니다. 따로 패널을 열지 않아도 한도까지 얼마나 남았는지 압니다.
+- 값은 연결한 계정 중 가장 높은 5시간 사용률입니다. 5시간 한도가 없는 계정만 있으면 `7일 N%`처럼 7일 값을 보입니다.
+- 조회하는 동안은 `조회 중`, 이번 조회가 실패하면 이전 값을 `이전 N%`로 보이고, 로그인한 계정이 없으면 `미연결`로 보입니다.
+- 앱 창이 활성일 때 자동으로 다시 조회합니다. 값을 누르면 설정의 AI 계정 화면에서 그 provider를 엽니다.
+
 ## AI 계정
 
 <figure className="kv-shot">
@@ -161,26 +215,15 @@ tmux를 쓰지 않는 zellij와 terminal 세션은 기록 활동만으로 판정
   <figcaption>브랜치명 또는 프로젝트명으로 전체 태스크를 검색합니다. Worktree 뷰에서는 왼쪽 목록에서 태스크를 선택하고 오른쪽에 터미널을 표시하며, 칸반 뷰에서는 상세 화면을 엽니다.</figcaption>
 </figure>
 
-## 프로젝트 필터, 디렉터리 스캔, 알림
+## 프로젝트 필터와 디렉터리 스캔
 
-<div className="kv-grid">
-  <figure className="kv-shot">
-    <img src="/screenshots/project-filter.png" alt="프로젝트 필터" />
-    <figcaption>보드에 표시할 프로젝트를 키보드로 토글합니다.</figcaption>
-  </figure>
-  <figure className="kv-shot">
-    <img src="/screenshots/notifications.png" alt="알림 센터" />
-    <figcaption>알림을 클릭하면 연결된 태스크 상세 워크스페이스로 바로 이동합니다.</figcaption>
-  </figure>
-</div>
+<figure className="kv-shot">
+  <img src="/screenshots/project-filter.png" alt="프로젝트 필터" />
+  <figcaption>보드에 표시할 프로젝트를 키보드로 토글합니다.</figcaption>
+</figure>
 
 - 프로젝트 필터는 보드에 보이는 프로젝트만 빠르게 좁혀 집중도를 높입니다.
 - 프로젝트 필터와 + 새 작업 사이의 돋보기 버튼은 디렉터리 스캔과 저장소 등록을 위한 프로젝트 등록 dialog를 엽니다.
-- 알림 센터와 시스템 알림은 AI 에이전트 상태 변경, PR, 백그라운드 Sync 이벤트를 모아 보여줍니다.
-- 태스크와 연결된 알림은 클릭 즉시 해당 태스크 상세 화면으로 이동합니다.
-- 알림 목록에서 `Space`는 선택한 알림을 읽음 처리만 하고, `Enter`는 대상 화면으로 이동합니다.
-- 태스크 상세 화면에 들어가면 그 태스크로 쌓인 알림은 자동으로 모두 읽음 처리됩니다.
-- 칸반 카드에는 읽지 않은 알림 개수가 배지로 표시되어 보드에서 바로 확인할 수 있습니다.
 
 ## AI 에이전트 Hooks
 

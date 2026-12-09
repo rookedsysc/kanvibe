@@ -16,6 +16,9 @@ export default {
   features: {
     title: '기능'
   },
+  compare: {
+    title: '비교'
+  },
   performance: {
     title: '성능 벤치마크'
   },
@@ -27,5 +30,8 @@ export default {
   },
   shortcuts: {
     title: '단축키'
+  },
+  contributing: {
+    title: '기여하기'
   }
 }

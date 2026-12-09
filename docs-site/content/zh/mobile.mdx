@@ -8,6 +8,7 @@ description: "构建 KanVibe Mobile 并与 Desktop 配对，在手机或平板�
 KanVibe Mobile 是连接 KanVibe Desktop 的 iOS 和 Android 应用。查看进度、向同一任务的终端输入命令，并在已保存的电脑之间切换。仓库和运行中的进程仍留在连接的电脑上。
 
 <div className="kv-note">
+  <p><strong>商店上架准备中：</strong>我们正在准备 App Store 和 Play Store 上架。目前请按下文步骤从 <code>mobile/</code> 自行构建安装。</p>
   <p><strong>移动端终端兼容性：</strong>支持 <code>herdr</code>、<code>tmux</code>、<code>zellij</code> 和 <code>terminal</code> 会话。Herdr 会话需要包含此功能的 Desktop 构建，并保留原始网格，通过滚动查看。</p>
   <p><strong>界面语言：</strong>Mobile 目前使用韩文界面。本指南用中文说明操作，括号中保留实际显示的韩文标签。</p>
 </div>
@@ -57,10 +58,7 @@ fvm flutter run
 - 点击**新建任务**（<span lang="ko" translate="no">새 태스크</span>），选择项目和基础分支来创建后续工作。打开任务的顶部也提供新建入口。
 - 移至 **DONE** 会保留分支、worktree 和终端会话。删除任务才是单独的资源清理操作。
 
-<figure className="kv-shot">
-  <img src="/screenshots/mobile-tablet.png" width={2200} height={1300} loading="lazy" style={{ height: 'auto' }} alt="平板上以状态列显示的 KanVibe Mobile 看板" />
-  <figcaption>宽屏显示看板列；终端在任何屏幕尺寸下都一次显示一个 pane。</figcaption>
-</figure>
+宽屏显示看板列；终端在任何屏幕尺寸下都一次显示一个 pane。
 
 ## 向正在运行的终端输入
 

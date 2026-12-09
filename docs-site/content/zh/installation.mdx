@@ -1,11 +1,11 @@
 ---
 title: 安装
-description: "通过 Homebrew 安装 macOS 版 KanVibe Desktop，并构建和连接 iOS 或 Android Mobile 应用。"
+description: "在 macOS 上通过 Homebrew、在 Linux 上通过 .deb 或 tar.gz 安装 KanVibe Desktop，并构建和连接 iOS 或 Android Mobile 应用。"
 ---
 
 # 安装
 
-在 Mac 上安装 KanVibe Desktop 来管理 AI 编程任务，再连接 iOS 或 Android Mobile 应用，从手机或平板继续工作。Desktop 通过 Homebrew Cask 安装；Mobile 目前需要从源码构建。请查看 [Mobile 构建与连接指南](/zh/mobile)。
+在 Mac 或 Linux 上安装 KanVibe Desktop 来管理 AI 编程任务，再连接 iOS 或 Android Mobile 应用，从手机或平板继续工作。Desktop 在 macOS 上通过 Homebrew Cask 安装，在 Linux 上使用 `.deb` 或 `tar.gz`；Mobile 目前需要从源码构建。请查看 [Mobile 构建与连接指南](/zh/mobile)。
 
 ## 前置条件
 
@@ -33,6 +33,19 @@ open -a KanVibe
 ```bash
 brew install --cask kanvibe
 ```
+
+## 在 Linux 上安装
+
+从 [GitHub Releases](https://github.com/rookedsysc/kanvibe/releases) 下载 `.deb` 软件包或 `tar.gz` 压缩包。
+
+Debian、Ubuntu 系发行版使用 `.deb` 安装：
+
+```bash
+sudo apt install ./kanvibe_<version>_amd64.deb
+kanvibe
+```
+
+其他发行版解压 `tar.gz` 后运行其中的 `bin/kanvibe`。
 
 ## 更新与卸载
 
