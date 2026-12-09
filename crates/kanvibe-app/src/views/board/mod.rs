@@ -62,10 +62,14 @@ use crate::theme::{ThemeTokens, radius, spacing, text_scale};
 use crate::views::ScreenContext;
 use board_model::{BoardFilters, DonePagination, ProjectCatalog, TaskDeletionState, TaskMoveState};
 pub use count_up::MotionPreference;
+pub(crate) use header::{chevron, tool_icon, toolbar_button};
+pub(crate) use header_popovers::{desktop_checkbox, popover_shell};
+pub use project_filter_session::inherit_board_filters;
 use revision_tracked::RevisionTracked;
 pub use services::{BoardServiceFailure, BoardSnapshot, BoardViewMode};
 use services::{BoardServices, board_services};
 pub use snapshot_session::forget_board_snapshot;
+pub(crate) use task_card::desktop_line;
 use text_field::{BoardTextField, TextFieldEvent};
 
 /// 첫 조회가 이 시간보다 오래 걸리면 지연 안내를 띄운다(TS `INITIAL_DESKTOP_LOAD_TIMEOUT_MS`)
@@ -368,6 +372,10 @@ impl BoardView {
             cx.observe_global::<crate::views::ai_accounts::UsageSnapshotUpdated>(
                 Self::receive_header_usage,
             ),
+        );
+        // hook 서버 경고는 서버 스레드가 포트를 잡거나 놓칠 때 바뀐다
+        view._app_event_subscriptions.push(
+            cx.observe_global::<crate::desktop_process::HookServerHealth>(|_, cx| cx.notify()),
         );
         view.load_header_usage(None, true, cx);
         // 같은 창에서 보드로 돌아오면 마지막 데이터로 바로 그리고 뒤에서 새로 읽는다(TS route cache)
@@ -823,6 +831,7 @@ impl Render for BoardView {
             };
             let content = if matches!(self.screen.route.route, AppRoute::TaskDetail { .. }) {
                 self.restore_project_filter_session(window, cx);
+                self.ensure_running_pane_poll(window, cx);
                 self.render_detail_workspace(detail, window, cx)
                     .into_any_element()
             } else if let Some(category) = category {

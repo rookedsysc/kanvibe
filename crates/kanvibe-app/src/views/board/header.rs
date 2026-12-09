@@ -313,7 +313,7 @@ pub(super) fn is_mac_titlebar_layout(cx: &App) -> bool {
         == kanvibe_domain::platform::ShortcutPlatform::Mac
 }
 
-pub(super) fn chevron(theme: &ThemeTokens) -> impl IntoElement {
+pub(crate) fn chevron(theme: &ThemeTokens) -> impl IntoElement {
     svg()
         .path(icon_paths::CHEVRON_DOWN_SMALL)
         .size(px(12.0))
@@ -322,7 +322,7 @@ pub(super) fn chevron(theme: &ThemeTokens) -> impl IntoElement {
         .text_color(theme.text.muted)
 }
 
-pub(super) fn toolbar_button(id: &'static str, label: &str, theme: &ThemeTokens) -> Stateful<Div> {
+pub(crate) fn toolbar_button(id: &'static str, label: &str, theme: &ThemeTokens) -> Stateful<Div> {
     let border = theme.border.strong;
     let ring = crate::components::focus_ring(theme);
     div()
@@ -349,6 +349,6 @@ pub(super) fn toolbar_button(id: &'static str, label: &str, theme: &ThemeTokens)
         .hover(move |style| style.border_color(border))
 }
 
-pub(super) fn tool_icon(path: &'static str, color: Rgba) -> impl IntoElement {
+pub(crate) fn tool_icon(path: &'static str, color: Rgba) -> impl IntoElement {
     svg().path(path).flex_none().size(px(15.)).text_color(color)
 }

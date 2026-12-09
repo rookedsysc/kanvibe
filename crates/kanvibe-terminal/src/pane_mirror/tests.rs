@@ -162,6 +162,7 @@ fn mirror_pane(
         top,
         width,
         height,
+        title: None,
     }
 }
 
@@ -221,6 +222,30 @@ fn tmux_list_mirror_panes_reads_one_session_with_geometry() {
     assert_eq!(
         build_tmux_list_mirror_panes_command("kanvibe-task"),
         "tmux list-panes -s -t 'kanvibe-task' -F '#{pane_id}\t#{window_id}\t#{pane_current_command}\t#{pane_left}\t#{pane_top}\t#{pane_width}\t#{pane_height}\t#{window_name}'"
+    );
+}
+
+#[test]
+fn tmux_named_pane_list_keeps_only_user_given_pane_names() {
+    let output = [
+        "%1\t@1\tzsh\t0\t0\t40\t24\twork",
+        "%2\t@1\tcodex\t41\t0\t40\t24\twork",
+        "kanvibe-pane-title\t%1\thost.local\thost\tapi server",
+        "kanvibe-pane-title\t%2\thost.local\thost\thost",
+    ]
+    .join("\n");
+
+    let titles: Vec<Option<String>> = parse_tmux_named_mirror_pane_list(&output)
+        .into_iter()
+        .map(|pane| pane.title)
+        .collect();
+
+    assert_eq!(titles, [Some("api server".to_string()), None]);
+    assert!(
+        build_tmux_list_named_mirror_panes_command("kanvibe-task").starts_with(&format!(
+            "{} && ",
+            build_tmux_list_mirror_panes_command("kanvibe-task")
+        ))
     );
 }
 
@@ -415,6 +440,22 @@ fn zellij_pane_list_reads_terminal_panes_with_geometry() {
             mirror_pane("terminal_1", "0", "Tab #1", "zsh", [40, 0, 40, 24]),
         ]
     );
+}
+
+#[test]
+fn zellij_pane_list_treats_numbered_and_command_titles_as_unnamed() {
+    let output = json!([
+        zellij_list_entry(json!({ "id": 0, "title": "api server" })),
+        zellij_list_entry(json!({ "id": 1, "title": "Pane #2" })),
+        zellij_list_entry(json!({ "id": 2, "title": "codex", "terminal_command": "codex --yolo" })),
+    ]);
+
+    let titles: Vec<Option<String>> = parse_zellij_mirror_pane_list(&output.to_string())
+        .into_iter()
+        .map(|pane| pane.title)
+        .collect();
+
+    assert_eq!(titles, [Some("api server".to_string()), None, None]);
 }
 
 #[test]

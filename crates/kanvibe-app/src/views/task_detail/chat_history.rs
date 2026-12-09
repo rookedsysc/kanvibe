@@ -28,13 +28,6 @@ pub const ROLE_FILTERS: [AiMessageRole; 7] = [
     AiMessageRole::Tool,
     AiMessageRole::Unknown,
 ];
-/// 기록이 없어도 늘 보이는 provider 필터
-const ALWAYS_SHOWN_PROVIDERS: [AiSessionProvider; 4] = [
-    AiSessionProvider::Claude,
-    AiSessionProvider::Codex,
-    AiSessionProvider::Opencode,
-    AiSessionProvider::Gemini,
-];
 
 /// 세션 목록 한 쪽 요청
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -179,34 +172,32 @@ impl ChatHistoryState {
             .collect()
     }
 
-    /// 필터 버튼을 둘 provider(목록 순서). 네 provider는 늘, 나머지는 기록이 있을 때만
+    /// 에이전트 메뉴에 둘 provider와 대화 수(목록 순서). 대화가 있거나 지금 골라 둔 provider만 둔다
     pub fn provider_filters(&self) -> Vec<(AiSessionProvider, usize)> {
         AiSessionProvider::ALL
             .into_iter()
-            .filter(|provider| {
-                ALWAYS_SHOWN_PROVIDERS.contains(provider)
-                    || self.history.as_ref().is_some_and(|history| {
-                        history
-                            .sources
-                            .iter()
-                            .any(|source| source.provider == *provider && source.available)
-                            || history
-                                .sessions
-                                .iter()
-                                .any(|session| session.provider == *provider)
-                    })
-            })
-            .map(|provider| {
-                let count = self.history.as_ref().map_or(0, |history| {
-                    history
-                        .sessions
-                        .iter()
-                        .filter(|session| session.provider == provider)
-                        .count()
-                });
-                (provider, count)
-            })
+            .map(|provider| (provider, self.provider_session_count(provider)))
+            .filter(|(provider, count)| *count > 0 || self.active_providers.contains(provider))
             .collect()
+    }
+
+    /// 원천이 센 대화 수. 아직 읽지 않은 다음 쪽의 대화도 세므로, 읽은 대화 수보다 작으면 읽은 수를 쓴다
+    fn provider_session_count(&self, provider: AiSessionProvider) -> usize {
+        let Some(history) = self.history.as_ref() else {
+            return 0;
+        };
+        let loaded_count = history
+            .sessions
+            .iter()
+            .filter(|session| session.provider == provider)
+            .count();
+        let reported_count: u64 = history
+            .sources
+            .iter()
+            .filter(|source| source.provider == provider)
+            .map(|source| source.session_count)
+            .sum();
+        loaded_count.max(reported_count as usize)
     }
 
     /// 목록 머리말 개수. 필터 중이면 `보이는 수/전체`
@@ -295,6 +286,11 @@ impl ChatHistoryState {
         if is_selection_hidden {
             self.clear_selection();
         }
+    }
+
+    /// 고른 provider를 모두 풀어 모든 에이전트의 대화를 보인다
+    pub fn show_all_providers(&mut self) {
+        self.active_providers.clear();
     }
 
     /// 세션을 고르고 첫 상세 쪽을 요청한다

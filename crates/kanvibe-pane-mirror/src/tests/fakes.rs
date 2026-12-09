@@ -260,6 +260,7 @@ pub fn herdr_pane(id: &str, tab_id: &str, command: &str, left: i64, width: i64) 
         top: 0,
         width,
         height: 38,
+        title: None,
     }
 }
 

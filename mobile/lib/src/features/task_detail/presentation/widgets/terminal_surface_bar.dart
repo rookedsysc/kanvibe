@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../../common/constants/app_colors.dart';
 import '../../../../common/constants/app_sizes.dart';
 import '../../../../common/l10n/app_localizations.dart';
+import '../../../chat_tabs/domain/chat_tab.dart';
+import '../../../chat_tabs/presentation/chat_tab_view.dart';
 import '../../domain/mirror_pane.dart';
 import '../../../board/presentation/widgets/mobile_shell_theme.dart';
 
@@ -20,6 +22,10 @@ class TerminalSurfaceBar extends StatelessWidget {
     required this.onClose,
     required this.onWindowClose,
     required this.isClosingWindow,
+    this.chatTabs = const [],
+    this.selectedChatTabId,
+    this.onChatTabSelected,
+    this.onChatTabClose,
     super.key,
   });
 
@@ -36,6 +42,14 @@ class TerminalSurfaceBar extends StatelessWidget {
   final ValueChanged<MirrorTab>? onWindowClose;
   final bool isClosingWindow;
 
+  /// 데스크탑 New chat 탭. 터미널 탭 뒤에 이어 보인다
+  final List<ChatTab> chatTabs;
+
+  /// 고른 채팅 탭. 있으면 터미널 탭은 고르지 않은 것으로 그리고 pane 줄을 숨긴다
+  final String? selectedChatTabId;
+  final ValueChanged<ChatTab>? onChatTabSelected;
+  final ValueChanged<ChatTab>? onChatTabClose;
+
   String _windowLabel(BuildContext context, MirrorTab tab, int index) {
     final name = tab.name;
     if (name.trim().isNotEmpty && name != '$index' && name != '${index + 1}') {
@@ -50,6 +64,7 @@ class TerminalSurfaceBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final windows = surfaces.tabs.where((tab) => tab.panes.isNotEmpty);
     final window = windows.firstWhere((tab) => tab.panes.contains(selected));
+    final isChatTabSelected = selectedChatTabId != null;
     return Material(
       color: AppColors.terminalChrome,
       child: Column(
@@ -110,7 +125,7 @@ class TerminalSurfaceBar extends StatelessWidget {
                             ),
                     ),
                   ),
-                  if (windows.length > 1)
+                  if (windows.length > 1 && !isChatTabSelected)
                     Semantics(
                       identifier: 'close-terminal-window-${window.id}',
                       child: IconButton(
@@ -141,81 +156,110 @@ class TerminalSurfaceBar extends StatelessWidget {
                           ? tab.id
                           : '${tab.name} (${tab.id})',
                       label: _windowLabel(context, tab, index),
-                      selected: identical(window, tab),
+                      selected: identical(window, tab) && !isChatTabSelected,
                       prefix: Icon(
                         Icons.terminal,
                         size: 14,
-                        color: identical(window, tab)
+                        color: identical(window, tab) && !isChatTabSelected
                             ? context.shellHoverText
                             : context.shellSecondary,
                       ),
                       onTap: () => onWindowSelected(tab),
                     ),
+                  for (final chatTab in chatTabs) ...[
+                    _Tab(
+                      id: 'chat-tab-${chatTab.id}',
+                      tooltip: chatTab.provider.label,
+                      label: chatTab.title.isEmpty
+                          ? context.tr('새 채팅')
+                          : chatTab.title,
+                      selected: chatTab.id == selectedChatTabId,
+                      prefix: Icon(
+                        Icons.smart_toy_outlined,
+                        size: 14,
+                        color: chatTabProviderColor(chatTab.provider),
+                      ),
+                      onTap: () => onChatTabSelected?.call(chatTab),
+                    ),
+                    Semantics(
+                      identifier: 'close-chat-tab-${chatTab.id}',
+                      child: IconButton(
+                        tooltip: context.tr('채팅 탭 닫기'),
+                        onPressed: onChatTabClose == null
+                            ? null
+                            : () => onChatTabClose!(chatTab),
+                        icon: Icon(
+                          Icons.close,
+                          size: 13,
+                          color: context.shellSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               );
             },
           ),
-          _Strip(
-            key: const ValueKey('terminal-pane-strip'),
-            trailing: chatToggle,
-            children: [
-              for (final (i, pane) in window.panes.indexed) ...[
-                _Tab(
-                  id: 'terminal-tab-${pane.id}',
-                  tooltip: pane.id,
-                  label:
-                      (closingTab?.paneId == pane.id
-                          ? closingTab?.progressLabel
-                          : null) ??
-                      (pane.command.trim().isEmpty
-                          ? (pane.tabName.trim().isEmpty
-                                ? 'pane'
-                                : pane.tabName)
-                          : pane.command),
-                  prefix: Text(
-                    '${i + 1} ·',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textSecondary,
+          if (!isChatTabSelected)
+            _Strip(
+              key: const ValueKey('terminal-pane-strip'),
+              trailing: chatToggle,
+              children: [
+                for (final (i, pane) in window.panes.indexed) ...[
+                  _Tab(
+                    id: 'terminal-tab-${pane.id}',
+                    tooltip: pane.id,
+                    label:
+                        (closingTab?.paneId == pane.id
+                            ? closingTab?.progressLabel
+                            : null) ??
+                        pane.displayName,
+                    prefix: Text(
+                      '${i + 1} ·',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
                     ),
+                    selected: pane.id == selected.id,
+                    onTap: () => onSelected(pane),
                   ),
-                  selected: pane.id == selected.id,
-                  onTap: () => onSelected(pane),
-                ),
-                Semantics(
-                  identifier: 'close-terminal-tab-${pane.id}',
-                  child: IconButton(
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size.square(AppSizes.minTouchTarget),
-                    ),
-                    tooltip:
-                        closingTab?.paneId == pane.id &&
-                            closingTab?.progressLabel != null
-                        ? context.tr(closingTab!.progressLabel!)
-                        : context.tr('탭 닫기'),
-                    onPressed: onClose == null ? null : () => onClose!(pane),
-                    icon:
-                        closingTab?.paneId == pane.id &&
-                            closingTab?.progressLabel != null
-                        ? Semantics(
-                            label: context.tr(closingTab!.progressLabel!),
-                            child: const SizedBox.square(
-                              dimension: 12,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                  Semantics(
+                    identifier: 'close-terminal-tab-${pane.id}',
+                    child: IconButton(
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size.square(AppSizes.minTouchTarget),
+                      ),
+                      tooltip:
+                          closingTab?.paneId == pane.id &&
+                              closingTab?.progressLabel != null
+                          ? context.tr(closingTab!.progressLabel!)
+                          : context.tr('탭 닫기'),
+                      onPressed: onClose == null ? null : () => onClose!(pane),
+                      icon:
+                          closingTab?.paneId == pane.id &&
+                              closingTab?.progressLabel != null
+                          ? Semantics(
+                              label: context.tr(closingTab!.progressLabel!),
+                              child: const SizedBox.square(
+                                dimension: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            )
+                          : Icon(
+                              Icons.close,
+                              size: 13,
+                              color: onClose == null
+                                  ? AppColors.textMuted
+                                  : AppColors.textSecondary,
                             ),
-                          )
-                        : Icon(
-                            Icons.close,
-                            size: 13,
-                            color: onClose == null
-                                ? AppColors.textMuted
-                                : AppColors.textSecondary,
-                          ),
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
-          ),
+            ),
         ],
       ),
     );

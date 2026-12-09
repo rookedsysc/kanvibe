@@ -7,8 +7,8 @@ use kanvibe_domain::task::{KanbanTask, SessionType};
 use kanvibe_process::worktree::is_session_alive;
 use kanvibe_terminal::herdr::HerdrMirrorPaneOptions;
 use kanvibe_terminal::pane_mirror::{
-    MirrorPane, build_tmux_list_mirror_panes_command, build_zellij_list_mirror_panes_command,
-    parse_tmux_mirror_pane_list, parse_zellij_mirror_pane_list,
+    MirrorPane, build_tmux_list_named_mirror_panes_command, build_zellij_list_mirror_panes_command,
+    parse_tmux_named_mirror_pane_list, parse_zellij_mirror_pane_list,
 };
 use kanvibe_terminal::terminal_bridge::CallbackTerminalClient;
 use kanvibe_terminal::terminal_registry::TerminalClient;
@@ -161,8 +161,8 @@ impl MirrorShared {
                 ))
             }
             _ => {
-                let command = build_tmux_list_mirror_panes_command(&target.session_name);
-                Ok(parse_tmux_mirror_pane_list(
+                let command = build_tmux_list_named_mirror_panes_command(&target.session_name);
+                Ok(parse_tmux_named_mirror_pane_list(
                     &self.run_command(&command, ssh_host)?,
                 ))
             }
@@ -185,6 +185,7 @@ impl MirrorShared {
                     top: 0,
                     width: i64::from(columns),
                     height: i64::from(rows),
+                    title: None,
                 };
                 MirrorTab {
                     id: tab.id,

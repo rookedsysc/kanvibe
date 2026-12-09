@@ -217,7 +217,7 @@ fn task_information_does_not_repeat_the_pr_link(cx: &mut TestAppContext) {
     assert!(!detail.has_text("PR"));
 }
 
-// ───────────── TaskDetailTitleCard 설명 편집 ─────────────
+// ───────────── 개요 설명 상자 편집 ─────────────
 
 fn open_with_description(
     cx: &mut TestAppContext,
@@ -226,6 +226,20 @@ fn open_with_description(
     open_overview(cx, |task| {
         task.description = description.map(str::to_string)
     })
+}
+
+#[gpui::test]
+fn the_description_box_replaces_the_memo_and_the_editor_and_pr_buttons(cx: &mut TestAppContext) {
+    let (mut detail, _) = open_overview(cx, |task| {
+        task.branch_name = Some("feat/no-pr".into());
+        task.pr_url = None;
+    });
+
+    assert!(detail.has_text("설명"));
+    assert!(detail.has_text("설명 추가"));
+    assert!(!detail.has_text("메모"));
+    assert!(!detail.has_role_name("button", "VS Code에서 열기"));
+    assert!(!detail.has_role_name("button", "PR 찾기"));
 }
 
 #[gpui::test]

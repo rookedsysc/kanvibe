@@ -81,24 +81,6 @@ class TaskDetailsApi {
     return json is Map<String, dynamic> ? parse(json) : null;
   }
 
-  Future<String> readMemo(String taskId) async {
-    final data = await client.requestJson(connection, 'GET', [
-      'tasks',
-      taskId,
-      'memo',
-    ]);
-    return data['memo'] as String;
-  }
-
-  Future<void> saveMemo(String taskId, String memo) async {
-    await client.requestJson(
-      connection,
-      'PATCH',
-      ['tasks', taskId, 'memo'],
-      body: {'memo': memo},
-    );
-  }
-
   Future<Map<String, bool>> readHooks(String taskId) async {
     final data = await client.requestJson(connection, 'GET', [
       'tasks',

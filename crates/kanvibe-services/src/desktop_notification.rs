@@ -194,6 +194,7 @@ fn notification_candidate(
                 locale: locale.to_string(),
                 pane_id: changed.pane_id.clone(),
                 last_assistant_message: changed.last_assistant_message.clone(),
+                ssh_host: changed.ssh_host.clone(),
             });
             Some((changed.new_status.clone(), prepared.desktop_payload))
         }

@@ -162,6 +162,7 @@ impl LayoutState {
 pub struct DockBusyState {
     pub is_opening_pull_request: bool,
     pub is_opening_vscode: bool,
+    pub is_opening_idea: bool,
 }
 
 /// `Mod+Alt+{position}`이 가리키는 dock 항목. 범위 밖이면 `None`(TS `activateDockItem`이 false를 돌려 키를 흘려보낸다)
@@ -307,6 +308,7 @@ mod tests {
         let busy = DockBusyState {
             is_opening_pull_request: true,
             is_opening_vscode: false,
+            is_opening_idea: false,
         };
         let entries =
             loaded_layout(true).dock_entries(true, Some("https://example.org/pr/1"), busy);

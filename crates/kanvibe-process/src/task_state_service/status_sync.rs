@@ -1,5 +1,7 @@
 //! 저장소의 `.kanvibe/status.json`에 남은 상태를 DB task에 반영한다.
 //! 파일을 읽는 동안 사용자가 task를 바꿨을 수 있으므로, 읽기 전에 본 상태와 수정 시각이 그대로일 때만 바꾼다(compare-and-set).
+//! 파일 값으로 바꾼 task는 결과에 따로 남긴다. hook 스크립트는 상태 파일을 먼저 쓰고 POST를 보내므로, DB와 다른 파일은
+//! hook POST가 앱에 닿지 않았다는 신호다(#417).
 
 use std::collections::{HashMap, HashSet};
 
@@ -24,10 +26,21 @@ struct TaskStatusSnapshot {
 /// 한 호스트에서 반영할 task와 그 상태 파일 경로
 type HostTaskStatePaths = Vec<(TaskStatusSnapshot, String)>;
 
+/// 상태 파일이 DB와 달라 파일 값으로 바꾼 task
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskStatusFileMismatch {
+    pub task_id: String,
+    pub database_status: TaskStatus,
+    pub file_status: TaskStatus,
+    pub ssh_host: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TaskStatusSyncResult {
     pub has_changed: bool,
     pub errors: Vec<String>,
+    /// 파일 값으로 바꾼 task. 호출자는 진단에만 쓰고 알림을 보내지 않는다
+    pub status_file_mismatches: Vec<TaskStatusFileMismatch>,
 }
 
 pub struct TaskStatusSync<'a> {
@@ -124,23 +137,28 @@ impl<'a> TaskStatusSync<'a> {
     /// SSH 인증 큐를 task 수만큼 점유하지 않도록 호스트별로 묶고, 호스트끼리는 함께 읽는다.
     pub fn sync_task_statuses_from_files(&self) -> Result<TaskStatusSyncResult, String> {
         let tasks_by_host = group_by_host(self.read_task_snapshots()?);
-        let host_results: Vec<Result<bool, String>> = std::thread::scope(|scope| {
-            let workers: Vec<_> = tasks_by_host
-                .iter()
-                .map(|(ssh_host, host_tasks)| {
-                    scope.spawn(move || self.sync_host_statuses(ssh_host.as_deref(), host_tasks))
-                })
-                .collect();
-            workers
-                .into_iter()
-                .map(|worker| worker.join().expect("호스트 상태 반영 스레드"))
-                .collect()
-        });
+        let host_results: Vec<Result<Vec<TaskStatusFileMismatch>, String>> =
+            std::thread::scope(|scope| {
+                let workers: Vec<_> = tasks_by_host
+                    .iter()
+                    .map(|(ssh_host, host_tasks)| {
+                        scope
+                            .spawn(move || self.sync_host_statuses(ssh_host.as_deref(), host_tasks))
+                    })
+                    .collect();
+                workers
+                    .into_iter()
+                    .map(|worker| worker.join().expect("호스트 상태 반영 스레드"))
+                    .collect()
+            });
 
         let mut result = TaskStatusSyncResult::default();
         for (host_result, (ssh_host, _)) in host_results.into_iter().zip(&tasks_by_host) {
             match host_result {
-                Ok(has_changed) => result.has_changed = has_changed || result.has_changed,
+                Ok(mismatches) => {
+                    result.has_changed = result.has_changed || !mismatches.is_empty();
+                    result.status_file_mismatches.extend(mismatches);
+                }
                 Err(message) => result.errors.push(format!(
                     "{} task 상태 sync 실패: {message}",
                     ssh_host.as_deref().unwrap_or("local")
@@ -150,11 +168,12 @@ impl<'a> TaskStatusSync<'a> {
         Ok(result)
     }
 
+    /// 파일 값으로 바꾼 task를 돌려준다
     fn sync_host_statuses(
         &self,
         ssh_host: Option<&str>,
         host_tasks: &[(TaskStatusSnapshot, String)],
-    ) -> Result<bool, String> {
+    ) -> Result<Vec<TaskStatusFileMismatch>, String> {
         let mut paths: Vec<String> = Vec::new();
         for (_, state_path) in host_tasks {
             if !paths.contains(state_path) {
@@ -166,7 +185,7 @@ impl<'a> TaskStatusSync<'a> {
             .read_text_files(&paths, ssh_host)
             .map_err(|error| error.to_string())?;
 
-        let mut has_changed = false;
+        let mut mismatches = Vec::new();
         for (snapshot, state_path) in host_tasks {
             let content = files
                 .get(state_path)
@@ -175,11 +194,16 @@ impl<'a> TaskStatusSync<'a> {
             let Some(status) = parse_kanvibe_task_state(content).map(|state| state.status) else {
                 continue;
             };
-            if status != snapshot.status {
-                has_changed = self.compare_and_set_status(snapshot, status)? || has_changed;
+            if status != snapshot.status && self.compare_and_set_status(snapshot, status)? {
+                mismatches.push(TaskStatusFileMismatch {
+                    task_id: snapshot.id.clone(),
+                    database_status: snapshot.status,
+                    file_status: status,
+                    ssh_host: snapshot.ssh_host.clone(),
+                });
             }
         }
-        Ok(has_changed)
+        Ok(mismatches)
     }
 
     /// 다시 연결된 호스트의 task 상태 파일을 읽어 DB에 반영한다. `is_current`가 거짓이 되면 더 반영하지 않는다

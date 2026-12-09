@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../common/constants/project_colors.dart';
 import '../../../common/l10n/app_localizations.dart';
 import '../../../common/constants/app_colors.dart';
 import '../../../common/providers.dart';
@@ -74,6 +75,7 @@ class _GraphNode {
     this.icon, {
     this.pane,
     this.projectIcon,
+    this.projectColor,
     this.child,
     this.childProvider,
     this.parent,
@@ -82,6 +84,9 @@ class _GraphNode {
   final String title;
   final IconData icon;
   final String? projectIcon;
+
+  /// 프로젝트 노드에 데스크탑에서 지정한 색. 없으면 이름 해시 팔레트를 쓴다
+  final String? projectColor;
   final SessionPaneBinding? pane;
   final AgentCallNode? child;
   final String? childProvider;
@@ -440,6 +445,7 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
           task.projectName ?? projectId,
           Icons.folder_outlined,
           projectIcon: task.projectIconDataUrl,
+          projectColor: task.projectColor,
         ),
       );
       final taskNode = tasks.putIfAbsent(task.id, () {
@@ -1016,6 +1022,18 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                                   overflow:
                                                                       TextOverflow
                                                                           .ellipsis,
+                                                                  style:
+                                                                      node.id.$1 == 'project'
+                                                                      ? TextStyle(
+                                                                          color: projectNameColor(
+                                                                            node.title,
+                                                                            node.projectColor,
+                                                                            Theme.of(
+                                                                              context,
+                                                                            ).colorScheme.surface,
+                                                                          ),
+                                                                        )
+                                                                      : null,
                                                                 ),
                                                               ),
                                                               if (node.child

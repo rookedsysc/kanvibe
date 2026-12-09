@@ -37,13 +37,11 @@ impl Directories {
         self.target.join("kanvibe.db")
     }
 
-    fn request(&self, data_source: Option<&str>) -> DevelopmentDatabaseRequest {
+    fn request(&self, should_import_application_data: bool) -> DevelopmentDatabaseRequest {
         DevelopmentDatabaseRequest {
-            is_development: true,
-            is_packaged: false,
-            is_qa: false,
-            data_source: data_source.map(str::to_string),
-            application_data_directory: None,
+            is_installed_app: false,
+            is_automated_qa: false,
+            should_import_application_data,
             platform_app_data: self.app_data.clone(),
             target_directory: self.target.clone(),
         }
@@ -133,7 +131,7 @@ fn copies_every_table_including_committed_wal_data_and_keeps_edits_separate() {
     let before_wal = std::fs::read(&wal_path).unwrap();
     assert!(!before_wal.is_empty());
 
-    prepare(&directories.request(Some("application")));
+    prepare(&directories.request(true));
 
     let target = Connection::open(directories.target_path()).unwrap();
     let tables_sql = "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name";
@@ -175,7 +173,7 @@ fn copies_every_table_including_committed_wal_data_and_keeps_edits_separate() {
 fn refreshes_an_existing_development_database_when_application_mode_is_requested() {
     let directories = Directories::new();
     let source = directories.source_database();
-    drop(prepare(&directories.request(Some("application"))));
+    drop(prepare(&directories.request(true)));
     let target = Connection::open(directories.target_path()).unwrap();
     target
         .execute_batch("UPDATE kanban_tasks SET title = 'Previous development edit'")
@@ -185,7 +183,7 @@ fn refreshes_an_existing_development_database_when_application_mode_is_requested
         .execute_batch("UPDATE kanban_tasks SET title = 'Latest application task'")
         .unwrap();
 
-    prepare(&directories.request(Some("application")));
+    prepare(&directories.request(true));
 
     let target = Connection::open(directories.target_path()).unwrap();
     assert_eq!(
@@ -200,7 +198,7 @@ fn does_not_copy_the_application_hook_client_id() {
     let source = directories.source_database();
     insert_hook_client_id(&source, "client", "application-client");
 
-    prepare(&directories.request(Some("application")));
+    prepare(&directories.request(true));
 
     let target = Connection::open(directories.target_path()).unwrap();
     let hook_client_id_sql = "SELECT value FROM app_settings WHERE key = 'hook_client_id'";
@@ -224,12 +222,12 @@ fn keeps_the_development_hook_client_id_across_refreshes() {
     let directories = Directories::new();
     let source = directories.source_database();
     insert_hook_client_id(&source, "client", "application-client");
-    drop(prepare(&directories.request(Some("application"))));
+    drop(prepare(&directories.request(true)));
     let previous_target = Connection::open(directories.target_path()).unwrap();
     insert_hook_client_id(&previous_target, "dev-client", "development-client");
     drop(previous_target);
 
-    prepare(&directories.request(Some("application")));
+    prepare(&directories.request(true));
 
     let target = Connection::open(directories.target_path()).unwrap();
     assert_eq!(
@@ -255,7 +253,7 @@ fn drops_a_development_hook_client_id_that_an_older_copy_took_from_the_applicati
         )
         .unwrap();
 
-    prepare(&directories.request(Some("application")));
+    prepare(&directories.request(true));
 
     let target = Connection::open(directories.target_path()).unwrap();
     assert_eq!(
@@ -268,40 +266,30 @@ fn drops_a_development_hook_client_id_that_an_older_copy_took_from_the_applicati
 }
 
 #[test]
-fn preserves_development_edits_across_restarts_in_existing_mode() {
-    for data_source in [None, Some(""), Some("existing")] {
-        let directories = Directories::new();
-        directories.source_database();
-        let target = Connection::open(directories.target_path()).unwrap();
-        target
-            .execute_batch(
-                "CREATE TABLE dev_only (value TEXT); INSERT INTO dev_only VALUES ('keep')",
-            )
-            .unwrap();
-        drop(target);
+fn preserves_development_edits_across_restarts_by_default() {
+    let directories = Directories::new();
+    directories.source_database();
+    let target = Connection::open(directories.target_path()).unwrap();
+    target
+        .execute_batch("CREATE TABLE dev_only (value TEXT); INSERT INTO dev_only VALUES ('keep')")
+        .unwrap();
+    drop(target);
 
-        drop(prepare(&directories.request(data_source)));
-        drop(prepare(&directories.request(data_source)));
+    drop(prepare(&directories.request(false)));
+    drop(prepare(&directories.request(false)));
 
-        let target = Connection::open(directories.target_path()).unwrap();
-        assert_eq!(all_texts(&target, "SELECT value FROM dev_only"), ["keep"]);
-    }
+    let target = Connection::open(directories.target_path()).unwrap();
+    assert_eq!(all_texts(&target, "SELECT value FROM dev_only"), ["keep"]);
 }
 
 #[test]
 fn does_not_import_application_data_into_a_new_development_database_by_default() {
-    for has_custom_source in [false, true] {
-        let directories = Directories::new();
-        directories.source_database();
-        let mut request = directories.request(None);
-        if has_custom_source {
-            request.application_data_directory = Some(directories.source.clone());
-        }
+    let directories = Directories::new();
+    directories.source_database();
 
-        prepare(&request);
+    prepare(&directories.request(false));
 
-        assert!(!directories.target_path().exists());
-    }
+    assert!(!directories.target_path().exists());
 }
 
 #[test]
@@ -314,7 +302,7 @@ fn keeps_development_data_by_default_even_when_the_application_database_is_corru
         .unwrap();
     drop(target);
 
-    prepare(&directories.request(None));
+    prepare(&directories.request(false));
 
     let target = Connection::open(directories.target_path()).unwrap();
     assert_eq!(all_texts(&target, "SELECT value FROM retained"), ["keep"]);
@@ -326,7 +314,7 @@ fn keeps_an_explicit_app_data_fixture_by_default() {
     directories.source_database();
     // `--data-dir`로 고른 fixture 디렉터리도 대상 디렉터리일 뿐이라 기본 모드는 아무것도 복사하지 않는다
     let fixture = directories.app_data.join("explicit-fixture");
-    let mut request = directories.request(None);
+    let mut request = directories.request(false);
     request.target_directory = fixture.clone();
 
     prepare(&request);
@@ -335,14 +323,11 @@ fn keeps_an_explicit_app_data_fixture_by_default() {
 }
 
 #[test]
-fn copies_from_an_explicitly_selected_application_directory_into_an_explicit_target() {
+fn copies_into_an_explicit_target() {
     let directories = Directories::new();
     drop(directories.source_database());
-    let custom_source = directories.app_data.join("custom-installation");
-    std::fs::rename(&directories.source, &custom_source).unwrap();
     let explicit_target = directories.app_data.join("explicit-target");
-    let mut request = directories.request(Some("application"));
-    request.application_data_directory = Some(custom_source);
+    let mut request = directories.request(true);
     request.target_directory = explicit_target.clone();
 
     prepare(&request);
@@ -356,16 +341,15 @@ fn copies_from_an_explicitly_selected_application_directory_into_an_explicit_tar
 }
 
 #[test]
-fn leaves_packaged_start_automated_and_manual_qa_data_alone() {
-    let cases: [fn(&mut DevelopmentDatabaseRequest); 3] = [
-        |request| request.is_packaged = true,
-        |request| request.is_development = false,
-        |request| request.is_qa = true,
+fn leaves_installed_app_and_automated_qa_data_alone() {
+    let cases: [fn(&mut DevelopmentDatabaseRequest); 2] = [
+        |request| request.is_installed_app = true,
+        |request| request.is_automated_qa = true,
     ];
     for adjust in cases {
         let directories = Directories::new();
         directories.source_database();
-        let mut request = directories.request(Some("application"));
+        let mut request = directories.request(true);
         adjust(&mut request);
 
         let outcome = prepare(&request);
@@ -384,7 +368,7 @@ fn warns_and_retains_development_data_when_no_application_database_is_installed(
     let directories = Directories::new();
     std::fs::write(directories.target_path(), "existing fixture").unwrap();
 
-    let outcome = prepare(&directories.request(Some("application")));
+    let outcome = prepare(&directories.request(true));
 
     assert!(
         outcome
@@ -399,16 +383,6 @@ fn warns_and_retains_development_data_when_no_application_database_is_installed(
 }
 
 #[test]
-fn rejects_a_missing_explicitly_requested_source() {
-    let directories = Directories::new();
-    let mut request = directories.request(Some("application"));
-    request.application_data_directory = Some(directories.app_data.join("missing"));
-
-    assert!(prepare_error(&request).contains("Application database not found"));
-    assert!(!directories.target_path().exists());
-}
-
-#[test]
 fn preserves_the_old_development_database_if_the_application_database_is_corrupt() {
     let directories = Directories::new();
     std::fs::write(directories.source_path(), "corrupt source").unwrap();
@@ -417,7 +391,7 @@ fn preserves_the_old_development_database_if_the_application_database_is_corrupt
         .execute_batch("CREATE TABLE retained (value TEXT); INSERT INTO retained VALUES ('keep')")
         .unwrap();
 
-    assert!(prepare_development_database(&directories.request(Some("application"))).is_err());
+    assert!(prepare_development_database(&directories.request(true)).is_err());
 
     assert_eq!(
         text(&target, "SELECT value FROM retained").as_deref(),
@@ -426,10 +400,10 @@ fn preserves_the_old_development_database_if_the_application_database_is_corrupt
 }
 
 #[test]
-fn rejects_the_application_directory_even_in_existing_mode() {
-    for data_source in ["application", "existing"] {
+fn rejects_the_application_directory_even_without_import() {
+    for should_import_application_data in [true, false] {
         let directories = Directories::new();
-        let mut request = directories.request(Some(data_source));
+        let mut request = directories.request(should_import_application_data);
         request.target_directory = directories.source.clone();
 
         assert!(prepare_error(&request).contains("separate database directories"));
@@ -443,7 +417,7 @@ fn rejects_a_development_directory_symlink_to_application_data() {
     directories.source_database();
     let alias = directories.app_data.join("alias");
     std::os::unix::fs::symlink(&directories.source, &alias).unwrap();
-    let mut request = directories.request(None);
+    let mut request = directories.request(false);
     request.target_directory = alias;
 
     assert!(prepare_error(&request).contains("separate database directories"));
@@ -460,7 +434,7 @@ fn rejects_a_development_database_linked_to_the_application_database() {
         directories.source_database();
         link(&directories.source_path(), &directories.target_path()).unwrap();
 
-        assert!(prepare_error(&directories.request(None)).contains("separate database files"));
+        assert!(prepare_error(&directories.request(false)).contains("separate database files"));
     }
 }
 
@@ -469,7 +443,7 @@ fn rejects_a_dangling_development_database_symlink_before_it_can_create_a_shared
     let directories = Directories::new();
     std::os::unix::fs::symlink(directories.source_path(), directories.target_path()).unwrap();
 
-    assert!(prepare_error(&directories.request(None)).contains("separate database files"));
+    assert!(prepare_error(&directories.request(false)).contains("separate database files"));
     assert!(!directories.source_path().exists());
 }
 
@@ -477,17 +451,10 @@ fn rejects_a_dangling_development_database_symlink_before_it_can_create_a_shared
 fn rejects_a_second_development_instance_before_refreshing_its_database() {
     let directories = Directories::new();
     directories.source_database();
-    let _first_instance = prepare(&directories.request(None));
+    let _first_instance = prepare(&directories.request(false));
 
-    let error = prepare_error(&directories.request(Some("application")));
+    let error = prepare_error(&directories.request(true));
 
-    assert!(error.contains("Another development app"), "{error}");
+    assert!(error.contains("Another KanVibe instance"), "{error}");
     assert!(!directories.target_path().exists());
-}
-
-#[test]
-fn rejects_an_unknown_data_source_mode() {
-    let directories = Directories::new();
-
-    assert!(prepare_error(&directories.request(Some("typo"))).contains("--data-source"));
 }

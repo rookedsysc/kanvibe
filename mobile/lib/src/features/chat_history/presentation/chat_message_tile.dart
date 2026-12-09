@@ -7,6 +7,7 @@ import '../../../common/constants/app_sizes.dart';
 import '../../../common/constants/app_theme.dart';
 import '../../../common/l10n/app_localizations.dart';
 import '../domain/chat_history.dart';
+import 'chat_shell_detail.dart';
 import 'chat_attachment_tile.dart';
 import 'chat_file_card.dart';
 import 'chat_provider_badge.dart';
@@ -65,6 +66,17 @@ class ChatMessageTile extends StatefulWidget {
   @override
   State<ChatMessageTile> createState() => _ChatMessageTileState();
 }
+
+/// 도구 카드 머리줄 이름(데스크탑 `tool_display_name`). 알려진 종류는 같은 이름을, 그 밖의 도구는 기록된 이름을 쓴다
+String? _toolDisplayName(ChatMessage message) =>
+    switch (message.toolActivity?.kind) {
+      ChatToolKind.shell => 'Shell',
+      ChatToolKind.edit => 'Edit',
+      ChatToolKind.write => 'Write',
+      ChatToolKind.read => 'Read',
+      ChatToolKind.search => 'Search',
+      ChatToolKind.other || null => message.toolName,
+    };
 
 class _ChatMessageTileState extends State<ChatMessageTile> {
   bool _expanded = false;
@@ -159,7 +171,7 @@ class _ChatMessageTileState extends State<ChatMessageTile> {
                       maxWidth: MediaQuery.sizeOf(context).width * 0.24,
                     ),
                     child: Text(
-                      message.toolName ?? label,
+                      _toolDisplayName(message) ?? label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: monoStyle(
@@ -172,7 +184,8 @@ class _ChatMessageTileState extends State<ChatMessageTile> {
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
-                      message.text.trimLeft().split('\n').first,
+                      message.toolActivity?.subject ??
+                          message.text.trimLeft().split('\n').first,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall,
@@ -208,7 +221,11 @@ class _ChatMessageTileState extends State<ChatMessageTile> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  content,
+                  if (message.toolActivity case final activity?
+                      when activity.commands.isNotEmpty)
+                    ChatShellDetail(activity: activity, fullText: message.text)
+                  else
+                    content,
                   Row(
                     children: [
                       if (time != null) _MessageTime(time),

@@ -41,14 +41,14 @@ class AiUsageSnapshot {
   final List<AiUsageAccount> accounts;
   final DateTime? fetchedAt;
 
-  /// 현재 PC에서 소유자가 확인된 5시간 창만 공급자 요약에 포함한다.
-  ({double? percent, bool previous, bool failed}) sessionUsage(
+  /// 현재 PC에서 소유자가 확인된 계정의 5시간 창 최댓값을 공급자 요약으로 쓴다.
+  /// 5시간 창을 주는 계정이 하나도 없으면 데스크탑 헤더처럼 계정 전체의 7일 창으로 대신하고,
+  /// 모델별 7일 창은 빼며 두 종류의 창을 계정 사이에서 섞지 않는다.
+  ({double? percent, bool previous, bool failed, bool isWeekly}) headerUsage(
     AiAccountProvider provider,
     Iterable<AiAccount> identities,
   ) {
     final matched = ownersFor(provider, identities);
-    double? current;
-    double? previous;
     var failed = identities.any(
       (a) =>
           a.provider == provider && a.isLoggedIn && !matched.containsValue(a),
@@ -57,8 +57,33 @@ class AiUsageSnapshot {
       if (sample.status != 'ok' && sample.reason != 'empty-response') {
         failed = true;
       }
+    }
+    var peak = _usagePeak(matched.keys, (window) => window.kind == 'session');
+    final isWeekly = peak.current == null && peak.previous == null;
+    if (isWeekly) {
+      peak = _usagePeak(
+        matched.keys,
+        (window) => window.kind == 'weekly' && window.modelName == null,
+      );
+    }
+    return (
+      percent: peak.current ?? peak.previous,
+      previous: peak.current == null && peak.previous != null,
+      failed: failed,
+      isWeekly: isWeekly,
+    );
+  }
+
+  /// 한 종류 창의 최댓값. 이번 조회로 확인한 값과 이전 조회에서 이어 온 값을 나눠 담는다
+  ({double? current, double? previous}) _usagePeak(
+    Iterable<AiUsageAccount> samples,
+    bool Function(AiUsageWindow window) isTargetWindow,
+  ) {
+    double? current;
+    double? previous;
+    for (final sample in samples) {
       for (final window in sample.windows) {
-        if (window.kind != 'session' || !window.usedPercent.isFinite) continue;
+        if (!isTargetWindow(window) || !window.usedPercent.isFinite) continue;
         final used = window.usedPercent.clamp(0.0, 100.0).toDouble();
         if (sample.status == 'ok') {
           if (current == null || used > current) current = used;
@@ -67,11 +92,7 @@ class AiUsageSnapshot {
         }
       }
     }
-    return (
-      percent: current ?? previous,
-      previous: current == null && previous != null,
-      failed: failed,
-    );
+    return (current: current, previous: previous);
   }
 
   Map<AiUsageAccount, AiAccount> ownersFor(

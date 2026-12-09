@@ -4,6 +4,7 @@ import '../../../common/constants/app_colors.dart';
 import '../../../common/constants/app_sizes.dart';
 import '../../../common/l10n/app_localizations.dart';
 import '../domain/chat_history.dart';
+import '../domain/chat_tool_run_summary.dart';
 import 'chat_message_tile.dart';
 
 /// Newest-first rows for both a running pane and an archived session.
@@ -81,6 +82,39 @@ List<ChatTranscriptRow> chatTranscriptRows(List<ChatMessage> messages) {
   return rows;
 }
 
+/// 묶음 요약 한 줄(데스크탑 `tool_call_run_label`). 0인 항목은 빼고, 도구가 하나도 없으면 "생각"이다
+String toolRunLabel(BuildContext context, ChatToolRunSummary summary) {
+  String counted(int count, String one, String other) =>
+      count == 1 ? context.tr(one) : context.tr(other, {'count': count});
+  final parts = [
+    if (summary.editedFileCount > 0)
+      counted(summary.editedFileCount, '파일 1개 수정', '파일 {count}개 수정'),
+    if (summary.commandCount > 0)
+      counted(summary.commandCount, '명령 1개 실행', '명령 {count}개 실행'),
+    if (summary.readFileCount > 0)
+      counted(summary.readFileCount, '파일 1개 읽음', '파일 {count}개 읽음'),
+    if (summary.searchCount > 0)
+      counted(summary.searchCount, '검색 1번', '검색 {count}번'),
+    if (summary.otherToolCount > 0)
+      counted(summary.otherToolCount, '다른 도구 1개 사용', '다른 도구 {count}개 사용'),
+  ];
+  final joined = switch (parts) {
+    [] => context.tr('생각'),
+    [final only] => only,
+    [final first, final second] => context.tr('{first}, {second}', {
+      'first': first,
+      'second': second,
+    }),
+    [...final rest, final last] => context.tr('{rest}, {last}', {
+      'rest': rest.join(context.tr(', ')),
+      'last': last,
+    }),
+  };
+  return joined.isEmpty
+      ? joined
+      : joined[0].toUpperCase() + joined.substring(1);
+}
+
 /// Short runs show each action; long runs can be opened as a group.
 class ChatToolRunCard extends StatefulWidget {
   const ChatToolRunCard({
@@ -108,15 +142,10 @@ class ChatToolRunCardState extends State<ChatToolRunCard> {
 
   @override
   Widget build(BuildContext context) {
-    final toolCount = widget.messages
-        .where((message) => message.role == 'tool')
-        .length;
-    final reasoningCount = widget.messages.length - toolCount;
-    final summary = [
-      if (toolCount > 0) context.tr('도구 실행 {count}건', {'count': toolCount}),
-      if (reasoningCount > 0)
-        context.tr('추론 {count}개', {'count': reasoningCount}),
-    ].join(' · ');
+    final summary = toolRunLabel(
+      context,
+      ChatToolRunSummary.of(widget.messages),
+    );
     return Container(
       margin: const EdgeInsets.only(bottom: AppSizes.p16),
       decoration: BoxDecoration(
@@ -142,7 +171,7 @@ class ChatToolRunCardState extends State<ChatToolRunCard> {
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: Row(
                     children: [
-                      const Icon(Icons.terminal, size: AppSizes.p16),
+                      const Icon(Icons.build_outlined, size: AppSizes.p16),
                       const SizedBox(width: AppSizes.p8),
                       Expanded(
                         child: Row(

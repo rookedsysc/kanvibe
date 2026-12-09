@@ -37,6 +37,12 @@ static MAIN_SHORTCUT_HINT_ROW: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^ {2}← for agents(?: · \? for shortcuts(?: · ⌃/ for side)?)?(?: +⚠ [0-9]+ warnings? · f2 to view)?$")
         .expect("단축키 안내 패턴")
 });
+/// Codex 0.174.0이 입력란 위아래에 긋는 가로선의 글자. 같은 버전에서도 공유 데몬 여부와 상관없이 가로선 대신 빈 줄이 오기도 했다
+const COMPOSER_RULE_CHARACTER: char = '─';
+/// 입력란에 초안이 있으면 단축키 안내 없이 오른쪽 끝에 경고 배지만 남는다. 0.174.0 공유 데몬 화면에서 확인했다
+static WARNING_BADGE_ROW: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^ {3,}⚠ [0-9]+ warnings? · f2 to view$").expect("경고 배지 패턴")
+});
 /// 실제 Codex에서 확인한 ASCII 한 칸과 완성형 한글 두 칸만 접힘 계산에 쓴다
 static KNOWN_COLUMN_TEXT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[\x20-\x7e\x{ac00}-\x{d7a3}]*$").expect("칸 계산 패턴"));
@@ -124,15 +130,83 @@ fn is_blank_row(line: &str) -> bool {
     js_trim(line).is_empty()
 }
 
-fn is_composer_continuation_row(line: &str) -> bool {
-    is_blank_row(line) || line.starts_with(&" ".repeat(COMPOSER_TEXT_COLUMN))
+/// 입력란 위아래의 가로선. 줄 처음부터 그어지므로 두 칸 들여 쓴 초안 줄과 섞이지 않는다
+fn is_composer_rule_row(line: &str) -> bool {
+    let rule = js_trim_end(line);
+    !rule.is_empty()
+        && rule
+            .chars()
+            .all(|character| character == COMPOSER_RULE_CHARACTER)
 }
 
-fn last_content_row(lines: &[&str]) -> isize {
+/// 입력란 아래에서 내용 없이 자리만 차지하는 줄. 빈 줄, 가로선, 오른쪽 끝의 경고 배지만 남은 줄이다.
+/// Codex가 버전이나 실행마다 이런 줄을 더하거나 빼므로 줄 위치 대신 이 판정으로 건너뛴다
+fn is_decoration_row(line: &str) -> bool {
+    is_blank_row(line)
+        || is_composer_rule_row(line)
+        || WARNING_BADGE_ROW.is_match(js_trim_end(line))
+}
+
+/// 화면 맨 아래의 장식 줄을 건너뛴 마지막 줄. 빈 입력란에서는 단축키 안내 줄, 초안에서는 footer 자리다
+fn last_footer_content_row(lines: &[&str]) -> isize {
     lines
         .iter()
-        .rposition(|line| !is_blank_row(line))
+        .rposition(|line| !is_decoration_row(line))
         .map_or(-1, |row| row as isize)
+}
+
+/// 빈 입력란과 맨 아래 안내 줄 사이의 상태줄. 입력란 바로 아래는 장식 줄이어야 하고, 그 뒤 줄은 장식 줄이거나 두 칸 들여 쓴 상태줄이어야 한다.
+/// 상태줄은 설정 항목과 pane 너비에 따라 여러 줄로 접힌다. 배치가 맞지 않거나 상태줄이 없으면 `None`이다
+fn read_status_rows<'a>(
+    lines: &[&'a str],
+    cursor_row: usize,
+    hint_row: isize,
+) -> Option<Vec<&'a str>> {
+    let first_below = cursor_row as isize + 1;
+    if hint_row <= first_below || !is_decoration_row(row_or_empty(lines, first_below)) {
+        return None;
+    }
+    let mut status_rows = Vec::new();
+    for row in first_below..hint_row {
+        let line = row_or_empty(lines, row);
+        if is_decoration_row(line) {
+            continue;
+        }
+        if !line.starts_with("  ") {
+            return None;
+        }
+        status_rows.push(line);
+    }
+    (!status_rows.is_empty()).then_some(status_rows)
+}
+
+/// 상태줄 가운데 대화 ID 줄이 꼭 하나일 때만 그 ID를 읽는다
+fn read_single_thread_id(status_rows: &[&str]) -> Option<String> {
+    let thread_ids: Vec<String> = status_rows
+        .iter()
+        .filter_map(|line| read_footer_thread_id(line))
+        .collect();
+    match thread_ids.as_slice() {
+        [thread_id] => Some(thread_id.clone()),
+        _ => None,
+    }
+}
+
+/// 초안 끝과 footer 사이 줄 수. 가로선은 몇 줄이든 건너뛰지만, 빈 줄은 초안의 빈 줄과 구분되지 않아 한 줄만 인정한다.
+/// 둘 다 아니면 0이다
+fn count_draft_footer_gap_rows(lines: &[&str], footer_row: isize) -> isize {
+    let rule_rows = (0..footer_row)
+        .rev()
+        .take_while(|row| is_composer_rule_row(row_or_empty(lines, *row)))
+        .count() as isize;
+    match rule_rows {
+        0 => isize::from(is_blank_row(row_or_empty(lines, footer_row - 1))),
+        _ => rule_rows,
+    }
+}
+
+fn is_composer_continuation_row(line: &str) -> bool {
+    is_blank_row(line) || line.starts_with(&" ".repeat(COMPOSER_TEXT_COLUMN))
 }
 
 /// 커서 줄에서 위로 올라가며 입력란의 첫 줄을 찾는다. 첫 줄이 화면 밖으로 밀렸으면 찾지 못한다
@@ -164,16 +238,9 @@ pub fn is_codex_main_composer_ready<S: AsRef<str>>(
     cursor_row: usize,
 ) -> bool {
     let lines = as_rows(viewport_lines);
-    let last_row = last_content_row(&lines);
-    let cursor_row = cursor_row as isize;
-    // 초기 상태줄은 설정 항목과 pane 너비에 따라 여러 줄로 접힌다. 빈 입력란과 마지막 안내 줄 사이의 연속된 상태줄을 확인한다
-    last_row >= cursor_row + 3
-        && is_blank_row(row_or_empty(&lines, cursor_row + 1))
-        && ((cursor_row + 2)..last_row).all(|row| {
-            let line = row_or_empty(&lines, row);
-            line.starts_with("  ") && !is_blank_row(line)
-        })
-        && MAIN_SHORTCUT_HINT_ROW.is_match(js_trim_end(row_or_empty(&lines, last_row)))
+    let hint_row = last_footer_content_row(&lines);
+    MAIN_SHORTCUT_HINT_ROW.is_match(js_trim_end(row_or_empty(&lines, hint_row)))
+        && read_status_rows(&lines, cursor_row, hint_row).is_some()
 }
 
 fn read_composer_text(lines: &[&str], first_row: usize, last_row: usize) -> String {
@@ -187,8 +254,9 @@ fn read_composer_text(lines: &[&str], first_row: usize, last_row: usize) -> Stri
 
 /// 커서가 놓인 Codex 입력란과 그 아래 footer를 같은 화면에서 읽는다.
 ///
-/// 안내 문구가 보이는 입력란에서는 입력란 한 줄, 빈 줄, footer, 확인된 단축키 안내 줄이 차례로 화면 끝까지 이어져야 하고,
-/// 그 밖의 입력란에서는 입력란 끝에서 빈 줄 하나를 건넌 footer가 화면의 마지막 내용 줄이어야 한다.
+/// 안내 문구가 보이는 입력란은 화면의 마지막 줄이 확인된 단축키 안내 줄이어야 하고, 그 사이 상태줄 가운데 대화 ID 줄이 꼭 하나여야 한다.
+/// 그 밖의 입력란에서는 초안 끝에서 가로선이나 빈 줄 하나를 건넌 footer가 화면의 마지막 줄이어야 한다.
+/// 두 경우 모두 빈 줄, 가로선, 경고 배지만 남은 줄은 몇 줄이 더해져도 건너뛴다. 단, 초안 아래 빈 줄은 초안의 빈 줄과 구분되지 않아 한 줄만 건넌다.
 /// 커서가 입력란에 있지 않으면 `None`이다
 pub fn read_codex_display<S: AsRef<str>>(
     viewport_lines: &[S],
@@ -198,39 +266,38 @@ pub fn read_codex_display<S: AsRef<str>>(
     let lines = as_rows(viewport_lines);
     let first_row = find_composer_first_row(&lines, cursor_row)?;
     let first_line = js_trim_end(utf16_suffix_from(lines[first_row], COMPOSER_TEXT_COLUMN));
-    let last_content = last_content_row(&lines);
+    let bottom_row = last_footer_content_row(&lines);
     let cursor = cursor_row as isize;
 
     if is_native_empty || first_line == EMPTY_COMPOSER_HINT {
-        let hint_row = cursor + 3;
-        let is_empty_composer_layout = first_row == cursor_row
-            && is_blank_row(row_or_empty(&lines, cursor + 1))
-            && last_content == hint_row
-            && (is_codex_main_composer_ready(&lines, cursor_row)
-                || js_trim_end(row_or_empty(&lines, hint_row)) == "  tab to queue message");
+        let bottom_line = js_trim_end(row_or_empty(&lines, bottom_row));
+        let is_hint_at_bottom =
+            MAIN_SHORTCUT_HINT_ROW.is_match(bottom_line) || bottom_line == "  tab to queue message";
+        let status_rows = (first_row == cursor_row && is_hint_at_bottom)
+            .then(|| read_status_rows(&lines, cursor_row, bottom_row))
+            .flatten();
         return Some(CodexDisplay {
             composer_text: if is_native_empty {
                 String::new()
             } else {
                 read_composer_text(&lines, first_row, cursor_row)
             },
-            thread_id: is_empty_composer_layout
-                .then(|| read_footer_thread_id(row_or_empty(&lines, cursor + 2)))
-                .flatten(),
+            thread_id: status_rows.and_then(|rows| read_single_thread_id(&rows)),
         });
     }
 
-    let footer_row = last_content;
+    let gap_rows = count_draft_footer_gap_rows(&lines, bottom_row);
+    let draft_last_row = bottom_row - gap_rows - 1;
     let is_footer_below_draft = !first_line.is_empty()
-        && footer_row - 2 >= cursor
-        && is_blank_row(row_or_empty(&lines, footer_row - 1))
-        && ((cursor + 1)..(footer_row - 1))
+        && gap_rows > 0
+        && draft_last_row >= cursor
+        && ((cursor + 1)..=draft_last_row)
             .all(|row| is_composer_continuation_row(row_or_empty(&lines, row)));
     let thread_id = is_footer_below_draft
-        .then(|| read_footer_thread_id(row_or_empty(&lines, footer_row)))
+        .then(|| read_footer_thread_id(row_or_empty(&lines, bottom_row)))
         .flatten();
     let composer_last_row = if thread_id.is_some() {
-        (footer_row - 2) as usize
+        draft_last_row as usize
     } else {
         cursor_row
     };

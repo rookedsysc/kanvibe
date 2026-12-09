@@ -6,6 +6,7 @@
 mod layout;
 #[cfg(test)]
 mod tests;
+mod tmux_batch;
 mod zellij_root;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -332,38 +333,56 @@ impl PaneChatSurfaceReader {
         Some(surface)
     }
 
-    /// 데스크톱에 실제로 붙어 있는 tmux client가 보고 있는 pane. grouped session은 창을 공유해도 활성 창이 달라 client의 pane을 쓴다
+    /// 데스크톱에 실제로 붙어 있는 tmux client가 보고 있는 pane. grouped session은 창을 공유해도 활성 창이 달라 client의 pane을 쓴다.
+    /// 로컬은 PTY PID로, 원격은 원격 셸이 알린 tty로 client를 찾는다. 원격 PTY PID는 ssh PID라 원격 client와 맞지 않는다.
+    /// 세션 pane 목록(`list_panes_command`)도 같은 tmux 호출에서 함께 읽는다
     fn read_attached_tmux_pane(
         &self,
         task: &PaneChatTask,
         session_name: &str,
-    ) -> Result<Option<String>, PaneChatSurfaceError> {
+        list_panes_command: &str,
+    ) -> Result<Option<AttachedTmuxPane>, PaneChatSurfaceError> {
         let attachment = self.terminals.read_task_terminal_attachment(&task.id);
         let Some(attachment) = attachment.filter(|attachment| {
-            task.ssh_host().is_none()
-                && Some(attachment.session_type) == task.session_type
+            Some(attachment.session_type) == task.session_type
                 && attachment.session_name == session_name
         }) else {
             return Ok(None);
         };
-        let clients = self.run(
-            task,
-            "tmux list-clients -F '#{client_pid}\t#{session_name}\t#{session_id}\t#{session_group}\t#{pane_id}'",
-        )?;
+        let remote_client_tty = match task.ssh_host() {
+            Some(_) => match attachment.reported_client_tty {
+                Some(tty) => Some(tty),
+                None => return Ok(None),
+            },
+            None => None,
+        };
+        let canonical_command = format!(
+            "tmux display-message -p -t {} '#{{session_id}}\t#{{session_group}}'",
+            quote_for_posix_shell(session_name)
+        );
+        let batch = tmux_batch::build_tmux_batch_command(&[
+            "tmux list-clients -F '#{client_pid}\t#{session_name}\t#{session_id}\t#{session_group}\t#{pane_id}\t#{client_tty}'",
+            &canonical_command,
+            list_panes_command,
+        ]);
+        let mut sections =
+            tmux_batch::split_tmux_batch_output(&self.run(task, &batch)?).into_iter();
+        let (Some(clients), Some(canonical), Some(session_panes)) =
+            (sections.next(), sections.next(), sections.next())
+        else {
+            return Ok(None);
+        };
+        let is_attached_client = |entry: &Vec<&str>| match remote_client_tty.as_deref() {
+            Some(tty) => entry.get(5).copied() == Some(tty),
+            None => js_number(entry[0]) == f64::from(attachment.pid),
+        };
         let client: Option<Vec<&str>> = clients
             .split('\n')
             .map(|line| line.split('\t').collect::<Vec<_>>())
-            .find(|entry| js_number(entry[0]) == f64::from(attachment.pid));
+            .find(is_attached_client);
         let Some(client) = client else {
             return Ok(None);
         };
-        let canonical = self.run(
-            task,
-            &format!(
-                "tmux display-message -p -t {} '#{{session_id}}\t#{{session_group}}'",
-                quote_for_posix_shell(session_name)
-            ),
-        )?;
         let canonical: Vec<&str> = kanvibe_ai::javascript::js_trim_end(&canonical)
             .split('\t')
             .collect();
@@ -376,7 +395,10 @@ impl PaneChatSurfaceReader {
         Ok(client
             .get(4)
             .filter(|pane_id| !pane_id.is_empty())
-            .map(|pane_id| pane_id.to_string()))
+            .map(|pane_id| AttachedTmuxPane {
+                pane_id: pane_id.to_string(),
+                session_panes,
+            }))
     }
 
     fn read_tmux_surface(
@@ -386,22 +408,21 @@ impl PaneChatSurfaceReader {
         observation: Option<u64>,
     ) -> Result<Option<PaneChatSurface>, PaneChatSurfaceError> {
         let session_name = task.session_name().unwrap_or_default().to_string();
-        let selected_pane_id = match requested_pane_id {
-            Some(pane_id) => pane_id.to_string(),
-            None => match self.read_attached_tmux_pane(&task, &session_name)? {
-                Some(pane_id) => pane_id,
-                None => return Ok(None),
-            },
-        };
         let format = "#{pane_id}\t#{pane_pid}\t#{window_active}\t#{pane_active}";
-        let output = self.run(
-            &task,
-            &format!(
-                "tmux list-panes -s -t {} -F {}",
-                quote_for_posix_shell(&session_name),
-                quote_for_posix_shell(format)
-            ),
-        )?;
+        let list_panes_command = format!(
+            "tmux list-panes -s -t {} -F {}",
+            quote_for_posix_shell(&session_name),
+            quote_for_posix_shell(format)
+        );
+        let (selected_pane_id, output) = match requested_pane_id {
+            Some(pane_id) => (pane_id.to_string(), self.run(&task, &list_panes_command)?),
+            None => {
+                match self.read_attached_tmux_pane(&task, &session_name, &list_panes_command)? {
+                    Some(attached) => (attached.pane_id, attached.session_panes),
+                    None => return Ok(None),
+                }
+            }
+        };
         let pane = kanvibe_ai::javascript::js_trim(&output)
             .split('\n')
             .map(|line| line.split('\t').collect::<Vec<_>>())
@@ -656,6 +677,12 @@ impl PaneChatSurfaces for PaneChatSurfaceReader {
     ) -> Result<PaneChatLayout, PaneChatSurfaceError> {
         layout::read_pane_chat_layout(self, task_id, terminal_tab_id)
     }
+}
+
+/// 붙은 tmux client가 보고 있는 pane과, 같은 호출에서 읽은 세션 pane 목록
+struct AttachedTmuxPane {
+    pane_id: String,
+    session_panes: String,
 }
 
 /// tmux `display-message`가 알려 준 커서와 pane 크기. 숫자가 아니면 비어 있다(JS `Number.isInteger` 판정)

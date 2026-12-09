@@ -242,6 +242,7 @@ impl NotificationStore {
             dedupe_key: dedupe_key.clone(),
             action: Some(payload.action.clone()),
             pane_id: payload.pane_id.clone(),
+            task_context: payload.task_context.clone(),
         };
         let mut next = vec![notification.clone()];
         next.extend(notifications);

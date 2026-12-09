@@ -18,20 +18,20 @@ pub mod icon_paths {
     pub const MONITOR: &str = "icons/kanvibe/monitor.svg";
     /// `ProjectSelector`·`DesktopFilter`의 12px 펼침 표시
     pub const CHEVRON_DOWN_SMALL: &str = "icons/kanvibe/chevron-down-small.svg";
-    /// 채팅 도구 묶음 머리줄(Paseo `Wrench`)
-    pub const WRENCH: &str = "icons/kanvibe/wrench.svg";
-    /// 채팅 도구 카드의 접힌 표시
+    /// 채팅 도구 묶음·도구 카드·생각 줄의 꺾쇠. 펼친 정도만큼 돌려 그린다
     pub const CHEVRON_RIGHT: &str = "icons/kanvibe/chevron-right.svg";
-    /// 채팅 도구 카드의 펼친 표시
-    pub const CHEVRON_DOWN: &str = "icons/kanvibe/chevron-down.svg";
     /// 실패한 도구 호출
     pub const CIRCLE_ALERT: &str = "icons/kanvibe/circle-alert.svg";
+    /// 채팅 생각 줄과 "생각 N초"
+    pub const BRAIN: &str = "icons/kanvibe/brain.svg";
 }
 
 /// AI provider 색 아이콘(TS `AiProviderIcon`, `@lobehub/icons-static-svg`). 색이 있어 `svg()`가 아니라 `img()`로 그린다
 pub mod provider_icon_paths {
     pub const CLAUDE: &str = "icons/providers/claude-color.svg";
     pub const CODEX: &str = "icons/providers/codex-color.svg";
+    /// 흰 바탕 사각형을 뺀 한 색 로고. 글자색으로 칠하는 자리(에이전트 설정)에 쓴다
+    pub const CODEX_MONO: &str = "icons/providers/codex-mono.svg";
     pub const GEMINI: &str = "icons/providers/gemini-color.svg";
     pub const OPENCODE: &str = "icons/providers/opencode.svg";
 }
@@ -66,20 +66,16 @@ const BUNDLED_ASSETS: [(&str, &[u8]); 16] = [
         include_bytes!("../assets/icons/chevron-down-small.svg"),
     ),
     (
-        icon_paths::WRENCH,
-        include_bytes!("../assets/icons/wrench.svg"),
-    ),
-    (
         icon_paths::CHEVRON_RIGHT,
         include_bytes!("../assets/icons/chevron-right.svg"),
     ),
     (
-        icon_paths::CHEVRON_DOWN,
-        include_bytes!("../assets/icons/chevron-down.svg"),
-    ),
-    (
         icon_paths::CIRCLE_ALERT,
         include_bytes!("../assets/icons/circle-alert.svg"),
+    ),
+    (
+        icon_paths::BRAIN,
+        include_bytes!("../assets/icons/brain.svg"),
     ),
     (
         provider_icon_paths::CLAUDE,
@@ -88,6 +84,10 @@ const BUNDLED_ASSETS: [(&str, &[u8]); 16] = [
     (
         provider_icon_paths::CODEX,
         include_bytes!("../assets/icons/providers/codex-color.svg"),
+    ),
+    (
+        provider_icon_paths::CODEX_MONO,
+        include_bytes!("../assets/icons/providers/codex-mono.svg"),
     ),
     (
         provider_icon_paths::GEMINI,
@@ -119,7 +119,17 @@ gpui_kit::assets::icon_assets!(
         Keyboard,
         PanelsTopLeft,
         Monitor,
-        ListFilter
+        ListFilter,
+        Shield,
+        ShieldCheck,
+        ShieldPlus,
+        ShieldOff,
+        ShieldEllipsis,
+        Brain,
+        Zap,
+        Workflow,
+        X,
+        ChevronUp
     ]
 );
 
@@ -186,6 +196,20 @@ mod tests {
             "icons/panels-top-left.svg",
             "icons/monitor.svg",
             "icons/list-filter.svg",
+            "icons/shield.svg",
+            "icons/shield-check.svg",
+            "icons/shield-plus.svg",
+            "icons/shield-off.svg",
+            "icons/shield-ellipsis.svg",
+            "icons/brain.svg",
+            "icons/zap.svg",
+            "icons/workflow.svg",
+            "icons/x.svg",
+            "icons/chevron-up.svg",
+            "icons/chevron-right.svg",
+            "icons/chevron-down.svg",
+            "icons/arrow-left.svg",
+            "icons/bot.svg",
         ] {
             let bytes = assets.load(path).expect("asset lookup").expect(path);
             assert!(

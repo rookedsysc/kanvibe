@@ -12,6 +12,10 @@ use kanvibe_ai::pane_chat::snapshot::{
 use kanvibe_ai::types::{AggregatedAiMessage, AiMessageRole};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(1_500);
+/// 보낸 메시지가 대화 기록에 나타나기를 기다리는 동안의 조회 간격. 말풍선이 기록으로 바로 바뀌게 한다
+const RECORD_WAIT_POLL_INTERVAL: Duration = Duration::from_millis(300);
+/// 보낸 뒤 짧은 간격으로 읽는 횟수. 기록되지 않는 글이 있어도 약 3초 뒤에는 평소 간격으로 돌아간다
+const QUICK_RECORD_POLLS: u32 = 10;
 const UNAVAILABLE_BACKOFF_THRESHOLD: u32 = 3;
 const UNAVAILABLE_POLL_INTERVAL: Duration = Duration::from_millis(5_000);
 /// 입력창이 비지 않았거나 CLI가 작업 중이라 Codex 대화를 아직 잇지 못한 상태. 이때는 기다리는 횟수를 세지 않는다
@@ -114,6 +118,17 @@ fn is_slash_command(text: &str) -> bool {
     text.trim_start().starts_with('/')
 }
 
+/// 읽기 한 번으로 바뀔 수 있는, 화면에 그려지는 세션 상태
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChatDisplayState {
+    snapshot_revision: u64,
+    has_current: bool,
+    is_ready: bool,
+    has_read_error: bool,
+    pending: Vec<PendingMessage>,
+    prompt_error: Option<PromptError>,
+}
+
 pub struct ChatSession {
     pub task_id: String,
     pub pane_id: Option<String>,
@@ -135,6 +150,8 @@ pub struct ChatSession {
     unavailable_reads: u32,
     queued_prompt_options: Vec<QueuedPromptOption>,
     sending_prompt_option: Option<u64>,
+    /// 보낸 메시지의 기록을 짧은 간격으로 더 읽을 횟수
+    quick_record_polls_left: u32,
 }
 
 impl ChatSession {
@@ -156,6 +173,7 @@ impl ChatSession {
             unavailable_reads: 0,
             queued_prompt_options: Vec::new(),
             sending_prompt_option: None,
+            quick_record_polls_left: 0,
         }
     }
 
@@ -207,11 +225,26 @@ impl ChatSession {
         if self.prompt_error.as_ref().map(|error| &error.dialog_key) != shown_dialog.as_ref() {
             self.prompt_error = None;
         }
-        self.displayed = Some(snapshot);
-        self.snapshot_revision += 1;
+        // 주기 조회가 같은 화면을 다시 읽어 오면 보일 대화를 다시 만들지 않는다
+        if self.displayed.as_ref() != Some(&snapshot) {
+            self.displayed = Some(snapshot);
+            self.snapshot_revision += 1;
+        }
         self.has_current = true;
         self.has_read_error = false;
         self.acknowledge_recorded_messages();
+    }
+
+    /// 화면에 그려지는 상태. 읽기 전후가 같으면 다시 그리지 않는다
+    pub fn display_state(&self) -> ChatDisplayState {
+        ChatDisplayState {
+            snapshot_revision: self.snapshot_revision,
+            has_current: self.has_current,
+            is_ready: self.is_ready,
+            has_read_error: self.has_read_error,
+            pending: self.pending.clone(),
+            prompt_error: self.prompt_error.clone(),
+        }
     }
 
     pub fn apply_read_failure(&mut self) {
@@ -222,11 +255,19 @@ impl ChatSession {
     }
 
     /// 다음 조회까지 기다릴 시간. 연결하지 못한 상태가 이어지면 늦춘다
-    pub fn poll_delay(&self) -> Duration {
-        match self.unavailable_reads >= UNAVAILABLE_BACKOFF_THRESHOLD {
-            true => UNAVAILABLE_POLL_INTERVAL,
-            false => POLL_INTERVAL,
+    pub fn next_poll_delay(&mut self) -> Duration {
+        let is_waiting_for_record = self
+            .pending
+            .iter()
+            .any(|row| row.state == PendingState::Sent);
+        if self.unavailable_reads >= UNAVAILABLE_BACKOFF_THRESHOLD {
+            return UNAVAILABLE_POLL_INTERVAL;
         }
+        if is_waiting_for_record && self.quick_record_polls_left > 0 {
+            self.quick_record_polls_left -= 1;
+            return RECORD_WAIT_POLL_INTERVAL;
+        }
+        POLL_INTERVAL
     }
 
     /// 동작을 보낼 수 있으면 대상 토큰을 돌려주고 바쁨 표시를 켠다(TS `run`의 앞부분).
@@ -299,6 +340,9 @@ impl ChatSession {
             true => PendingState::Sent,
             false => PendingState::Failed,
         };
+        if is_accepted {
+            self.quick_record_polls_left = QUICK_RECORD_POLLS;
+        }
         if let Some(row) = self.pending.iter_mut().find(|pending| pending.id == id) {
             row.state = state;
         }

@@ -105,6 +105,9 @@ pub struct PaneChatTranscript {
 pub enum PaneChatModelPickerMode {
     #[serde(rename = "native-cli")]
     NativeCli,
+    /// New chat 탭. 모델 버튼이 기존 CLI 채팅과 같은 모델 팝오버를 열고, 그 아래에 권한 모드와 Ultracode를 둔다
+    #[serde(rename = "agent-settings")]
+    AgentSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

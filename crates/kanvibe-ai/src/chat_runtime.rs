@@ -3,6 +3,7 @@
 //!
 //! 엔진은 프로세스의 입출력만 받는다. 프로세스를 띄우고 환경을 좁히는 일은 앱이 `create_local_shell_environment()`로 맡는다.
 
+pub mod agent_settings;
 pub mod claude_stream;
 pub mod codex_stdio;
 pub mod history;
@@ -10,6 +11,7 @@ pub mod history;
 use std::io::{Read, Write};
 use std::sync::Arc;
 
+use kanvibe_domain::chat_tabs::ChatAgentSettings;
 use serde_json::Value;
 
 use crate::message_text::make_preview_message;
@@ -33,6 +35,8 @@ pub trait ChatEngine: Send + Sync {
         approval_id: &str,
         decision: ApprovalDecision,
     ) -> Result<(), ChatRunError>;
+    /// 에이전트 설정을 바꾼다. 응답 중이어도 받아 두고 다음 메시지부터 적용한다
+    fn set_agent_settings(&self, settings: &ChatAgentSettings);
 }
 
 /// 대화 ID가 정해지거나 바뀌었을 때 부르는 알림. 앱은 이 값을 채팅 탭 행에 저장한다

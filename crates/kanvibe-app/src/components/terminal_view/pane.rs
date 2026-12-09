@@ -14,6 +14,8 @@ use gpui_kit::{
     ParentElement, Render, ScrollEvent, Styled, Task, Window, canvas, div,
 };
 use kanvibe_domain::i18n::Translator;
+use kanvibe_domain::platform::ShortcutPlatform;
+use kanvibe_domain::shortcuts::key_event::match_shortcut_event;
 use kanvibe_domain::terminal_tabs::HERDR_SERVER_REPLACED_CLOSE_REASON;
 use kanvibe_runtime::DesktopRuntime;
 use kanvibe_terminal::mouse_selection::TerminalMousePress;
@@ -35,7 +37,10 @@ use super::transport::{BridgeTransport, TerminalTransport};
 use super::window::{TerminalWindowEvent, ViewTerminalWindow, open_terminal_window};
 use crate::components::ime::{composition_selection, focus_text_input, utf16_range};
 use crate::components::scroll_area::{PAGE_SCROLLBAR_WIDTH, paint_page_scrollbar};
-use crate::shortcuts::{SendTerminalTab, TERMINAL_CHAT_INPUT_KEY_CONTEXT, TERMINAL_KEY_CONTEXT};
+use crate::shortcuts::{
+    SendTerminalTab, ShortcutState, TERMINAL_CHAT_INPUT_KEY_CONTEXT, TERMINAL_KEY_CONTEXT,
+    shortcut_event_from_keystroke,
+};
 use crate::theme::ThemeTokens;
 
 /// xterm FitAddon이 칸 수를 셀 때 폭에서 빼는 스크롤 막대 자리(`ViewportConstants.DEFAULT_SCROLL_BAR_WIDTH`)
@@ -44,6 +49,8 @@ const XTERM_SCROLL_BAR_WIDTH: f32 = 14.0;
 const CONNECTION_CLOSED_MESSAGE: &str = "연결이 종료되었습니다.";
 /// TS 터미널이 쓴 xterm.js DOM 렌더러의 커서 깜박임. 1초 `step-end` 애니메이션이 절반마다 켜고 끈다
 const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(500);
+/// 새 pane 배치를 기다리며 화면을 멈춰 두는 최대 시간. 배치 읽기가 늦거나 실패해도 이보다 오래 멈추지 않는다
+const FRAME_HOLD_LIMIT: Duration = Duration::from_millis(200);
 
 /// 터미널 뷰가 붙을 대상
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +69,10 @@ pub enum TerminalPaneEvent {
     Closed,
     /// 채팅에서 넘긴 멀티플렉서 prefix 뒤의 키 하나를 보냈다. 화면이 활성 pane을 다시 읽어 채팅으로 돌아갈지 정한다
     PrefixCommandSent,
+    /// 터미널에서 멀티플렉서 prefix 뒤의 키 하나를 보냈다. prefix+z처럼 pane 배치를 바꿨을 수 있어 화면이 배치를 곧 다시 읽는다
+    LayoutKeySent,
+    /// 터미널 칸 수가 바뀌어 PTY에 알렸다. 멀티플렉서가 pane 배치를 다시 짜므로 화면은 새 배치를 읽을 때까지 터미널을 멈춘다
+    Resized,
 }
 
 impl gpui_kit::EventEmitter<TerminalPaneEvent> for TerminalPane {}
@@ -90,6 +101,12 @@ pub struct TerminalPane {
     pub(super) is_chat_terminal_input: bool,
     /// 채팅에서 넘긴 prefix를 보냈고 그 뒤의 키 하나를 기다린다
     is_awaiting_prefix_command: bool,
+    /// 이 세션 멀티플렉서의 prefix 키(`Ctrl+B` 꼴). 화면이 pane 배치와 함께 읽어 넘긴다
+    multiplexer_prefixes: Vec<String>,
+    /// 방금 보낸 키가 멀티플렉서 prefix였다. 다음 키가 pane 배치를 바꾸는 명령일 수 있다
+    is_after_prefix_key: bool,
+    /// 배치가 바뀌는 동안 마지막으로 그린 화면을 유지한다. 새 배치를 받거나 시간이 다 되면 놓는다
+    frame_hold: Option<Task<()>>,
     composition: Option<TerminalComposition>,
     /// 드래그 선택을 시작한 칸. 이 칸을 벗어나기 전까지는 빈 선택이다. 선택 자체는 화면이 버퍼 줄에 묶어 쥔다
     selection_press_point: Option<GridPoint>,
@@ -173,6 +190,9 @@ impl TerminalPane {
             focus_handle: cx.focus_handle(),
             is_chat_terminal_input: false,
             is_awaiting_prefix_command: false,
+            multiplexer_prefixes: Vec::new(),
+            is_after_prefix_key: false,
+            frame_hold: None,
             composition: None,
             selection_press_point: None,
             is_selecting: false,
@@ -398,6 +418,7 @@ impl TerminalPane {
             return;
         }
         self.prepare_for_input(cx);
+        self.is_after_prefix_key = self.is_multiplexer_prefix(keystroke, cx);
         self.write_input(&sequence);
         cx.stop_propagation();
     }
@@ -405,8 +426,13 @@ impl TerminalPane {
     /// 입력하면 스크롤백 보기를 맨 아래로 돌리고 선택을 지운다. 깜박이던 커서는 보인 상태로 다시 센다(xterm.js).
     /// 채팅에서 넘긴 prefix 뒤의 첫 입력이면 알린다. 글자 키는 키 처리가 아니라 글자 입력으로 들어오므로 여기서 함께 본다
     fn prepare_for_input(&mut self, cx: &mut Context<Self>) {
+        let is_after_prefix_key = std::mem::take(&mut self.is_after_prefix_key);
         if std::mem::take(&mut self.is_awaiting_prefix_command) {
             cx.emit(TerminalPaneEvent::PrefixCommandSent);
+        } else if is_after_prefix_key {
+            // 멀티플렉서가 새 배치로 다시 그린 화면을 옛 pane 머리줄과 함께 그리지 않게, 새 배치가 올 때까지 기다린다
+            self.hold_frame(cx);
+            cx.emit(TerminalPaneEvent::LayoutKeySent);
         }
         if self.cursor_blink.is_some() {
             self.restart_cursor_blink(cx);
@@ -901,6 +927,7 @@ impl Render for TerminalPane {
             target: self.target.clone(),
             is_focused,
             is_cursor_blink_on: self.is_cursor_blink_on,
+            is_frame_held: self.frame_hold.is_some(),
             marked_text: self
                 .composition
                 .as_ref()
@@ -980,6 +1007,34 @@ impl Render for TerminalPane {
 
 impl TerminalPane {
     /// 화면 칸 영역의 폭. 연결되어 한 번 그려진 뒤에만 있다. 화면이 칸 영역 오른쪽 끝에 붙는 버튼을 놓을 때 쓴다
+    pub fn set_multiplexer_prefixes(&mut self, prefixes: Vec<String>) {
+        self.multiplexer_prefixes = prefixes;
+    }
+
+    fn is_multiplexer_prefix(&self, keystroke: &Keystroke, cx: &App) -> bool {
+        let platform = cx
+            .try_global::<ShortcutState>()
+            .map_or_else(ShortcutPlatform::current, |state| state.platform);
+        let key_event = shortcut_event_from_keystroke(keystroke);
+        self.multiplexer_prefixes
+            .iter()
+            .any(|prefix| match_shortcut_event(&key_event, prefix, platform))
+    }
+
+    /// pane 배치가 바뀌는 중이다. 새 배치를 받을 때까지 마지막 화면을 그대로 그린다
+    pub fn hold_frame(&mut self, cx: &mut Context<Self>) {
+        self.frame_hold = Some(cx.spawn(async move |pane, cx| {
+            cx.background_executor().timer(FRAME_HOLD_LIMIT).await;
+            let _ = pane.update(cx, |pane, cx| pane.release_frame_hold(cx));
+        }));
+    }
+
+    pub fn release_frame_hold(&mut self, cx: &mut Context<Self>) {
+        if self.frame_hold.take().is_some() {
+            cx.notify();
+        }
+    }
+
     pub fn set_pane_headers(&mut self, headers: PaneHeaders, cx: &mut Context<Self>) {
         if self.pane_headers != headers {
             self.pane_headers = headers;
@@ -1086,6 +1141,7 @@ struct PaintInputs {
     target: TerminalTarget,
     is_focused: bool,
     is_cursor_blink_on: bool,
+    is_frame_held: bool,
     marked_text: Option<String>,
     scroll_bar_track: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
     scroll_bar_color: gpui_kit::Hsla,
@@ -1108,7 +1164,9 @@ impl PaintInputs {
                 &self.target.task_id,
                 self.target.tab_id.as_deref(),
                 |screen| {
-                    frame.copy_from(screen, usize::from(layout.rows));
+                    if !self.is_frame_held {
+                        frame.copy_from(screen, usize::from(layout.rows));
+                    }
                     let selection = screen.visible_selection().map(grid_selection);
                     (selection, ScrollbackPosition::read(screen, cell_height))
                 },

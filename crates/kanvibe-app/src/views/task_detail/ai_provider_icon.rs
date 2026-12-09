@@ -21,6 +21,11 @@ fn provider_svg(provider: AiSessionProvider) -> Option<&'static str> {
     }
 }
 
+/// 그림 로고가 있는 provider인지. 없으면 `ai_provider_icon`이 라벨 앞 두 글자를 그린다
+pub fn has_provider_logo(provider: AiSessionProvider) -> bool {
+    provider_svg(provider).is_some()
+}
+
 thread_local! {
     static PROVIDER_IMAGES: RefCell<HashMap<(AiSessionProvider, u32), Arc<Image>>> =
         RefCell::new(HashMap::new());
