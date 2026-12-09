@@ -5,7 +5,7 @@ hook 서버 20736(모바일 TLS 20746)과 등록 probe 20737을 고정으로 쓴
 만들고, 데스크톱의 보드는 비워 둔다. probe `GET /state`는 관측용 기기가 모바일 API로 읽은 실제 보드를 돌려준다.
 
 예:
-  python3 qa/mobile/prepare_project_registration_desktop.py --run-dir qa-results/mobile/registration-1
+  python3 e2e/fixtures/prepare_project_registration_desktop.py --run-dir qa-results/mobile/registration-1
 """
 from __future__ import annotations
 

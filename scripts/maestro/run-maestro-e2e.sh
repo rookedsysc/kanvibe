@@ -6,7 +6,7 @@ APP_ID="${APP_ID:-com.example.app}"
 PLATFORM="${MAESTRO_PLATFORM:-android}"
 RUN_ID="${MAESTRO_RUN_ID:-$(date +%Y%m%d-%H%M%S)-$$-${SCOPE}}"
 OUTPUT_DIR="${MAESTRO_OUTPUT_DIR:-qa-output/maestro/${RUN_ID}}"
-FLOW_DIR="${MAESTRO_FLOW_DIR:-.maestro/flows}"
+FLOW_DIR="${MAESTRO_FLOW_DIR:-e2e/mobile/flows}"
 FLOW_PATH="${FLOW_PATH:-${FLOW_DIR}/${SCOPE}.yaml}"
 
 TEST_OUTPUT_DIR="${MAESTRO_TEST_OUTPUT_DIR:-${OUTPUT_DIR}/test-output}"

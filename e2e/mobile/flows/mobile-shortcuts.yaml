@@ -1,4 +1,4 @@
-# `python3 qa/mobile/prepare_qa_desktop.py`가 띄운 격리 데스크탑(hook 서버 39736, 모바일 포트 39746)의
+# `python3 e2e/fixtures/prepare_qa_desktop.py`가 띄운 격리 데스크탑(hook 서버 39736, 모바일 포트 39746)의
 # tmux 세션 태스크에서 단축키를 누른다.
 appId: ${APP_ID}
 env:

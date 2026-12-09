@@ -14,7 +14,7 @@ probe(`GET /state`, `POST /desktop/<동작>`)는 TS fixture와 같은 응답 모
     태스크 이름을 DB에서 바꾼다(태스크 이름을 바꾸는 모바일 API가 없다).
 
 예:
-  python3 qa/mobile/prepare_notification_desktop.py --run-dir qa-results/mobile/notifications-1
+  python3 e2e/fixtures/prepare_notification_desktop.py --run-dir qa-results/mobile/notifications-1
 """
 from __future__ import annotations
 

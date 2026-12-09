@@ -6,7 +6,7 @@
 `--run-dir/tls/<포트>`에 둔다. SIGINT/SIGTERM을 받으면 끝난다.
 
 예:
-  python3 qa/mobile/multi_pc_fixture.py --run-dir qa-results/mobile/multi-pc-1
+  python3 e2e/fixtures/multi_pc_fixture.py --run-dir qa-results/mobile/multi-pc-1
 """
 from __future__ import annotations
 

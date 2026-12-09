@@ -13,7 +13,7 @@ CLI 명령은 데스크톱 터미널 화면을 QA 제어 소켓으로 눌러 입
 `fixture.json`의 `maestroEnv`를 `maestro test -e`로 넘긴다.
 
 예:
-  python3 qa/mobile/prepare_chat_history_desktop.py --run-dir qa-results/mobile/pane-chat-1 --pane-chat
+  python3 e2e/fixtures/prepare_chat_history_desktop.py --run-dir qa-results/mobile/pane-chat-1 --pane-chat
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from desktop_fixture import (  # noqa: E402
 
 DEFAULT_HOOK_PORT = 19738
 FAKE_CLI_SOURCE = REPO_ROOT / "parity/fixtures/agent-cli/pane-chat-cli.py"
-FLOW_DIRECTORY = REPO_ROOT / "mobile/.maestro/flows"
+FLOW_DIRECTORY = REPO_ROOT / "e2e/mobile/flows"
 SESSION_COUNT = 25
 MESSAGES_PER_SESSION = 60
 HISTORY_PAGE_SIZE = 20
@@ -212,10 +212,10 @@ def prepare(desktop: IsolatedDesktop, arguments) -> tuple[dict, object]:
             driver.type_line("/model fixture-deep")
             second_tab = driver.new_tab()
             # 모바일 API로 만든 탭은 데스크톱 화면을 다시 열어야 탭 줄에 보인다. 새 탭의 셸이 뜨기 전에 친 글자는
-            # 버려지므로 기다린 뒤 둘째 탭(`Mod+Alt+2`)으로 옮겨 친다
+            # 버려지므로 기다린 뒤 둘째 탭(`Mod+2`. `Mod+Alt+2`는 작업 상세 도크 2번이다)으로 옮겨 친다
             driver.open_task()
             time.sleep(SHELL_READY_WAIT_S)
-            desktop.control.send({"cmd": "key", "keys": "Mod+Alt+2"})
+            desktop.control.send({"cmd": "key", "keys": "Mod+2"})
             desktop.control.send({"cmd": "wait_idle"})
             start_fake_cli(driver, executable_directory, "claude", "live-pane-b")
             wait_for_cli_transcript(desktop.home, "claude", "live-pane-b")

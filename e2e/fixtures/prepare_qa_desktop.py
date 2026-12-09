@@ -11,8 +11,8 @@ pane probe는 기기에서 친 키가 셸에서 실제로 실행됐는지 알려
 pty는 받은 키를 되비추므로 pane 글자로도 단정할 수 없다. 그래서 실행되어야만 생기는 파일을 본다.
 
 예:
-  python3 qa/mobile/prepare_qa_desktop.py --run-dir qa-results/mobile/journey-1
-  python3 qa/mobile/prepare_qa_desktop.py --run-dir qa-results/mobile/herdr-1 --default-session-type herdr
+  python3 e2e/fixtures/prepare_qa_desktop.py --run-dir qa-results/mobile/journey-1
+  python3 e2e/fixtures/prepare_qa_desktop.py --run-dir qa-results/mobile/herdr-1 --default-session-type herdr
 """
 from __future__ import annotations
 

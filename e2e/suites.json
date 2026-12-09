@@ -1,0 +1,36 @@
+{
+  "desktop": [
+    {"name": "session_graph/open_pane[tmux]", "script": "desktop/session_graph/open_pane.py", "args": ["--session-type", "tmux"]},
+    {"name": "session_graph/open_pane[zellij]", "script": "desktop/session_graph/open_pane.py", "args": ["--session-type", "zellij"]},
+    {"name": "session_graph/open_pane[herdr]", "script": "desktop/session_graph/open_pane.py", "args": ["--session-type", "herdr"]},
+    {"name": "session_graph/open_pane[terminal]", "script": "desktop/session_graph/open_pane.py", "args": ["--session-type", "terminal"]},
+    {"name": "session_graph/card_resize", "script": "desktop/session_graph/card_resize.py", "args": []}
+  ],
+  "mobile": [
+    {"name": "mobile-journey", "flow": "mobile/flows/mobile-journey.yaml", "fixture": ["prepare_qa_desktop.py"]},
+    {"name": "mobile-shortcuts", "flow": "mobile/flows/mobile-shortcuts.yaml", "fixture": ["prepare_qa_desktop.py"]},
+    {"name": "herdr-terminal", "flow": "mobile/flows/herdr-terminal.yaml", "fixture": ["prepare_qa_desktop.py", "--default-session-type", "herdr"]},
+    {"name": "task-session-type-change", "flow": "mobile/flows/task-session-type-change.yaml", "fixture": ["prepare_qa_desktop.py"]},
+    {"name": "task-context-terminal", "flow": "mobile/flows/task-context-terminal.yaml", "fixture": ["prepare_qa_desktop.py"]},
+    {"name": "task-delete-tab-close", "flow": "mobile/flows/task-delete-tab-close.yaml", "fixture": ["prepare_qa_desktop.py"]},
+    {"name": "terminal-clipboard", "flow": "mobile/flows/terminal-clipboard.yaml", "fixture": ["prepare_qa_desktop.py"]},
+    {"name": "terminal-notification-settings", "flow": "mobile/flows/terminal-notification-settings.yaml", "fixture": ["prepare_qa_desktop.py"]},
+    {"name": "terminal-selection-toolbar", "flow": "mobile/flows/terminal-selection-toolbar.yaml", "fixture": ["prepare_qa_desktop.py"]},
+    {"name": "terminal-tabs", "flow": "mobile/flows/terminal-tabs.yaml", "fixture": ["prepare_qa_desktop.py"]},
+    {"name": "project-filter-notifications", "flow": "mobile/flows/project-filter-notifications.yaml", "fixture": ["prepare_notification_desktop.py"]},
+    {"name": "task-detail-notification-read", "flow": "mobile/flows/task-detail-notification-read.yaml", "fixture": ["prepare_notification_desktop.py"]},
+    {"name": "project-registration", "flow": "mobile/flows/project-registration.yaml", "fixture": ["prepare_project_registration_desktop.py"]},
+    {"name": "chat-history", "flow_in_run_dir": "chat-history.yaml", "fixture": ["prepare_chat_history_desktop.py"]},
+    {"name": "pane-chat-claude-suggestion", "flow": "mobile/flows/pane-chat-claude-suggestion.yaml", "fixture": ["prepare_chat_history_desktop.py", "--pane-chat"]},
+    {"name": "pane-chat-model-settings", "flow": "mobile/flows/pane-chat-model-settings.yaml", "fixture": ["prepare_chat_history_desktop.py", "--pane-chat"]},
+    {"name": "pane-chat-skill-autocomplete", "flow": "mobile/flows/pane-chat-skill-autocomplete.yaml", "fixture": ["prepare_chat_history_desktop.py", "--live-cli"]},
+    {"name": "session-graph-open-pane", "flow": "mobile/flows/session-graph-open-pane.yaml", "fixture": ["prepare_chat_history_desktop.py", "--pane-chat"]},
+    {"name": "background-sync", "flow": "mobile/flows/background-sync.yaml", "manual": "this flow does not record which desktop fixture it needs"},
+    {"name": "desktop-filter", "flow": "mobile/flows/desktop-filter.yaml", "manual": "this flow does not record which desktop fixture it needs"},
+    {"name": "focused-pane-chat", "flow": "mobile/flows/focused-pane-chat.yaml", "manual": "this flow does not record which desktop fixture it needs"},
+    {"name": "pane-chat", "flow": "mobile/flows/pane-chat.yaml", "manual": "this flow does not record which desktop fixture it needs"},
+    {"name": "multi-pc", "flow": "mobile/flows/multi-pc.yaml", "manual": "multi_pc_fixture.py makes two fake PCs whose start-up is not scripted"},
+    {"name": "chat-history-multi-pc", "flow": "mobile/flows/chat-history-multi-pc.yaml", "manual": "multi_pc_fixture.py makes two fake PCs whose start-up is not scripted"},
+    {"name": "remote-terminal-transport", "flow": "mobile/flows/remote-terminal-transport.yaml", "manual": "there is no Rust desktop fixture for it yet (mobile/README.md)"}
+  ]
+}
