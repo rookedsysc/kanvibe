@@ -3,6 +3,7 @@
 //! OS 알림은 `OsNotificationBackend` 뒤에 둔다. Linux 구현은 GPUI의 시스템 알림(XDG D-Bus, notify-rust)을 쓴다.
 //! macOS는 앱 번들에서 GPUI의 `UNUserNotificationCenter` 구현을 쓴다.
 //! TODO(M9, macOS 패키징 담당): 서명된 앱 번들에서 알림 권한·배너·클릭 응답을 검증한다.
+//! 개발 빌드는 `packaging/macos/run-dev-bundle.sh`로 번들 ID `com.kanvibe.desktop.dev`인 앱에 넣어 띄워 알림을 확인한다.
 
 use std::collections::HashMap;
 
@@ -264,7 +265,7 @@ pub(crate) fn warn_if_macos_notifications_unavailable() {
 #[cfg(any(target_os = "macos", test))]
 fn macos_notification_warning(has_bundle_identifier: bool) -> Option<&'static str> {
     (!has_bundle_identifier).then_some(
-        "macOS desktop notifications require the KanVibe.app bundle. In-app notifications remain available.",
+        "macOS desktop notifications require the KanVibe.app bundle. For a debug build, run packaging/macos/run-dev-bundle.sh. In-app notifications remain available.",
     )
 }
 
@@ -284,6 +285,7 @@ mod tests {
         assert_eq!(macos_notification_warning(true), None);
         let warning = macos_notification_warning(false).unwrap();
         assert!(warning.contains("KanVibe.app"));
+        assert!(warning.contains("packaging/macos/run-dev-bundle.sh"));
         assert!(warning.contains("In-app notifications remain available."));
     }
 

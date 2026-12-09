@@ -1,6 +1,9 @@
 import { generateStaticParamsFor, importPage } from 'nextra/pages'
 
+import DocsNavigation from '../docs-navigation'
 import SoftwareApplicationStructuredData from '../software-application-structured-data'
+import { getDocsDictionary } from '../../../lib/docsDictionary.mjs'
+import { KANVIBE_LINKS } from '../../../lib/kanvibeLinks.mjs'
 import {
   buildDocsPageUrl,
   buildLanguageAlternates,
@@ -43,10 +46,28 @@ export default async function Page(props) {
   const { default: MDXContent } = await importPage(params.mdxPath, params.lang)
   const isHomePage = toDocsPagePath(params.mdxPath) === HOME_PAGE_PATH
 
+  if (isHomePage) {
+    return (
+      <>
+        <SoftwareApplicationStructuredData lang={params.lang} />
+        <MDXContent {...props} params={params} />
+      </>
+    )
+  }
+
+  const dictionary = getDocsDictionary(params.lang)
+
   return (
-    <>
-      {isHomePage && <SoftwareApplicationStructuredData lang={params.lang} />}
-      <MDXContent {...props} params={params} />
-    </>
+    <div className="kv-doc-layout">
+      <aside className="kv-sidebar" aria-label={dictionary.sidebarLabel}>
+        <DocsNavigation lang={params.lang} navItems={dictionary.nav} />
+        <a className="kv-repo-link" href={KANVIBE_LINKS.repository}>
+          {dictionary.repo} ↗
+        </a>
+      </aside>
+      <main className="kv-content">
+        <MDXContent {...props} params={params} />
+      </main>
+    </div>
   )
 }

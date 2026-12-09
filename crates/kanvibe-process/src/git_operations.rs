@@ -82,7 +82,8 @@ fn push_unique(values: &mut Vec<String>, value: String) {
     }
 }
 
-/// 브랜치 목록. 기본으로 origin을 먼저 fetch하고, 로컬에 없는 remote-only 브랜치는 git ref 해석이 정확하도록 `origin/`을 유지한다
+/// 브랜치 목록. 기본으로 origin을 먼저 fetch하고, 로컬 브랜치 뒤에 origin 브랜치를 `origin/`을 붙인 채 둔다.
+/// 같은 이름의 로컬 브랜치가 있어도 원격 추적 브랜치의 커밋에서 시작할 수 있도록 origin 쪽도 함께 보여 준다
 pub fn list_branches(
     access: &HostFileAccess,
     repo_path: &str,
@@ -110,15 +111,12 @@ pub fn list_branches(
     {
         push_unique(&mut local_branches, branch.to_string());
     }
-    let remote_only_branches = all_branches
+    let origin_branches = all_branches
         .iter()
-        .filter_map(|branch| branch.strip_prefix("origin/"))
-        .filter(|branch| *branch != "HEAD" && !local_branches.iter().any(|local| local == branch))
-        .map(|branch| format!("origin/{branch}"))
-        .collect::<Vec<_>>();
+        .filter(|branch| branch.starts_with("origin/") && **branch != "origin/HEAD");
     let mut branches = local_branches;
-    for branch in remote_only_branches {
-        push_unique(&mut branches, branch);
+    for branch in origin_branches {
+        push_unique(&mut branches, branch.to_string());
     }
     Ok(branches)
 }
@@ -315,14 +313,17 @@ mod tests {
     }
 
     #[test]
-    fn list_branches_keeps_origin_prefix_only_for_remote_only_branches() {
+    fn list_branches_lists_origin_branches_after_local_ones_even_with_same_name() {
         let (access, runner) = access_with(ScriptedCommandRunner::returning(
             "main\nfeature\norigin/HEAD\norigin/main\norigin/remote-only",
         ));
 
         let branches = list_branches(&access, "/repo", None, true).unwrap();
 
-        assert_eq!(branches, ["main", "feature", "origin/remote-only"]);
+        assert_eq!(
+            branches,
+            ["main", "feature", "origin/main", "origin/remote-only"]
+        );
         assert_eq!(runner.commands()[0], "git -C '/repo' fetch --prune");
     }
 

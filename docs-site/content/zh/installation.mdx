@@ -1,11 +1,11 @@
 ---
 title: 安装
-description: "通过 Homebrew 安装 macOS 版 KanVibe Desktop，并构建和连接 iOS 或 Android Mobile 应用。"
+description: "在 macOS 上通过 Homebrew、在 Linux 上通过 .deb 或 tar.gz 安装 KanVibe Desktop，并构建和连接 iOS 或 Android Mobile 应用。"
 ---
 
 # 安装
 
-在 Mac 上安装 KanVibe Desktop 来管理 AI 编程任务，再连接 iOS 或 Android Mobile 应用，从手机或平板继续工作。Desktop 通过 Homebrew Cask 安装；Mobile 目前需要从源码构建。请查看 [Mobile 构建与连接指南](/zh/mobile)。
+在 Mac 或 Linux 上安装 KanVibe Desktop 来管理 AI 编程任务，再连接 iOS 或 Android Mobile 应用，从手机或平板继续工作。Desktop 在 macOS 上通过 Homebrew Cask 安装，在 Linux 上使用 `.deb` 或 `tar.gz`；Mobile 目前需要从源码构建。请查看 [Mobile 构建与连接指南](/zh/mobile)。
 
 ## 前置条件
 
@@ -21,6 +21,8 @@ description: "通过 Homebrew 安装 macOS 版 KanVibe Desktop，并构建和连
 
 创建任务、创建分支或连接终端时选择 `herdr`，KanVibe 会检查本机或选定的 SSH 主机。若未安装，确认提示后会在该主机运行[官方安装程序](https://herdr.dev/tui/docs/install/)，安装到 `~/.local/bin`，不修改 shell 启动文件。取消后任务保持不变。安装失败时会显示错误；请检查网络连接和目录写入权限后重试。
 
+在 SSH 主机上查询 PR 时，如果仓库或其上级目录有 `.envrc`，会通过 `direnv exec` 运行 `gh`。远程登录 `sh` 只读取 `~/.profile`，因此当该 `PATH` 中没有 `direnv` 时，KanVibe 还会检查常见安装目录（`/home/linuxbrew/.linuxbrew/bin`、`~/.linuxbrew/bin`、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.nix-profile/bin`、`/nix/var/nix/profiles/default/bin`、`~/.local/bin`）。如果仍找不到 `direnv` 且 `gh` 失败，错误信息会说明这一点；请在该主机的 `~/.profile` 中把 `direnv` 所在目录加入 `PATH`。
+
 ## 使用 Homebrew 安装
 
 ```bash
@@ -33,6 +35,19 @@ open -a KanVibe
 ```bash
 brew install --cask kanvibe
 ```
+
+## 在 Linux 上安装
+
+从 [GitHub Releases](https://github.com/rookedsysc/kanvibe/releases) 下载 `.deb` 软件包或 `tar.gz` 压缩包。
+
+Debian、Ubuntu 系发行版使用 `.deb` 安装：
+
+```bash
+sudo apt install ./kanvibe_<version>_amd64.deb
+kanvibe
+```
+
+其他发行版解压 `tar.gz` 后运行其中的 `bin/kanvibe`。
 
 ## 更新与卸载
 

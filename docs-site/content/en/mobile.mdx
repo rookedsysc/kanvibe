@@ -8,6 +8,7 @@ description: "Build KanVibe Mobile, pair it with Desktop, and use task boards, l
 KanVibe Mobile is the iOS and Android companion to KanVibe Desktop. Check progress, open the same task terminal, send input, and switch between saved PCs. Your repositories and processes stay on the connected PC.
 
 <div className="kv-note">
+  <p><strong>Store release in preparation:</strong> We are preparing the App Store and Play Store releases. For now, build and install the app from <code>mobile/</code> as described below.</p>
   <p><strong>Mobile terminal compatibility:</strong> <code>herdr</code>, <code>tmux</code>, <code>zellij</code>, and <code>terminal</code> sessions are all supported. Herdr sessions need a Desktop build that includes this feature, keep their original grid, and are read by scrolling.</p>
   <p><strong>Interface language:</strong> Mobile currently uses Korean interface labels. This guide gives English names with the Korean labels in parentheses.</p>
 </div>
@@ -57,10 +58,7 @@ On a phone, tasks appear as vertical sections grouped by status. On a tablet, th
 - Use **New task** (<span lang="ko" translate="no">새 태스크</span>) to choose a project and base branch and create follow-up work. You can also start from the open task's header.
 - Moving a task to **DONE** keeps its branch, worktree, and terminal session. Deleting a task is the separate resource-cleanup action.
 
-<figure className="kv-shot">
-  <img src="/screenshots/mobile-tablet.png" width={2200} height={1300} loading="lazy" style={{ height: 'auto' }} alt="KanVibe Mobile showing status columns on a tablet" />
-  <figcaption>A wider screen shows the board as columns; each terminal still opens one pane at a time.</figcaption>
-</figure>
+A wider screen shows the board as columns; each terminal still opens one pane at a time.
 
 ## Use the same running terminal
 
