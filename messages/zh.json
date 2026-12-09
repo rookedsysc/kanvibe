@@ -976,7 +976,6 @@
       "zoomIn": "放大",
       "resetZoom": "重置位置和缩放",
       "graphCounts": "智能体会话 {sessions} 个 · 子智能体 {children} 个",
-      "terminalOutput": "终端输出",
       "all": "全部",
       "unknown": "状态未知",
       "noPreview": "暂无预览",

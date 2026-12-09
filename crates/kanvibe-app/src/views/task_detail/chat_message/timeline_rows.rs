@@ -31,7 +31,7 @@ pub enum RowScale {
 }
 
 impl RowScale {
-    fn text(self) -> TextScale {
+    pub(crate) fn text(self) -> TextScale {
         match self {
             Self::Regular => text_scale::SM,
             Self::Compact(zoom) => TextScale {
@@ -41,21 +41,21 @@ impl RowScale {
         }
     }
 
-    fn icon_size(self) -> Pixels {
+    pub(crate) fn icon_size(self) -> Pixels {
         match self {
             Self::Regular => px(14.0),
             Self::Compact(zoom) => px(11.0 * zoom),
         }
     }
 
-    fn row_height(self) -> Pixels {
+    pub(crate) fn row_height(self) -> Pixels {
         match self {
             Self::Regular => px(32.0),
             Self::Compact(zoom) => px(20.0 * zoom),
         }
     }
 
-    fn gap(self) -> Pixels {
+    pub(crate) fn gap(self) -> Pixels {
         match self {
             Self::Regular => spacing(2.0),
             Self::Compact(zoom) => px(4.0 * zoom),
@@ -781,81 +781,4 @@ pub fn timeline_action_button(
             name: label.clone().into(),
             text: label.into(),
         }))
-}
-
-/// 세션 그래프 노드 안의 작은 줄. 알림·카드·할 일은 채팅과 같은 모양을 작게, 도구는 이름과 대상 한 줄,
-/// 나머지 메시지는 역할 이름과 글이다
-pub fn compact_message_row(
-    theme: &ThemeTokens,
-    translator: &Translator,
-    message: &AggregatedAiMessage,
-    key: &str,
-    zoom: f32,
-) -> AnyElement {
-    let scale = RowScale::Compact(zoom);
-    let text = super::message_text(message);
-    if let Some(notice) = message.notice.as_ref() {
-        return notice_row(theme, translator, notice, text, scale);
-    }
-    if let Some(activity) = message.tool_activity.as_ref() {
-        if let Some(ToolActivityDetail::Todo { items }) = activity.detail.as_ref() {
-            return compact_line(
-                theme,
-                IconName::ListChecks,
-                todo_title(translator, items),
-                scale,
-            );
-        }
-        if let Some(heading) = timeline_card_heading(translator, message, activity) {
-            let header = timeline_card_header(theme, key, &heading, 0.0, false, scale);
-            return timeline_card_frame(theme, header, None);
-        }
-        let line = [message.tool_name.clone(), activity.subject.clone()]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" ");
-        return compact_line(theme, IconName::ChevronRight, line, scale);
-    }
-    let label = message
-        .tool_name
-        .clone()
-        .unwrap_or_else(|| super::role_label(translator, message.role));
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(2.0 * zoom))
-        .p(px(5.0 * zoom))
-        .rounded(px(4.0 * zoom))
-        .bg(match message.role {
-            AiMessageRole::User => theme.background.overlay,
-            _ => theme.background.surface,
-        })
-        .text_scale(scale.text())
-        .child(
-            div()
-                .text_size(px(10.0 * zoom))
-                .text_color(theme.text.muted)
-                .child(label),
-        )
-        .child(div().text_color(theme.text.primary).child(text.to_string()))
-        .into_any_element()
-}
-
-fn compact_line(
-    theme: &ThemeTokens,
-    icon_name: IconName,
-    text: String,
-    scale: RowScale,
-) -> AnyElement {
-    div()
-        .flex()
-        .items_center()
-        .gap(scale.gap())
-        .min_h(scale.row_height())
-        .text_scale(scale.text())
-        .text_color(theme.text.secondary)
-        .child(icon(icon_name, scale.icon_size()).text_color(theme.text.secondary))
-        .child(div().min_w_0().flex_1().truncate().child(text))
-        .into_any_element()
 }

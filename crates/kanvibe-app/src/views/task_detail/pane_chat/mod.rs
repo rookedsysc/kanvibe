@@ -11,6 +11,7 @@ mod composer;
 mod composer_render;
 mod composer_suggestions;
 pub mod drafts;
+pub mod graph_transcript;
 mod host;
 pub(super) mod icons;
 mod inspect;

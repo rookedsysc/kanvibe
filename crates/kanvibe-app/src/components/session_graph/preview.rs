@@ -14,7 +14,7 @@ use kanvibe_ai::pane_chat::snapshot::{
     PaneChatSubscriptionTarget,
 };
 use kanvibe_ai::pane_chat::timeline::PaneChatCursor;
-use kanvibe_ai::types::{AgentCallGraph, AggregatedAiMessage};
+use kanvibe_ai::types::{AgentCallGraph, AggregatedAiMessage, AiMessageRole, ToolActivityDetail};
 use kanvibe_domain::i18n::{Locale, Translator};
 use kanvibe_runtime::DesktopRuntime;
 use kanvibe_services::project::session_graph::SessionGraphBinding;
@@ -23,19 +23,20 @@ use kanvibe_terminal::pane_chat::subscription::{
 };
 
 use crate::theme::ThemeTokens;
-use crate::views::task_detail::chat_message::timeline_rows::compact_message_row;
+use crate::views::task_detail::pane_chat::graph_transcript::{
+    answer_plain_text, graph_transcript_rows,
+};
 
 // Socket IDs start at one. Native consumers use the upper half of the owner namespace.
 static NEXT_GRAPH_OWNER: AtomicU64 = AtomicU64::new(1 << 63);
-const MESSAGE_LIMIT: usize = 3;
-const MESSAGE_CHARS: usize = 180;
-const SCREEN_CHARS: usize = 600;
-const SCREEN_LINES: usize = 5;
+/// 카드 높이를 채우고도 남을 만큼의 최근 메시지 수. 넘친 위쪽은 카드가 자른다
+const MESSAGE_LIMIT: usize = 24;
+/// 메시지 하나에 남기는 글자 수
+const MESSAGE_CHARS: usize = 600;
 
 #[derive(Default, Clone, PartialEq, Eq)]
 struct Tail {
     rows: BTreeMap<u64, AggregatedAiMessage>,
-    screen: String,
     activity: Option<PaneChatAgentActivity>,
     last_activity: Option<i64>,
     launch: Option<String>,
@@ -45,20 +46,35 @@ struct Tail {
     topology_seq: u64,
 }
 
-/// 그래프 카드에 담을 만큼 글을 줄인 메시지. 줄 모양을 정하는 도구 종류·알림은 그대로 둔다
+/// 그래프 카드에 담을 만큼 글을 줄인 메시지. 카드는 대화의 끝을 보이므로 사용자 글과 답변은 끝부분을 남기고,
+/// 답변과 계획은 Markdown 기호를 뺀 글로 바꾼다. 줄 모양을 정하는 도구 종류·알림과 생각의 첫 줄은 앞부분이다.
+/// 사용자 글과 답변은 pane 채팅처럼 줄바꿈이 남은 원문(`full_text`)에서 읽는다
 pub(super) fn bounded_message(message: &AggregatedAiMessage) -> AggregatedAiMessage {
-    let text = message.text.chars().take(MESSAGE_CHARS).collect::<String>();
+    let original = match message.full_text.is_empty() {
+        true => &message.text,
+        false => &message.full_text,
+    };
+    let text = match (message.role, message.notice.is_some()) {
+        (AiMessageRole::Assistant, false) => last_characters(&answer_plain_text(original)),
+        (AiMessageRole::User, false) => last_characters(original),
+        _ => message.text.chars().take(MESSAGE_CHARS).collect(),
+    };
     let mut bounded = message.clone();
     bounded.full_text = text.clone();
     bounded.text = text;
+    if let Some(ToolActivityDetail::Plan { plan }) = bounded
+        .tool_activity
+        .as_mut()
+        .and_then(|activity| activity.detail.as_mut())
+    {
+        *plan = answer_plain_text(plan);
+    }
     bounded
 }
 
-fn screen_tail(screen: &str) -> String {
-    let chars: Vec<_> = screen.trim_end().chars().rev().take(SCREEN_CHARS).collect();
-    let text: String = chars.into_iter().rev().collect();
-    let lines = text.lines().rev().take(SCREEN_LINES).collect::<Vec<_>>();
-    lines.into_iter().rev().collect::<Vec<_>>().join("\n")
+fn last_characters(text: &str) -> String {
+    let skipped = text.chars().count().saturating_sub(MESSAGE_CHARS);
+    text.chars().skip(skipped).collect()
 }
 
 impl Tail {
@@ -74,7 +90,6 @@ impl Tail {
             .collect();
         Self {
             rows,
-            screen: screen_tail(&snapshot.screen),
             activity: Some(snapshot.agent_activity),
             last_activity: snapshot
                 .transcript
@@ -98,7 +113,6 @@ impl Tail {
         match event {
             PaneChatPushEvent::Replaced { .. } => {
                 self.rows.clear();
-                self.screen.clear();
                 self.session = None;
                 self.launch = None;
                 self.activity = None;
@@ -139,16 +153,12 @@ impl Tail {
                     self.launch = launch;
                     self.session = None;
                     self.rows.clear();
-                    self.screen.clear();
                     self.last_activity = None;
                     self.topology_seq = 0;
                     self.needs_snapshot = true;
                 }
                 if let Some(activity) = state.agent_activity {
                     self.activity = Some(activity);
-                }
-                if let Some(screen) = state.screen {
-                    self.screen = screen_tail(&screen);
                 }
                 if let Some(transcript) = state.transcript {
                     self.session = transcript.session_id;
@@ -300,7 +310,6 @@ impl PanePreview {
                     launch: Some(format!("launch-{pane}")),
                     epoch: Some(pane.to_string()),
                     activity: Some(PaneChatAgentActivity::Working),
-                    screen: format!("command output {seq}"),
                     ..Default::default()
                 };
                 this.subscribe(
@@ -322,7 +331,11 @@ impl PanePreview {
     }
     #[cfg(feature = "session-graph-profile")]
     pub fn retained_bytes(&self) -> usize {
-        self.tail.screen.len() + self.tail.rows.values().map(String::len).sum::<usize>()
+        self.tail
+            .rows
+            .values()
+            .map(|message| message.text.len())
+            .sum::<usize>()
     }
     pub fn binding(&self) -> &SessionGraphBinding {
         &self.binding
@@ -356,7 +369,7 @@ impl PanePreview {
                 .get_sequenced_pane_chat_snapshot(
                     &binding.task_id,
                     binding.pane.pane_id.as_deref(),
-                    true,
+                    false,
                 )
                 .ok()?;
             (snap.pane_id == binding.pane.pane_id && snap.provider == Some(binding.pane.provider))
@@ -394,7 +407,7 @@ impl PanePreview {
                     task_id: self.binding.task_id.clone(),
                     pane_id,
                     detail: PaneChatSubscriptionDetail::Chat,
-                    should_include_screen: true,
+                    should_include_screen: false,
                 },
                 cursor,
             },
@@ -500,40 +513,24 @@ impl Render for PanePreview {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<ThemeTokens>();
         let labels = Translator::new(self.locale, "taskDetail");
-        let empty = labels.translate("liveSessions.noPreview");
         let z = self.zoom;
-        let rows = self.tail.rows.iter().map(|(seq, message)| {
-            compact_message_row(&theme, &labels, message, &format!("pane-preview-{seq}"), z)
-        });
-        div()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .w_full()
-            .text_size(px(11. * self.zoom))
-            .text_color(theme.text.secondary)
-            .gap(px(3. * z))
-            .children(rows)
-            .child(
-                div()
-                    .mt(px(4. * self.zoom))
-                    .bg(theme.background.page)
-                    .rounded(px(4. * z))
-                    .p(px(6. * z))
-                    .border_1()
-                    .border_color(theme.border.subtle)
-                    .child(
-                        div()
-                            .text_size(px(10. * z))
-                            .text_color(theme.text.muted)
-                            .child(labels.translate("liveSessions.terminalOutput")),
-                    )
-                    .child(if self.tail.screen.is_empty() {
-                        empty
-                    } else {
-                        self.tail.screen.clone()
-                    }),
-            )
+        let column = div().flex().flex_col().flex_none().w_full().gap(px(4. * z));
+        if self.tail.rows.is_empty() {
+            return column
+                .text_size(px(11. * z))
+                .text_color(theme.text.muted)
+                .child(labels.translate("liveSessions.noPreview"));
+        }
+        let chronological: Vec<&AggregatedAiMessage> = self.tail.rows.values().collect();
+        let is_agent_working = self.tail.activity == Some(PaneChatAgentActivity::Working);
+        column.children(graph_transcript_rows(
+            &theme,
+            &labels,
+            &chronological,
+            "pane-preview",
+            is_agent_working,
+            z,
+        ))
     }
 }
 
@@ -565,7 +562,6 @@ mod tests {
                 7,
                 AggregatedAiMessage::plain(AiMessageRole::Assistant, None, "tick 7"),
             )]),
-            screen: "Ready for a prompt".into(),
             last_activity: Some(1_000),
             launch: Some("launch".into()),
             session: Some("session".into()),
@@ -585,7 +581,6 @@ mod tests {
         let (tail, _) = retained.seed(&binding("%1"), None).expect("같은 pane");
 
         assert_eq!(tail.rows, shown_tail().rows);
-        assert_eq!(tail.screen, "Ready for a prompt");
     }
 
     // 화면 밖에 있는 동안 상태 읽기가 받은 더 새로운 활동 시각을 되돌리지 않는다. 되돌리면 정렬이 다시 흔들린다
@@ -606,6 +601,62 @@ mod tests {
 
         assert_eq!(tail.last_activity, Some(5_000));
         assert_eq!(tail.activity, Some(PaneChatAgentActivity::Working));
+    }
+
+    // 카드는 대화의 끝을 보이므로 긴 답변은 기호를 뺀 끝부분을, 도구 줄은 모양을 정하는 앞부분을 남긴다
+    #[test]
+    fn a_long_answer_keeps_its_ending_and_a_tool_row_keeps_its_beginning() {
+        let long_answer = format!("**시작** {}끝 문장", "가".repeat(MESSAGE_CHARS));
+        let answer = AggregatedAiMessage::plain(AiMessageRole::Assistant, None, &long_answer);
+        let tool_text = format!("make test {}", "x".repeat(MESSAGE_CHARS));
+        let tool = AggregatedAiMessage::plain(AiMessageRole::Tool, None, &tool_text);
+
+        let bounded_answer = bounded_message(&answer);
+        let bounded_tool = bounded_message(&tool);
+
+        assert_eq!(bounded_answer.text.chars().count(), MESSAGE_CHARS);
+        assert!(bounded_answer.text.ends_with("끝 문장"));
+        assert!(!bounded_answer.text.contains("**"));
+        assert!(bounded_tool.text.starts_with("make test"));
+        assert_eq!(bounded_tool.full_text, bounded_tool.text);
+    }
+
+    // `text`는 줄바꿈을 접은 요약이라, pane 채팅처럼 원문(`full_text`)에서 줄을 살려야 목록이 줄마다 보인다
+    #[test]
+    fn an_answer_keeps_its_lines_from_the_original_text() {
+        let mut answer = AggregatedAiMessage::plain(
+            AiMessageRole::Assistant,
+            None,
+            "정리 필터를 옮겼습니다. - 쿼리를 읽습니다",
+        );
+        answer.full_text = "## 정리\n필터를 옮겼습니다.\n\n- 쿼리를 읽습니다".into();
+
+        let bounded = bounded_message(&answer);
+
+        assert_eq!(bounded.text, "정리\n필터를 옮겼습니다.\n• 쿼리를 읽습니다");
+    }
+
+    // 승인을 기다리는 계획은 카드 글자 크기로 보이도록 Markdown 기호를 뺀 글로 담는다
+    #[test]
+    fn a_plan_is_kept_as_plain_text() {
+        let mut message = AggregatedAiMessage::plain(AiMessageRole::Tool, None, "ExitPlanMode");
+        message.tool_activity = Some(kanvibe_ai::types::ToolActivity {
+            kind: kanvibe_ai::types::ToolActivityKind::Plan,
+            subject: None,
+            commands: vec![],
+            output_start: None,
+            detail: Some(ToolActivityDetail::Plan {
+                plan: "# 보드 필터 URL 저장\n\n- 필터 상태를 쿼리로 옮긴다".into(),
+            }),
+        });
+
+        let bounded = bounded_message(&message);
+
+        let plan = match bounded.tool_activity.and_then(|activity| activity.detail) {
+            Some(ToolActivityDetail::Plan { plan }) => plan,
+            other => panic!("계획이 남아야 한다: {other:?}"),
+        };
+        assert_eq!(plan, "보드 필터 URL 저장\n• 필터 상태를 쿼리로 옮긴다");
     }
 
     // 같은 자리에 다른 pane이 들어왔으면 이전 내용을 보이지 않는다

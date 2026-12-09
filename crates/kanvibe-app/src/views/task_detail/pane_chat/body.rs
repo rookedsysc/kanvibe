@@ -426,7 +426,7 @@ fn transcript_block(
 }
 
 /// 할 일 호출이 남긴 그 시점 목록
-fn todo_items(message: &AggregatedAiMessage) -> Vec<TodoItem> {
+pub(super) fn todo_items(message: &AggregatedAiMessage) -> Vec<TodoItem> {
     match message
         .tool_activity
         .as_ref()

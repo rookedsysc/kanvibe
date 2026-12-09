@@ -268,7 +268,10 @@ fn message_content(
 }
 
 /// "생각 · 첫 줄". 첫 줄이 없으면 "생각"만 보인다
-fn thought_line_label(translator: &kanvibe_domain::i18n::Translator, text: &str) -> String {
+pub(super) fn thought_line_label(
+    translator: &kanvibe_domain::i18n::Translator,
+    text: &str,
+) -> String {
     let thought = translator.translate("aiSessions.toolCallGroup.thought");
     let first_line = text.lines().map(str::trim).find(|line| !line.is_empty());
     match first_line {

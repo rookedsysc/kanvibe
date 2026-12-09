@@ -1008,7 +1008,6 @@
       "zoomIn": "확대",
       "resetZoom": "초기 위치와 배율 복원",
       "graphCounts": "에이전트 세션 {sessions}개 · 서브에이전트 {children}개",
-      "terminalOutput": "터미널 출력",
       "all": "전체",
       "unknown": "상태 미확인",
       "noPreview": "미리보기 없음",

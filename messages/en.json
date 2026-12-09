@@ -1008,7 +1008,6 @@
       "zoomIn": "Zoom in",
       "resetZoom": "Reset position and zoom",
       "graphCounts": "{sessions} agent sessions · {children} subagents",
-      "terminalOutput": "Terminal output",
       "all": "All",
       "unknown": "State unavailable",
       "noPreview": "Preview unavailable",

@@ -17,9 +17,8 @@ use crate::polled_value::{PollingSubscription, start_polling};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::services::AppServices;
 use crate::theme::{ThemeTokens, project_name_color};
-use crate::views::task_detail::chat_message::timeline_rows::{
-    compact_message_row, timeline_action_button,
-};
+use crate::views::task_detail::chat_message::timeline_rows::timeline_action_button;
+use crate::views::task_detail::pane_chat::graph_transcript::graph_transcript_rows;
 use crate::views::task_detail::session_queries::load_sub_agent_messages;
 use crate::views::task_detail::sub_agent_sheet::{SubAgentSheet, render_sub_agent_sheet};
 use crate::views::task_detail::{ai_provider_icon::ai_provider_icon, project_icon::data_url_image};
@@ -31,6 +30,7 @@ use gpui_kit::{
     ScrollEvent, Size, Styled, Subscription, Task, Window, canvas, div, img, px,
 };
 use kanvibe_ai::pane_chat::snapshot::PaneChatAgentActivity;
+use kanvibe_ai::types::AggregatedAiMessage;
 use kanvibe_domain::i18n::{Locale, Translator};
 use kanvibe_domain::session_sort::SessionSortKey;
 use kanvibe_runtime::DesktopRuntime;
@@ -768,41 +768,36 @@ impl SessionGraph {
         }
         if matches!(node.id, NodeId::Child(..)) {
             let labels = Translator::new(self.locale, "taskDetail");
-            let rows: Vec<AnyElement> = match node.preview.is_empty() {
-                true => vec![
+            let preview = match node.preview.is_empty() {
+                true => div()
+                    .text_size(px(11. * z))
+                    .text_color(theme.text.muted)
+                    .child(labels.translate("liveSessions.noPreview")),
+                false => {
+                    let chronological: Vec<&AggregatedAiMessage> = node.preview.iter().collect();
                     div()
-                        .text_size(px(11. * z))
-                        .text_color(theme.text.secondary)
-                        .child(labels.translate("liveSessions.noPreview"))
-                        .into_any_element(),
-                ],
-                false => node
-                    .preview
-                    .iter()
-                    .enumerate()
-                    .map(|(row, message)| {
-                        compact_message_row(
-                            theme,
-                            &labels,
-                            message,
-                            &format!("graph-child-{index}-{row}"),
-                            z,
-                        )
-                    })
-                    .collect(),
-            };
-            card = card
-                .child(
-                    div()
-                        .id(("graph-child-preview", index))
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
                         .flex()
                         .flex_col()
-                        .gap(px(3. * z))
-                        .children(rows),
-                )
+                        .flex_none()
+                        .w_full()
+                        .gap(px(4. * z))
+                        .children(graph_transcript_rows(
+                            theme,
+                            &labels,
+                            &chronological,
+                            &format!("graph-child-{index}"),
+                            false,
+                            z,
+                        ))
+                }
+            };
+            card = card
+                .child(transcript_frame(
+                    theme,
+                    z,
+                    ("graph-child-preview", index),
+                    preview,
+                ))
                 .children(node.sub_agent.clone().map(|target| {
                     self.open_sub_agent_button(
                         node.title.clone(),
@@ -817,17 +812,37 @@ impl SessionGraph {
         if let Some(binding) = &node.pane
             && let Some(preview) = self.preview(node.id.clone(), binding, cx)
         {
-            card = card.child(
-                div()
-                    .id(("graph-pane-preview", index))
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(preview),
-            );
+            card = card.child(transcript_frame(
+                theme,
+                z,
+                ("graph-pane-preview", index),
+                preview,
+            ));
         }
         card.into_any_element()
     }
+}
+
+/// 카드 안의 작은 채팅 화면. 대화를 아래에 붙이고 넘친 위쪽을 잘라, 맨 아래까지 내린 채팅처럼 마지막 줄들이 보인다
+fn transcript_frame(
+    theme: &ThemeTokens,
+    zoom: f32,
+    id: (&'static str, usize),
+    transcript: impl IntoElement,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .flex_1()
+        .min_h_0()
+        .mt(px(4. * zoom))
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .justify_end()
+        .rounded(px(4. * zoom))
+        .bg(theme.background.page)
+        .p(px(6. * zoom))
+        .child(transcript)
 }
 
 impl Render for SessionGraph {
