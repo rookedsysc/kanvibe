@@ -8,6 +8,7 @@ description: "KanVibe Mobile을 빌드하고 Desktop에 연결해 휴대폰과 �
 KanVibe Mobile은 KanVibe Desktop에 연결하는 iOS·Android 앱입니다. 작업 상태를 확인하고, 같은 태스크의 터미널에 입력하고, 저장된 PC를 전환할 수 있습니다. 저장소와 실행 중인 프로세스는 연결한 PC에 그대로 남습니다.
 
 <div className="kv-note">
+  <p><strong>스토어 배포 준비 중:</strong> App Store와 Play Store 배포를 준비하고 있습니다. 지금은 아래 순서대로 <code>mobile/</code>에서 직접 빌드해 설치합니다.</p>
   <p><strong>Mobile 터미널 호환성:</strong> <code>herdr</code>, <code>tmux</code>, <code>zellij</code>, <code>terminal</code> 세션을 모두 지원합니다. Herdr 세션은 이 기능이 포함된 Desktop 빌드가 필요하며, 원본 격자를 유지한 채 스크롤로 읽습니다.</p>
 </div>
 
@@ -56,10 +57,7 @@ fvm flutter run
 - **새 태스크**에서 프로젝트와 베이스 브랜치를 골라 후속 작업을 만듭니다. 열어 둔 태스크의 상단에서도 새 태스크를 만들 수 있습니다.
 - **DONE**으로 옮겨도 브랜치, worktree, 터미널 세션은 유지됩니다. 자원을 정리하는 동작은 별도의 태스크 삭제입니다.
 
-<figure className="kv-shot">
-  <img src="/screenshots/mobile-tablet.png" width={2200} height={1300} loading="lazy" style={{ height: 'auto' }} alt="태블릿에서 상태별 열로 표시한 KanVibe Mobile 보드" />
-  <figcaption>넓은 화면에서는 칸반 보드로 표시합니다. 터미널은 화면 크기와 관계없이 pane 하나씩 엽니다.</figcaption>
-</figure>
+넓은 화면에서는 칸반 보드로 표시합니다. 터미널은 화면 크기와 관계없이 pane 하나씩 엽니다.
 
 ## 실행 중인 터미널에 입력하세요
 

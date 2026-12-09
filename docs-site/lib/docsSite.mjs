@@ -14,10 +14,12 @@ export const DOCS_PAGE_PATHS = [
   '/installation',
   '/quick-start',
   '/features',
+  '/compare',
   '/performance',
   '/mobile',
   '/settings',
-  '/shortcuts'
+  '/shortcuts',
+  '/contributing'
 ]
 
 /**
