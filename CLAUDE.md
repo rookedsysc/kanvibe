@@ -101,3 +101,15 @@ The Flutter app in `mobile/` is a client of the desktop app, so a desktop change
 - Keep the mobile app working against an older desktop that lacks the new route or field. Fall back to the previous behavior instead of showing an error.
 - Cover the mobile change with Flutter tests, update `mobile/README.md`, and include mobile screen evidence in the pull request QA.
 - If a desktop change truly has no mobile counterpart, such as a desktop-only keyboard shortcut or an internal refactor with no visible effect, say so and why in the pull request description instead of skipping it silently.
+
+## QA and Regression Tests
+
+QA that runs once and is thrown away does not stop the same defect from coming back. Every QA must leave behind a test that anyone can run again, and all of these tests live in `e2e/` so they can run together.
+
+- When you check a behavior in the running app (the desktop app on a screen, or the mobile app on a device or emulator), add that check to `e2e/` in the same branch. Put a desktop check in `e2e/desktop/<area>/<scenario>.py` on top of `e2e/desktop/harness.py`. Put a mobile check in a Maestro flow in `e2e/mobile/flows/`, with its desktop fixture in `e2e/fixtures/`. Register every scenario in `e2e/suites.json`. Do not keep QA scripts only in a scratch folder, a run folder, or a pull request comment.
+- A scenario must decide pass or fail by itself. Desktop scenarios assert through the QA control socket (`wait_for`, `bounds`, absent text) and Maestro flows assert with `assertVisible`, `assertNotVisible`, or a script. Screenshots are evidence for the pull request, not the pass condition. If the app gives a scenario nothing to assert on, add a QA target (`qa_target_layer`) to the element instead of comparing pixels.
+- When you fix a defect, first write a test that fails without the fix, and run it to see the failure. Use a Rust unit or integration test when the crate can reach the defect, and an `e2e/` scenario when only the running app shows it. Say in the pull request what failure you saw.
+- When behavior depends on the session type, cover every type that supports it: tmux, zellij, Herdr, and the KanVibe terminal. If a type cannot be covered, say which one and why in the pull request.
+- Before you open or update a pull request, run the scenarios for the areas you changed with `python3 e2e/run.py <pattern>` and put the summary table in the QA comment. Run all of `e2e/` when the change touches shared code such as the terminal, pane chat, or the server bridge.
+- When a scenario fails because the app changed on purpose, update the scenario in the same pull request. Never delete a scenario, skip it, or weaken its assertion only to make it pass.
+- Entries marked `manual` in `e2e/suites.json` do not run automatically yet. When you add a fixture for one of them, replace the `manual` entry instead of adding a second entry.
