@@ -58,17 +58,21 @@ class GraphTranscriptPreview extends StatelessWidget {
                       scale: scale,
                       alignment: Alignment.bottomLeft,
                       child: IgnorePointer(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final row in rows)
-                              row.render(
-                                provider: provider,
-                                taskId: taskId,
-                                sessionId: sessionId,
-                              ),
-                          ],
+                        // pane 채팅 목록과 같은 여백이다. 오른쪽에 붙는 사용자 말풍선이 카드 가장자리에 잘리지 않는다
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final row in rows)
+                                row.render(
+                                  provider: provider,
+                                  taskId: taskId,
+                                  sessionId: sessionId,
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

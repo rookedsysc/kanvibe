@@ -40,6 +40,34 @@ void main() {
     },
   );
 
+  // 카드 안 대화도 pane 채팅처럼 좌우 여백을 둔다. 오른쪽에 붙는 사용자 말풍선과 "나" 라벨이 카드 가장자리에 잘리지 않는다
+  testWidgets('user rows keep a margin inside the card edge', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              key: ValueKey('card-body'),
+              width: 220,
+              height: 160,
+              child: GraphTranscriptPreview(
+                messages: [ChatMessage(role: 'user', text: 'request')],
+                provider: 'claude',
+                taskId: 'task',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final card = tester.getRect(find.byKey(const ValueKey('card-body')));
+    final speaker = tester.getRect(find.text('나'));
+    final request = tester.getRect(find.text('request'));
+    expect(card.right - speaker.right, greaterThanOrEqualTo(6));
+    expect(card.right - request.right, greaterThanOrEqualTo(6));
+  });
+
   // 메시지가 없는 카드는 빈 칸 대신 확인할 수 없다는 안내를 보인다
   testWidgets('an empty transcript says there is nothing to show', (
     tester,
