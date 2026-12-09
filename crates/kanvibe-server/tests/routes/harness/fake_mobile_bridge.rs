@@ -272,6 +272,18 @@ impl MobileBridge for FakeBridge {
         self.call("get_pane_chat_agent_provider", json!([task_id, pane_id]))
     }
 
+    fn get_pane_chat_sub_agent_messages(
+        &self,
+        task_id: &str,
+        target_token: &str,
+        link_key: &str,
+    ) -> BridgeResult<Value> {
+        self.call(
+            "get_pane_chat_sub_agent_messages",
+            json!([task_id, target_token, link_key]),
+        )
+    }
+
     fn get_sequenced_pane_chat_snapshot(
         &self,
         task_id: &str,

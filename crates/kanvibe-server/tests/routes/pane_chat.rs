@@ -446,3 +446,42 @@ async fn uncertain_partial_deliveries_are_stated_without_inviting_a_resend() {
         )
     );
 }
+
+#[tokio::test]
+async fn a_sub_agent_conversation_is_read_with_the_target_token_and_link_key() {
+    let server = TestServer::start().await;
+    let messages = json!([{ "role": "assistant", "text": "main.rs에 있습니다." }]);
+    server
+        .fake
+        .returns("get_pane_chat_sub_agent_messages", messages.clone());
+    let reply = server
+        .get(
+            "/api/mobile/tasks/task-1/pane-chat/sub-agent?targetToken=token&linkKey=toolu_1",
+            Some(GOOD),
+        )
+        .await;
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.json()["messages"], messages);
+    assert_eq!(
+        server.fake.calls("get_pane_chat_sub_agent_messages"),
+        vec![json!(["task-1", "token", "toolu_1"])]
+    );
+}
+
+#[tokio::test]
+async fn a_sub_agent_request_without_a_link_key_is_refused_before_reaching_the_desktop() {
+    let server = TestServer::start().await;
+    let reply = server
+        .get(
+            "/api/mobile/tasks/task-1/pane-chat/sub-agent?targetToken=token",
+            Some(GOOD),
+        )
+        .await;
+    assert_eq!(reply.status, 400);
+    assert!(
+        server
+            .fake
+            .calls("get_pane_chat_sub_agent_messages")
+            .is_empty()
+    );
+}

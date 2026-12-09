@@ -2,9 +2,10 @@
 //! 테스트는 호출을 기록하는 가짜를 넘긴다. TS 테스트가 `vi.mock`으로 바꾸던 모듈 경계와 같다.
 
 use kanvibe_ai::providers::AiSessionProvider;
+use kanvibe_ai::sub_agents::SubAgentLocator;
 use kanvibe_ai::types::{
-    AgentCallGraph, AggregatedAiSessionDetail, AggregatedAiSessionsResult, AiMessageRole,
-    AiSessionAttachmentContent, LiveAiSession, RunningAgentPane,
+    AgentCallGraph, AggregatedAiMessage, AggregatedAiSessionDetail, AggregatedAiSessionsResult,
+    AiMessageRole, AiSessionAttachmentContent, LiveAiSession, RunningAgentPane,
 };
 use kanvibe_domain::project::Project;
 use kanvibe_domain::task::{SessionType, TaskStatus};
@@ -180,6 +181,15 @@ pub struct AiSessionAttachmentRequest {
     pub source_ref: Option<String>,
 }
 
+/// 하위 에이전트 대화 조회 조건. 부모 대화와, 그 대화의 호출 열쇠나 그래프 노드 id
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubAgentMessagesRequest {
+    pub provider: AiSessionProvider,
+    pub parent_session_id: String,
+    pub parent_source_ref: Option<String>,
+    pub locator: SubAgentLocator,
+}
+
 /// AI 세션 기록 읽기(TS `aiSessions/*`)
 pub trait TaskAiSessionReader: Send + Sync {
     fn aggregate_sessions(
@@ -205,6 +215,14 @@ pub trait TaskAiSessionReader: Send + Sync {
         provider: AiSessionProvider,
         session_id: &str,
     ) -> AgentCallGraph;
+    /// 하위 에이전트 대화 전체. 최신 메시지가 먼저 오고, 하위 기록을 못 찾으면 `None`이다
+    fn sub_agent_messages(
+        &self,
+        _scope: &AiSessionScope,
+        _request: &SubAgentMessagesRequest,
+    ) -> Result<Option<Vec<AggregatedAiMessage>>, String> {
+        Ok(None)
+    }
 }
 
 /// 상세 조회의 기본 메시지 수(TS `getTaskAiSessionDetail`의 `limit = 20`)

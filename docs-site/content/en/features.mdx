@@ -160,6 +160,7 @@ For an SSH task, connect to that task's SSH host first, then run the command the
 - Running sessions carry a moving progress bar. There is no way to know how much work remains, so it conveys progress through motion rather than a ratio, and it holds still when the environment asks for reduced motion.
 - Subtasks are drawn as branches hanging off their session, so it is clear which session owns them and where the list ends.
 - In task detail, the live sessions dock item opens the same panel: `Mod+Alt+6` without a PR, `Mod+Alt+7` with one.
+- In the agent sessions graph, drag the bottom edge of an agent card to change that card's height, or its right edge to change the width of the whole agent column. The width belongs to the column, so cards stay aligned and the subsessions column moves along. The mobile graph works the same way.
 - Clicking a session switches to the tmux window or Herdr tab that session is attached to and moves input focus to the terminal.
 - Running state combines two signals. An agent attached to a tmux or Herdr pane counts as running even while it waits for input, and a session whose transcript was just updated counts as running even when no pane is visible.
 - Session transcripts are read only while the panel is open. Board badges use tmux or Herdr pane information to show running agents.

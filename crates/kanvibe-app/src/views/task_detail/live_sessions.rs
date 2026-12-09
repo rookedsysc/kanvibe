@@ -222,6 +222,7 @@ impl TaskDetailView {
                      window,
                      cx| {
                         if this.task_id == event.task_id {
+                            this.pane_route_retries = 0;
                             this.pane_route = super::pane_route::PaneRoute::session_pane(
                                 &event.window_id,
                                 &event.pane_id,

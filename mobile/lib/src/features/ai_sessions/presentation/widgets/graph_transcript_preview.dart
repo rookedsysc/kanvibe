@@ -2,99 +2,83 @@ import 'package:flutter/material.dart';
 
 import '../../../../common/l10n/app_localizations.dart';
 import '../../../chat_history/domain/chat_history.dart';
+import '../../../chat_history/presentation/chat_transcript_rows.dart';
 
-class GraphMessagePreview extends StatelessWidget {
-  const GraphMessagePreview(this.message, {super.key});
+/// 세션 그래프 카드의 대화. pane 채팅과 같은 줄 위젯을 작게 줄여 그리고, 넘치면 위쪽을 잘라
+/// 맨 아래까지 내린 채팅처럼 마지막 줄들이 보인다. 상태를 지켜보는 카드라 줄을 누를 수는 없다
+class GraphTranscriptPreview extends StatelessWidget {
+  const GraphTranscriptPreview({
+    required this.messages,
+    required this.provider,
+    required this.taskId,
+    this.sessionId,
+    super.key,
+  });
 
-  final ChatMessage message;
+  /// 채팅 화면 대비 카드 안 대화의 크기
+  static const scale = 0.72;
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tool = message.toolName != null || message.role == 'tool';
-    final label =
-        message.toolName ??
-        switch (message.role) {
-          'user' => context.tr('사용자'),
-          'assistant' => context.tr('답변'),
-          'tool' => context.tr('도구'),
-          _ => message.role,
-        };
-    final style = theme.textTheme.labelSmall;
-    final text = Text(
-      message.text,
-      maxLines: tool ? 1 : 3,
-      overflow: TextOverflow.ellipsis,
-      style: theme.textTheme.bodySmall,
-    );
-    return Container(
-      margin: EdgeInsets.only(bottom: 5, left: message.role == 'user' ? 14 : 0),
-      padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 7),
-      decoration: BoxDecoration(
-        color: tool
-            ? theme.colorScheme.surfaceContainerLow
-            : message.role == 'user'
-            ? theme.colorScheme.primaryContainer
-            : null,
-        borderRadius: BorderRadius.circular(4),
-        border: tool ? Border.all(color: theme.dividerColor) : null,
-      ),
-      child: tool
-          ? Row(
-              children: [
-                const Icon(Icons.build_outlined, size: 12),
-                const SizedBox(width: 4),
-                Text(label, style: style),
-                const SizedBox(width: 4),
-                Expanded(child: text),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: style),
-                text,
-              ],
-            ),
-    );
-  }
-}
-
-class GraphTerminalPreview extends StatelessWidget {
-  const GraphTerminalPreview(this.screen, {super.key});
-  final String screen;
+  /// 최신순 메시지
+  final List<ChatMessage> messages;
+  final String provider;
+  final String taskId;
+  final String? sessionId;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.all(7),
+    final rows = chatTranscriptRows(messages).reversed;
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLow,
+        color: theme.scaffoldBackgroundColor,
         borderRadius: BorderRadius.circular(5),
-        border: Border.all(color: theme.dividerColor),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.terminal, size: 12),
-              const SizedBox(width: 4),
-              Text(context.tr('터미널 출력'), style: theme.textTheme.labelSmall),
-            ],
-          ),
-          const Divider(height: 12),
-          SelectableText(
-            screen.isEmpty ? context.tr('출력을 확인할 수 없습니다.') : screen,
-            maxLines: 5,
-            style: const TextStyle(
-              fontFamily: 'monospace',
-              fontSize: 11,
-              height: 1.4,
-            ),
-          ),
-        ],
+      child: ClipRect(
+        child: messages.isEmpty
+            ? Align(
+                alignment: Alignment.bottomLeft,
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Text(
+                    context.tr('출력을 확인할 수 없습니다.'),
+                    style: theme.textTheme.labelSmall,
+                  ),
+                ),
+              )
+            : LayoutBuilder(
+                builder: (context, constraints) {
+                  final chatWidth = constraints.maxWidth / scale;
+                  return OverflowBox(
+                    alignment: Alignment.bottomLeft,
+                    minWidth: chatWidth,
+                    maxWidth: chatWidth,
+                    minHeight: 0,
+                    maxHeight: double.infinity,
+                    child: Transform.scale(
+                      scale: scale,
+                      alignment: Alignment.bottomLeft,
+                      child: IgnorePointer(
+                        // pane 채팅 목록과 같은 여백이다. 오른쪽에 붙는 사용자 말풍선이 카드 가장자리에 잘리지 않는다
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final row in rows)
+                                row.render(
+                                  provider: provider,
+                                  taskId: taskId,
+                                  sessionId: sessionId,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
       ),
     );
   }

@@ -11,8 +11,8 @@ use super::tmux_batch::{build_tmux_batch_command, split_tmux_batch_output};
 use super::{PaneChatSurfaceError, PaneChatSurfaceReader, js_number};
 use crate::pane_mirror::{
     MirrorPane, build_tmux_list_mirror_panes_command, build_tmux_list_pane_titles_command,
-    build_zellij_read_viewport_command, parse_tmux_named_mirror_pane_list,
-    parse_zellij_mirror_pane_list,
+    build_zellij_list_mirror_panes_command, build_zellij_read_viewport_command,
+    parse_tmux_named_mirror_pane_list, parse_zellij_mirror_pane_list,
 };
 use crate::terminal_registry::HerdrSurfaceBounds;
 
@@ -82,6 +82,65 @@ pub(super) fn read_pane_chat_layout(
         active_pane_id: Some(pane_id),
         panes,
     })
+}
+
+/// pane이 든 탭. 화면 좌표가 아니라 세션의 pane 목록에서 찾으므로 그 탭이 지금 보이지 않아도, 화면에 붙은 client가 없어도 찾는다
+pub(super) fn read_pane_chat_tab(
+    reader: &PaneChatSurfaceReader,
+    task_id: &str,
+    pane_id: &str,
+) -> Result<Option<String>, PaneChatSurfaceError> {
+    let task = reader
+        .tasks
+        .find_pane_chat_task(task_id)
+        .map_err(super::PaneChatSurfaceError)?;
+    let Some(task) = task else {
+        return Ok(None);
+    };
+    let Some(session_name) = task.session_name().map(str::to_string) else {
+        return Ok(None);
+    };
+    match task.session_type {
+        // 일반 터미널 탭은 탭 하나가 pane 하나라 탭 ID가 pane ID다. 원격 PTY는 pane 채팅이 다루지 않는다
+        Some(SessionType::Terminal) => Ok((task.ssh_host().is_none()
+            && reader
+                .terminals
+                .list_local_terminal_tabs(&task.id)
+                .iter()
+                .any(|tab| tab.id == pane_id))
+        .then(|| pane_id.to_string())),
+        Some(SessionType::Tmux) => {
+            let command = format!(
+                "tmux list-panes -s -t {} -F {}",
+                quote_for_posix_shell(&session_name),
+                quote_for_posix_shell("#{pane_id}\t#{window_id}")
+            );
+            let output = reader.run(&task, &command)?;
+            Ok(output.lines().find_map(|line| {
+                let (pane, window) = line.trim().split_once('\t')?;
+                (pane == pane_id && !window.is_empty()).then(|| window.to_string())
+            }))
+        }
+        Some(SessionType::Zellij) => {
+            let output = reader.run(
+                &task,
+                &build_zellij_list_mirror_panes_command(&session_name),
+            )?;
+            Ok(parse_zellij_mirror_pane_list(&output)
+                .into_iter()
+                .find(|pane| pane.id == pane_id)
+                .map(|pane| pane.tab_id)
+                .filter(|tab_id| !tab_id.is_empty()))
+        }
+        Some(SessionType::Herdr) => Ok(reader
+            .herdr
+            .list_task_pane_tab_ids(&session_name, task.ssh_host())?
+            .into_iter()
+            .find(|pane| pane.pane_id == pane_id)
+            .map(|pane| pane.tab_id)
+            .filter(|tab_id| !tab_id.is_empty())),
+        None => Ok(None),
+    }
 }
 
 /// 탭 안 pane 목록. `None`이면 덮을 곳이 없다

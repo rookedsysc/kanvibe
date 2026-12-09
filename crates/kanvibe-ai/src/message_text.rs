@@ -248,6 +248,7 @@ pub fn make_preview_message(
         tool_call: None,
         files: None,
         tool_activity: None,
+        notice: None,
     })
 }
 

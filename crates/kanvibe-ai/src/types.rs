@@ -86,6 +86,14 @@ pub enum ToolActivityKind {
     Write,
     Read,
     Search,
+    /// 웹 페이지 읽기·웹 검색
+    Web,
+    /// 하위 에이전트에게 일을 맡긴 호출
+    SubAgent,
+    /// 승인을 받으려고 내놓은 계획
+    Plan,
+    /// 할 일 목록을 만들거나 고친 호출
+    Todo,
     Other,
 }
 
@@ -103,6 +111,131 @@ pub struct ToolActivity {
     /// `full_text`에서 도구 결과가 시작하는 바이트 위치. 결과를 아직 받지 못했으면 없다
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_start: Option<usize>,
+    /// 종류별로 화면이 따로 그리는 원문 값. 요약 글(240자 JSON)만으로는 다시 읽을 수 없는 것을 리더가 미리 담는다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<ToolActivityDetail>,
+}
+
+/// 도구 종류별 원문 값
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ToolActivityDetail {
+    /// 읽은 웹 주소와 물은 것, 또는 검색어
+    Web {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        query: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prompt: Option<String>,
+    },
+    SubAgent(SubAgentCall),
+    /// 마크다운 계획 본문
+    Plan {
+        plan: String,
+    },
+    /// 이 호출이 끝난 뒤의 할 일 목록 전체
+    Todo {
+        items: Vec<TodoItem>,
+    },
+}
+
+/// 하위 에이전트에게 맡긴 일
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubAgentCall {
+    /// 맡긴 일을 한 줄로 적은 것(Claude `description`, Codex `task_name`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// 하위 기록을 찾는 열쇠. Claude는 부모 `Agent` 호출 id(하위 `.meta.json`의 `toolUseId`), Codex는 `task_name`이다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_key: Option<String>,
+    /// 하위 기록을 읽어 서비스가 채운 진행 상황. 기록을 못 찾으면 없다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<SubAgentSummary>,
+}
+
+/// 하위 에이전트 기록에서 읽은 진행 상황
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubAgentSummary {
+    pub tool_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<String>,
+    /// 마지막으로 부른 도구의 머리줄(이름과 대상)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_tool: Option<String>,
+    /// 마지막 답의 글
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_answer: Option<String>,
+    /// 마지막 assistant 줄이 도구 호출 없이 끝났다
+    pub is_finished: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TodoStatus {
+    Pending,
+    InProgress,
+    Completed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoItem {
+    pub text: String,
+    pub status: TodoStatus,
+    /// 진행 중일 때 보일 글("테스트하는 중")
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_text: Option<String>,
+}
+
+/// 도구가 아닌 대화 줄 중 화면이 따로 그리는 것. 메시지의 글은 `full_text`에 그대로 있다
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum TimelineNotice {
+    /// 대화 압축. 토큰 수는 Claude만 남긴다
+    Compaction {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trigger: Option<CompactionTrigger>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pre_tokens: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        post_tokens: Option<u64>,
+    },
+    /// CLI가 남긴 알림·경고·오류
+    Message { level: NoticeLevel },
+    /// 사용자가 턴을 중단했다
+    Interrupted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoticeLevel {
+    Info,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CompactionTrigger {
+    Auto,
+    Manual,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +262,9 @@ pub struct AggregatedAiMessage {
     /// 도구 호출일 때 리더가 읽어 둔 종류·명령·결과 위치
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_activity: Option<ToolActivity>,
+    /// 압축·알림·중단 줄일 때 그 종류. 이런 메시지는 시스템 역할이지만 지침이 아니라서 숨기지 않는다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<TimelineNotice>,
 }
 
 impl AggregatedAiMessage {
@@ -146,6 +282,7 @@ impl AggregatedAiMessage {
             tool_call: None,
             files: None,
             tool_activity: None,
+            notice: None,
         }
     }
 

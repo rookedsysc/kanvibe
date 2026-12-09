@@ -424,6 +424,7 @@ impl Render for PaneChatView {
             .children(is_new.then(|| div().flex_1()))
             .children(new_conversation_picker)
             .children(text_menu)
+            .children(self.render_sub_agent_sheet(&theme, window, cx))
     }
 }
 

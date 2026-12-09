@@ -437,7 +437,11 @@ fn tool_display_name(kind: ToolActivityKind, tool_name: Option<&str>) -> String 
         ToolActivityKind::Write => "Write".to_string(),
         ToolActivityKind::Read => "Read".to_string(),
         ToolActivityKind::Search => "Search".to_string(),
-        ToolActivityKind::Other => tool_name.unwrap_or("Tool").to_string(),
+        ToolActivityKind::Web => "Web".to_string(),
+        ToolActivityKind::SubAgent
+        | ToolActivityKind::Plan
+        | ToolActivityKind::Todo
+        | ToolActivityKind::Other => tool_name.unwrap_or("Tool").to_string(),
     }
 }
 
@@ -551,6 +555,7 @@ pub(super) fn tool_call_run_label(translator: &Translator, summary: &ToolCallRun
         (summary.command_count, "commands"),
         (summary.read_file_count, "readFiles"),
         (summary.search_count, "searches"),
+        (summary.web_count, "webs"),
         (summary.other_tool_count, "otherTools"),
     ];
     let parts: Vec<String> = counted_parts
@@ -620,6 +625,7 @@ mod tests {
             subject: None,
             commands: vec!["git log -5".into()],
             output_start: Some(12),
+            detail: None,
         };
         message.tool_activity = Some(activity.clone());
 
@@ -704,6 +710,7 @@ mod tests {
             subject: None,
             commands: vec!["cat run.env".into()],
             output_start: Some(13),
+            detail: None,
         };
         message.tool_activity = Some(activity.clone());
         let transcript_scroll = ScrollHandle::new();

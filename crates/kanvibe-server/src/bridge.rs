@@ -437,6 +437,13 @@ pub trait MobileBridge: MobileDeviceAccess {
         query: &PaneChatSuggestionQuery,
     ) -> BridgeResult<Map<String, Value>>;
     fn get_pane_chat_agent_provider(&self, task_id: &str, pane_id: &str) -> BridgeResult<Value>;
+    /// pane 대화 속 하위 에이전트 호출(`link_key`)의 대화 전체, 최신순
+    fn get_pane_chat_sub_agent_messages(
+        &self,
+        task_id: &str,
+        target_token: &str,
+        link_key: &str,
+    ) -> BridgeResult<Value>;
     fn get_sequenced_pane_chat_snapshot(
         &self,
         task_id: &str,

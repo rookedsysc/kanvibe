@@ -4,10 +4,20 @@ use super::{SessionFilter, SessionScope, preview::BranchUpdate};
 use crate::qa::options::parse_iso_utc_ms;
 use crate::views::task_detail::saved_project_color;
 use kanvibe_ai::pane_chat::snapshot::PaneChatAgentActivity;
-use kanvibe_ai::types::AgentCallNode;
+use kanvibe_ai::providers::AiSessionProvider;
+use kanvibe_ai::sub_agents::SubAgentLocator;
+use kanvibe_ai::types::{AgentCallNode, AggregatedAiMessage};
 use kanvibe_domain::session_sort::{SessionSortKey, SessionSortValues, compare_sessions};
+use kanvibe_services::project::ports::SubAgentMessagesRequest;
 use kanvibe_services::project::session_graph::{SessionGraphBinding, SessionGraphSnapshot};
 use std::collections::{HashMap, HashSet};
+
+/// 하위 에이전트 노드의 대화를 읽을 task와 조회 조건
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct SubAgentMessagesTarget {
+    pub task_id: String,
+    pub request: SubAgentMessagesRequest,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum NodeId {
@@ -44,11 +54,15 @@ pub(super) struct Node {
     pub project_color: Option<String>,
     pub pane: Option<SessionGraphBinding>,
     pub children: Vec<usize>,
-    pub preview: Vec<String>,
+    pub preview: Vec<AggregatedAiMessage>,
+    /// 하위 에이전트 노드가 가리키는 대화. "전체 보기"가 이것으로 하위 대화를 읽는다
+    pub sub_agent: Option<SubAgentMessagesTarget>,
     project: String,
     agent: String,
     status: &'static str,
     last_activity: Option<i64>,
+    /// 사용자가 아래 모서리를 끌어 정한 카드 높이. 없으면 기본 높이다
+    dragged_height: Option<f32>,
     pub bounds: Box2,
 }
 
@@ -106,11 +120,14 @@ pub(super) struct Layout {
     pub height: f32,
 }
 impl Layout {
+    #[allow(clippy::too_many_arguments)]
     pub fn build(
         source: &SessionGraphSnapshot,
         scope: &SessionScope,
         trees: &HashMap<NodeId, BranchUpdate>,
         collapsed: &HashSet<NodeId>,
+        card_heights: &HashMap<NodeId, f32>,
+        agent_column_width: Option<f32>,
         filter: SessionFilter,
         sort: &[SessionSortKey],
         view_width: f32,
@@ -171,12 +188,14 @@ impl Layout {
                     task.branch_name.clone(),
                 )
             });
+            let dragged_height = card_heights.get(&key).copied();
             let index = this.add(
                 Some(task_index),
                 key,
                 binding.pane.provider.id().to_string(),
                 Some(binding.pane.window_name.clone()),
             );
+            this.nodes[index].dragged_height = dragged_height;
             this.nodes[index].pane = Some(binding.clone());
             this.nodes[project_index].project = project.name.clone();
             this.nodes[task_index].project = project.name.clone();
@@ -195,6 +214,7 @@ impl Layout {
                 this.add_children(
                     &graph.roots,
                     index,
+                    (graph.provider, &graph.session_id),
                     (
                         &task.id,
                         pane_id,
@@ -232,7 +252,8 @@ impl Layout {
         let widths = [
             (view_width * 0.14).clamp(130., 180.),
             (view_width * 0.2).clamp(168., 240.),
-            (view_width * 0.29).clamp(244., 350.),
+            // 사용자가 에이전트 카드 오른쪽 모서리를 끌어 정한 폭이 있으면 화면 폭 대신 그것을 쓴다
+            agent_column_width.unwrap_or((view_width * 0.29).clamp(244., 350.)),
             (view_width * 0.24).clamp(218., 300.),
         ];
         let gap = (view_width * 0.026).clamp(20., 34.);
@@ -286,10 +307,12 @@ impl Layout {
             pane: None,
             children: vec![],
             preview: vec![],
+            sub_agent: None,
             project: String::new(),
             agent: String::new(),
             status: "unknown",
             last_activity: None,
+            dragged_height: None,
             bounds: Box2::default(),
         });
         if let Some(p) = parent {
@@ -301,6 +324,7 @@ impl Layout {
         &mut self,
         children: &[AgentCallNode],
         parent: usize,
+        conversation: (AiSessionProvider, &str),
         scope: (&str, &str, &str),
         seen: &mut HashSet<String>,
     ) {
@@ -329,6 +353,15 @@ impl Layout {
                 .iter()
                 .map(super::preview::bounded_message)
                 .collect();
+            self.nodes[index].sub_agent = Some(SubAgentMessagesTarget {
+                task_id: scope.0.to_string(),
+                request: SubAgentMessagesRequest {
+                    provider: conversation.0,
+                    parent_session_id: conversation.1.to_string(),
+                    parent_source_ref: None,
+                    locator: SubAgentLocator::AgentId(child.id.clone()),
+                },
+            });
             self.nodes[index].project = self.nodes[parent].project.clone();
             self.nodes[index].agent = child
                 .agent_type
@@ -344,7 +377,7 @@ impl Layout {
                 .as_deref()
                 .or(child.started_at.as_deref())
                 .and_then(parse_iso_utc_ms);
-            self.add_children(&child.children, index, scope, seen);
+            self.add_children(&child.children, index, conversation, scope, seen);
         }
     }
     fn place(
@@ -359,13 +392,9 @@ impl Layout {
         let (x, y) = origin;
         let width = widths[depth.min(3)];
         let h = match self.nodes[index].id {
-            NodeId::Pane(..) => {
-                if widths[2] <= 244. {
-                    420.
-                } else {
-                    366.
-                }
-            }
+            NodeId::Pane(..) => self.nodes[index]
+                .dragged_height
+                .unwrap_or(if widths[2] <= 244. { 420. } else { 366. }),
             NodeId::Child(..) => {
                 if self.nodes[index].preview.is_empty() {
                     108.
@@ -396,5 +425,161 @@ impl Layout {
             }
         }
         (y + h).max(bottom - 10.)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kanvibe_ai::types::{AgentCallGraph, AiMessageRole};
+    use serde_json::json;
+
+    fn one_pane() -> SessionGraphSnapshot {
+        serde_json::from_value(json!({
+            "projects": [{ "id": "p1", "name": "Project", "repoPath": "/repo", "defaultBranch": "main",
+                "isWorktree": false, "createdAt": "" }],
+            "tasks": [{ "id": "t1", "title": "Task", "projectId": "p1", "status": "progress",
+                "createdAt": "", "updatedAt": "" }],
+            "bindings": [{ "taskId": "t1", "projectId": "p1", "pane": { "provider": "claude", "paneId": "%1",
+                "sessionName": "t1", "windowId": "@1", "windowName": "Claude", "worktreePath": "/repo" } }],
+        }))
+        .expect("graph fixture")
+    }
+
+    // 사용자가 끌어 바꾼 에이전트 카드 높이가 배치에 쓰이고, 바꾸지 않은 카드는 기본 높이다
+    #[test]
+    fn a_pane_card_takes_the_height_the_user_dragged_it_to() {
+        let pane = NodeId::Pane("t1".into(), "%1".into());
+        let build = |heights: &HashMap<NodeId, f32>| {
+            Layout::build(
+                &one_pane(),
+                &SessionScope::All,
+                &HashMap::new(),
+                &HashSet::new(),
+                heights,
+                None,
+                SessionFilter::All,
+                &[],
+                1200.,
+            )
+        };
+        let height_of = |layout: &Layout| {
+            layout
+                .nodes
+                .iter()
+                .find(|node| node.id == pane)
+                .expect("pane node")
+                .bounds
+                .h
+        };
+
+        let resized = build(&HashMap::from([(pane.clone(), 600.)]));
+        let untouched = build(&HashMap::new());
+
+        assert_eq!(height_of(&resized), 600.);
+        assert!(resized.height >= 34. + 600.);
+        assert_eq!(height_of(&untouched), 366.);
+    }
+
+    // 사용자가 끌어 바꾼 에이전트 열 폭이 그 열의 카드 폭이 되고, 오른쪽 하위 에이전트 열은 그만큼 밀린다
+    #[test]
+    fn a_dragged_agent_column_width_widens_its_cards_and_moves_the_next_column() {
+        let pane = NodeId::Pane("t1".into(), "%1".into());
+        let build = |agent_column_width: Option<f32>| {
+            Layout::build(
+                &one_pane(),
+                &SessionScope::All,
+                &HashMap::new(),
+                &HashSet::new(),
+                &HashMap::new(),
+                agent_column_width,
+                SessionFilter::All,
+                &[],
+                1200.,
+            )
+        };
+        let width_of = |layout: &Layout| {
+            layout
+                .nodes
+                .iter()
+                .find(|node| node.id == pane)
+                .expect("pane node")
+                .bounds
+                .w
+        };
+
+        let widened = build(Some(600.));
+        let untouched = build(None);
+
+        assert_eq!(width_of(&widened), 600.);
+        let next_column_shift = (widened.column_origins[3] - widened.column_origins[2])
+            - (untouched.column_origins[3] - untouched.column_origins[2]);
+        assert!((next_column_shift - (600. - width_of(&untouched))).abs() < 0.01);
+        assert_eq!(width_of(&untouched), 348.);
+    }
+
+    // 하위 에이전트 노드는 자기 대화의 마지막 메시지를 미리보기로, 부모 대화와 노드 id를 "전체 보기" 조회 조건으로 갖는다
+    #[test]
+    fn a_child_node_keeps_its_preview_messages_and_the_request_that_opens_its_conversation() {
+        let preview = vec![
+            AggregatedAiMessage::plain(AiMessageRole::User, None, "main 함수를 찾아"),
+            AggregatedAiMessage::plain(AiMessageRole::Assistant, None, "main.rs에 있습니다."),
+        ];
+        let graph = AgentCallGraph {
+            provider: AiSessionProvider::Claude,
+            session_id: "parent-session".into(),
+            started_at: None,
+            read_at: "2026-01-01T00:00:00.000Z".into(),
+            roots: vec![AgentCallNode {
+                id: "agent-a1".into(),
+                preview: preview.clone(),
+                agent_type: Some("Explore".into()),
+                skill: None,
+                task: Some("코드 조사".into()),
+                started_at: None,
+                ended_at: Some("2026-01-01T00:00:00.000Z".into()),
+                children: vec![],
+            }],
+        };
+        let pane = NodeId::Pane("t1".into(), "%1".into());
+        let trees = HashMap::from([(
+            pane,
+            BranchUpdate {
+                launch: None,
+                graph: Some(graph),
+                last_activity: None,
+                activity: None,
+            },
+        )]);
+
+        let layout = Layout::build(
+            &one_pane(),
+            &SessionScope::All,
+            &trees,
+            &HashSet::new(),
+            &HashMap::new(),
+            None,
+            SessionFilter::All,
+            &[],
+            1200.,
+        );
+
+        let child = layout
+            .nodes
+            .iter()
+            .find(|node| matches!(node.id, NodeId::Child(..)))
+            .expect("child node");
+        assert_eq!(child.preview, preview);
+        let target = child.sub_agent.as_ref().expect("open target");
+        assert_eq!(target.task_id, "t1");
+        assert_eq!(
+            target.request,
+            SubAgentMessagesRequest {
+                provider: AiSessionProvider::Claude,
+                parent_session_id: "parent-session".into(),
+                parent_source_ref: None,
+                locator: SubAgentLocator::AgentId("agent-a1".into()),
+            }
+        );
     }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals, setEquals;
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -337,6 +338,12 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
   }
 
   final _collapsed = <_NodeId>{};
+
+  /// 사용자가 아래 모서리를 끌어 바꾼 에이전트 카드 높이
+  final _cardHeights = <_NodeId, double>{};
+
+  /// 사용자가 에이전트 카드 오른쪽 모서리를 끌어 바꾼 에이전트 열 폭. 열의 카드가 모두 같은 폭을 쓴다
+  double? _agentColumnWidth;
   final _trees = <_BindingKey, _ChildTree>{};
   final _statusRevision = ValueNotifier<int>(0);
   bool _treeDirty = true, _recentTimeChanged = false;
@@ -348,6 +355,8 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
   List<_GraphNode>? _geometryRoots;
   double? _geometryWidth;
   int? _collapseSignature;
+  int? _cardHeightSignature;
+  double? _geometryAgentColumnWidth;
   late _VerticalIndex _cardIndex, _edgeIndex;
   Offset _graphExtent = Offset.zero;
   static const _statusBatchSize = 4;
@@ -564,6 +573,24 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
 
   // Keyboard selection changes only the semantics and focus paint. The pane
   // preview keeps its subtree, and no Material border tween delays the cue.
+  /// 손잡이를 끈 거리만큼 에이전트 카드 높이를 바꾼다. 처음 끌 때는 지금 그려진 높이에서 시작한다
+  void _resizeCard(_GraphNode node, double distance) => setState(() {
+    final height = _cardHeights[node.id] ?? node.box.height;
+    _cardHeights[node.id] = (height + distance).clamp(
+      _minCardHeight,
+      _maxCardHeight,
+    );
+  });
+
+  /// 손잡이를 끈 가로 거리만큼 에이전트 열 폭을 바꾼다. 처음 끌 때는 지금 그려진 카드 폭에서 시작한다
+  void _resizeAgentColumn(_GraphNode node, double distance) => setState(() {
+    final width = _agentColumnWidth ?? node.box.width;
+    _agentColumnWidth = (width + distance).clamp(
+      _minAgentColumnWidth,
+      _maxAgentColumnWidth,
+    );
+  });
+
   Widget _focusFrame(_GraphNode node, Widget child) =>
       ValueListenableBuilder<_NodeId?>(
         valueListenable: _selected,
@@ -759,7 +786,8 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                       final widths = [
                         (.14 * constraints.maxWidth).clamp(130.0, 180.0),
                         (.2 * constraints.maxWidth).clamp(168.0, 240.0),
-                        (.29 * constraints.maxWidth).clamp(244.0, 350.0),
+                        _agentColumnWidth ??
+                            (.29 * constraints.maxWidth).clamp(244.0, 350.0),
                         (.24 * constraints.maxWidth).clamp(218.0, 300.0),
                       ];
                       final gap = (.026 * constraints.maxWidth).clamp(
@@ -767,14 +795,23 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                         34.0,
                       );
                       final collapsed = Object.hashAllUnordered(_collapsed);
+                      final cardHeights = Object.hashAllUnordered(
+                        _cardHeights.entries.map(
+                          (entry) => Object.hash(entry.key, entry.value),
+                        ),
+                      );
                       final geometryChanged =
                           !identical(roots, _geometryRoots) ||
                           _geometryWidth != constraints.maxWidth ||
-                          _collapseSignature != collapsed;
+                          _collapseSignature != collapsed ||
+                          _cardHeightSignature != cardHeights ||
+                          _geometryAgentColumnWidth != _agentColumnWidth;
                       if (geometryChanged) {
                         _geometryRoots = roots;
                         _geometryWidth = constraints.maxWidth;
                         _collapseSignature = collapsed;
+                        _cardHeightSignature = cardHeights;
+                        _geometryAgentColumnWidth = _agentColumnWidth;
                         final nodes = <_GraphNode>[];
                         var extent = Offset.zero;
                         double layout(
@@ -784,7 +821,8 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                           int depth,
                         ) {
                           final width = widths[math.min(3, depth)];
-                          final height = node.heightFor(width);
+                          final height =
+                              _cardHeights[node.id] ?? node.heightFor(width);
                           node.box = Rect.fromLTWH(x, y, width, height);
                           nodes.add(node);
                           extent = Offset(
@@ -1101,33 +1139,35 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                               ),
                                                         ),
                                                       ),
+                                                    if (node.pane != null)
+                                                      _CardResizeHandle(
+                                                        onDrag: (distance) =>
+                                                            _resizeCard(
+                                                              node,
+                                                              distance,
+                                                            ),
+                                                      ),
                                                     if (node.child
                                                         case final child?)
                                                       Expanded(
-                                                        child: ListView(
+                                                        child: Padding(
                                                           padding:
-                                                              const EdgeInsets.symmetric(
-                                                                horizontal: 8,
+                                                              const EdgeInsets.fromLTRB(
+                                                                8,
+                                                                4,
+                                                                8,
+                                                                6,
                                                               ),
-                                                          children: [
-                                                            if (child
+                                                          child: GraphTranscriptPreview(
+                                                            messages: child
                                                                 .preview
-                                                                .isEmpty)
-                                                              Text(
-                                                                context.tr(
-                                                                  '출력을 확인할 수 없습니다.',
-                                                                ),
-                                                                style: Theme.of(
-                                                                  context,
-                                                                ).textTheme.labelSmall,
-                                                              ),
-                                                            for (final row
-                                                                in child
-                                                                    .preview)
-                                                              GraphMessagePreview(
-                                                                row,
-                                                              ),
-                                                          ],
+                                                                .reversed
+                                                                .toList(),
+                                                            provider:
+                                                                node.childProvider ??
+                                                                '',
+                                                            taskId: node.id.$2,
+                                                          ),
                                                         ),
                                                       ),
                                                     if (node.child
@@ -1171,6 +1211,26 @@ class _AgentSessionGraphState extends ConsumerState<AgentSessionGraph> {
                                                 ),
                                               ),
                                             ),
+                                          ),
+                                        ),
+                                    // 카드 오른쪽 모서리에 걸쳐 둔다. 카드 안 내용(머리줄의 열기 버튼, 미리보기)을 가리지 않도록 아래 손잡이 줄은 비운다
+                                    for (final node in cards)
+                                      if (node.pane != null && !overview)
+                                        Positioned(
+                                          key: ValueKey((
+                                            'column-resize',
+                                            node.id,
+                                          )),
+                                          left: node.box.right - 10,
+                                          top: node.box.top,
+                                          width: 20,
+                                          height: node.box.height - 16,
+                                          child: _ColumnResizeHandle(
+                                            onDrag: (distance) =>
+                                                _resizeAgentColumn(
+                                                  node,
+                                                  distance,
+                                                ),
                                           ),
                                         ),
                                   ],
@@ -1329,7 +1389,6 @@ class _PanePreview extends ConsumerStatefulWidget {
 class _PanePreviewState extends ConsumerState<_PanePreview> {
   Timer? _treeRefresh;
   String? _epoch;
-  (PaneChatTarget, String?)? _screenRequested;
   int? _seq;
 
   @override
@@ -1390,16 +1449,6 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
         chat?.paneId == binding.paneId && chat?.provider == binding.provider
         ? chat
         : null;
-    if (verified != null &&
-        _screenRequested != (target, verified.targetToken)) {
-      _screenRequested = (target, verified.targetToken);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted) {
-          ref.read(paneChatProvider(target).notifier).setWantsScreen(true);
-        }
-      });
-    }
-    if (verified == null) _screenRequested = null;
     final session = verified?.targetToken == null
         ? null
         : verified?.transcript.sessionId;
@@ -1438,9 +1487,7 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
       PaneChatAgentActivity.idle => context.tr('대기 중'),
       _ => context.tr('상태를 확인할 수 없습니다.'),
     };
-    final fullScreen = verified?.screen.trimRight() ?? '';
-    final screen = fullScreen.substring(math.max(0, fullScreen.length - 1024));
-    final messages = verified?.transcript.messages.take(3).toList().reversed;
+    final messages = verified?.transcript.messages.take(24).toList();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Column(
@@ -1500,21 +1547,14 @@ class _PanePreviewState extends ConsumerState<_PanePreview> {
             ),
           ),
           Expanded(
-            child: ListView(
+            child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 5),
-              children: [
-                for (final message in messages ?? const <ChatMessage>[])
-                  GraphMessagePreview(message),
-                GraphTerminalPreview(
-                  screen
-                      .split('\n')
-                      .reversed
-                      .take(5)
-                      .toList()
-                      .reversed
-                      .join('\n'),
-                ),
-              ],
+              child: GraphTranscriptPreview(
+                messages: messages ?? const <ChatMessage>[],
+                provider: binding.provider,
+                taskId: binding.task.id,
+                sessionId: verified?.transcript.sessionId,
+              ),
             ),
           ),
           Text(
@@ -1615,4 +1655,66 @@ Future<void> _openGraphPane(
   ScaffoldMessenger.maybeOf(
     context,
   )?.showSnackBar(SnackBar(content: Text(context.tr('해당 터미널 탭을 찾지 못했습니다.'))));
+}
+
+/// 끌어서 줄이거나 늘릴 수 있는 에이전트 열 폭의 범위. 가장 좁은 기본 폭보다 좁아지지 않고, 넓은 화면 한쪽을 넘지 않는다
+const _minAgentColumnWidth = 244.0;
+const _maxAgentColumnWidth = 900.0;
+
+/// 에이전트 카드 오른쪽 모서리에 걸친 손잡이. 좌우로 끌면 에이전트 열 전체의 폭이 바뀌고, 캔버스 이동은 시작하지 않는다
+class _ColumnResizeHandle extends StatelessWidget {
+  const _ColumnResizeHandle({required this.onDrag});
+
+  /// 카드 좌표로 옮긴 가로 거리. 캔버스 확대와 상관없이 열 폭에 그대로 더한다
+  final ValueChanged<double> onDrag;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    label: context.tr('에이전트 열 폭 조절'),
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      dragStartBehavior: DragStartBehavior.down,
+      onHorizontalDragUpdate: (details) => onDrag(details.delta.dx),
+      child: const SizedBox.expand(),
+    ),
+  );
+}
+
+/// 끌어서 줄이거나 늘릴 수 있는 에이전트 카드 높이의 범위. 머리줄과 채팅 몇 줄은 늘 보이고, 한 화면을 넘지 않는다
+const _minCardHeight = 160.0;
+const _maxCardHeight = 1200.0;
+
+/// 에이전트 카드 맨 아래 줄의 손잡이. 위아래로 끌면 카드 높이가 바뀌고, 캔버스 이동은 시작하지 않는다.
+/// 카드 내용 위에 겹치지 않도록 자기 줄을 차지한다
+class _CardResizeHandle extends StatelessWidget {
+  const _CardResizeHandle({required this.onDrag});
+
+  /// 카드 좌표로 옮긴 세로 거리. 캔버스 확대와 상관없이 카드 높이에 그대로 더한다
+  final ValueChanged<double> onDrag;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    label: context.tr('카드 높이 조절'),
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      // 누른 자리부터 센다. 손잡이가 손가락을 그대로 따라오고, 끌기로 인정되기 전 움직임도 높이에 들어간다
+      dragStartBehavior: DragStartBehavior.down,
+      onVerticalDragUpdate: (details) => onDrag(details.delta.dy),
+      child: SizedBox(
+        height: 16,
+        child: Center(
+          child: Container(
+            width: 28,
+            height: 3,
+            decoration: BoxDecoration(
+              color: Theme.of(context).dividerColor,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }

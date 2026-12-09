@@ -18,6 +18,7 @@ use kanvibe_terminal::login_terminal::PtyLoginTerminalSpawner;
 use kanvibe_terminal::pty::NativePtySpawner;
 use kanvibe_terminal::running_agent_panes::MultiplexerRunningAgentPanes;
 use kanvibe_terminal::session_command_runner::ShellSessionCommandRunner;
+use kanvibe_terminal::terminal_registry::TerminalRegistry;
 
 use crate::config::RuntimeConfig;
 use crate::foundation::Foundation;
@@ -42,6 +43,7 @@ pub(crate) fn build_ai(
     foundation: &Foundation,
     config: &RuntimeConfig,
     herdr: &Arc<HerdrService>,
+    registry: &Arc<TerminalRegistry>,
 ) -> AiParts {
     let session_host = SessionHost::local(
         config.home_directory.as_str(),
@@ -54,10 +56,10 @@ pub(crate) fn build_ai(
     let store: Arc<dyn AppSettingStore> = foundation.database.clone();
     AiParts {
         session_host,
-        running_agent_panes: Arc::new(MultiplexerRunningAgentPanes::new(
-            Arc::clone(&foundation.runner),
-            herdr.clone(),
-        )),
+        running_agent_panes: Arc::new(
+            MultiplexerRunningAgentPanes::new(Arc::clone(&foundation.runner), herdr.clone())
+                .with_local_terminals(registry.clone()),
+        ),
         pane_chat_session_bindings: Arc::new(PaneChatSessionBindings::new(Arc::new(
             RecordedSessionCatalog,
         ))),

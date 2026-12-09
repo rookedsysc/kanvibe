@@ -7,6 +7,7 @@ class ChatToolRunSummary {
     this.commandCount = 0,
     this.readFileCount = 0,
     this.searchCount = 0,
+    this.webCount = 0,
     this.otherToolCount = 0,
   });
 
@@ -14,6 +15,7 @@ class ChatToolRunSummary {
   final int commandCount;
   final int readFileCount;
   final int searchCount;
+  final int webCount;
   final int otherToolCount;
 
   /// 묶음의 도구 호출을 종류별로 센다. 추론 메시지는 세지 않는다.
@@ -21,6 +23,7 @@ class ChatToolRunSummary {
   factory ChatToolRunSummary.of(Iterable<ChatMessage> messages) {
     var commandCount = 0;
     var searchCount = 0;
+    var webCount = 0;
     var otherToolCount = 0;
     final editedFiles = <String>{};
     final readFiles = <String>{};
@@ -50,7 +53,12 @@ class ChatToolRunSummary {
           }
         case ChatToolKind.search:
           searchCount++;
-        case ChatToolKind.other:
+        case ChatToolKind.web:
+          webCount++;
+        case ChatToolKind.subAgent ||
+            ChatToolKind.plan ||
+            ChatToolKind.todo ||
+            ChatToolKind.other:
           otherToolCount++;
       }
     }
@@ -59,6 +67,7 @@ class ChatToolRunSummary {
       commandCount: commandCount,
       readFileCount: readFiles.length,
       searchCount: searchCount,
+      webCount: webCount,
       otherToolCount: otherToolCount,
     );
   }

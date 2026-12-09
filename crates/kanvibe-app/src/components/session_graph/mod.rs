@@ -17,27 +17,32 @@ use crate::polled_value::{PollingSubscription, start_polling};
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::services::AppServices;
 use crate::theme::{ThemeTokens, project_name_color};
+use crate::views::task_detail::chat_message::timeline_rows::timeline_action_button;
+use crate::views::task_detail::pane_chat::graph_transcript::graph_transcript_rows;
+use crate::views::task_detail::session_queries::load_sub_agent_messages;
+use crate::views::task_detail::sub_agent_sheet::{SubAgentSheet, render_sub_agent_sheet};
 use crate::views::task_detail::{ai_provider_icon::ai_provider_icon, project_icon::data_url_image};
 use gpui_kit::StatefulInteractiveElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
-    IntoElement, MouseButton, MouseMoveEvent, ParentElement, PathBuilder, Point, Render,
-    ScrollEvent, Styled, Subscription, Task, Window, canvas, div, img, px,
+    IntoElement, MouseButton, MouseMoveEvent, ParentElement, PathBuilder, Pixels, Point, Render,
+    ScrollEvent, SharedString, Size, Styled, Subscription, Task, Window, canvas, div, img, px,
 };
-use kanvibe_ai::pane_chat::snapshot::{PaneChatAgentActivity, PaneChatLayout};
+use kanvibe_ai::pane_chat::snapshot::PaneChatAgentActivity;
+use kanvibe_ai::types::AggregatedAiMessage;
 use kanvibe_domain::i18n::{Locale, Translator};
 use kanvibe_domain::session_sort::SessionSortKey;
 use kanvibe_runtime::DesktopRuntime;
 use kanvibe_services::project::session_graph::{SessionGraphBinding, SessionGraphSnapshot};
-use layout::{Box2, Layout, Node, NodeId};
+use layout::{Box2, Layout, Node, NodeId, SubAgentMessagesTarget};
 use preview::{BranchUpdate, PanePreview, PreviewSource, RetainedPreview};
 
 /// 글자와 provider 아이콘처럼 크기별 래스터가 캐시에 남는 요소의 줌 크기.
 /// GPUI 글리프 아틀라스와 `ai_provider_icon` 이미지 캐시는 크기마다 항목을 만들고 지우지 않아서,
 /// 연속 줌의 배율을 그대로 쓰면 새 배율마다 래스터가 쌓여 메모리가 계속 는다.
 /// 0.5px 단위로 맞춰 줌 범위 안의 크기 종류를 유한하게 묶고, 0px 글자는 만들지 않는다.
-fn zoomed_raster_size(base: f32, zoom: f32) -> f32 {
+pub(crate) fn zoomed_raster_size(base: f32, zoom: f32) -> f32 {
     ((base * zoom * 2.).round() / 2.).max(0.5)
 }
 
@@ -144,6 +149,14 @@ pub struct SessionGraph {
     error: bool,
     scope: SessionScope,
     collapsed: HashSet<NodeId>,
+    /// 사용자가 아래 모서리를 끌어 바꾼 에이전트 카드 높이
+    card_heights: HashMap<NodeId, f32>,
+    /// 높이를 끌고 있는 카드, 끌기 시작한 포인터 y, 그때의 카드 높이
+    card_resize: Option<(NodeId, f32, f32)>,
+    /// 사용자가 에이전트 카드 오른쪽 모서리를 끌어 바꾼 에이전트 열 폭. 열의 카드가 모두 같은 폭을 쓴다
+    agent_column_width: Option<f32>,
+    /// 열 폭을 끌기 시작한 포인터 x와 그때의 열 폭
+    column_resize: Option<(f32, f32)>,
     filter: SessionFilter,
     sort_picker: Entity<SessionSortPicker>,
     sort_keys: Vec<SessionSortKey>,
@@ -159,6 +172,9 @@ pub struct SessionGraph {
     focus: FocusHandle,
     selection: camera::Selection,
     previews: HashMap<NodeId, (Entity<PanePreview>, Subscription)>,
+    /// 하위 에이전트 노드의 "전체 보기"로 연 시트와 열 때의 창 크기
+    sub_agent_sheet: Option<(SubAgentSheet, Size<Pixels>)>,
+    _sub_agent_load: Option<Task<()>>,
     /// 화면 밖으로 내려간 카드의 마지막 미리보기. 다시 화면에 들어오면 빈 미리보기 대신 이것부터 보인다
     retired_previews: HashMap<NodeId, RetainedPreview>,
     _poll: Option<PollingSubscription<Result<SessionGraphSnapshot, String>>>,
@@ -287,6 +303,10 @@ impl SessionGraph {
             error: false,
             scope: SessionScope::All,
             collapsed: HashSet::new(),
+            card_heights: HashMap::new(),
+            card_resize: None,
+            agent_column_width: None,
+            column_resize: None,
             filter: SessionFilter::All,
             branches: HashMap::new(),
             layout: None,
@@ -298,6 +318,8 @@ impl SessionGraph {
             focus: cx.focus_handle().tab_stop(true),
             selection: Default::default(),
             previews: HashMap::new(),
+            sub_agent_sheet: None,
+            _sub_agent_load: None,
             retired_previews: HashMap::new(),
             _poll: poll,
             status_read: None,
@@ -423,6 +445,8 @@ impl SessionGraph {
                     &self.scope,
                     &self.branches,
                     &self.collapsed,
+                    &self.card_heights,
+                    self.agent_column_width,
                     self.filter,
                     &self.sort_keys,
                     self.view_size.0,
@@ -517,18 +541,13 @@ impl SessionGraph {
             {
                 return None;
             }
-            let read_pane_layout = |requested_id: &str| {
-                chat.service()
-                    .get_pane_chat_layout(&binding.task_id, Some(requested_id))
-                    .ok()
-            };
-            if !is_pane_in_tab(&pane_id, &binding.pane.window_id, read_pane_layout) {
-                return None;
-            }
-            chat.service()
-                .focus_pane_chat_terminal(&binding.task_id, &pane_id)
-                .ok()?;
-            Some(event)
+            // 화면 좌표를 구하는 레이아웃 조회는 Herdr 터미널이 화면에 붙기 전에는 빈 목록이라, pane이 든 탭만 묻는다
+            let tab_id = chat
+                .service()
+                .get_pane_chat_tab(&binding.task_id, &pane_id)
+                .ok()??;
+            // pane 포커스는 태스크 화면의 pane 링크가 탭을 고른 뒤 맡는다. Herdr는 태스크 터미널이 붙기 전에는 포커스할 수 없다
+            (tab_id == binding.pane.window_id).then_some(event)
         });
         self.open = cx.spawn(async move |this, cx| {
             let event = read.await;
@@ -581,6 +600,24 @@ impl SessionGraph {
     fn drag(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         if event.pressed_button != Some(MouseButton::Left) {
             self.drag = None;
+            self.card_resize = None;
+            self.column_resize = None;
+            return;
+        }
+        if let Some((start_x, start_width)) = self.column_resize {
+            let moved = (f32::from(event.position.x) - start_x) / self.zoom;
+            let width = (start_width + moved).clamp(MIN_AGENT_COLUMN_WIDTH, MAX_AGENT_COLUMN_WIDTH);
+            self.agent_column_width = Some(width);
+            self.layout = None;
+            cx.notify();
+            return;
+        }
+        if let Some((key, start_y, start_height)) = &self.card_resize {
+            let moved = (f32::from(event.position.y) - start_y) / self.zoom;
+            let height = (start_height + moved).clamp(MIN_CARD_HEIGHT, MAX_CARD_HEIGHT);
+            self.card_heights.insert(key.clone(), height);
+            self.layout = None;
+            cx.notify();
             return;
         }
         let p = (f32::from(event.position.x), f32::from(event.position.y));
@@ -762,41 +799,185 @@ impl SessionGraph {
             );
         }
         if matches!(node.id, NodeId::Child(..)) {
-            let unavailable =
-                Translator::new(self.locale, "taskDetail").translate("liveSessions.noPreview");
-            let rows = if node.preview.is_empty() {
-                std::slice::from_ref(&unavailable)
-            } else {
-                &node.preview
-            };
-            card = card.child(
-                div()
+            let labels = Translator::new(self.locale, "taskDetail");
+            // 미리보기가 없는 108px 카드에는 틀의 여백까지 들어갈 자리가 없어, 문구만 틀 없이 둔다
+            let preview = match node.preview.is_empty() {
+                true => div()
                     .id(("graph-child-preview", index))
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .children(rows.iter().map(|row| {
-                        div()
-                            .text_size(px(zoomed_raster_size(11., z)))
-                            .text_color(theme.text.secondary)
-                            .child(row.clone())
-                    })),
-            );
+                    .text_size(px(zoomed_raster_size(11., z)))
+                    .text_color(theme.text.muted)
+                    .child(labels.translate("liveSessions.noPreview")),
+                false => {
+                    let chronological: Vec<&AggregatedAiMessage> = node.preview.iter().collect();
+                    let rows = div()
+                        .flex()
+                        .flex_col()
+                        .flex_none()
+                        .w_full()
+                        .gap(px(4. * z))
+                        .children(graph_transcript_rows(
+                            theme,
+                            &labels,
+                            &chronological,
+                            &format!("graph-child-{index}"),
+                            false,
+                            z,
+                        ));
+                    transcript_frame(theme, z, ("graph-child-preview", index), rows)
+                }
+            };
+            card = card
+                .child(preview)
+                .children(node.sub_agent.clone().map(|target| {
+                    self.open_sub_agent_button(
+                        node.title.clone(),
+                        target,
+                        index,
+                        theme,
+                        &labels,
+                        cx,
+                    )
+                }));
         }
         if let Some(binding) = &node.pane
             && let Some(preview) = self.preview(node.id.clone(), binding, cx)
         {
-            card = card.child(
-                div()
-                    .id(("graph-pane-preview", index))
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(preview),
-            );
+            // 카드는 미리보기가 그 pane의 대화를 확인한 뒤에야 pane을 연다. e2e 시나리오가 그때를 기다린다
+            let is_pane_confirmed = self
+                .previews
+                .get(&node.id)
+                .is_some_and(|(preview, _)| preview.read(cx).launch().is_some());
+            card = card
+                .child(transcript_frame(
+                    theme,
+                    z,
+                    ("graph-pane-preview", index),
+                    preview,
+                ))
+                .when(is_pane_confirmed, |card| {
+                    card.child(qa_target_layer(QaTargetDescription {
+                        role: "status",
+                        name: format!("{} preview", binding.pane.provider.label()).into(),
+                        text: "pane confirmed".into(),
+                    }))
+                });
+        }
+        if node.pane.is_some() {
+            card = card
+                .child(self.card_resize_handle(node.id.clone(), b.h, index, theme, cx))
+                .child(self.column_resize_handle(b.w, index, cx));
         }
         card.into_any_element()
     }
+
+    /// 에이전트 카드 아래 모서리의 손잡이. 끌면 카드 높이가 바뀌고, 캔버스 끌기(화면 이동)는 시작하지 않는다
+    fn card_resize_handle(
+        &self,
+        key: NodeId,
+        height: f32,
+        index: usize,
+        theme: &ThemeTokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let z = self.zoom;
+        let labels = Translator::new(self.locale, "taskDetail");
+        let label: SharedString = labels.translate("liveSessions.resizeCard").into();
+        div()
+            .id(("graph-card-resize", index))
+            .absolute()
+            .left_0()
+            .bottom_0()
+            .w_full()
+            .h(px(10. * z))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_row_resize()
+            .aria_label(label.clone())
+            // e2e 시나리오가 손잡이 위치를 물어 끌고, 끈 뒤 다시 물어 높이가 바뀌었는지 본다
+            .child(qa_target_layer(QaTargetDescription {
+                role: "separator",
+                name: label.clone(),
+                text: label,
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| {
+                    this.card_resize = Some((key.clone(), e.position.y.into(), height));
+                    cx.stop_propagation();
+                }),
+            )
+            .child(
+                div()
+                    .w(px(28. * z))
+                    .h(px(3. * z))
+                    .rounded(px(2. * z))
+                    .bg(theme.border.default),
+            )
+            .into_any_element()
+    }
+
+    /// 에이전트 카드 오른쪽 모서리의 손잡이. 끌면 에이전트 열 전체의 폭이 바뀌고 오른쪽 하위 에이전트 열이 그만큼 밀린다
+    fn column_resize_handle(&self, width: f32, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        let z = self.zoom;
+        let labels = Translator::new(self.locale, "taskDetail");
+        let label: SharedString = labels.translate("liveSessions.resizeColumn").into();
+        div()
+            .id(("graph-column-resize", index))
+            .absolute()
+            .top_0()
+            .right_0()
+            .h_full()
+            .w(px(8. * z))
+            .cursor_col_resize()
+            .aria_label(label.clone())
+            // e2e 시나리오가 손잡이 위치를 물어 끌고, 끈 뒤 카드 폭이 바뀌었는지 본다
+            .child(qa_target_layer(QaTargetDescription {
+                role: "separator",
+                name: label.clone(),
+                text: label,
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &gpui_kit::MouseDownEvent, _, cx| {
+                    this.column_resize = Some((e.position.x.into(), width));
+                    cx.stop_propagation();
+                }),
+            )
+            .into_any_element()
+    }
+}
+
+/// 끌어서 줄이거나 늘릴 수 있는 에이전트 열 폭의 범위. 가장 좁은 기본 폭보다 좁아지지 않고, 넓은 화면 한쪽을 넘지 않는다
+const MIN_AGENT_COLUMN_WIDTH: f32 = 244.;
+const MAX_AGENT_COLUMN_WIDTH: f32 = 900.;
+
+/// 끌어서 줄이거나 늘릴 수 있는 에이전트 카드 높이의 범위. 머리줄과 채팅 몇 줄은 늘 보이고, 한 화면을 넘지 않는다
+const MIN_CARD_HEIGHT: f32 = 160.;
+const MAX_CARD_HEIGHT: f32 = 1200.;
+
+/// 카드 안의 작은 채팅 화면. 대화를 아래에 붙이고 넘친 위쪽을 잘라, 맨 아래까지 내린 채팅처럼 마지막 줄들이 보인다
+fn transcript_frame(
+    theme: &ThemeTokens,
+    zoom: f32,
+    id: (&'static str, usize),
+    transcript: impl IntoElement,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .flex_1()
+        .min_h_0()
+        .mt(px(4. * zoom))
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .justify_end()
+        .rounded(px(4. * zoom))
+        .bg(theme.background.page)
+        .p(px(6. * zoom))
+        .child(transcript)
 }
 
 impl Render for SessionGraph {
@@ -991,6 +1172,7 @@ impl SessionGraph {
             )
             .child(overlay)
             .children(cards)
+            .children(self.render_sub_agent_sheet(&theme, &labels, cx))
             .children(empty.map(|key| {
                 let message = labels.translate(key);
                 div()
@@ -1077,37 +1259,84 @@ impl SessionGraph {
     }
 }
 
-/// 노드가 가리킨 pane이 지금도 그 탭에 있는지 확인한다. 멀티플렉서 레이아웃 조회는 넘긴 ID를 pane ID로 읽는다
-fn is_pane_in_tab(
-    pane_id: &str,
-    tab_id: &str,
-    read_pane_layout: impl FnOnce(&str) -> Option<PaneChatLayout>,
-) -> bool {
-    read_pane_layout(pane_id).is_some_and(|layout| {
-        layout
-            .panes
-            .iter()
-            .any(|pane| pane.id == pane_id && pane.tab_id == tab_id)
-    })
+/// 하위 에이전트 노드의 "전체 보기"와 그 시트
+impl SessionGraph {
+    fn open_sub_agent_button(
+        &self,
+        title: String,
+        target: SubAgentMessagesTarget,
+        index: usize,
+        theme: &ThemeTokens,
+        labels: &Translator,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let label = labels.translate("aiSessions.timeline.openSubAgent");
+        timeline_action_button(theme, format!("graph-open-sub-agent-{index}"), label, false)
+            .text_size(px(zoomed_raster_size(11., self.zoom)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.open_sub_agent_sheet(title.clone(), target.clone(), window, cx);
+            }))
+            .into_any_element()
+    }
+
+    fn open_sub_agent_sheet(
+        &mut self,
+        title: String,
+        target: SubAgentMessagesTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let load = load_sub_agent_messages(&target.task_id, target.request, cx);
+        let sheet = SubAgentSheet::open(title, window, cx);
+        self.sub_agent_sheet = Some((sheet, window.viewport_size()));
+        let missing = Translator::new(self.locale, "taskDetail")
+            .translate("aiSessions.timeline.subAgentUnavailable");
+        self._sub_agent_load = Some(cx.spawn(async move |this, cx| {
+            let result = match load.await {
+                Ok(Some(messages)) => Ok(messages),
+                Ok(None) => Err(missing),
+                Err(failure) => Err(failure.reason),
+            };
+            let _ = this.update(cx, |graph, cx| {
+                if let Some((sheet, _)) = graph.sub_agent_sheet.as_mut() {
+                    sheet.finish_loading(result);
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn close_sub_agent_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._sub_agent_load = None;
+        if let Some((sheet, _)) = self.sub_agent_sheet.take() {
+            sheet.close(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn render_sub_agent_sheet(
+        &self,
+        theme: &ThemeTokens,
+        labels: &Translator,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (sheet, viewport) = self.sub_agent_sheet.as_ref()?;
+        Some(render_sub_agent_sheet(
+            theme,
+            labels,
+            *viewport,
+            sheet,
+            Self::close_sub_agent_sheet,
+            cx,
+        ))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kanvibe_ai::pane_chat::snapshot::PaneChatLayoutPane;
-
-    #[test]
-    fn a_multiplexer_session_node_reads_the_layout_by_pane_and_finds_it_in_its_tab() {
-        let read_pane_layout =
-            |requested_id: &str| (requested_id == "%1").then(|| tmux_layout_with_pane("%1", "@1"));
-        assert!(is_pane_in_tab("%1", "@1", read_pane_layout));
-    }
-
-    #[test]
-    fn a_session_node_whose_pane_moved_to_another_tab_is_not_opened() {
-        let read_pane_layout = |_: &str| Some(tmux_layout_with_pane("%1", "@2"));
-        assert!(!is_pane_in_tab("%1", "@1", read_pane_layout));
-    }
 
     #[test]
     fn zoomed_raster_sizes_stay_bounded_across_continuous_zoom() {
@@ -1128,19 +1357,6 @@ mod tests {
     fn zoomed_raster_sizes_keep_design_sizes_at_default_zoom() {
         for base in [10., 11., 13., 15.] {
             assert_eq!(zoomed_raster_size(base, 1.), base);
-        }
-    }
-
-    fn tmux_layout_with_pane(pane_id: &str, tab_id: &str) -> PaneChatLayout {
-        PaneChatLayout {
-            active_pane_id: Some(pane_id.into()),
-            panes: vec![PaneChatLayoutPane {
-                id: pane_id.into(),
-                tab_id: tab_id.into(),
-                provider: None,
-                bounds: None,
-                title: None,
-            }],
         }
     }
 }

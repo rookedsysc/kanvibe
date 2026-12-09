@@ -282,7 +282,7 @@ fn to_claude_finished_call(event: &Value, parts: &[Value]) -> Option<(String, Fi
     ))
 }
 
-fn find_claude_session_directory(
+pub(crate) fn find_claude_session_directory(
     context: &AiSessionReaderContext,
     session_id: &str,
 ) -> AiResult<Option<String>> {

@@ -486,6 +486,29 @@ class DesktopClient {
     return (items: items, isTruncated: body['truncated'] == true);
   }
 
+  /// pane 대화 속 하위 에이전트 호출의 대화 전체, 최신순. 이 경로를 모르는 예전 데스크탑은 404로 답한다
+  Future<List<ChatMessage>> getPaneChatSubAgentMessages(
+    DesktopConnection connection,
+    String taskId,
+    String targetToken,
+    String linkKey,
+  ) async {
+    final response = await _clientFor(connection)
+        .get(
+          _paneComposerUri(connection, taskId, 'sub-agent', {
+            'targetToken': targetToken,
+            'linkKey': linkKey,
+          }),
+          headers: connection.authorizationHeaders,
+        )
+        .timeout(_paneChatTimeout);
+    final body = _composerBody(response);
+    return [
+      for (final message in body['messages'] as List)
+        ChatMessage.fromJson(message as Map<String, dynamic>),
+    ];
+  }
+
   Future<List<int>> fetchChatAttachment(
     DesktopConnection connection,
     String taskId,

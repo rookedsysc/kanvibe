@@ -16,6 +16,14 @@ pub enum IconName {
     ChevronRight,
     CircleAlert,
     Brain,
+    Globe,
+    Bot,
+    ListChecks,
+    Map,
+    FoldVertical,
+    TriangleAlert,
+    Info,
+    SquareStop,
 }
 
 impl IconName {
@@ -30,6 +38,14 @@ impl IconName {
             Self::ChevronRight => icon_paths::CHEVRON_RIGHT,
             Self::CircleAlert => icon_paths::CIRCLE_ALERT,
             Self::Brain => icon_paths::BRAIN,
+            Self::Globe => icon_paths::GLOBE,
+            Self::Bot => icon_paths::BOT,
+            Self::ListChecks => icon_paths::LIST_CHECKS,
+            Self::Map => icon_paths::MAP,
+            Self::FoldVertical => icon_paths::FOLD_VERTICAL,
+            Self::TriangleAlert => icon_paths::TRIANGLE_ALERT,
+            Self::Info => icon_paths::INFO,
+            Self::SquareStop => icon_paths::SQUARE_STOP,
         }
     }
 }

@@ -7,7 +7,7 @@ pub(crate) mod ai_provider_icon;
 mod auto_connect;
 mod call_graph;
 mod chat_history;
-mod chat_message;
+pub(crate) mod chat_message;
 pub mod chat_tabs;
 mod chat_view;
 mod chrome;
@@ -32,8 +32,9 @@ mod pane_route;
 mod panel;
 pub(crate) mod project_icon;
 mod refresh;
-mod session_queries;
+pub(crate) mod session_queries;
 mod status_move;
+pub(crate) mod sub_agent_sheet;
 mod tab_shortcuts;
 pub(crate) mod usage_cards;
 mod usage_panel;
@@ -147,6 +148,8 @@ pub struct TaskDetailView {
     chat_view: Option<Entity<chat_view::InlineAiChatView>>,
     initial_dock: Option<DockCommand>,
     pane_route: pane_route::PaneRoute,
+    /// 지금 pane 링크를 몇 번째 다시 확인하는지. 터미널 client가 붙기를 기다리는 동안만 센다
+    pane_route_retries: u32,
     changes_view: Option<Entity<crate::views::diff::TaskDiffView>>,
     /// AI 사용량 패널. 사용량 패널이 보이는 동안만 있다
     usage_panel: Option<Entity<usage_panel::AiUsagePanel>>,
@@ -249,6 +252,7 @@ impl TaskDetailView {
             chat_view: None,
             initial_dock,
             pane_route,
+            pane_route_retries: 0,
             changes_view: None,
             usage_panel: None,
             hooks_card: None,
@@ -996,7 +1000,9 @@ impl TaskDetailView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if self.layout.main_view == MainView::Terminal && self.pane_route.blocks_input() {
+        let is_pane_route_pending =
+            self.layout.main_view == MainView::Terminal && self.pane_route.blocks_input();
+        if is_pane_route_pending && !snapshot.has_terminal() {
             return self.render_pending_pane(theme, cx);
         }
         self.sync_pane_chat_layer(window, cx);
@@ -1055,12 +1061,28 @@ impl TaskDetailView {
                         let _ = entity.update(cx, |view, cx| view.close_panel(window, cx));
                     })
                     .child(match chat_body {
+                        Some(_) if is_pane_route_pending => self.render_pending_pane(theme, cx),
                         Some(chat_body) => chat_body,
                         None if !snapshot.has_terminal() => match snapshot.task.project_id {
                             Some(_) => self.render_auto_connect(theme, cx),
                             None => load_states::render_no_terminal(theme, &self.translator)
                                 .into_any_element(),
                         },
+                        // pane 링크를 확인하는 동안에도 터미널은 붙여 둔다. zellij·Herdr는 붙은 client가 있어야 탭을 고르고
+                        // pane에 포커스할 수 있다. 확인이 끝날 때까지 안내 판이 터미널을 덮고 입력을 막는다
+                        None if is_pane_route_pending => div()
+                            .relative()
+                            .size_full()
+                            .child(self.render_terminal_area(theme, cx))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .occlude()
+                                    .bg(theme.terminal.background)
+                                    .child(self.render_pending_pane(theme, cx)),
+                            )
+                            .into_any_element(),
                         None => self.render_terminal_area(theme, cx),
                     }),
             )

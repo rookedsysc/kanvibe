@@ -5,10 +5,15 @@ use gpui_kit::{
     AnyElement, AppContext, Context, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder,
 };
-use kanvibe_ai::pane_chat::snapshot::PaneChatLayout;
 use kanvibe_domain::task::SessionType;
 use kanvibe_domain::terminal_tabs::TerminalTab;
 use kanvibe_terminal::terminal_tab_service::TerminalTabListResult;
+use std::time::Duration;
+
+/// zellij·Herdr는 탭 고르기와 pane 포커스를 화면에 붙은 client에 적용하므로, 그래프에서 막 연 태스크는 터미널이 붙기 전에
+/// 확인이 실패한다. 그동안 이 간격으로 다시 확인하고, 이 횟수를 넘으면 다시 시도 안내를 보인다
+const PANE_ROUTE_RETRY_INTERVAL: Duration = Duration::from_millis(500);
+const PANE_ROUTE_MAX_RETRIES: u32 = 16;
 
 /// 링크가 가리킨 터미널 창·pane. 알림에서 온 링크는 대상이 사라졌을 때 안내만 남기고 task 터미널로 넘어간다
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,9 +82,12 @@ impl TaskDetailView {
         };
         let requested = target.clone();
         let task = self.task_id.clone();
-        let is_plain_terminal = self
+        let session_type = self
             .snapshot()
-            .is_some_and(|snapshot| snapshot.task.session_type == Some(SessionType::Terminal));
+            .and_then(|snapshot| snapshot.task.session_type);
+        let is_plain_terminal = session_type == Some(SessionType::Terminal);
+        let should_wait_for_client =
+            matches!(session_type, Some(SessionType::Zellij | SessionType::Herdr));
         let runtime = desktop_runtime(cx);
         let result = cx.background_spawn(async move {
             let runtime = runtime.ok_or(())?;
@@ -88,16 +96,10 @@ impl TaskDetailView {
             confirm_pane_route(
                 || tabs.list_terminal_tabs(&task).map_err(|_| ()),
                 |targets| {
-                    let read_pane_layout = |pane_id: &str| {
-                        chat.get_pane_chat_layout(&task, Some(pane_id))
-                            .map_err(|_| ())
-                    };
-                    let Some(tab) = find_requested_tab(
-                        targets,
-                        &requested,
-                        is_plain_terminal,
-                        read_pane_layout,
-                    )?
+                    let read_pane_tab =
+                        |pane_id: &str| chat.get_pane_chat_tab(&task, pane_id).map_err(|_| ());
+                    let Some(tab) =
+                        find_requested_tab(targets, &requested, is_plain_terminal, read_pane_tab)?
                     else {
                         return Ok(None);
                     };
@@ -119,6 +121,15 @@ impl TaskDetailView {
         cx.spawn(async move |this, cx| {
             let resolution = result.await;
             let _ = this.update(cx, |view, cx| {
+                if resolution.is_err()
+                    && should_wait_for_client
+                    && view.pane_route_retries < PANE_ROUTE_MAX_RETRIES
+                {
+                    view.pane_route_retries += 1;
+                    view.retry_pane_route_later(target, cx);
+                    return;
+                }
+                view.pane_route_retries = 0;
                 match resolution {
                     Ok(Some(selected)) => {
                         view.terminal_tabs.update(cx, |controller, cx| {
@@ -135,6 +146,23 @@ impl TaskDetailView {
                     Err(()) => view.pane_route = PaneRoute::Retry(target),
                 }
                 cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 확인 중(`Resolving`) 상태로 입력을 막아 둔 채 잠시 뒤 같은 링크를 다시 확인한다
+    fn retry_pane_route_later(&mut self, target: PaneTarget, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(PANE_ROUTE_RETRY_INTERVAL)
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if matches!(view.pane_route, PaneRoute::Resolving) {
+                    view.pane_route = PaneRoute::Requested(target);
+                    view.resolve_pane_route(cx);
+                    cx.notify();
+                }
             });
         })
         .detach();
@@ -197,23 +225,22 @@ impl TaskDetailView {
     }
 }
 
-/// 링크가 가리킨 탭. 멀티플렉서 레이아웃 조회는 넘긴 ID를 pane ID로 읽으므로, pane이 든 탭을 pane ID로 찾는다.
-/// 바로 앞의 탭 목록 조회가 성공했으므로 pane이 레이아웃에 없으면 사라진 것으로 본다
+/// 링크가 가리킨 탭. pane이 든 탭을 세션의 pane 목록에서 찾으므로, 화면에 붙은 client가 없는 Herdr 태스크에서도 찾는다.
+/// 바로 앞의 탭 목록 조회가 성공했으므로 pane이 세션에 없으면 사라진 것으로 본다
 fn find_requested_tab<'a>(
     targets: &'a TerminalTabListResult,
     requested: &PaneTarget,
     is_plain_terminal: bool,
-    read_pane_layout: impl FnOnce(&str) -> Result<PaneChatLayout, ()>,
+    read_pane_tab: impl FnOnce(&str) -> Result<Option<String>, ()>,
 ) -> Result<Option<&'a TerminalTab>, ()> {
     let pane_tab_id = match requested.pane.as_deref() {
         // 일반 터미널 탭은 PTY가 열리기 전에도 탭 ID가 pane ID다.
         Some(pane_id) if is_plain_terminal => Some(pane_id.to_owned()),
         Some(pane_id) => {
-            let layout = read_pane_layout(pane_id)?;
-            let Some(pane) = layout.panes.into_iter().find(|pane| pane.id == pane_id) else {
+            let Some(tab_id) = read_pane_tab(pane_id)? else {
                 return Ok(None);
             };
-            Some(pane.tab_id)
+            Some(tab_id)
         }
         None => None,
     };
@@ -286,18 +313,18 @@ mod tests {
     }
 
     #[test]
-    fn a_multiplexer_pane_link_reads_the_layout_by_pane_and_picks_the_tab_holding_it() {
+    fn a_multiplexer_pane_link_asks_for_the_tab_by_pane_and_picks_the_tab_holding_it() {
         let tmux_tabs = two_tmux_windows();
         let requested = PaneTarget {
             window: None,
             pane: Some("%1".into()),
             should_fall_back_to_task: true,
         };
-        let read_pane_layout = |requested_id: &str| {
+        let read_pane_tab = |requested_id: &str| {
             assert_eq!(requested_id, "%1");
-            Ok(pane_layout("%1", "@1"))
+            Ok(Some("@1".to_owned()))
         };
-        let tab = find_requested_tab(&tmux_tabs, &requested, false, read_pane_layout);
+        let tab = find_requested_tab(&tmux_tabs, &requested, false, read_pane_tab);
         assert_eq!(
             tab.map(|tab| tab.map(|tab| tab.id.as_str())),
             Ok(Some("@1"))
@@ -305,21 +332,16 @@ mod tests {
     }
 
     #[test]
-    fn a_multiplexer_pane_missing_from_its_layout_finds_no_tab() {
+    fn a_multiplexer_pane_missing_from_its_session_finds_no_tab() {
         let tmux_tabs = two_tmux_windows();
         let requested = PaneTarget {
             window: None,
             pane: Some("%7".into()),
             should_fall_back_to_task: true,
         };
-        let empty_layout = |_: &str| {
-            Ok(PaneChatLayout {
-                active_pane_id: None,
-                panes: Vec::new(),
-            })
-        };
+        let missing_pane = |_: &str| Ok(None);
         assert_eq!(
-            find_requested_tab(&tmux_tabs, &requested, false, empty_layout),
+            find_requested_tab(&tmux_tabs, &requested, false, missing_pane),
             Ok(None)
         );
     }
@@ -335,19 +357,6 @@ mod tests {
             is_ok: true,
             tabs: vec![window("@0", true), window("@1", false)],
             error: None,
-        }
-    }
-
-    fn pane_layout(pane_id: &str, tab_id: &str) -> PaneChatLayout {
-        PaneChatLayout {
-            active_pane_id: Some(pane_id.into()),
-            panes: vec![kanvibe_ai::pane_chat::snapshot::PaneChatLayoutPane {
-                id: pane_id.into(),
-                tab_id: tab_id.into(),
-                provider: None,
-                bounds: None,
-                title: None,
-            }],
         }
     }
 

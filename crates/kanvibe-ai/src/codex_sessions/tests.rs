@@ -888,3 +888,5 @@ fn shell_call_and_its_failed_output_become_one_card_with_the_command_and_output_
     assert!(card.full_text[output_start..].contains("no such file"));
     assert!(!card.full_text[output_start..].starts_with("exec_command"));
 }
+
+mod timeline;

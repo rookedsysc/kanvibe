@@ -16,6 +16,7 @@ use std::sync::{Arc, LazyLock};
 use regex::Regex;
 use serde_json::Value;
 
+pub(crate) use live::find_codex_child_thread;
 pub use live::{read_codex_agent_call_graph, read_codex_live_sessions};
 use messages::{
     create_codex_message_key, event_timestamp, extract_codex_event_messages,
@@ -152,6 +153,8 @@ pub(crate) struct CodexThreadMeta {
     pub parent_thread_id: Option<String>,
     pub is_subagent: bool,
     pub agent_nickname: Option<String>,
+    /// 하위 thread의 정식 이름(`/root/env`). 끝 부분이 부모가 `spawn_agent`에 넘긴 `task_name`이다
+    pub agent_path: Option<String>,
     pub cwd: Option<String>,
     pub started_at: Option<String>,
 }
@@ -184,6 +187,10 @@ pub(crate) fn read_codex_session_meta(
         parent_thread_id: string_field(meta, "parent_thread_id").map(str::to_string),
         is_subagent,
         agent_nickname: string_field(meta, "agent_nickname").map(str::to_string),
+        agent_path: meta
+            .pointer("/source/subagent/thread_spawn/agent_path")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         cwd: string_field(meta, "cwd").map(str::to_string),
         started_at: to_iso_string(meta.get("timestamp").unwrap_or(&Value::Null)),
     })

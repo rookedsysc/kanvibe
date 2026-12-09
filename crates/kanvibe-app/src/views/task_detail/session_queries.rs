@@ -5,14 +5,16 @@ use std::sync::Arc;
 
 use gpui_kit::{App, AppContext, Task};
 use kanvibe_ai::providers::AiSessionProvider;
+use kanvibe_ai::sub_agents::SubAgentLocator;
 use kanvibe_ai::types::{
-    AgentCallGraph, AggregatedAiSessionDetail, AggregatedAiSessionsResult, AiMessageRole,
-    AiSessionAttachmentContent, LiveAiSession,
+    AgentCallGraph, AggregatedAiMessage, AggregatedAiSessionDetail, AggregatedAiSessionsResult,
+    AiMessageRole, AiSessionAttachmentContent, LiveAiSession,
 };
 use kanvibe_runtime::DesktopRuntime;
 use kanvibe_services::diff::TaskWorkspaceFileFailure;
 use kanvibe_services::project::ports::{
     AiSessionAttachmentRequest, AiSessionDetailRequest, AiSessionListRequest,
+    SubAgentMessagesRequest,
 };
 
 use crate::services::{AppServices, ServiceFailure, ServiceResult, apply_fault};
@@ -183,6 +185,36 @@ pub fn load_session_attachment(
             runtime
                 .project()
                 .get_task_ai_session_attachment(&task_id, &request)
+                .map_err(service_failure)
+        },
+    )
+}
+
+/// 하위 에이전트 대화 전체(최신순). 하위 기록을 못 찾으면 `None`
+pub fn load_sub_agent_messages(
+    task_id: &str,
+    request: SubAgentMessagesRequest,
+    cx: &mut App,
+) -> Task<ServiceResult<Option<Vec<AggregatedAiMessage>>>> {
+    let task_id = task_id.to_string();
+    let locator = match &request.locator {
+        SubAgentLocator::LinkKey(key) | SubAgentLocator::AgentId(key) => key.clone(),
+    };
+    let arguments = serde_json::json!([
+        task_id,
+        request.provider.id(),
+        request.parent_session_id,
+        locator
+    ]);
+    spawn_session_call(
+        "project.getTaskSubAgentMessages",
+        &arguments,
+        cx,
+        None,
+        move |runtime| {
+            runtime
+                .project()
+                .get_task_sub_agent_messages(&task_id, &request)
                 .map_err(service_failure)
         },
     )

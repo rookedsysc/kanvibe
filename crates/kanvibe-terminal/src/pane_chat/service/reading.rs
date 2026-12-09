@@ -10,6 +10,7 @@ use kanvibe_ai::pane_chat::snapshot::{
     PaneChatTranscriptStatus,
 };
 use kanvibe_ai::providers::AiSessionProvider;
+use kanvibe_ai::types::AggregatedAiMessage;
 use kanvibe_domain::pane_chat::MAX_PANE_CHAT_ATTACHMENTS;
 use kanvibe_domain::task::SessionType;
 use kanvibe_process::worktree::quote_for_posix_shell;
@@ -440,6 +441,18 @@ impl PaneChatService {
             }))
     }
 
+    /// pane이 든 터미널 탭의 ID. 세션 그래프와 pane 링크가 이 탭을 골라 pane으로 간다
+    pub fn get_pane_chat_tab(
+        &self,
+        task_id: &str,
+        pane_id: &str,
+    ) -> Result<Option<String>, PaneChatError> {
+        if task_id.is_empty() || pane_id.is_empty() {
+            return Err(input_error("태스크와 pane 식별자가 올바르지 않습니다."));
+        }
+        Ok(self.surfaces.read_pane_chat_tab(task_id, pane_id)?)
+    }
+
     /// 채팅을 닫고 터미널로 돌아갈 때 그 pane에 focus를 돌려준다. 다른 pane으로 대신 옮기지 않는다
     pub fn focus_pane_chat_terminal(
         &self,
@@ -552,9 +565,16 @@ impl PaneChatService {
             )
             .map_err(PaneChatError::Other)?;
         self.assert_target(task_id, target_token, None)?;
-        let detail = detail
+        let mut detail = detail
             .filter(|detail| detail.session_id == session_id)
             .ok_or(PaneChatError::TargetChanged)?;
+        self.sessions.fill_sub_agent_summaries(
+            lease.process.provider,
+            &reader_scope(&surface.task),
+            &session_id,
+            &source_ref,
+            &mut detail.messages,
+        );
         Ok(PaneChatTranscript {
             status: PaneChatTranscriptStatus::Available,
             reason: None,
@@ -564,6 +584,35 @@ impl PaneChatService {
             epoch: None,
             seq: None,
         })
+    }
+
+    /// 지금 대화가 띄운 하위 에이전트(`link_key`)의 대화 전체. 최신 메시지가 먼저 온다
+    pub fn get_pane_chat_sub_agent_messages(
+        &self,
+        task_id: &str,
+        target_token: &str,
+        link_key: &str,
+    ) -> Result<Vec<AggregatedAiMessage>, PaneChatError> {
+        let lease = self.assert_target(task_id, target_token, None)?;
+        let conversation = lease
+            .conversation
+            .as_deref()
+            .ok_or(PaneChatError::TargetChanged)?;
+        let surface = self
+            .surfaces
+            .read_pane_chat_surface(task_id, lease.requested_pane_id.as_deref(), false)?
+            .ok_or(PaneChatError::TargetChanged)?;
+        let (session_id, source_ref) = conversation_parts(conversation);
+        self.sessions
+            .read_sub_agent_messages(
+                lease.process.provider,
+                &reader_scope(&surface.task),
+                &session_id,
+                &source_ref,
+                link_key,
+            )
+            .map_err(PaneChatError::Other)?
+            .ok_or_else(|| PaneChatError::Other("하위 대화 기록을 찾지 못했습니다.".to_string()))
     }
 
     /// pane에서 돌고 있는 에이전트 CLI의 이름만 확인한다. 화면과 대화 기록은 읽지 않는다

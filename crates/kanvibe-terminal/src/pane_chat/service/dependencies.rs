@@ -20,12 +20,13 @@ use kanvibe_ai::pane_chat::session_bindings::{
     PaneChatBindingQuery, PaneChatSessionBinding, PaneChatSessionBindings,
 };
 use kanvibe_ai::parse_cache::{ParseCacheKind, cached_or_parse};
-use kanvibe_ai::types::{AggregatedAiSessionDetail, AiSessionReaderContext};
+use kanvibe_ai::types::{AggregatedAiMessage, AggregatedAiSessionDetail, AiSessionReaderContext};
 use kanvibe_ai::{AiError, AiResult};
 use kanvibe_domain::pane_chat::FilteredPaneChatSuggestions;
 use serde_json::Value;
 
 use super::PaneChatError;
+use super::sub_agent_summaries::{ParentConversation, SubAgentSummaryCache, find_parent_sub_agent};
 use crate::pane_chat::composer_catalog::{
     PaneChatCatalogContext, PaneChatComposerCatalog, PaneChatSuggestionKind,
 };
@@ -135,6 +136,27 @@ pub trait PaneChatSessionRecords: Send + Sync {
         provider: PaneChatProvider,
         session_id: &str,
     ) -> Result<Option<PaneChatSessionBinding>, String>;
+    /// 대화 메시지의 하위 에이전트 호출에 진행 상황을 채운다. 하위 기록을 못 찾으면 그대로 둔다
+    fn fill_sub_agent_summaries(
+        &self,
+        _provider: PaneChatProvider,
+        _scope: &PaneChatReaderScope,
+        _session_id: &str,
+        _source_ref: &str,
+        _messages: &mut [AggregatedAiMessage],
+    ) {
+    }
+    /// 하위 에이전트 대화 전체. 최신 메시지가 먼저 오고, 하위 기록을 못 찾으면 `None`이다
+    fn read_sub_agent_messages(
+        &self,
+        _provider: PaneChatProvider,
+        _scope: &PaneChatReaderScope,
+        _session_id: &str,
+        _source_ref: &str,
+        _link_key: &str,
+    ) -> Result<Option<Vec<AggregatedAiMessage>>, String> {
+        Ok(None)
+    }
 }
 
 /// 입력창 제안 목록(TS `readPaneChatSuggestions`)
@@ -187,6 +209,7 @@ pub struct AiPaneChatSessionRecords {
     host: SessionHost,
     forwarder: Option<Arc<dyn UnixSocketForwarder>>,
     bindings: Arc<PaneChatSessionBindings>,
+    sub_agents: SubAgentSummaryCache,
 }
 
 impl AiPaneChatSessionRecords {
@@ -200,6 +223,7 @@ impl AiPaneChatSessionRecords {
             host,
             forwarder,
             bindings,
+            sub_agents: SubAgentSummaryCache::default(),
         }
     }
 
@@ -289,6 +313,45 @@ impl PaneChatSessionRecords for AiPaneChatSessionRecords {
         thread_id: &str,
     ) -> Result<Option<String>, String> {
         kanvibe_ai::codex_sessions::find_codex_main_thread_rollout(&self.context(scope), thread_id)
+            .map_err(|error| error.to_string())
+    }
+
+    fn fill_sub_agent_summaries(
+        &self,
+        provider: PaneChatProvider,
+        scope: &PaneChatReaderScope,
+        session_id: &str,
+        source_ref: &str,
+        messages: &mut [AggregatedAiMessage],
+    ) {
+        let parent = ParentConversation {
+            provider: provider.session_provider(),
+            session_id,
+            source_ref,
+        };
+        self.sub_agents
+            .fill(&self.context(scope), &parent, messages);
+    }
+
+    fn read_sub_agent_messages(
+        &self,
+        provider: PaneChatProvider,
+        scope: &PaneChatReaderScope,
+        session_id: &str,
+        source_ref: &str,
+        link_key: &str,
+    ) -> Result<Option<Vec<AggregatedAiMessage>>, String> {
+        let context = self.context(scope);
+        let parent = ParentConversation {
+            provider: provider.session_provider(),
+            session_id,
+            source_ref,
+        };
+        let Some(transcript) = find_parent_sub_agent(&context, &parent, link_key) else {
+            return Ok(None);
+        };
+        kanvibe_ai::sub_agents::read_sub_agent_messages(&context, &transcript)
+            .map(Some)
             .map_err(|error| error.to_string())
     }
 

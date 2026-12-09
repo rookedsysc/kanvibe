@@ -6,19 +6,40 @@ import '../../../common/l10n/app_localizations.dart';
 import '../domain/chat_history.dart';
 import '../domain/chat_tool_run_summary.dart';
 import 'chat_message_tile.dart';
+import 'chat_timeline_rows.dart';
 
 /// Newest-first rows for both a running pane and an archived session.
 class ChatTranscriptRow {
-  const ChatTranscriptRow(this.key, this.messages, this.messageKeys);
+  const ChatTranscriptRow(
+    this.key,
+    this.messages,
+    this.messageKeys, {
+    this.todoItems,
+    this.previousTodoItems,
+  });
   final LocalKey key;
   final List<ChatMessage> messages;
   final List<LocalKey> messageKeys;
+
+  /// 이어진 할 일 호출 덩어리의 마지막 목록. 할 일 줄이 아니면 비어 있다
+  final List<ChatTodoItem>? todoItems;
+
+  /// 이 덩어리 앞에 나온 마지막 목록. 처음 나온 목록이면 비어 있어 전체 카드로 보인다
+  final List<ChatTodoItem>? previousTodoItems;
 
   Widget render({
     required String provider,
     required String taskId,
     required String? sessionId,
+    OpenSubAgent? onOpenSubAgent,
   }) {
+    if (todoItems case final items?) {
+      return ChatTodoUpdate(
+        key: key,
+        items: items,
+        previous: previousTodoItems,
+      );
+    }
     if (messages.length == 1) {
       return ChatMessageTile(
         key: key,
@@ -26,6 +47,7 @@ class ChatTranscriptRow {
         provider: provider,
         taskId: taskId,
         sessionId: sessionId,
+        onOpenSubAgent: onOpenSubAgent,
       );
     }
     return ChatToolRunCard(
@@ -35,9 +57,22 @@ class ChatTranscriptRow {
       provider: provider,
       taskId: taskId,
       sessionId: sessionId,
+      onOpenSubAgent: onOpenSubAgent,
     );
   }
 }
+
+/// 할 일 호출이면 그 목록(데스크탑 `todo_items`)
+List<ChatTodoItem>? _todoItems(ChatMessage message) =>
+    switch (message.toolActivity?.detail) {
+      ChatTodoDetail(:final items) => items,
+      _ => null,
+    };
+
+/// 묶음에 넣는 도구 호출. 계획은 승인을 기다릴 수 있어 묶지 않는다(데스크탑 `group_tool_runs`)
+bool _isRunnableTool(ChatMessage message) =>
+    (message.role == 'tool' || message.role == 'reasoning') &&
+    message.toolActivity?.kind != ChatToolKind.plan;
 
 List<ChatTranscriptRow> chatTranscriptRows(List<ChatMessage> messages) {
   final occurrences = <(String, DateTime?, String), int>{};
@@ -56,14 +91,32 @@ List<ChatTranscriptRow> chatTranscriptRows(List<ChatMessage> messages) {
     keys.add(ValueKey((identity, occurrence)));
   }
   final messageKeys = keys.reversed.toList(growable: false);
+  final previousTodoLists = _previousTodoLists(messages);
   final rows = <ChatTranscriptRow>[];
-  bool isTool(ChatMessage message) =>
-      message.role == 'tool' || message.role == 'reasoning';
   var start = 0;
   while (start < messages.length) {
     var end = start + 1;
-    if (isTool(messages[start])) {
-      while (end < messages.length && isTool(messages[end])) {
+    final todoItems = _todoItems(messages[start]);
+    if (todoItems != null) {
+      while (end < messages.length && _todoItems(messages[end]) != null) {
+        end++;
+      }
+      rows.add(
+        ChatTranscriptRow(
+          ValueKey(('todo', messageKeys[start])),
+          messages.sublist(start, end),
+          messageKeys.sublist(start, end),
+          todoItems: todoItems,
+          previousTodoItems: previousTodoLists[end - 1],
+        ),
+      );
+      start = end;
+      continue;
+    }
+    if (_isRunnableTool(messages[start])) {
+      while (end < messages.length &&
+          _isRunnableTool(messages[end]) &&
+          _todoItems(messages[end]) == null) {
         end++;
       }
     }
@@ -82,6 +135,19 @@ List<ChatTranscriptRow> chatTranscriptRows(List<ChatMessage> messages) {
   return rows;
 }
 
+/// 최신순 목록의 각 할 일 호출보다 앞(더 오래된 쪽)에 나온 마지막 목록. 처음 나온 목록은 빈 값이다
+Map<int, List<ChatTodoItem>?> _previousTodoLists(List<ChatMessage> messages) {
+  final previous = <int, List<ChatTodoItem>?>{};
+  List<ChatTodoItem>? latest;
+  for (var index = messages.length - 1; index >= 0; index--) {
+    final items = _todoItems(messages[index]);
+    if (items == null) continue;
+    previous[index] = latest;
+    latest = items;
+  }
+  return previous;
+}
+
 /// 묶음 요약 한 줄(데스크탑 `tool_call_run_label`). 0인 항목은 빼고, 도구가 하나도 없으면 "생각"이다
 String toolRunLabel(BuildContext context, ChatToolRunSummary summary) {
   String counted(int count, String one, String other) =>
@@ -95,6 +161,8 @@ String toolRunLabel(BuildContext context, ChatToolRunSummary summary) {
       counted(summary.readFileCount, '파일 1개 읽음', '파일 {count}개 읽음'),
     if (summary.searchCount > 0)
       counted(summary.searchCount, '검색 1번', '검색 {count}번'),
+    if (summary.webCount > 0)
+      counted(summary.webCount, '웹 1번', '웹 {count}번'),
     if (summary.otherToolCount > 0)
       counted(summary.otherToolCount, '다른 도구 1개 사용', '다른 도구 {count}개 사용'),
   ];
@@ -123,6 +191,7 @@ class ChatToolRunCard extends StatefulWidget {
     required this.provider,
     required this.taskId,
     required this.sessionId,
+    this.onOpenSubAgent,
     super.key,
   });
 
@@ -131,6 +200,7 @@ class ChatToolRunCard extends StatefulWidget {
   final String provider;
   final String taskId;
   final String? sessionId;
+  final OpenSubAgent? onOpenSubAgent;
 
   @override
   State<ChatToolRunCard> createState() => ChatToolRunCardState();
@@ -233,6 +303,7 @@ class ChatToolRunCardState extends State<ChatToolRunCard> {
                       provider: widget.provider,
                       taskId: widget.taskId,
                       sessionId: widget.sessionId,
+                      onOpenSubAgent: widget.onOpenSubAgent,
                     ),
                 ],
               ),

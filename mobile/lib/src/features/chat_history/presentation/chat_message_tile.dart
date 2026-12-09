@@ -12,6 +12,7 @@ import 'chat_attachment_tile.dart';
 import 'chat_file_card.dart';
 import 'chat_provider_badge.dart';
 import 'chat_text_copy.dart';
+import 'chat_timeline_rows.dart';
 import 'widgets/chat_message_content.dart';
 
 void updateKeepingToolSummaryPosition(
@@ -57,11 +58,15 @@ class ChatMessageTile extends StatefulWidget {
     required this.provider,
     this.taskId,
     this.sessionId,
+    this.onOpenSubAgent,
     super.key,
   });
   final ChatMessage message;
   final String provider;
   final String? taskId, sessionId;
+
+  /// 하위 에이전트 카드의 "하위 대화 전체 보기". 열 수 없는 화면은 넘기지 않는다
+  final OpenSubAgent? onOpenSubAgent;
 
   @override
   State<ChatMessageTile> createState() => _ChatMessageTileState();
@@ -75,7 +80,12 @@ String? _toolDisplayName(ChatMessage message) =>
       ChatToolKind.write => 'Write',
       ChatToolKind.read => 'Read',
       ChatToolKind.search => 'Search',
-      ChatToolKind.other || null => message.toolName,
+      ChatToolKind.web => 'Web',
+      ChatToolKind.subAgent ||
+      ChatToolKind.plan ||
+      ChatToolKind.todo ||
+      ChatToolKind.other ||
+      null => message.toolName,
     };
 
 class _ChatMessageTileState extends State<ChatMessageTile> {
@@ -93,6 +103,17 @@ class _ChatMessageTileState extends State<ChatMessageTile> {
   @override
   Widget build(BuildContext context) {
     final message = widget.message;
+    if (message.notice case final notice?) {
+      return ChatNoticeRow(notice: notice, text: message.text);
+    }
+    final detail = message.toolActivity?.detail;
+    if (detail != null && detail is! ChatTodoDetail) {
+      return ChatTimelineCard(
+        message: message,
+        detail: detail,
+        onOpenSubAgent: widget.onOpenSubAgent,
+      );
+    }
     final isUser = message.role == 'user';
     final isTool = message.role == 'tool' || message.role == 'reasoning';
     final label = switch (message.role) {

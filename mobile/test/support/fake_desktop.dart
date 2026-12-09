@@ -698,6 +698,23 @@ class FakeDesktopClient implements DesktopClient {
     int? limit,
   }) async => (items: const <PaneChatSuggestion>[], isTruncated: false);
 
+  /// 하위 대화 조회에 돌려줄 최신순 메시지. 값이 없으면 예전 데스크탑처럼 경로를 모른다고 답한다
+  List<ChatMessage>? subAgentMessages;
+  final requestedSubAgents = <(String taskId, String targetToken, String linkKey)>[];
+
+  @override
+  Future<List<ChatMessage>> getPaneChatSubAgentMessages(
+    DesktopConnection connection,
+    String taskId,
+    String targetToken,
+    String linkKey,
+  ) async {
+    requestedSubAgents.add((taskId, targetToken, linkKey));
+    final messages = subAgentMessages;
+    if (messages == null) throw DesktopRequestException(404);
+    return messages;
+  }
+
   @override
   Future<List<int>> fetchChatAttachment(
     DesktopConnection connection,

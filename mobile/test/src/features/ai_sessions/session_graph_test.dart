@@ -28,6 +28,7 @@ const graphTask = BoardTask(
 class GraphDesktop extends FakeDesktopClient {
   String launch = 'first-pane-launch';
   String? session;
+  List<Map<String, Object?>> messages = const [];
   final activities = <String, String>{};
   @override
   Future<PaneChatSnapshot> fetchPaneChat(
@@ -44,7 +45,7 @@ class GraphDesktop extends FakeDesktopClient {
     'transcript': {
       'status': session == null ? 'unavailable' : 'available',
       'sessionId': session,
-      'messages': [],
+      'messages': messages,
     },
   });
 }
@@ -205,7 +206,10 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final client = GraphDesktop();
+      final client = GraphDesktop()
+        ..messages = const [
+          {'role': 'user', 'text': 'latest request'},
+        ];
       const other = BoardTask(
         id: 'other',
         title: 'Feature work',
@@ -253,7 +257,8 @@ void main() {
         }
         expect(find.text('Repository'), findsOneWidget);
         expect(find.text('Another repository'), findsNothing);
-        expect(find.text('actual terminal tail'), findsOneWidget);
+        expect(find.text('latest request'), findsOneWidget);
+        expect(find.text('actual terminal tail'), findsNothing);
         expect(find.text('대기 중 1'), findsOneWidget);
         await tester.tap(find.byTooltip('터미널 열기'));
         await tester.pump();
@@ -264,7 +269,7 @@ void main() {
         expect(opens, hasLength(1));
         await tester.tap(find.text('Feature work'));
         await tester.pump();
-        expect(find.text('actual terminal tail'), findsNothing);
+        expect(find.text('latest request'), findsNothing);
         expect(find.text('Repository'), findsOneWidget);
       } finally {
         await tester.pumpWidget(const SizedBox());
@@ -586,4 +591,144 @@ void main() {
       }
     },
   );
+
+  testWidgets('dragging the pane card handle resizes only that card', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = GraphDesktop();
+    final container = ProviderContainer(
+      overrides: [
+        desktopClientProvider.overrideWithValue(client),
+        connectionStoreProvider.overrideWithValue(
+          FakeConnectionStore(
+            initial: const SavedConnections(
+              connections: [_pc],
+              activeId: 'a:19746',
+            ),
+          ),
+        ),
+        sessionGraphProvider.overrideWith(
+          (_) => const SessionGraphSnapshot([
+            SessionPaneBinding(graphTask, '%21', '@7', 'codex'),
+          ]),
+        ),
+      ],
+    );
+    try {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: AgentSessionGraph(
+                tasks: const [graphTask],
+                onOpenPane: (_, _, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      for (var frame = 0; frame < 6; frame++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      final cardFinder = find.byKey(
+        const ValueKey(('pane', 'task', '%21', 'codex')),
+      );
+      expect(tester.getRect(cardFinder).height, 420);
+
+      await tester.drag(
+        find.bySemanticsLabel('카드 높이 조절'),
+        const Offset(0, -120),
+      );
+      await tester.pump();
+      expect(tester.getRect(cardFinder).height, closeTo(300, .01));
+
+      // 카드 몸통을 끌면 높이는 그대로이고 화면만 움직인다
+      final top = tester.getRect(cardFinder).top;
+      await tester.drag(cardFinder, const Offset(0, 80));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(cardFinder).height, closeTo(300, .01));
+      expect(tester.getRect(cardFinder).top, greaterThan(top));
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+      client.close();
+      await tester.pump();
+    }
+  });
+
+  testWidgets('dragging the pane card right edge widens the agent column', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = GraphDesktop();
+    final container = ProviderContainer(
+      overrides: [
+        desktopClientProvider.overrideWithValue(client),
+        connectionStoreProvider.overrideWithValue(
+          FakeConnectionStore(
+            initial: const SavedConnections(
+              connections: [_pc],
+              activeId: 'a:19746',
+            ),
+          ),
+        ),
+        sessionGraphProvider.overrideWith(
+          (_) => const SessionGraphSnapshot([
+            SessionPaneBinding(graphTask, '%21', '@7', 'codex'),
+          ]),
+        ),
+      ],
+    );
+    try {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: AgentSessionGraph(
+                tasks: const [graphTask],
+                onOpenPane: (_, _, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      for (var frame = 0; frame < 6; frame++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      final cardFinder = find.byKey(
+        const ValueKey(('pane', 'task', '%21', 'codex')),
+      );
+      final defaultWidth = tester.getRect(cardFinder).width;
+      expect(defaultWidth, 244);
+
+      await tester.drag(
+        find.bySemanticsLabel('에이전트 열 폭 조절'),
+        const Offset(100, 0),
+      );
+      await tester.pump();
+      expect(tester.getRect(cardFinder).width, closeTo(344, .01));
+
+      // 가장 좁은 기본 폭보다 좁아지지 않는다
+      await tester.drag(
+        find.bySemanticsLabel('에이전트 열 폭 조절'),
+        const Offset(-400, 0),
+      );
+      await tester.pump();
+      expect(tester.getRect(cardFinder).width, closeTo(244, .01));
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+      client.close();
+      await tester.pump();
+    }
+  });
 }

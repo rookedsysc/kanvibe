@@ -926,6 +926,10 @@
           "one": "검색 {count}번",
           "other": "검색 {count}번"
         },
+        "webs": {
+          "one": "웹 {count}번",
+          "other": "웹 {count}번"
+        },
         "otherTools": {
           "one": "다른 도구 {count}개 사용",
           "other": "다른 도구 {count}개 사용"
@@ -933,6 +937,44 @@
         "joinTwo": "{first}, {second}",
         "joinMany": "{rest}, {last}",
         "separator": ", "
+      },
+      "timeline": {
+        "todoTitle": "할 일 {done}/{total}",
+        "todoCompleted": "'{text}' 끝남",
+        "todoStarted": "'{text}' 시작",
+        "todoAdded": "'{text}' 추가",
+        "todoStatus": {
+          "pending": "대기",
+          "inProgress": "진행 중",
+          "completed": "끝남"
+        },
+        "compaction": "대화 압축",
+        "compactionAuto": "자동 압축",
+        "compactionManual": "수동 압축",
+        "compactionTokens": "{label} · {before} → {after}",
+        "noticeLevel": {
+          "info": "알림",
+          "warning": "경고",
+          "error": "오류"
+        },
+        "interrupted": "사용자가 중단함",
+        "retry": "다시 보내기",
+        "web": "Web",
+        "webAsked": "물은 것",
+        "webOpenSource": "원본 열기",
+        "subAgentRunning": "실행 중",
+        "subAgentFinished": "끝남",
+        "subAgentTools": "도구 {count}개",
+        "subAgentLastTool": "마지막 도구",
+        "subAgentLastAnswer": "마지막 답",
+        "openSubAgent": "하위 대화 전체 보기",
+        "subAgentUnavailable": "하위 대화 기록을 찾지 못했습니다",
+        "subAgentSheetTitle": "하위 대화",
+        "subAgentLoading": "하위 대화를 읽는 중…",
+        "subAgentEmpty": "하위 대화에 메시지가 없습니다",
+        "close": "닫기",
+        "plan": "계획",
+        "planWaiting": "승인 대기"
       }
     },
     "priority": "우선순위",
@@ -966,11 +1008,12 @@
       "zoomIn": "확대",
       "resetZoom": "초기 위치와 배율 복원",
       "graphCounts": "에이전트 세션 {sessions}개 · 서브에이전트 {children}개",
-      "terminalOutput": "터미널 출력",
       "all": "전체",
       "unknown": "상태 미확인",
       "noPreview": "미리보기 없음",
       "openPane": "터미널 pane 열기",
+      "resizeCard": "카드 높이 조절",
+      "resizeColumn": "에이전트 열 폭 조절",
       "unavailable": "세션을 불러오지 못했습니다",
       "loading": "세션 불러오는 중…",
       "fit": "전체 보기",

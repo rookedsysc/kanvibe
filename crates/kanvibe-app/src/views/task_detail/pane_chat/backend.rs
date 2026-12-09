@@ -199,7 +199,8 @@ fn dispatch(
         | "paneChat.getPaneChatModes"
         | "paneChat.getPaneChatTerminalPrefixes"
         | "paneChat.setPaneChatMode"
-        | "paneChat.getPaneChatTranscriptPage" => dispatch_reading(runtime, request),
+        | "paneChat.getPaneChatTranscriptPage"
+        | "paneChat.getPaneChatSubAgentMessages" => dispatch_reading(runtime, request),
         _ => dispatch_action(runtime, request),
     }
 }
@@ -255,6 +256,13 @@ fn dispatch_reading(
                 .set_pane_chat_mode(task_id, text_argument(request, 1), is_enabled)
                 .map(|_| Value::Null)
                 .map_err(Into::into)
+        }
+        "paneChat.getPaneChatSubAgentMessages" => {
+            to_value(service.get_pane_chat_sub_agent_messages(
+                task_id,
+                text_argument(request, 1),
+                text_argument(request, 2),
+            ))
         }
         _ => to_value(service.get_pane_chat_transcript_page(
             task_id,

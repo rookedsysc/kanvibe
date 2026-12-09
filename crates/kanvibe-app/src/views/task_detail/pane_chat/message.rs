@@ -48,7 +48,13 @@ impl PaneChatView {
         attachment_context: Option<AttachmentContext>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if let Some(notice) = message.notice.as_ref() {
+            return self.render_notice_row(theme, message, notice, key, cx);
+        }
         if let Some(activity) = message.tool_activity.as_ref() {
+            if let Some(card) = self.render_timeline_card(theme, message, activity, key, cx) {
+                return card;
+            }
             return self.render_tool_card(theme, message, activity, key, cx);
         }
         if message.role == AiMessageRole::Reasoning {
@@ -262,7 +268,10 @@ fn message_content(
 }
 
 /// "생각 · 첫 줄". 첫 줄이 없으면 "생각"만 보인다
-fn thought_line_label(translator: &kanvibe_domain::i18n::Translator, text: &str) -> String {
+pub(super) fn thought_line_label(
+    translator: &kanvibe_domain::i18n::Translator,
+    text: &str,
+) -> String {
     let thought = translator.translate("aiSessions.toolCallGroup.thought");
     let first_line = text.lines().map(str::trim).find(|line| !line.is_empty());
     match first_line {

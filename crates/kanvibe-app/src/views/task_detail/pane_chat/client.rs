@@ -8,6 +8,7 @@ use gpui_kit::{App, AppContext, Task};
 use kanvibe_ai::AiSessionProvider;
 use kanvibe_ai::pane_chat::model_settings::{PaneChatModelSettingChange, PaneChatModelSettings};
 use kanvibe_ai::pane_chat::snapshot::{PaneChatLayout, PaneChatSnapshot, PaneChatTranscript};
+use kanvibe_ai::types::AggregatedAiMessage;
 use kanvibe_domain::pane_chat::{PaneChatPromptAnswer, PaneChatSuggestion};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -224,6 +225,21 @@ impl PaneChatClient {
         self.invoke(
             "paneChat.getPaneChatTranscriptPage",
             vec![json!(task_id), json!(token), json!(cursor)],
+            cx,
+        )
+    }
+
+    /// 하위 에이전트 대화 전체. 최신 메시지가 먼저 온다
+    pub fn get_sub_agent_messages(
+        &self,
+        task_id: &str,
+        token: &str,
+        link_key: &str,
+        cx: &App,
+    ) -> Task<PaneChatResult<Vec<AggregatedAiMessage>>> {
+        self.invoke(
+            "paneChat.getPaneChatSubAgentMessages",
+            vec![json!(task_id), json!(token), json!(link_key)],
             cx,
         )
     }

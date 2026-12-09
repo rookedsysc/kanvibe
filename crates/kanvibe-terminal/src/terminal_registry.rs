@@ -284,6 +284,15 @@ pub struct TaskTerminalAttachment {
     pub reported_client_tty: Option<String>,
 }
 
+/// 로컬 일반 터미널 탭 하나와 그 탭 PTY의 PID
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalTerminalTabRoot {
+    pub session_name: String,
+    pub tab_id: String,
+    pub tab_name: String,
+    pub pid: u32,
+}
+
 /// terminal 세션 탭의 지금 화면(TS `readLocalTerminalTabSnapshot`)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalTabSnapshot {
@@ -755,6 +764,39 @@ impl TerminalRegistry {
             session_name: entry.session_name.clone(),
             reported_client_tty: entry.output.reported_client_tty(),
         })
+    }
+
+    /// 이 앱이 띄운 로컬 일반 터미널 탭마다 탭과 그 PTY PID. 세션 그래프가 탭 안의 에이전트를 찾는 데 쓴다.
+    /// 원격 PTY의 PID는 ssh라 원격 CLI를 가리키지 못하므로 빠진다
+    pub fn list_local_terminal_tab_roots(&self) -> Vec<LocalTerminalTabRoot> {
+        let default_tab_name = self.default_tab_name();
+        let mut state = self.lock_state();
+        let entries: Vec<Arc<TerminalEntry>> = state
+            .active_terminals
+            .iter()
+            .filter(|(_, entry)| {
+                entry.session_type == SessionType::Terminal && entry.remote_pty.is_none()
+            })
+            .map(|(_, entry)| entry.clone())
+            .collect();
+        entries
+            .into_iter()
+            .filter_map(|entry| {
+                let tab_id = entry.tab_id.clone().filter(|id| !id.is_empty())?;
+                let tab_name = state
+                    .local_terminal_tabs
+                    .list(&entry.task_id, &default_tab_name)
+                    .into_iter()
+                    .find(|tab| tab.id == tab_id)
+                    .map_or_else(|| tab_id.clone(), |tab| tab.name);
+                Some(LocalTerminalTabRoot {
+                    session_name: entry.session_name.clone(),
+                    tab_id,
+                    tab_name,
+                    pid: entry.pty.pid(),
+                })
+            })
+            .collect()
     }
 
     pub fn read_local_terminal_tab_snapshot(
