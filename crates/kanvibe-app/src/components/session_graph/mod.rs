@@ -769,14 +769,18 @@ impl SessionGraph {
         }
         if matches!(node.id, NodeId::Child(..)) {
             let labels = Translator::new(self.locale, "taskDetail");
+            // 미리보기가 없는 108px 카드에는 틀의 여백까지 들어갈 자리가 없어, 문구만 틀 없이 둔다
             let preview = match node.preview.is_empty() {
                 true => div()
+                    .id(("graph-child-preview", index))
+                    .flex_1()
+                    .min_h_0()
                     .text_size(px(11. * z))
                     .text_color(theme.text.muted)
                     .child(labels.translate("liveSessions.noPreview")),
                 false => {
                     let chronological: Vec<&AggregatedAiMessage> = node.preview.iter().collect();
-                    div()
+                    let rows = div()
                         .flex()
                         .flex_col()
                         .flex_none()
@@ -789,16 +793,12 @@ impl SessionGraph {
                             &format!("graph-child-{index}"),
                             false,
                             z,
-                        ))
+                        ));
+                    transcript_frame(theme, z, ("graph-child-preview", index), rows)
                 }
             };
             card = card
-                .child(transcript_frame(
-                    theme,
-                    z,
-                    ("graph-child-preview", index),
-                    preview,
-                ))
+                .child(preview)
                 .children(node.sub_agent.clone().map(|target| {
                     self.open_sub_agent_button(
                         node.title.clone(),
