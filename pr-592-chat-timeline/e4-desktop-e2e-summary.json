@@ -1,0 +1,42 @@
+[
+  {
+    "kind": "desktop",
+    "name": "session_graph/open_pane[tmux]",
+    "status": "passed",
+    "detail": "",
+    "seconds": 10.3,
+    "output": "/var/tmp/kv-e2e-gate/desktop/session_graph__open_pane[tmux]"
+  },
+  {
+    "kind": "desktop",
+    "name": "session_graph/open_pane[zellij]",
+    "status": "passed",
+    "detail": "",
+    "seconds": 11.5,
+    "output": "/var/tmp/kv-e2e-gate/desktop/session_graph__open_pane[zellij]"
+  },
+  {
+    "kind": "desktop",
+    "name": "session_graph/open_pane[herdr]",
+    "status": "passed",
+    "detail": "",
+    "seconds": 10.5,
+    "output": "/var/tmp/kv-e2e-gate/desktop/session_graph__open_pane[herdr]"
+  },
+  {
+    "kind": "desktop",
+    "name": "session_graph/open_pane[terminal]",
+    "status": "passed",
+    "detail": "",
+    "seconds": 9.8,
+    "output": "/var/tmp/kv-e2e-gate/desktop/session_graph__open_pane[terminal]"
+  },
+  {
+    "kind": "desktop",
+    "name": "session_graph/card_resize",
+    "status": "passed",
+    "detail": "",
+    "seconds": 8.8,
+    "output": "/var/tmp/kv-e2e-gate/desktop/session_graph__card_resize"
+  }
+]
