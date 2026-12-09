@@ -29,6 +29,8 @@ cargo run -p kanvibe-app
 
 디버그 빌드는 개발 데이터 디렉터리와 hook 포트 `19736`을 씁니다. [개발·QA 데이터베이스](./README.ko.md)를 참고하세요.
 
+macOS에서 `cargo run`은 앱 번들 밖의 바이너리로 떠서 데스크톱 알림이 뜨지 않습니다. 디버그 빌드에서 알림을 보려면 `packaging/macos/run-dev-bundle.sh`를 실행하세요(앱 인자는 `--` 뒤에 넘깁니다). 디버그 바이너리를 번들 ID `com.kanvibe.desktop.dev`인 `target/debug/KanVibe-Dev.app`에 넣어 같은 개발 데이터 디렉터리로 엽니다.
+
 ### 릴리스 빌드
 
 ```bash

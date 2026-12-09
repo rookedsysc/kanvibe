@@ -29,6 +29,8 @@ cargo run -p kanvibe-app
 
 A debug build uses the development data directory and hook port `19736`. See [Development and QA databases](./README.md#development-and-qa-databases).
 
+On macOS, `cargo run` starts a bare binary, so desktop notifications never appear. To see them from a debug build, run `packaging/macos/run-dev-bundle.sh` (pass app arguments after `--`). It wraps the debug binary in `target/debug/KanVibe-Dev.app` with the bundle identifier `com.kanvibe.desktop.dev` and opens it with the same development data directory.
+
 ### Release Build
 
 ```bash
