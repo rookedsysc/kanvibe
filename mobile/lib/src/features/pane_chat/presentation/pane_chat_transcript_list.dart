@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/constants/app_colors.dart';
 import '../../../common/constants/app_sizes.dart';
+import '../../../common/providers.dart';
 import '../../chat_history/domain/chat_history.dart';
 import '../../chat_history/presentation/chat_message_tile.dart';
+import '../../chat_history/presentation/chat_sub_agent_sheet.dart';
 import '../../chat_history/presentation/chat_transcript_rows.dart';
 import '../application/pane_chat_controller.dart';
 import '../domain/pane_chat.dart';
@@ -79,6 +81,33 @@ class _PaneChatTranscriptListState
   void didUpdateWidget(PaneChatTranscriptList oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.snapshot != widget.snapshot) _keepReadingPosition();
+  }
+
+  /// 하위 에이전트 카드의 "하위 대화 전체 보기". 이 CLI를 가리키는 토큰과 호출 열쇠로 데스크탑에 묻는다
+  void _openSubAgent(String linkKey, String title) {
+    final snapshot = widget.snapshot;
+    final targetToken = snapshot.targetToken;
+    final connection = ref
+        .read(connectionControllerProvider)
+        .value
+        ?.activeConnection;
+    final client = ref.read(desktopClientProvider);
+    showChatSubAgentSheet(
+      context,
+      title: title,
+      provider: snapshot.provider ?? 'AI',
+      load: () async {
+        if (connection == null || targetToken == null) {
+          throw StateError('no pane target');
+        }
+        return client.getPaneChatSubAgentMessages(
+          connection,
+          widget.target.taskId,
+          targetToken,
+          linkKey,
+        );
+      },
+    );
   }
 
   @override
@@ -158,6 +187,7 @@ class _PaneChatTranscriptListState
                   provider: provider,
                   taskId: widget.target.taskId,
                   sessionId: snapshot.transcript.sessionId,
+                  onOpenSubAgent: _openSubAgent,
                 );
               },
             ),

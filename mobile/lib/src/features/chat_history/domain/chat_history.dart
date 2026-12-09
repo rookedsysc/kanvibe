@@ -40,6 +40,7 @@ class ChatMessage {
     this.toolStatus,
     this.files = const [],
     this.toolActivity,
+    this.notice,
   });
   final String role;
   final String text;
@@ -55,6 +56,9 @@ class ChatMessage {
 
   /// 데스크탑 리더가 도구 호출 원문에서 읽어 둔 종류·대상·명령. 오래된 데스크탑은 보내지 않는다
   final ChatToolActivity? toolActivity;
+
+  /// 도구가 아닌 타임라인 줄(압축·알림·중단). 오래된 데스크탑은 보내지 않는다
+  final ChatNotice? notice;
 
   factory ChatMessage.fromJson(Map<String, dynamic> value) => ChatMessage(
     role: value['role'] as String,
@@ -72,11 +76,176 @@ class ChatMessage {
         for (final entry in entries) ?ChatMessageFile.tryParse(entry),
     ],
     toolActivity: ChatToolActivity.tryParse(value['toolActivity']),
+    notice: ChatNotice.tryParse(value['notice']),
   );
 }
 
+/// 알림 줄의 단계(데스크탑 `NoticeLevel`)
+enum ChatNoticeLevel { info, warning, error }
+
+/// 도구가 아닌 타임라인 줄(데스크탑 `TimelineNotice`). 모르는 종류는 읽지 않아 보통 메시지로 보인다
+sealed class ChatNotice {
+  const ChatNotice();
+
+  static ChatNotice? tryParse(Object? value) {
+    if (value is! Map) return null;
+    int? count(Object? raw) => raw is int && raw >= 0 ? raw : null;
+    return switch (value['type']) {
+      'compaction' => ChatCompactionNotice(
+        trigger: value['trigger'] is String ? value['trigger'] as String : null,
+        preTokens: count(value['preTokens']),
+        postTokens: count(value['postTokens']),
+      ),
+      'message' => ChatMessageNotice(
+        ChatNoticeLevel.values
+                .where((level) => level.name == value['level'])
+                .firstOrNull ??
+            ChatNoticeLevel.info,
+      ),
+      'interrupted' => const ChatInterruptedNotice(),
+      _ => null,
+    };
+  }
+}
+
+class ChatCompactionNotice extends ChatNotice {
+  const ChatCompactionNotice({this.trigger, this.preTokens, this.postTokens});
+
+  /// `auto`·`manual`. Codex는 남기지 않는다
+  final String? trigger;
+  final int? preTokens, postTokens;
+}
+
+class ChatMessageNotice extends ChatNotice {
+  const ChatMessageNotice(this.level);
+  final ChatNoticeLevel level;
+}
+
+class ChatInterruptedNotice extends ChatNotice {
+  const ChatInterruptedNotice();
+}
+
+/// 할 일 상태(데스크탑 `TodoStatus`)
+enum ChatTodoStatus { pending, inProgress, completed }
+
+class ChatTodoItem {
+  const ChatTodoItem({required this.text, required this.status, this.activeText});
+  final String text;
+  final ChatTodoStatus status;
+
+  /// 진행 중일 때 보일 글(Claude `activeForm`)
+  final String? activeText;
+
+  static ChatTodoItem? tryParse(Object? value) {
+    if (value is! Map || value['text'] is! String) return null;
+    return ChatTodoItem(
+      text: value['text'] as String,
+      status:
+          ChatTodoStatus.values
+              .where((status) => status.name == value['status'])
+              .firstOrNull ??
+          ChatTodoStatus.pending,
+      activeText: value['activeText'] is String
+          ? value['activeText'] as String
+          : null,
+    );
+  }
+}
+
+/// 하위 에이전트가 한 일의 요약(데스크탑 `SubAgentSummary`)
+class ChatSubAgentSummary {
+  const ChatSubAgentSummary({
+    required this.toolCount,
+    required this.isFinished,
+    this.lastTool,
+    this.lastAnswer,
+  });
+  final int toolCount;
+  final bool isFinished;
+  final String? lastTool, lastAnswer;
+}
+
+/// 종류별로 화면이 따로 그리는 원문 값(데스크탑 `ToolActivityDetail`)
+sealed class ChatToolDetail {
+  const ChatToolDetail();
+
+  static ChatToolDetail? tryParse(Object? value) {
+    if (value is! Map) return null;
+    String? text(String key) =>
+        value[key] is String && (value[key] as String).isNotEmpty
+        ? value[key] as String
+        : null;
+    switch (value['type']) {
+      case 'web':
+        return ChatWebDetail(
+          url: text('url'),
+          query: text('query'),
+          prompt: text('prompt'),
+        );
+      case 'plan':
+        return ChatPlanDetail(text('plan') ?? '');
+      case 'todo':
+        return ChatTodoDetail([
+          if (value['items'] case final List<dynamic> items)
+            for (final item in items) ?ChatTodoItem.tryParse(item),
+        ]);
+      case 'subAgent':
+        final summary = value['summary'];
+        return ChatSubAgentDetail(
+          description: text('description'),
+          agentType: text('agentType'),
+          linkKey: text('linkKey'),
+          summary: summary is Map
+              ? ChatSubAgentSummary(
+                  toolCount: summary['toolCount'] is int
+                      ? summary['toolCount'] as int
+                      : 0,
+                  isFinished: summary['isFinished'] == true,
+                  lastTool: summary['lastTool'] is String
+                      ? summary['lastTool'] as String
+                      : null,
+                  lastAnswer: summary['lastAnswer'] is String
+                      ? summary['lastAnswer'] as String
+                      : null,
+                )
+              : null,
+        );
+    }
+    return null;
+  }
+}
+
+class ChatWebDetail extends ChatToolDetail {
+  const ChatWebDetail({this.url, this.query, this.prompt});
+  final String? url, query, prompt;
+}
+
+class ChatPlanDetail extends ChatToolDetail {
+  const ChatPlanDetail(this.plan);
+  final String plan;
+}
+
+class ChatTodoDetail extends ChatToolDetail {
+  const ChatTodoDetail(this.items);
+  final List<ChatTodoItem> items;
+}
+
+class ChatSubAgentDetail extends ChatToolDetail {
+  const ChatSubAgentDetail({
+    this.description,
+    this.agentType,
+    this.linkKey,
+    this.summary,
+  });
+  final String? description, agentType;
+
+  /// 하위 대화를 읽을 열쇠. 없으면 전체 보기를 열 수 없다
+  final String? linkKey;
+  final ChatSubAgentSummary? summary;
+}
+
 /// 도구 호출이 한 일의 종류(데스크탑 `ToolActivityKind`). 모르는 값은 기타로 본다
-enum ChatToolKind { shell, edit, write, read, search, other }
+enum ChatToolKind { shell, edit, write, read, search, web, subAgent, plan, todo, other }
 
 class ChatToolActivity {
   const ChatToolActivity({
@@ -84,9 +253,13 @@ class ChatToolActivity {
     this.subject,
     this.commands = const [],
     this.outputStart,
+    this.detail,
   });
 
   final ChatToolKind kind;
+
+  /// 웹·하위 에이전트·계획·할 일의 원문 값. 오래된 데스크탑은 보내지 않는다
+  final ChatToolDetail? detail;
 
   /// 카드 머리줄에 보일 대상(명령 첫 줄, 파일 경로, 검색어)
   final String? subject;
@@ -114,6 +287,7 @@ class ChatToolActivity {
             if (command is String) command,
       ],
       outputStart: outputStart is int && outputStart >= 0 ? outputStart : null,
+      detail: ChatToolDetail.tryParse(value['detail']),
     );
   }
 
