@@ -323,3 +323,69 @@ fn live_session_is_not_started_again() {
 
     assert_eq!(harness.attacher.call_count(), 0);
 }
+
+#[test]
+fn tab_bar_reads_every_tab_pane_with_its_given_name() {
+    let harness = Harness::new();
+    harness.set_task(tmux_task());
+    harness.runner.replace(|_, _| {
+        Some(Ok([
+            "%19\t@10\tbash\t0\t0\t50\t30\tfirst",
+            "%20\t@10\tclaude\t51\t0\t49\t30\tfirst",
+            "%21\t@11\tbash\t0\t0\t100\t30\tsecond",
+            "kanvibe-pane-title\t%20\thost.local\thost\twork",
+            "kanvibe-pane-title\t%19\thost.local\thost\thost.local",
+        ]
+        .join("\n")))
+    });
+
+    let panes = harness.mirror.list_running_session_panes("task-1").unwrap();
+
+    let named: Vec<(&str, &str, Option<&str>)> = panes
+        .iter()
+        .map(|pane| {
+            (
+                pane.id.as_str(),
+                pane.tab_id.as_str(),
+                pane.title.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        named,
+        vec![
+            ("%19", "@10", None),
+            ("%20", "@10", Some("work")),
+            ("%21", "@11", None),
+        ]
+    );
+}
+
+#[test]
+fn tab_bar_read_never_starts_a_stopped_session() {
+    let harness = Harness::new();
+    stub_tmux_session_started_by(&harness, Ok(()));
+
+    let panes = harness.mirror.list_running_session_panes("task-1");
+
+    assert!(panes.is_ok());
+    assert_eq!(harness.attacher.call_count(), 0);
+    assert!(harness.runner.commands_containing("has-session").is_empty());
+    assert_eq!(harness.attacher.call_count(), 0);
+}
+
+#[test]
+fn terminal_session_tabs_have_no_split_layout_to_read() {
+    let harness = Harness::new();
+    harness.set_task(task(
+        "task-1",
+        Some(SessionType::Terminal),
+        Some("kanvibe-term"),
+    ));
+
+    assert_eq!(
+        harness.mirror.list_running_session_panes("task-1").unwrap(),
+        Vec::new()
+    );
+    assert!(harness.runner.commands().is_empty());
+}

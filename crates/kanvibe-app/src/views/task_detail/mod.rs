@@ -195,7 +195,7 @@ impl TaskDetailView {
         let terminal_tabs_events = [
             cx.observe(&terminal_tabs, |_, _, cx| cx.notify()),
             cx.subscribe(&terminal_tabs, |view, _, event, cx| {
-                view.handle_terminal_tabs_event(*event, cx)
+                view.handle_terminal_tabs_event(event.clone(), cx)
             }),
         ];
         let chat_tabs = cx
@@ -505,6 +505,9 @@ impl TaskDetailView {
             }
             TerminalTabsEvent::TabSelectStarted => self.hold_terminal_until_layout_read(cx),
             TerminalTabsEvent::TabSelected => self.refresh_pane_layout_after_tab_select(cx),
+            TerminalTabsEvent::PaneSelected { tab_id, pane_id } => {
+                self.select_terminal_pane(tab_id, pane_id, cx)
+            }
             TerminalTabsEvent::RenameEnded => {
                 self.should_refocus_terminal = true;
                 cx.notify();

@@ -12,6 +12,9 @@ use kanvibe_domain::shortcuts::bindings::ShortcutCommandId;
 use kanvibe_domain::shortcuts::notation::format_shortcut_for_display;
 use kanvibe_domain::terminal_tabs::TerminalTab;
 
+use super::tab_panes::{
+    TabPanePreview, pane_preview_tooltip, render_layout_glyph, render_pane_chips,
+};
 use super::{
     TabCommand, TerminalTabsController, TerminalTabsEvent, TerminalTabsState, renamed_tab_name,
 };
@@ -58,6 +61,14 @@ fn window_label(name: &str, index: usize, translator: &Translator) -> String {
     }
 }
 
+/// 두 개 이상으로 나뉜 탭의 pane
+fn split_panes<'a>(tabs: &'a TerminalTabsState, tab: &TerminalTab) -> Option<&'a [super::TabPane]> {
+    tabs.panes_by_tab
+        .get(&tab.id)
+        .map(Vec::as_slice)
+        .filter(|panes| panes.len() > 1)
+}
+
 /// 앞 5개 탭의 이동 단축키 표기
 pub fn tab_shortcut_label(index: usize, state: &ShortcutState) -> Option<String> {
     if index >= SHORTCUT_TAB_COUNT {
@@ -85,6 +96,13 @@ impl Render for TerminalTabsController {
             .overflow_x_scroll();
         for (index, tab) in tabs.tabs.iter().enumerate() {
             bar = bar.child(self.render_tab(&theme, tabs, tab, index, cx));
+            // 지금 보이는 탭의 pane은 칩으로 펼쳐 바로 고르게 한다. 나뉘지 않은 탭은 고를 pane이 없다
+            if let Some(panes) =
+                split_panes(tabs, tab).filter(|_| tab.is_active && !self.is_selection_elsewhere)
+            {
+                let active_pane = self.active_pane_id.as_deref();
+                bar = bar.child(render_pane_chips(&theme, &tab.id, panes, active_pane, cx));
+            }
         }
         let mut bar = bar
             .children(self.trailing_tabs.clone())
@@ -125,6 +143,7 @@ impl TerminalTabsController {
         let tab_id = tab.id.clone();
         let is_tab_active = tab.is_active;
         let is_active = is_tab_active && !self.is_selection_elsewhere;
+        let split = split_panes(tabs, tab);
         let ring = focus_ring(theme);
         let mut element = div()
             .id(SharedString::from(format!("terminal-tab-{}", tab.id)))
@@ -151,7 +170,6 @@ impl TerminalTabsController {
             } else {
                 colors.secondary
             })
-            .tooltip(text_tooltip(title))
             .hover(move |style| style.bg(colors.selected).text_color(colors.foreground))
             .cursor_pointer();
         if is_active {
@@ -160,6 +178,17 @@ impl TerminalTabsController {
         if is_busy {
             element = element.opacity(0.6);
         }
+        // 나뉜 탭은 이름 대신 분할 미리보기를 띄운다. 칸을 눌러 그 pane으로 바로 간다
+        element = match split {
+            Some(panes) => element.hoverable_tooltip(pane_preview_tooltip(TabPanePreview {
+                controller: cx.entity().downgrade(),
+                tab_id: tab.id.clone(),
+                title,
+                panes: panes.to_vec(),
+                active_pane_id: self.active_pane_id.clone().filter(|_| is_tab_active),
+            })),
+            None => element.tooltip(text_tooltip(title)),
+        };
         element
             .child(
                 gpui_kit::svg()
@@ -173,6 +202,11 @@ impl TerminalTabsController {
                     }),
             )
             .child(self.render_tab_name(tab, label, cx))
+            .children(
+                split
+                    .filter(|_| !is_active)
+                    .map(|panes| render_layout_glyph(panes, colors.secondary)),
+            )
             .children(
                 (!is_active && self.rename.as_ref().is_none_or(|(id, _)| id != &tab.id)).then(
                     || {

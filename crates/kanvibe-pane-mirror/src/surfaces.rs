@@ -85,6 +85,17 @@ impl PaneMirror {
     ) -> MirrorResult<TaskSurfaces> {
         self.shared.get_task_surfaces(task_id, query)
     }
+
+    /// 이미 떠 있는 멀티플렉서 세션의 모든 탭 pane. 데스크톱 탭 바가 주기적으로 읽으므로 세션을 띄우거나 연결을 복구하지 않는다.
+    /// terminal 세션은 탭 하나가 pane 하나라 나눌 배치가 없어 빈 목록이다
+    pub fn list_running_session_panes(&self, task_id: &str) -> MirrorResult<Vec<MirrorPane>> {
+        let target = self.shared.find_mirror_target(task_id)?;
+        if target.session_type == SessionType::Terminal {
+            return Ok(Vec::new());
+        }
+        self.shared
+            .list_mirror_panes(&target, &PaneListScope::default())
+    }
 }
 
 impl MirrorShared {
