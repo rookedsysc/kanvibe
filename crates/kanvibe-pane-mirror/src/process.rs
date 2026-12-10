@@ -80,6 +80,7 @@ impl SystemMirrorProcessSpawner {
 impl MirrorProcessSpawner for SystemMirrorProcessSpawner {
     fn spawn(&self, command: &str, ssh_host: Option<&str>) -> Result<MirrorProcess, String> {
         let (program, arguments) = self.build_arguments(command, ssh_host)?;
+        kanvibe_process::exec::command_count::count_started_command();
         let mut command = Command::new(program);
         command
             .args(arguments)

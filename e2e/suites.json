@@ -4,7 +4,10 @@
     {"name": "session_graph/open_pane[zellij]", "script": "desktop/session_graph/open_pane.py", "args": ["--session-type", "zellij"]},
     {"name": "session_graph/open_pane[herdr]", "script": "desktop/session_graph/open_pane.py", "args": ["--session-type", "herdr"]},
     {"name": "session_graph/open_pane[terminal]", "script": "desktop/session_graph/open_pane.py", "args": ["--session-type", "terminal"]},
-    {"name": "session_graph/card_resize", "script": "desktop/session_graph/card_resize.py", "args": []}
+    {"name": "session_graph/card_resize", "script": "desktop/session_graph/card_resize.py", "args": []},
+    {"name": "pane_chat/send_rounds[tmux]", "script": "desktop/pane_chat/send_rounds.py", "args": ["--session-type", "tmux", "--max-commands", "6", "--max-send-ms", "80"]},
+    {"name": "pane_chat/send_rounds[herdr]", "script": "desktop/pane_chat/send_rounds.py", "args": ["--session-type", "herdr", "--max-commands", "12", "--max-send-ms", "1000"]},
+    {"name": "pane_chat/send_rounds[terminal]", "script": "desktop/pane_chat/send_rounds.py", "args": ["--session-type", "terminal", "--max-commands", "2", "--max-send-ms", "90"]}
   ],
   "mobile": [
     {"name": "mobile-journey", "flow": "mobile/flows/mobile-journey.yaml", "fixture": ["prepare_qa_desktop.py"]},

@@ -241,12 +241,13 @@ fn tmux_named_pane_list_keeps_only_user_given_pane_names() {
         .collect();
 
     assert_eq!(titles, [Some("api server".to_string()), None]);
-    assert!(
-        build_tmux_list_named_mirror_panes_command("kanvibe-task").starts_with(&format!(
-            "{} && ",
-            build_tmux_list_mirror_panes_command("kanvibe-task")
-        ))
-    );
+    // 목록과 제목을 tmux 호출 하나로 읽는다
+    let named = build_tmux_list_named_mirror_panes_command("kanvibe-task");
+    assert!(named.starts_with(&format!(
+        "{} \\; list-panes -s -t 'kanvibe-task' -F 'kanvibe-pane-title",
+        build_tmux_list_mirror_panes_command("kanvibe-task")
+    )));
+    assert_eq!(named.matches("tmux ").count(), 1);
 }
 
 #[test]
