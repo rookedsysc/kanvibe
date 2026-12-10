@@ -1,0 +1,98 @@
+[
+  {
+    "kind": "desktop",
+    "name": "session_graph/open_pane[tmux]",
+    "status": "passed",
+    "detail": "",
+    "seconds": 9.9,
+    "output": "/var/tmp/kv609-e2e-desktop-all/desktop/session_graph__open_pane[tmux]"
+  },
+  {
+    "kind": "desktop",
+    "name": "session_graph/open_pane[zellij]",
+    "status": "passed",
+    "detail": "",
+    "seconds": 11.4,
+    "output": "/var/tmp/kv609-e2e-desktop-all/desktop/session_graph__open_pane[zellij]"
+  },
+  {
+    "kind": "desktop",
+    "name": "session_graph/open_pane[herdr]",
+    "status": "passed",
+    "detail": "",
+    "seconds": 10.4,
+    "output": "/var/tmp/kv609-e2e-desktop-all/desktop/session_graph__open_pane[herdr]"
+  },
+  {
+    "kind": "desktop",
+    "name": "session_graph/open_pane[terminal]",
+    "status": "passed",
+    "detail": "",
+    "seconds": 9.8,
+    "output": "/var/tmp/kv609-e2e-desktop-all/desktop/session_graph__open_pane[terminal]"
+  },
+  {
+    "kind": "desktop",
+    "name": "session_graph/card_resize",
+    "status": "passed",
+    "detail": "",
+    "seconds": 12.3,
+    "output": "/var/tmp/kv609-e2e-desktop-all/desktop/session_graph__card_resize"
+  },
+  {
+    "kind": "desktop",
+    "name": "pane_chat/send_rounds[tmux]",
+    "status": "passed",
+    "detail": "",
+    "seconds": 10.6,
+    "output": "/var/tmp/kv609-e2e-desktop-all/desktop/pane_chat__send_rounds[tmux]"
+  },
+  {
+    "kind": "desktop",
+    "name": "pane_chat/send_rounds[herdr]",
+    "status": "passed",
+    "detail": "",
+    "seconds": 13.4,
+    "output": "/var/tmp/kv609-e2e-desktop-all/desktop/pane_chat__send_rounds[herdr]"
+  },
+  {
+    "kind": "desktop",
+    "name": "pane_chat/send_rounds[terminal]",
+    "status": "passed",
+    "detail": "",
+    "seconds": 10.8,
+    "output": "/var/tmp/kv609-e2e-desktop-all/desktop/pane_chat__send_rounds[terminal]"
+  },
+  {
+    "kind": "desktop",
+    "name": "pane_chat/draft_import[tmux]",
+    "status": "passed",
+    "detail": "",
+    "seconds": 9.9,
+    "output": "/var/tmp/kv609-e2e-desktop-all/desktop/pane_chat__draft_import[tmux]"
+  },
+  {
+    "kind": "desktop",
+    "name": "pane_chat/draft_import[herdr]",
+    "status": "passed",
+    "detail": "",
+    "seconds": 11.8,
+    "output": "/var/tmp/kv609-e2e-desktop-all/desktop/pane_chat__draft_import[herdr]"
+  },
+  {
+    "kind": "desktop",
+    "name": "pane_chat/draft_import[terminal]",
+    "status": "passed",
+    "detail": "",
+    "seconds": 10.0,
+    "output": "/var/tmp/kv609-e2e-desktop-all/desktop/pane_chat__draft_import[terminal]"
+  },
+  {
+    "kind": "desktop",
+    "name": "chat_tab/composer",
+    "status": "passed",
+    "detail": "",
+    "seconds": 51.8,
+    "output": "/var/tmp/kv609-e2e-desktop-all/desktop/chat_tab__composer"
+  }
+]
