@@ -1119,7 +1119,14 @@ impl TaskDetailView {
                     .text_color(theme.terminal.text)
                     .child(name),
             )
-            .child(self.chat_tabs.clone())
+            // 탭이 많으면 채팅 탭만 가로로 굴려 오른쪽 세션 표시를 덮지 않는다
+            .child(
+                div()
+                    .id("session-chat-tab-strip")
+                    .min_w_0()
+                    .overflow_x_scroll()
+                    .child(self.chat_tabs.clone()),
+            )
             .into_any_element()
     }
 

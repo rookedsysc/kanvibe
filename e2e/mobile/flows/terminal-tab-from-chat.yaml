@@ -1,0 +1,60 @@
+# 새 채팅 탭을 보는 중에 +로 셸 탭을 만들면 채팅 화면을 내리고 새 셸 탭의 터미널을 보인다(#602 모바일 대응).
+# 채팅 탭은 닫히지 않고 탭 줄에 남는다. 새 셸 탭이 데스크탑에 생겼는지는 fixture 관측 API로 확인한다.
+appId: ${APP_ID}
+env:
+  DESKTOP_API_FROM_HOST: http://127.0.0.1:39736
+  PROBE_API_FROM_HOST: http://127.0.0.1:19737
+---
+- launchApp:
+    clearState: true
+- setOrientation: PORTRAIT
+# 콜드 부팅 직후의 에뮬레이터는 "System UI isn't responding"을 띄울 수 있다
+- runFlow:
+    when:
+      visible: "Wait"
+    commands:
+      - tapOn: "Wait"
+# 공용 subflow `pairs-and-opens-board.yaml`의 화면 문구("데스크탑에 연결", "Todo")는 지금 앱과 달라 여기서 같은 단계를 직접 밟는다
+- extendedWaitUntil:
+    visible: "데스크톱 연결"
+    timeout: 90000
+- runScript:
+    file: ../scripts/issue-dev-pairing-code.js
+- runFlow:
+    file: ../subflows/fill-connection-form.yaml
+    env:
+      PAIRING_CODE: ${output.pairingCode}
+- extendedWaitUntil:
+    visible: "할 일"
+    timeout: 40000
+- runFlow: ../subflows/opens-session-task-terminal.yaml
+- startRecording: terminal-tab-from-chat
+- tapOn:
+    id: create-terminal-tab
+- tapOn:
+    id: new-tab-chat
+- extendedWaitUntil:
+    visible:
+      id: chat-tab-input
+    timeout: 20000
+- takeScreenshot: chat-tab-selected
+- tapOn:
+    id: create-terminal-tab
+- tapOn:
+    id: new-tab-shell
+- runScript:
+    file: ../scripts/assert-terminal-tab-created.js
+    env:
+      MARKER: ""
+- extendedWaitUntil:
+    visible:
+      id: terminal-tab-${output.createdPaneId}
+    timeout: 15000
+- assertNotVisible:
+    id: chat-tab-input
+- assertVisible:
+    id: pane-terminal
+- assertVisible:
+    id: "close-chat-tab-.*"
+- takeScreenshot: new-shell-tab-selected
+- stopRecording

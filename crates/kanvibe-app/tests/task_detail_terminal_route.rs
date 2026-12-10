@@ -1892,12 +1892,13 @@ fn a_second_new_tab_is_not_sent_while_one_is_being_added(cx: &mut TestAppContext
     let mut detail = open_detail(cx, &stored.id);
     detail.click("button", "새 탭");
     detail.click("button", "새 탭");
+    // 금방 끝날 수 있는 추가에서는 `+`를 바꾸지 않는다(#602의 `+` → `…` → `+` 깜빡임)
     assert!(
         detail
             .find(TargetQuery::Described(DescribedTarget {
                 role: Some("button".into()),
                 name: Some("새 탭".into()),
-                text: Some("…".into()),
+                text: Some("+".into()),
                 exact: Some(true),
                 ..DescribedTarget::default()
             }))
@@ -2099,6 +2100,37 @@ fn a_new_chat_offers_the_cli_in_its_header_and_tab_shortcuts_reach_it_after_the_
 }
 
 #[gpui::test]
+fn a_new_terminal_tab_made_while_a_chat_is_shown_is_selected_and_shown(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut detail = two_tab_bar(cx, &dir);
+    let claude_choice = "CLI Claude";
+    open_new_chat(&mut detail);
+    assert!(detail.has("button", claude_choice), "the chat is shown");
+
+    add_fault(
+        cx,
+        result("terminalTabs.createTerminalTab", json!({"ok": true})),
+    );
+    clear_fault(cx, "terminalTabs.listTerminalTabs");
+    add_fault(
+        cx,
+        result(
+            "terminalTabs.listTerminalTabs",
+            tabs(&[("shell", false), ("logs", false), ("bash", true)]),
+        ),
+    );
+    detail.click("button", "새 탭");
+    detail.advance(Duration::from_millis(100));
+
+    assert!(
+        !detail.has("button", claude_choice),
+        "the new terminal tab replaces the chat body"
+    );
+    assert!(detail.has("tab", "bash"));
+    assert!(detail.has("tab", "새 채팅"), "the chat tab stays open");
+}
+
+#[gpui::test]
 fn pressing_the_active_tab_sends_nothing(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let mut detail = two_tab_bar(cx, &dir);
@@ -2234,14 +2266,19 @@ fn adding_a_tab_blocks_the_add_button_and_shows_progress(cx: &mut TestAppContext
     let mut detail = two_tab_bar(cx, &dir);
     add_fault(cx, fault("terminalTabs.createTerminalTab", FaultMode::Hang));
     detail.click("button", "새 탭");
-    let busy = TargetQuery::Described(DescribedTarget {
-        role: Some("button".into()),
-        name: Some("새 탭".into()),
-        text: Some("…".into()),
-        exact: Some(true),
-        ..DescribedTarget::default()
-    });
-    assert!(detail.find(busy).is_some());
+    let add_button_showing = |glyph: &str| {
+        TargetQuery::Described(DescribedTarget {
+            role: Some("button".into()),
+            name: Some("새 탭".into()),
+            text: Some(glyph.into()),
+            exact: Some(true),
+            ..DescribedTarget::default()
+        })
+    };
+    // 금방 끝나는 추가가 깜빡이지 않도록 진행 표시는 조금 기다린 뒤에 보인다(#602)
+    assert!(detail.find(add_button_showing("+")).is_some());
+    detail.advance(Duration::from_millis(300));
+    assert!(detail.find(add_button_showing("…")).is_some());
 }
 
 #[gpui::test]

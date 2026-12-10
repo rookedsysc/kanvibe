@@ -259,6 +259,44 @@ const _surfaces = TaskSurfaces(
   canResize: true,
 );
 
+const _surfacesWithSecondWindow = TaskSurfaces(
+  tabs: [
+    MirrorTab(
+      id: '@10',
+      name: 'kanvibe',
+      panes: [
+        MirrorPane(
+          id: '%19',
+          tabId: '@10',
+          tabName: 'kanvibe',
+          command: 'zsh',
+          left: 0,
+          top: 0,
+          width: 80,
+          height: 24,
+        ),
+      ],
+    ),
+    MirrorTab(
+      id: '@11',
+      name: 'zsh',
+      panes: [
+        MirrorPane(
+          id: '%20',
+          tabId: '@11',
+          tabName: 'zsh',
+          command: 'zsh',
+          left: 0,
+          top: 0,
+          width: 80,
+          height: 24,
+        ),
+      ],
+    ),
+  ],
+  canResize: true,
+);
+
 const _task = BoardTask(
   id: 'task-1',
   title: '모바일 클라이언트',
@@ -824,6 +862,49 @@ void main() {
         tabRect('chat-$nextIndex').right,
         moreOrLessEquals(viewport.right, epsilon: 1),
         reason: '가운데로 끌어오지 않고 끝에 맞춘다',
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('채팅 탭을 보는 중에 +로 셸 탭을 만들면 새 터미널로 돌아간다', (tester) async {
+      await tester.binding.setSurfaceSize(phoneSize);
+      final desktop = _ChatDesktop();
+      final client = FakeDesktopClient(
+        surfaces: _surfaces,
+        onCreateTerminalTab: () async =>
+            (surfaces: _surfacesWithSecondWindow, paneId: '%20'),
+      )..onJsonRequest = desktop.handle;
+      await tester.pumpWidget(
+        wrapWithApp(
+          const TaskDetailScreen(task: _task),
+          client: client,
+          size: phoneSize,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsIdentifier('create-terminal-tab'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsIdentifier('new-tab-chat'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatTabView), findsOne);
+
+      await tester.tap(find.bySemanticsIdentifier('create-terminal-tab'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsIdentifier('new-tab-shell'));
+      await tester.pumpAndSettle();
+
+      expect(client.createdTabCalls, hasLength(1));
+      expect(
+        find.byType(ChatTabView),
+        findsNothing,
+        reason: '새 셸 탭을 고르므로 채팅 화면을 내린다',
+      );
+      expect(find.byType(PaneTerminalView), findsOne);
+      expect(find.bySemanticsIdentifier('terminal-tab-%20'), findsOne);
+      expect(
+        find.bySemanticsIdentifier('chat-tab-chat-1'),
+        findsOne,
+        reason: '채팅 탭은 닫지 않고 그대로 둔다',
       );
       await tester.pumpWidget(const SizedBox.shrink());
     });

@@ -312,8 +312,12 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
       final paneId = await ref
           .read(surfacesProvider(_task.id).notifier)
           .createTab();
+      // 채팅 탭을 보는 중에 만들어도 새 셸 탭을 고른다
       if (mounted && paneId != null) {
-        setState(() => _selectedPaneId = paneId);
+        setState(() {
+          _selectedChatTabId = null;
+          _selectedPaneId = paneId;
+        });
       }
     } catch (_) {
       if (!mounted) return;
