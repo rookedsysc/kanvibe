@@ -8,6 +8,9 @@
     {"name": "pane_chat/send_rounds[tmux]", "script": "desktop/pane_chat/send_rounds.py", "args": ["--session-type", "tmux", "--max-commands", "6", "--max-send-ms", "80"]},
     {"name": "pane_chat/send_rounds[herdr]", "script": "desktop/pane_chat/send_rounds.py", "args": ["--session-type", "herdr", "--max-commands", "12", "--max-send-ms", "1000"]},
     {"name": "pane_chat/send_rounds[terminal]", "script": "desktop/pane_chat/send_rounds.py", "args": ["--session-type", "terminal", "--max-commands", "2", "--max-send-ms", "90"]},
+    {"name": "pane_chat/draft_import[tmux]", "script": "desktop/pane_chat/draft_import.py", "args": ["--session-type", "tmux"]},
+    {"name": "pane_chat/draft_import[herdr]", "script": "desktop/pane_chat/draft_import.py", "args": ["--session-type", "herdr"]},
+    {"name": "pane_chat/draft_import[terminal]", "script": "desktop/pane_chat/draft_import.py", "args": ["--session-type", "terminal"]},
     {"name": "chat_tab/composer", "script": "desktop/chat_tab/composer.py", "args": []}
   ],
   "mobile": [
@@ -28,6 +31,7 @@
     {"name": "pane-chat-claude-suggestion", "flow": "mobile/flows/pane-chat-claude-suggestion.yaml", "fixture": ["prepare_chat_history_desktop.py", "--pane-chat"]},
     {"name": "pane-chat-model-settings", "flow": "mobile/flows/pane-chat-model-settings.yaml", "fixture": ["prepare_chat_history_desktop.py", "--pane-chat"]},
     {"name": "pane-chat-skill-autocomplete", "flow": "mobile/flows/pane-chat-skill-autocomplete.yaml", "fixture": ["prepare_chat_history_desktop.py", "--live-cli"]},
+    {"name": "pane-chat-draft-import", "flow": "mobile/flows/pane-chat-draft-import.yaml", "fixture": ["prepare_chat_history_desktop.py", "--draft-import"]},
     {"name": "session-graph-open-pane", "flow": "mobile/flows/session-graph-open-pane.yaml", "fixture": ["prepare_chat_history_desktop.py", "--pane-chat"]},
     {"name": "session-graph-card-resize", "flow": "mobile/flows/session-graph-card-resize.yaml", "fixture": ["prepare_chat_history_desktop.py", "--pane-chat"]},
     {"name": "background-sync", "flow": "mobile/flows/background-sync.yaml", "manual": "this flow does not record which desktop fixture it needs"},
