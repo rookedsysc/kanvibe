@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kanvibe_mobile/src/common/constants/app_colors.dart';
 import 'package:kanvibe_mobile/src/common/constants/app_theme.dart';
+import 'package:kanvibe_mobile/src/common/l10n/app_localizations.dart';
 import 'package:kanvibe_mobile/src/common/network/desktop_client.dart';
 import 'package:kanvibe_mobile/src/common/network/desktop_connection.dart';
 import 'package:kanvibe_mobile/src/common/providers.dart';
@@ -17,6 +18,7 @@ import 'package:kanvibe_mobile/src/features/board/domain/task_status.dart';
 import 'package:kanvibe_mobile/src/features/connection/domain/saved_connections.dart';
 import 'package:kanvibe_mobile/src/features/pane_chat/application/pane_chat_controller.dart';
 import 'package:kanvibe_mobile/src/features/pane_chat/domain/pane_chat.dart';
+import 'package:kanvibe_mobile/src/features/pane_chat/presentation/pane_chat_transcript_list.dart';
 import 'package:kanvibe_mobile/src/features/pane_chat/presentation/pane_chat_view.dart';
 import 'package:kanvibe_mobile/src/features/task_detail/domain/mirror_pane.dart';
 import 'package:kanvibe_mobile/src/features/task_detail/presentation/task_detail_screen.dart';
@@ -1442,6 +1444,27 @@ void main() {
       final idle = await openWith(tester, 'idle');
       expect(find.bySemanticsIdentifier('pane-chat-working'), findsNothing);
       await close(tester, idle);
+    });
+
+    testWidgets('앱 언어가 영어면 작업 중 표시와 경과 시간도 영어로 보인다', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          locale: Locale('en'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: [
+            AppLocalizations.delegate,
+            DefaultMaterialLocalizations.delegate,
+            DefaultWidgetsLocalizations.delegate,
+          ],
+          home: Scaffold(body: AgentWorkingIndicator()),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('Working…'), findsOneWidget);
+      expect(find.text('1s'), findsOneWidget);
+      expect(find.text('작업 중…'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     testWidgets('작업 상태를 모르는 CLI도 보낸 메시지가 기록되기 전에는 작업 중으로 보인다', (tester) async {

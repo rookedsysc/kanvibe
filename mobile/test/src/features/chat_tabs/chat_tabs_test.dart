@@ -26,6 +26,9 @@ class _ChatDesktop {
   final tabs = <Map<String, dynamic>>[];
   var defaultProvider = 'claude';
   var isWorking = false;
+
+  /// 대화 조회가 걸리는 시간. 실제 기기처럼 응답이 한 프레임보다 늦게 오게 할 때 쓴다
+  var chatReadDelay = Duration.zero;
   Map<String, dynamic>? approval;
   final messages = <Map<String, dynamic>>[];
   var agentSettings = <String, dynamic>{
@@ -172,6 +175,9 @@ class _ChatDesktop {
           isWorking = false;
       }
       return {'success': true};
+    }
+    if (method == 'GET' && chatReadDelay > Duration.zero) {
+      await Future<void>.delayed(chatReadDelay);
     }
     switch (method) {
       case 'PATCH':
@@ -407,6 +413,107 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
+    /// 변화를 밀어 주는 데스크탑에 첫 메시지를 보낸 뒤, 데스크탑 쪽 답이 끝난 상태로 바꿔 둔다
+    Future<ProviderContainer> sendOnLiveDesktop(WidgetTester tester) async {
+      final desktop = _ChatDesktop()
+        ..tabs.add({
+          'id': 'chat-1',
+          'taskId': 'task-1',
+          'provider': 'claude',
+          'title': '',
+          'conversationId': null,
+        });
+      final client = _clientFor(desktop)..supportsChatTabSubscription = true;
+      await _pumpView(tester, client, draft);
+      await tester.enterText(find.byType(TextField), 'ping');
+      await tester.pump();
+      await tester.tap(find.bySemanticsIdentifier('chat-tab-send'));
+      await tester.pump();
+      await tester.pump();
+      expect(client.chatTabSubscriptionCalls, isNotEmpty);
+      expect(find.byKey(const ValueKey('chat-tab-working')), findsOne);
+      desktop
+        ..messages.insert(0, {'role': 'assistant', 'fullText': 'pong'})
+        ..isWorking = false;
+      return ProviderScope.containerOf(
+        tester.element(find.byType(ChatTabView)),
+      );
+    }
+
+    testWidgets('데스크탑이 채팅 탭 변화를 밀어 주면 열린 대화가 답을 바로 보인다', (tester) async {
+      final container = await sendOnLiveDesktop(tester);
+
+      container.read(desktopSocketEventsProvider).add(_connectionId, {
+        'type': 'chat-tabs-changed',
+        'taskId': 'task-1',
+      });
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+
+      expect(find.text('pong'), findsOne);
+      expect(find.byKey(const ValueKey('chat-tab-working')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('push 구독이 살아 있어도 답을 기다리는 동안에는 가끔 다시 읽어 멈춰 있지 않는다', (
+      tester,
+    ) async {
+      await sendOnLiveDesktop(tester);
+
+      // push를 하나도 받지 못한 채 시간이 흐른다
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pump();
+
+      expect(find.text('pong'), findsOne);
+      expect(find.byKey(const ValueKey('chat-tab-working')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('대화를 다시 읽는 동안에도 가진 대화를 그대로 두고 불러오는 표시로 바꾸지 않는다', (
+      tester,
+    ) async {
+      final desktop = _ChatDesktop()
+        ..tabs.add({
+          'id': 'chat-1',
+          'taskId': 'task-1',
+          'provider': 'claude',
+          'title': 'ping',
+          'conversationId': 'conversation-1',
+        })
+        ..messages.addAll([
+          {'role': 'assistant', 'fullText': 'pong'},
+          {'role': 'user', 'fullText': 'ping'},
+        ]);
+      await _pumpView(
+        tester,
+        _clientFor(desktop),
+        const ChatTab(
+          id: 'chat-1',
+          taskId: 'task-1',
+          provider: ChatTabProvider.claude,
+          title: 'ping',
+          conversationId: 'conversation-1',
+        ),
+      );
+      expect(find.text('pong'), findsOne);
+
+      // 연결 정보가 다시 읽혀 대화도 다시 읽는다. 응답은 몇 프레임 뒤에 온다
+      desktop.chatReadDelay = const Duration(milliseconds: 100);
+      ProviderScope.containerOf(tester.element(find.byType(ChatTabView)))
+          .invalidate(connectionControllerProvider);
+      final spinnerFrames = <int>[];
+      for (var frame = 0; frame < 20; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (find.byType(CircularProgressIndicator).evaluate().isNotEmpty) {
+          spinnerFrames.add(frame);
+        }
+      }
+
+      expect(spinnerFrames, isEmpty);
+      expect(find.text('pong'), findsOne);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('설정 시트에서 고른 모드·사고 강도·Fast와 다른 CLI의 모델을 데스크탑에 보낸다', (
       tester,
     ) async {
@@ -600,6 +707,124 @@ void main() {
       expect(find.byType(ChatTabView), findsNothing);
       expect(find.byType(PaneTerminalView), findsOne);
       expect(find.bySemanticsIdentifier('terminal-tab-%19'), findsOne);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('새 채팅을 만들면 빈 대화가 한 번 보이고 그 뒤로 불러오는 표시로 바뀌지 않는다', (
+      tester,
+    ) async {
+      final desktop = await pumpDetail(tester);
+      final bodySpinner = find.descendant(
+        of: find.byType(ChatTabView),
+        matching: find.byType(CircularProgressIndicator),
+      );
+      final emptyConversation = find.text('Claude에게 첫 메시지를 보내 대화를 시작하세요.');
+
+      await tester.tap(find.bySemanticsIdentifier('create-terminal-tab'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsIdentifier('new-tab-chat'));
+      final frames = <String>[];
+      Future<void> recordFrames() async {
+        for (var frame = 0; frame < 40; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          if (find.byType(ChatTabView).evaluate().isEmpty) continue;
+          frames.add(
+            bodySpinner.evaluate().isNotEmpty
+                ? 'spinner'
+                : emptyConversation.evaluate().isNotEmpty
+                ? 'empty'
+                : 'other',
+          );
+        }
+      }
+
+      await recordFrames();
+      // 연결 정보가 다시 읽혀 대화도 다시 읽는다
+      ProviderScope.containerOf(tester.element(find.byType(ChatTabView)))
+          .invalidate(connectionControllerProvider);
+      await recordFrames();
+
+      expect(desktop.requests, contains('POST tasks/task-1/chat-tabs'));
+      expect(
+        frames,
+        everyElement('empty'),
+        reason: '새 탭은 만든 응답으로 빈 대화를 바로 그리고, 다시 읽는 동안에도 본문을 지운 채 돌지 않는다',
+      );
+      expect(frames, isNotEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('탭을 골라도 다 보이는 탭은 움직이지 않고, 가려진 탭만 다 보일 만큼 끌어온다', (tester) async {
+      await tester.binding.setSurfaceSize(phoneSize);
+      final desktop = _ChatDesktop();
+      for (var index = 1; index <= 10; index++) {
+        desktop.tabs.add({
+          'id': 'chat-$index',
+          'taskId': 'task-1',
+          'provider': 'claude',
+          'title': '질문 $index번',
+          'conversationId': 'conversation-$index',
+        });
+      }
+      await tester.pumpWidget(
+        wrapWithApp(
+          const TaskDetailScreen(task: _task),
+          client: _clientFor(desktop, surfaces: _surfaces),
+          size: phoneSize,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final strip = find.descendant(
+        of: find.byKey(const ValueKey('terminal-window-strip')),
+        matching: find.byType(Scrollable),
+      );
+      final viewport = tester.getRect(strip);
+      ScrollPosition position() =>
+          tester.state<ScrollableState>(strip).position;
+      Rect tabRect(String id) =>
+          tester.getRect(find.bySemanticsIdentifier('chat-tab-$id'));
+      bool isFullyVisible(Rect rect) =>
+          rect.left >= viewport.left - 0.5 &&
+          rect.right <= viewport.right + 0.5;
+
+      // 지금 다 보이는 탭 가운데 가장 오른쪽 탭
+      final visibleIds = [
+        for (var index = 1; index <= 10; index++)
+          if (isFullyVisible(tabRect('chat-$index'))) 'chat-$index',
+      ];
+      expect(visibleIds, isNotEmpty);
+      final before = position().pixels;
+      await tester.tap(
+        find.bySemanticsIdentifier('chat-tab-${visibleIds.last}'),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        position().pixels,
+        before,
+        reason: '다 보이는 탭을 고르면 탭 줄이 움직이지 않아 손가락 아래 탭이 그대로다',
+      );
+
+      // 줄을 밀어 다음 탭이 오른쪽 경계에 걸려 잘리게 둔다
+      final nextIndex =
+          int.parse(visibleIds.last.substring('chat-'.length)) + 1;
+      position().jumpTo(
+        position().pixels +
+            tabRect('chat-$nextIndex').left -
+            (viewport.right - 40),
+      );
+      await tester.pump();
+      expect(isFullyVisible(tabRect('chat-$nextIndex')), isFalse);
+      final clipped = tabRect('chat-$nextIndex');
+      await tester.tapAt(
+        Offset((clipped.left + viewport.right) / 2, clipped.center.dy),
+      );
+      await tester.pumpAndSettle();
+      expect(isFullyVisible(tabRect('chat-$nextIndex')), isTrue);
+      expect(
+        tabRect('chat-$nextIndex').right,
+        moreOrLessEquals(viewport.right, epsilon: 1),
+        reason: '가운데로 끌어오지 않고 끝에 맞춘다',
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     });
 

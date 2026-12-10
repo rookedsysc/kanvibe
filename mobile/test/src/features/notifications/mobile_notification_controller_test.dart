@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kanvibe_mobile/src/common/network/desktop_connection.dart';
+import 'package:kanvibe_mobile/src/common/network/desktop_socket_events.dart';
 import 'package:kanvibe_mobile/src/common/providers.dart';
 import 'package:kanvibe_mobile/src/features/connection/domain/saved_connections.dart';
 import 'package:kanvibe_mobile/src/features/notifications/application/mobile_notification_controller.dart';
@@ -147,6 +148,26 @@ void main() {
     });
     await flushEvents();
     expect(notifications.shown, isEmpty);
+  });
+
+  test('채팅 탭 변화 알림은 채팅 탭이 듣는 소켓 이벤트로 넘긴다', () async {
+    final received = <DesktopSocketEvent>[];
+    final subscription = container
+        .read(desktopSocketEventsProvider)
+        .stream
+        .listen(received.add);
+    addTearDown(subscription.cancel);
+
+    client.openedEvents[pcA.id]!.add({
+      'type': 'chat-tabs-changed',
+      'taskId': 'task-1',
+    });
+    await flushEvents();
+
+    expect(received.map((entry) => entry.event), [
+      {'type': 'chat-tabs-changed', 'taskId': 'task-1'},
+    ]);
+    expect(received.single.connectionId, pcA.id);
   });
 
   test('board-updated와 connected는 현재 보드를 다시 조회한다', () async {

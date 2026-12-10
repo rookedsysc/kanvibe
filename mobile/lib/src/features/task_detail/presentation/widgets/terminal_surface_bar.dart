@@ -351,14 +351,19 @@ class _TabState extends State<_Tab> {
     }
   }
 
+  /// 고른 탭이 줄 밖으로 잘렸을 때만 가까운 끝에 맞춰 끌어온다. 다 보이는 탭을 고르면 줄이 움직이지 않아 손가락 아래 탭이 바뀌지 않는다
   void _reveal() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (mounted && widget.selected) {
       final box = context.findRenderObject();
       if (box != null) {
-        Scrollable.of(context).position.ensureVisible(
+        final position = Scrollable.of(context).position;
+        position.ensureVisible(
           box,
-          alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
-          alignment: 0.5,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+        position.ensureVisible(
+          box,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
         );
       }
     }
