@@ -26,13 +26,14 @@ class MirrorPane {
   /// 사용자가 붙인 pane 이름. 멀티플렉서가 스스로 붙인 기본 이름이면 없다
   final String? title;
 
-  /// pane 목록에 보일 이름. 붙인 이름이 있으면 실행 명령보다 먼저 보인다(데스크탑 pane 머리글과 같다)
-  String get displayName {
+  /// 사용자가 붙인 pane 이름. 공백뿐이면 없는 것으로 본다
+  String? get name {
     final named = title?.trim();
-    if (named != null && named.isNotEmpty) return named;
-    if (command.trim().isNotEmpty) return command;
-    return tabName.trim().isEmpty ? 'pane' : tabName;
+    return named == null || named.isEmpty ? null : named;
   }
+
+  /// pane 목록에 보일 이름. 실행 중인 명령은 쓰지 않고, 이름이 없으면 데스크탑 머리글처럼 `Pane N`이다
+  String displayName(int number) => name ?? 'Pane $number';
 
   static MirrorPane? fromJson(Map<String, dynamic> json) {
     final id = json['id'];

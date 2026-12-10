@@ -16,7 +16,10 @@
     {"name": "pane_chat/draft_import[tmux]", "script": "desktop/pane_chat/draft_import.py", "args": ["--session-type", "tmux"]},
     {"name": "pane_chat/draft_import[herdr]", "script": "desktop/pane_chat/draft_import.py", "args": ["--session-type", "herdr"]},
     {"name": "pane_chat/draft_import[terminal]", "script": "desktop/pane_chat/draft_import.py", "args": ["--session-type", "terminal"]},
-    {"name": "chat_tab/composer", "script": "desktop/chat_tab/composer.py", "args": []}
+    {"name": "chat_tab/composer", "script": "desktop/chat_tab/composer.py", "args": []},
+    {"name": "terminal_tabs/pane_chips[tmux]", "script": "desktop/terminal_tabs/pane_chips.py", "args": ["--session-type", "tmux"]},
+    {"name": "terminal_tabs/pane_chips[zellij]", "script": "desktop/terminal_tabs/pane_chips.py", "args": ["--session-type", "zellij"]},
+    {"name": "terminal_tabs/pane_chips[herdr]", "script": "desktop/terminal_tabs/pane_chips.py", "args": ["--session-type", "herdr"]}
   ],
   "mobile": [
     {"name": "mobile-journey", "flow": "mobile/flows/mobile-journey.yaml", "fixture": ["prepare_qa_desktop.py"]},
@@ -29,6 +32,7 @@
     {"name": "terminal-notification-settings", "flow": "mobile/flows/terminal-notification-settings.yaml", "fixture": ["prepare_qa_desktop.py"]},
     {"name": "terminal-selection-toolbar", "flow": "mobile/flows/terminal-selection-toolbar.yaml", "fixture": ["prepare_qa_desktop.py"]},
     {"name": "terminal-tabs", "flow": "mobile/flows/terminal-tabs.yaml", "fixture": ["prepare_qa_desktop.py"]},
+    {"name": "terminal-tab-overview-sheet", "flow": "mobile/flows/terminal-tab-overview-sheet.yaml", "fixture": ["prepare_qa_desktop.py", "--split-pane-title", "qa-reviewer"]},
     {"name": "terminal-tab-from-chat", "flow": "mobile/flows/terminal-tab-from-chat.yaml", "fixture": ["prepare_qa_desktop.py"]},
     {"name": "chat-tabs", "flow": "mobile/flows/chat-tabs.yaml", "fixture": ["prepare_qa_desktop.py", "--fake-chat-cli"]},
     {"name": "project-filter-notifications", "flow": "mobile/flows/project-filter-notifications.yaml", "fixture": ["prepare_notification_desktop.py"]},

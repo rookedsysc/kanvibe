@@ -151,6 +151,65 @@ impl TaskDetailView {
         .detach();
     }
 
+    /// 탭 바의 pane 칩이나 미리보기 칸을 눌렀다. 링크와 달리 화면을 막지 않고, 그 탭을 고른 뒤 pane에 포커스를 옮긴다.
+    /// pane이 그새 사라졌거나 멀티플렉서가 거절하면 안내를 띄우고 탭 목록을 다시 읽는다
+    pub(super) fn select_terminal_pane(
+        &mut self,
+        tab_id: String,
+        pane_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        let task = self.task_id.clone();
+        let runtime = desktop_runtime(cx);
+        let result = cx.background_spawn(async move {
+            let runtime = runtime.ok_or(())?;
+            let tabs = runtime.terminal_tab_service();
+            let chat = runtime.pane_chat().service();
+            confirm_pane_route(
+                || tabs.list_terminal_tabs(&task).map_err(|_| ()),
+                |targets| {
+                    let Some(tab) = targets.tabs.iter().find(|tab| tab.id == tab_id) else {
+                        return Ok(None);
+                    };
+                    let is_selected = tab.is_active
+                        || tabs
+                            .select_terminal_tab(&task, &tab.id)
+                            .map_err(|_| ())?
+                            .is_ok;
+                    if !is_selected {
+                        return Err(());
+                    }
+                    chat.focus_pane_chat_terminal(&task, &pane_id)
+                        .map_err(|_| ())?;
+                    Ok(Some(tab.id.clone()))
+                },
+            )
+        });
+        cx.spawn(async move |this, cx| {
+            let resolution = result.await;
+            let _ = this.update(cx, |view, cx| {
+                match resolution {
+                    Ok(Some(selected)) => {
+                        view.terminal_tabs.update(cx, |controller, cx| {
+                            controller.accept_route_selection(selected, cx)
+                        });
+                        view.sync_terminal_tab_pane(cx);
+                        view.refresh_pane_layout_after_tab_select(cx);
+                        view.should_refocus_terminal = true;
+                    }
+                    _ => {
+                        view.terminal_tabs
+                            .update(cx, |controller, cx| controller.refresh(cx));
+                        let notice = view.translator.translate("paneRouteRetry");
+                        view.show_action_status(ToastKind::Failure, notice.to_string(), None, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// 확인 중(`Resolving`) 상태로 입력을 막아 둔 채 잠시 뒤 같은 링크를 다시 확인한다
     fn retry_pane_route_later(&mut self, target: PaneTarget, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {

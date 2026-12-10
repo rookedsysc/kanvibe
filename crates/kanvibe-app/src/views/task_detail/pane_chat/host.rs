@@ -80,6 +80,10 @@ impl TaskDetailView {
                 window,
                 |view, layer, event, window, cx| match event {
                     PaneChatLayerEvent::LayoutRead => {
+                        if let Some(layout) = layer.read(cx).layout().cloned() {
+                            view.terminal_tabs
+                                .update(cx, |tabs, cx| tabs.follow_active_tab_layout(&layout, cx));
+                        }
                         if let Some(term) = &view.terminal {
                             let prefixes = layer.read(cx).terminal_prefixes().to_vec();
                             term.update(cx, |term, cx| {

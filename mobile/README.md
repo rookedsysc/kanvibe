@@ -28,6 +28,8 @@ KanVibe 데스크탑에 연결해 보드를 보고, 태스크의 터미널 pane�
 
 상단에는 프로젝트 배지와 브랜치를 함께 표시하며, **새 태스크**는 정보·상태·PR 아이콘과 같은 줄에 있다. 탭 바 오른쪽의 **+**를 누르면 현재 태스크의 셸 탭을 추가하고 바로 선택한다. 탭이 많아도 **+**는 고정되어 있으며, 생성에 실패하면 현재 터미널을 유지한다.
 
+폰 너비(768dp 미만)에서는 탭 줄과 pane 줄을 한 줄로 합친다(`TerminalSurfaceBar`). 지금 탭은 탭 칩과 그 pane 칩을 테두리로 묶어 보이고, 다른 탭은 이름 뒤에 pane 수를 붙여 접는다. 접힌 탭을 누르면 그 탭에서 마지막으로 고른 pane을 연다. 줄 끝의 개요 버튼(`terminal-tab-overview`, 탭 수 표시)은 루트 내비게이터에 `CupertinoSheetRoute`로 탭 개요 시트(`terminal_tab_overview_sheet.dart`)를 띄운다. 카드는 pane 좌표(`left`·`top`·`width`·`height`)를 줄여 분할 모양을 그리고, 좌표가 없는 세션은 위아래로 같은 높이로 쌓는다(`paneMinimapRects`). 칸과 탭 줄의 pane 칩은 실행 명령을 보이지 않고 pane 이름(`MirrorPane.displayName`: 붙인 이름, 없으면 데스크탑 머리글처럼 `Pane N`)만 보인다. 이름 없는 pane은 라벨이 이미 번호라 번호 접두어(`N ·`)를 붙이지 않는다. 칸을 누르거나 카드의 ×·**새 탭**을 누르면 시트를 먼저 닫고 동작을 넘기므로, 닫기 확인 창은 터미널 화면 위에 뜬다. 폰에서 창 닫기(×)는 이 시트의 카드에만 있다. 태블릿은 탭 줄과 pane 줄을 나눠 둔 예전 배치를 유지한다.
+
 tmux·일반 terminal의 실시간 출력에서 원격 Vim 등이 **OSC 52로 복사**하면 선택한 내용이 iOS·Android 클립보드에 들어가 다른 앱에도 붙여넣을 수 있다. 휴대폰 클립보드를 원격 프로그램으로 읽어 보내는 요청에는 응답하지 않는다. 화면 덤프로 전달되는 Zellij와 화면 프레임으로 전달되는 Herdr에서는 OSC 52 복사를 전달하지 않는다.
 
 일반 Vim의 `y`는 Vim 내부에만 저장되므로 원격 서버의 Vim 설정이 필요하다. 예를 들어 [vim-oscyank](https://github.com/ojroques/vim-oscyank)를 설치하고 원격 `~/.vimrc`에 다음을 추가하면 `yy`와 비주얼 선택 후 `y`로 휴대폰에 복사한다.
@@ -252,7 +254,7 @@ maestro test -e APP_ID=com.kanvibe.kanvibe_mobile e2e/mobile/flows/mobile-journe
 
 | fixture | 흐름 |
 | --- | --- |
-| `prepare_qa_desktop.py` | mobile-journey, herdr-terminal, terminal-*, task-* 등 hook 39736·probe 19737 흐름. chat-tabs는 `--fake-chat-cli`로 New chat 탭의 `claude`를 정해진 답을 보내는 가짜 CLI(`e2e/fixtures/fake_chat_tab_claude.py`)로 바꾼다 |
+| `prepare_qa_desktop.py` | mobile-journey, herdr-terminal, terminal-*, task-* 등 hook 39736·probe 19737 흐름. terminal-tab-overview-sheet는 `--split-pane-title qa-reviewer`로 첫 창을 나누고 오른쪽 pane에 이름을 붙인다. chat-tabs는 `--fake-chat-cli`로 New chat 탭의 `claude`를 정해진 답을 보내는 가짜 CLI(`e2e/fixtures/fake_chat_tab_claude.py`)로 바꾼다 |
 | `prepare_notification_desktop.py` | project-filter-notifications, task-detail-notification-read |
 | `prepare_project_registration_desktop.py` | project-registration |
 | `prepare_chat_history_desktop.py` | chat-history(`--run-dir`에 포트를 맞춘 사본), pane-chat-*(`--pane-chat`, `--live-cli`, `--draft-import`), session-graph-open-pane·session-graph-card-resize(`--pane-chat`). `fixture.json`의 `maestroEnv`를 `-e`로 넘긴다 |

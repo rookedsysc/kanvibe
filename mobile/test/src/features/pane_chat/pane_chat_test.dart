@@ -24,6 +24,7 @@ import 'package:kanvibe_mobile/src/features/task_detail/domain/mirror_pane.dart'
 import 'package:kanvibe_mobile/src/features/task_detail/presentation/task_detail_screen.dart';
 
 import '../../../support/fake_desktop.dart';
+import '../../../support/terminal_strip.dart';
 
 const pcA = DesktopConnection(host: 'a', port: 19746, token: 'token-a');
 const pcB = DesktopConnection(host: 'b', port: 19746, token: 'token-b');
@@ -1651,7 +1652,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(PaneChatView), findsNothing);
     expect(borderColor(), AppColors.borderStrong);
-    await tester.tap(find.bySemanticsIdentifier('terminal-tab-%20'));
+    await tapInTerminalStrip(
+      tester,
+      find.bySemanticsIdentifier('terminal-tab-%20'),
+    );
     await tester.pumpAndSettle();
     expect(toggle, findsNothing);
     expect(
@@ -1667,26 +1671,25 @@ void main() {
     await tester.pump();
   });
 
-  for (final (name, command, readable) in [
-    ('work', '', 'work'),
-    ('', 'codex', 'codex'),
-    ('', '', 'pane'),
-  ]) {
+  // 붙인 이름이 있으면 그 이름과 순번을, 없으면 실행 명령 대신 Pane N을 보인다
+  for (final (title, readable) in [('work', 'work'), ('', 'Pane N')]) {
     testWidgets('pane의 순서와 이름을 구분하고 각 채팅 초안을 유지한다: $readable', (tester) async {
+      final isNamed = title.isNotEmpty;
       const ids = ['same-uuid-prefix-0001', 'same-uuid-prefix-0002'];
       final client = _PaneFixtureClient(
         surfaces: TaskSurfaces(
           tabs: [
             MirrorTab(
               id: 'tab',
-              name: name,
+              name: 'tab',
               panes: [
                 for (final id in ids)
                   MirrorPane(
                     id: id,
                     tabId: 'tab',
-                    tabName: name,
-                    command: command,
+                    tabName: 'tab',
+                    command: 'codex',
+                    title: title,
                     left: 0,
                     top: 0,
                     width: 80,
@@ -1713,17 +1716,21 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('채팅', findRichText: true));
       await tester.pumpAndSettle();
-      for (final id in ids) {
+      for (final (index, id) in ids.indexed) {
+        Finder inPaneTab(String text) => find.descendant(
+          of: find.bySemanticsIdentifier('terminal-tab-$id'),
+          matching: find.text(text),
+        );
         expect(
-          find.descendant(
-            of: find.bySemanticsIdentifier('terminal-tab-$id'),
-            matching: find.text(readable),
-          ),
+          inPaneTab(isNamed ? title : 'Pane ${index + 1}'),
           findsOneWidget,
         );
+        expect(inPaneTab('codex'), findsNothing);
+        expect(
+          inPaneTab('${index + 1} ·'),
+          isNamed ? findsOneWidget : findsNothing,
+        );
       }
-      expect(find.text('1 ·'), findsOneWidget);
-      expect(find.text('2 ·'), findsOneWidget);
       expect(find.byTooltip(ids.first), findsWidgets);
       await tester.enterText(find.byType(TextField).last, 'first pane draft');
       await tester.tap(find.bySemanticsIdentifier('terminal-tab-${ids.last}'));
@@ -1792,15 +1799,22 @@ void main() {
       await toggle();
       expect(client.writtenInput['%19'] ?? [], inputBeforeToggle);
       expect(find.text('현재 %19 답변'), findsOneWidget);
+      // 폰 한 줄에서 넘친 칩은 입력 전에 꺼내 두고, 입력 직후 바로 누르던 원래 순서를 지킨다
+      final secondPaneTab = find.bySemanticsIdentifier('terminal-tab-%20');
+      await tester.ensureVisible(secondPaneTab);
+      await tester.pump();
       await tester.enterText(find.byType(TextField).last, 'A draft');
-      await tester.tap(find.bySemanticsIdentifier('terminal-tab-%20'));
+      await tester.tap(secondPaneTab);
       await tester.pumpAndSettle();
       expect(find.byType(PaneChatView), findsNothing);
       await toggle();
       expect(find.text('현재 %20 답변'), findsOneWidget);
       await toggle();
       expect(find.byType(PaneChatView), findsNothing);
-      await tester.tap(find.bySemanticsIdentifier('terminal-tab-%19'));
+      await tapInTerminalStrip(
+        tester,
+        find.bySemanticsIdentifier('terminal-tab-%19'),
+      );
       await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(find.byType(TextField).last).controller!.text,
@@ -1853,7 +1867,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(client.resizedPanes['%19']!.length, resizeCount);
     await tester.enterText(find.byType(TextField).last, '첫 pane 초안');
-    await tester.tap(find.bySemanticsIdentifier('terminal-tab-%20'));
+    await tapInTerminalStrip(
+      tester,
+      find.bySemanticsIdentifier('terminal-tab-%20'),
+    );
     await tester.pumpAndSettle();
     expect(find.text('현재 %20 답변'), findsNothing);
     expect(find.byType(PaneChatView), findsNothing);

@@ -26,6 +26,7 @@ class TerminalSurfaceBar extends StatelessWidget {
     this.selectedChatTabId,
     this.onChatTabSelected,
     this.onChatTabClose,
+    required this.onOverviewOpened,
     super.key,
   });
 
@@ -50,15 +51,8 @@ class TerminalSurfaceBar extends StatelessWidget {
   final ValueChanged<ChatTab>? onChatTabSelected;
   final ValueChanged<ChatTab>? onChatTabClose;
 
-  String _windowLabel(BuildContext context, MirrorTab tab, int index) {
-    final name = tab.name;
-    if (name.trim().isNotEmpty && name != '$index' && name != '${index + 1}') {
-      return name;
-    }
-    return index == 0
-        ? context.tr('작업 세션')
-        : context.tr('셸 {index}', {'index': index + 1});
-  }
+  /// 폰 한 줄 끝의 탭 개요 버튼. 모든 탭의 분할 모양을 담은 시트를 연다
+  final VoidCallback onOverviewOpened;
 
   @override
   Widget build(BuildContext context) {
@@ -67,203 +61,338 @@ class TerminalSurfaceBar extends StatelessWidget {
     final isChatTabSelected = selectedChatTabId != null;
     return Material(
       color: AppColors.terminalChrome,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final branch = branchLabel;
-              return _Strip(
-                key: const ValueKey('terminal-window-strip'),
-                windowStrip: true,
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      surfaces.sessionType.name,
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: context.shellHoverText,
-                      ),
-                    ),
-                    if (constraints.maxWidth > 520 && branch != null) ...[
-                      const SizedBox(width: 8),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 150),
-                        child: Text(
-                          branch,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: context.shellSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                actions: [
-                  Semantics(
-                    identifier: 'create-terminal-tab',
-                    child: IconButton(
-                      tooltip: context.tr(
-                        isCreating ? '터미널 추가 중…' : '터미널 탭 추가',
-                      ),
-                      onPressed: onCreate,
-                      icon: isCreating
-                          ? const SizedBox.square(
-                              dimension: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Icon(
-                              Icons.add,
-                              size: 16,
-                              color: context.shellSecondary,
-                            ),
-                    ),
-                  ),
-                  if (windows.length > 1 && !isChatTabSelected)
-                    Semantics(
-                      identifier: 'close-terminal-window-${window.id}',
-                      child: IconButton(
-                        tooltip: context.tr('현재 터미널 탭 닫기'),
-                        onPressed: onWindowClose == null
-                            ? null
-                            : () => onWindowClose!(window),
-                        icon: isClosingWindow
-                            ? const SizedBox.square(
-                                dimension: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Icon(
-                                Icons.close,
-                                size: 15,
-                                color: context.shellSecondary,
-                              ),
-                      ),
-                    ),
-                ],
-                children: [
-                  for (final (index, tab) in windows.indexed)
-                    _Tab(
-                      id: 'terminal-window-${tab.id}',
-                      tooltip: tab.name.isEmpty
-                          ? tab.id
-                          : '${tab.name} (${tab.id})',
-                      label: _windowLabel(context, tab, index),
-                      selected: identical(window, tab) && !isChatTabSelected,
-                      prefix: Icon(
-                        Icons.terminal,
-                        size: 14,
-                        color: identical(window, tab) && !isChatTabSelected
-                            ? context.shellHoverText
-                            : context.shellSecondary,
-                      ),
-                      onTap: () => onWindowSelected(tab),
-                    ),
-                  for (final chatTab in chatTabs) ...[
-                    _Tab(
-                      id: 'chat-tab-${chatTab.id}',
-                      tooltip: chatTab.provider.label,
-                      label: chatTab.title.isEmpty
-                          ? context.tr('새 채팅')
-                          : chatTab.title,
-                      selected: chatTab.id == selectedChatTabId,
-                      prefix: Icon(
-                        Icons.smart_toy_outlined,
-                        size: 14,
-                        color: chatTabProviderColor(chatTab.provider),
-                      ),
-                      onTap: () => onChatTabSelected?.call(chatTab),
-                    ),
-                    Semantics(
-                      identifier: 'close-chat-tab-${chatTab.id}',
-                      child: IconButton(
-                        tooltip: context.tr('채팅 탭 닫기'),
-                        onPressed: onChatTabClose == null
-                            ? null
-                            : () => onChatTabClose!(chatTab),
-                        icon: Icon(
-                          Icons.close,
-                          size: 13,
-                          color: context.shellSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              );
-            },
-          ),
-          if (!isChatTabSelected)
-            _Strip(
-              key: const ValueKey('terminal-pane-strip'),
-              trailing: chatToggle,
-              children: [
-                for (final (i, pane) in window.panes.indexed) ...[
-                  _Tab(
-                    id: 'terminal-tab-${pane.id}',
-                    tooltip: pane.id,
-                    label:
-                        (closingTab?.paneId == pane.id
-                            ? closingTab?.progressLabel
-                            : null) ??
-                        pane.displayName,
-                    prefix: Text(
-                      '${i + 1} ·',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    selected: pane.id == selected.id,
-                    onTap: () => onSelected(pane),
-                  ),
-                  Semantics(
-                    identifier: 'close-terminal-tab-${pane.id}',
-                    child: IconButton(
-                      style: IconButton.styleFrom(
-                        minimumSize: const Size.square(AppSizes.minTouchTarget),
-                      ),
-                      tooltip:
-                          closingTab?.paneId == pane.id &&
-                              closingTab?.progressLabel != null
-                          ? context.tr(closingTab!.progressLabel!)
-                          : context.tr('탭 닫기'),
-                      onPressed: onClose == null ? null : () => onClose!(pane),
-                      icon:
-                          closingTab?.paneId == pane.id &&
-                              closingTab?.progressLabel != null
-                          ? Semantics(
-                              label: context.tr(closingTab!.progressLabel!),
-                              child: const SizedBox.square(
-                                dimension: 12,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                            )
-                          : Icon(
-                              Icons.close,
-                              size: 13,
-                              color: onClose == null
-                                  ? AppColors.textMuted
-                                  : AppColors.textSecondary,
-                            ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) => isTabletLayout(constraints)
+            ? _buildWindowAndPaneRows(
+                context,
+                constraints,
+                windows,
+                window,
+                isChatTabSelected,
+              )
+            : _buildSingleRow(context, windows, window, isChatTabSelected),
       ),
     );
   }
+
+  /// 폰은 세로 공간이 좁아 탭과 pane을 한 줄에 둔다. 지금 탭만 pane 칩을 펼치고 다른 탭은 이름과 pane 수로 접는다
+  Widget _buildSingleRow(
+    BuildContext context,
+    Iterable<MirrorTab> windows,
+    MirrorTab window,
+    bool isChatTabSelected,
+  ) => _Strip(
+    key: const ValueKey('terminal-window-strip'),
+    windowStrip: true,
+    actions: [_buildCreateButton(context)],
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!isChatTabSelected) chatToggle,
+        _OverviewButton(
+          windowCount: windows.length,
+          onPressed: onOverviewOpened,
+        ),
+      ],
+    ),
+    children: [
+      for (final (index, tab) in windows.indexed)
+        if (identical(window, tab) && !isChatTabSelected)
+          _CurrentWindowGroup(
+            children: [
+              _buildWindowTab(context, tab, index, isSelected: true),
+              ..._buildPaneTabs(context, tab),
+            ],
+          )
+        else
+          _buildWindowTab(
+            context,
+            tab,
+            index,
+            isSelected: false,
+            paneCount: tab.panes.length,
+          ),
+      ..._buildChatTabs(context),
+    ],
+  );
+
+  /// 태블릿은 탭 줄 아래에 고른 탭의 pane 줄을 따로 둔다
+  Widget _buildWindowAndPaneRows(
+    BuildContext context,
+    BoxConstraints constraints,
+    Iterable<MirrorTab> windows,
+    MirrorTab window,
+    bool isChatTabSelected,
+  ) {
+    final branch = branchLabel;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _Strip(
+          key: const ValueKey('terminal-window-strip'),
+          windowStrip: true,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                surfaces.sessionType.name,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: context.shellHoverText,
+                ),
+              ),
+              if (constraints.maxWidth > 520 && branch != null) ...[
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 150),
+                  child: Text(
+                    branch,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: context.shellSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            _buildCreateButton(context),
+            if (windows.length > 1 && !isChatTabSelected)
+              Semantics(
+                identifier: 'close-terminal-window-${window.id}',
+                child: IconButton(
+                  tooltip: context.tr('현재 터미널 탭 닫기'),
+                  onPressed: onWindowClose == null
+                      ? null
+                      : () => onWindowClose!(window),
+                  icon: isClosingWindow
+                      ? const SizedBox.square(
+                          dimension: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Icon(
+                          Icons.close,
+                          size: 15,
+                          color: context.shellSecondary,
+                        ),
+                ),
+              ),
+          ],
+          children: [
+            for (final (index, tab) in windows.indexed)
+              _buildWindowTab(
+                context,
+                tab,
+                index,
+                isSelected: identical(window, tab) && !isChatTabSelected,
+              ),
+            ..._buildChatTabs(context),
+          ],
+        ),
+        if (!isChatTabSelected)
+          _Strip(
+            key: const ValueKey('terminal-pane-strip'),
+            trailing: chatToggle,
+            children: _buildPaneTabs(context, window),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildCreateButton(BuildContext context) => Semantics(
+    identifier: 'create-terminal-tab',
+    child: IconButton(
+      tooltip: context.tr(isCreating ? '터미널 추가 중…' : '터미널 탭 추가'),
+      onPressed: onCreate,
+      icon: isCreating
+          ? const SizedBox.square(
+              dimension: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(Icons.add, size: 16, color: context.shellSecondary),
+    ),
+  );
+
+  /// [paneCount]를 주면 접힌 탭으로 보고 이름 뒤에 pane 수를 붙인다(pane이 하나면 붙이지 않는다)
+  Widget _buildWindowTab(
+    BuildContext context,
+    MirrorTab tab,
+    int index, {
+    required bool isSelected,
+    int? paneCount,
+  }) => _Tab(
+    id: 'terminal-window-${tab.id}',
+    tooltip: tab.name.isEmpty ? tab.id : '${tab.name} (${tab.id})',
+    label: terminalWindowLabel(context, tab, index),
+    selected: isSelected,
+    prefix: Icon(
+      Icons.terminal,
+      size: 14,
+      color: isSelected ? context.shellHoverText : context.shellSecondary,
+    ),
+    suffix: paneCount != null && paneCount > 1
+        ? Text(
+            '$paneCount',
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 11,
+              color: AppColors.textMuted,
+            ),
+          )
+        : null,
+    onTap: () => onWindowSelected(tab),
+  );
+
+  List<Widget> _buildChatTabs(BuildContext context) => [
+    for (final chatTab in chatTabs) ...[
+      _Tab(
+        id: 'chat-tab-${chatTab.id}',
+        tooltip: chatTab.provider.label,
+        label: chatTab.title.isEmpty ? context.tr('새 채팅') : chatTab.title,
+        selected: chatTab.id == selectedChatTabId,
+        prefix: Icon(
+          Icons.smart_toy_outlined,
+          size: 14,
+          color: chatTabProviderColor(chatTab.provider),
+        ),
+        onTap: () => onChatTabSelected?.call(chatTab),
+      ),
+      Semantics(
+        identifier: 'close-chat-tab-${chatTab.id}',
+        child: IconButton(
+          tooltip: context.tr('채팅 탭 닫기'),
+          onPressed: onChatTabClose == null
+              ? null
+              : () => onChatTabClose!(chatTab),
+          icon: Icon(Icons.close, size: 13, color: context.shellSecondary),
+        ),
+      ),
+    ],
+  ];
+
+  List<Widget> _buildPaneTabs(BuildContext context, MirrorTab window) => [
+    for (final (i, pane) in window.panes.indexed) ...[
+      _Tab(
+        id: 'terminal-tab-${pane.id}',
+        tooltip: pane.id,
+        label:
+            (closingTab?.paneId == pane.id
+                ? closingTab?.progressLabel
+                : null) ??
+            pane.displayName(i + 1),
+        // 이름 없는 pane은 라벨이 이미 `Pane N`이라 번호를 앞에 또 붙이지 않는다
+        prefix: pane.name == null
+            ? null
+            : Text(
+                '${i + 1} ·',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+        selected: pane.id == selected.id,
+        onTap: () => onSelected(pane),
+      ),
+      Semantics(
+        identifier: 'close-terminal-tab-${pane.id}',
+        child: IconButton(
+          style: IconButton.styleFrom(
+            minimumSize: const Size.square(AppSizes.minTouchTarget),
+          ),
+          tooltip:
+              closingTab?.paneId == pane.id && closingTab?.progressLabel != null
+              ? context.tr(closingTab!.progressLabel!)
+              : context.tr('탭 닫기'),
+          onPressed: onClose == null ? null : () => onClose!(pane),
+          icon:
+              closingTab?.paneId == pane.id && closingTab?.progressLabel != null
+              ? Semantics(
+                  label: context.tr(closingTab!.progressLabel!),
+                  child: const SizedBox.square(
+                    dimension: 12,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              : Icon(
+                  Icons.close,
+                  size: 13,
+                  color: onClose == null
+                      ? AppColors.textMuted
+                      : AppColors.textSecondary,
+                ),
+        ),
+      ),
+    ],
+  ];
+}
+
+/// 탭 줄과 탭 개요 시트가 같은 이름을 쓴다. 멀티플렉서가 붙인 번호 이름이면 순서로 이름을 짓는다
+String terminalWindowLabel(BuildContext context, MirrorTab tab, int index) {
+  final name = tab.name;
+  if (name.trim().isNotEmpty && name != '$index' && name != '${index + 1}') {
+    return name;
+  }
+  return index == 0
+      ? context.tr('작업 세션')
+      : context.tr('셸 {index}', {'index': index + 1});
+}
+
+/// 지금 탭과 그 pane 칩을 한 덩어리로 묶어 다른 탭과 구분한다
+class _CurrentWindowGroup extends StatelessWidget {
+  const _CurrentWindowGroup({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const ValueKey('terminal-current-window-group'),
+    padding: const EdgeInsets.only(right: 2),
+    // 테두리가 칩 높이를 깎으면 닫기 버튼이 최소 터치 크기 아래로 줄어들어 위에 겹쳐 그린다
+    foregroundDecoration: BoxDecoration(
+      border: Border.all(color: context.shellEdge),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Row(mainAxisSize: MainAxisSize.min, children: children),
+  );
+}
+
+/// iOS 탭 전환 버튼처럼 테두리 안에 탭 수를 보인다
+class _OverviewButton extends StatelessWidget {
+  const _OverviewButton({required this.windowCount, required this.onPressed});
+  final int windowCount;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    identifier: 'terminal-tab-overview',
+    child: IconButton(
+      tooltip: context.tr('모든 터미널 탭 보기'),
+      onPressed: onPressed,
+      icon: Container(
+        constraints: const BoxConstraints(minWidth: 22),
+        height: 22,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          border: Border.all(color: context.shellSecondary, width: 1.6),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          '$windowCount',
+          style: TextStyle(
+            fontFamily: 'monospace',
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: context.shellHoverText,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _Strip extends StatelessWidget {
@@ -321,16 +450,20 @@ class _Tab extends StatefulWidget {
     required this.id,
     required this.tooltip,
     required this.label,
-    required this.prefix,
+    this.prefix,
     required this.selected,
     required this.onTap,
+    this.suffix,
   });
   final String id;
   final String tooltip;
   final String label;
-  final Widget prefix;
+  final Widget? prefix;
   final bool selected;
   final VoidCallback onTap;
+
+  /// 이름 뒤에 붙는 작은 표시. 접힌 탭의 pane 수에 쓴다
+  final Widget? suffix;
 
   @override
   State<_Tab> createState() => _TabState();
@@ -393,8 +526,10 @@ class _TabState extends State<_Tab> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  widget.prefix,
-                  const SizedBox(width: 5),
+                  if (widget.prefix case final prefix?) ...[
+                    prefix,
+                    const SizedBox(width: 5),
+                  ],
                   Flexible(
                     child: Text(
                       widget.label,
@@ -411,6 +546,10 @@ class _TabState extends State<_Tab> {
                       ),
                     ),
                   ),
+                  if (widget.suffix case final suffix?) ...[
+                    const SizedBox(width: 5),
+                    suffix,
+                  ],
                 ],
               ),
             ),

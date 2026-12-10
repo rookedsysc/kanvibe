@@ -44,12 +44,10 @@ appId: ${APP_ID}
     visible: "(?s).*Chat History Fixture.*"
     timeout: 20000
 - assertNotVisible: "해당 터미널 탭을 찾지 못했습니다."
+# pane 칩은 실행 명령이 아니라 pane 이름(없으면 Pane N)을 보이므로, 골라진 pane을 id로 확인한다
 - assertVisible:
-    text: "bash"
+    id: "terminal-tab-${FIRST_PANE_ID}"
     selected: true
-    leftOf:
-      text: "bash"
-      selected: false
 - waitForAnimationToEnd:
     timeout: 8000
 - takeScreenshot: session-graph-opened-codex-pane
@@ -63,11 +61,8 @@ appId: ${APP_ID}
     timeout: 20000
 - assertNotVisible: "해당 터미널 탭을 찾지 못했습니다."
 - assertVisible:
-    text: "bash"
+    id: "terminal-tab-${SECOND_PANE_ID}"
     selected: true
-    rightOf:
-      text: "bash"
-      selected: false
 - waitForAnimationToEnd:
     timeout: 8000
 - takeScreenshot: session-graph-opened-claude-pane

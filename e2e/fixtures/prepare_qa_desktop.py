@@ -13,6 +13,7 @@ pty는 받은 키를 되비추므로 pane 글자로도 단정할 수 없다. 그
 예:
   python3 e2e/fixtures/prepare_qa_desktop.py --run-dir qa-results/mobile/journey-1
   python3 e2e/fixtures/prepare_qa_desktop.py --run-dir qa-results/mobile/herdr-1 --default-session-type herdr
+  python3 e2e/fixtures/prepare_qa_desktop.py --run-dir qa-results/mobile/tab-sheet-1 --split-pane-title qa-reviewer
   python3 e2e/fixtures/prepare_qa_desktop.py --run-dir qa-results/mobile/chat-tabs-1 --fake-chat-cli
 
   --fake-chat-cli  New chat 탭이 띄우는 `claude`를 `fake_chat_tab_claude.py`로 바꾼다. 데스크톱 PATH 앞에 격리
@@ -99,10 +100,21 @@ def prepare_worktree(desktop: IsolatedDesktop, repo_path: Path) -> Path:
     return worktree_path
 
 
-def start_fixture_session(desktop: IsolatedDesktop, session_name: str, worktree_path: Path) -> None:
-    """데스크톱은 tmux 세션을 터미널을 여는 시점에 만든다. 기기에서 비출 pane이 있도록 여기서 띄운다"""
+def start_fixture_session(desktop: IsolatedDesktop, session_name: str, worktree_path: Path,
+                          split_pane_title: str | None) -> str | None:
+    """데스크톱은 tmux 세션을 터미널을 여는 시점에 만든다. 기기에서 비출 pane이 있도록 여기서 띄운다.
+
+    `split_pane_title`을 주면 첫 창을 좌우로 나누고 오른쪽 pane에 그 이름을 붙인 뒤 그 pane ID를 돌려준다.
+    `-d`로 나눠 처음 pane이 계속 선택되어 있으므로, 다른 흐름이 기대하는 첫 pane은 그대로다
+    """
     desktop.tmux("new-session", "-d", "-s", session_name, "-c", str(worktree_path))
     desktop.tmux("send-keys", "-t", session_name, f"printf '{PANE_READY_MARKER}\\n'", "Enter")
+    if split_pane_title is None:
+        return None
+    split_pane_id = desktop.tmux("split-window", "-h", "-d", "-P", "-F", "#{pane_id}", "-t", session_name,
+                                 "-c", str(worktree_path))
+    desktop.tmux("select-pane", "-t", split_pane_id, "-T", split_pane_title)
+    return split_pane_id
 
 
 def wait_for_marker_file(worktree_path: Path, marker: str, timeout_s: float) -> bool:
@@ -119,16 +131,24 @@ def wait_for_marker_file(worktree_path: Path, marker: str, timeout_s: float) -> 
 class PaneProbe:
     """`/command-ran`, `/terminal-state`, `/terminal-tabs`. TS fixture와 같은 질의와 응답 모양을 쓴다"""
 
-    def __init__(self, desktop: IsolatedDesktop, repo_path: Path, session_name: str):
+    def __init__(self, desktop: IsolatedDesktop, repo_path: Path, session_name: str, split_pane_id: str | None):
         self.desktop = desktop
         self.repo_path = repo_path
         self.session_name = session_name
+        self.split_pane_id = split_pane_id
         self.initial_pane_id = desktop.tmux("display-message", "-p", "-t", session_name, "#{pane_id}")
         self.initial_tab_ids = set(desktop.tmux("list-windows", "-t", session_name, "-F", "#{window_id}").split("\n"))
 
     def routes(self) -> dict[str, Callable[[str, dict[str, str]], dict]]:
         return {"/command-ran": self.command_ran, "/terminal-state": self.terminal_state,
-                "/terminal-tabs": self.terminal_tabs}
+                "/terminal-tabs": self.terminal_tabs, "/split-pane": self.split_pane}
+
+    def split_pane(self, _method: str, _query: dict[str, str]) -> dict:
+        """흐름은 pane ID를 미리 알 수 없어 셀렉터에 쓸 ID와 데스크톱이 실제로 가진 이름을 여기서 받는다"""
+        if self.split_pane_id is None:
+            return {"paneId": None, "title": None}
+        title = self.desktop.tmux("display-message", "-p", "-t", self.split_pane_id, "#{pane_title}")
+        return {"paneId": self.split_pane_id, "title": title}
 
     def capture_pane(self, target: str) -> str:
         try:
@@ -190,7 +210,8 @@ def install_fake_chat_cli(desktop: IsolatedDesktop) -> None:
     desktop.environment["PATH"] = f"{executable_directory}:{desktop.environment['PATH']}"
 
 
-def prepare(desktop: IsolatedDesktop, default_session_type: str, has_fake_chat_cli: bool):
+def prepare(desktop: IsolatedDesktop, default_session_type: str, has_fake_chat_cli: bool,
+            split_pane_title: str | None):
     run_dir = desktop.run_dir
     if has_fake_chat_cli:
         install_fake_chat_cli(desktop)
@@ -200,9 +221,9 @@ def prepare(desktop: IsolatedDesktop, default_session_type: str, has_fake_chat_c
     worktree_path = prepare_worktree(desktop, repo_path)
     session_name = f"{repo_path.name}-{FIXTURE_BRANCH}".replace("/", "-")
     seed_board(desktop, repo_path, worktree_path, session_name, default_session_type)
-    start_fixture_session(desktop, session_name, worktree_path)
+    split_pane_id = start_fixture_session(desktop, session_name, worktree_path, split_pane_title)
     desktop.start()
-    probe = ProbeServer(PROBE_PORT, PaneProbe(desktop, repo_path, session_name).routes(),
+    probe = ProbeServer(PROBE_PORT, PaneProbe(desktop, repo_path, session_name, split_pane_id).routes(),
                         run_dir / "probe-observations.jsonl")
     desktop.screenshot("desktop-fixture")
     fixture = {
@@ -230,9 +251,12 @@ def main() -> None:
                         help="모바일에서 만든 태스크의 세션 종류. 모르는 값은 데스크톱이 herdr로 읽으므로 여기서 막는다")
     parser.add_argument("--fake-chat-cli", action="store_true",
                         help="New chat 탭의 claude를 정해진 답을 보내는 가짜 CLI로 바꾼다(chat-tabs 흐름용)")
+    parser.add_argument("--split-pane-title",
+                        help="세션 태스크의 첫 창을 좌우로 나누고 오른쪽 pane에 붙일 이름. 탭 개요 시트 흐름이 쓴다")
     arguments = parser.parse_args()
     run_dir = require_fresh_run_dir(arguments.run_dir)
-    run_fixture(lambda desktop: prepare(desktop, arguments.default_session_type, arguments.fake_chat_cli),
+    run_fixture(lambda desktop: prepare(desktop, arguments.default_session_type, arguments.fake_chat_cli,
+                                        arguments.split_pane_title),
                 run_dir, Path(arguments.app), DESKTOP_HOOK_PORT, [PROBE_PORT])
 
 

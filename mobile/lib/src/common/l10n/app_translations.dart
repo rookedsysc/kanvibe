@@ -1350,6 +1350,16 @@ const appTranslations = <String, (String, String)>{
   ),
   "현재 터미널 탭 닫기": ("Close current terminal window", "关闭当前终端窗口"),
   "터미널 창을 닫을까요?": ("Close this terminal window?", "关闭此终端窗口？"),
+  // 폰 터미널 탭 개요 시트
+  "모든 터미널 탭 보기": ("Show all terminal windows", "查看所有终端窗口"),
+  "터미널 탭": ("Terminal windows", "终端窗口"),
+  "새 탭": ("New tab", "新标签页"),
+  "탭 {tabs}개 · pane {panes}개": (
+    "{tabs} windows · {panes} panes",
+    "{tabs} 个窗口 · {panes} 个 pane",
+  ),
+  "pane {count}개": ("{count} panes", "{count} 个 pane"),
+  "터미널 탭 닫기": ("Close terminal window", "关闭终端窗口"),
   "이 터미널 창의 모든 pane을 닫습니다.": (
     "All panes in this terminal window will close.",
     "此终端窗口中的所有面板都将关闭。",

@@ -8,12 +8,15 @@ mod tab_bar;
 
 pub use tab_bar::tab_shortcut_label;
 mod tab_close;
+mod tab_panes;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::base::input::InputState;
 use gpui_kit::{AppContext, Context, Entity, EventEmitter, Subscription, Task};
+use kanvibe_ai::pane_chat::snapshot::PaneChatLayout;
 use kanvibe_domain::i18n::{Locale, Translator};
 use kanvibe_domain::terminal_tabs::TerminalTab;
 use kanvibe_runtime::DesktopRuntime;
@@ -24,9 +27,13 @@ use crate::qa::faults::FaultOutcome;
 use crate::services::{AppServices, apply_fault, format_service_error};
 
 pub use loader::render_terminal_loader;
+pub use tab_panes::TabPane;
 
 const LOCAL_POLL_INTERVAL: Duration = Duration::from_millis(1_000);
 const REMOTE_POLL_INTERVAL: Duration = Duration::from_millis(3_000);
+/// 다른 탭의 pane 배치는 이 횟수의 주기 조회마다 한 번만 읽는다. 매번 읽으면 Herdr처럼 탭마다 좌표를 묻는 멀티플렉서가
+/// 같은 세션의 pane 채팅 조회를 늦춘다. 지금 탭의 배치는 pane 채팅이 1초마다 읽은 것을 따라간다
+const PANE_READ_EVERY_POLLS: u32 = 5;
 /// 탭 추가가 이보다 오래 걸릴 때만 `+` 대신 진행 표시를 보인다
 const CREATE_PROGRESS_DELAY: Duration = Duration::from_millis(300);
 /// TS가 목록 조회 예외에 쓰던 문구
@@ -79,6 +86,8 @@ pub struct TerminalTabsState {
     pub action_error: Option<String>,
     /// 실패한 명령(다시 시도)
     pub failed_command: Option<TabCommand>,
+    /// 탭 식별자별 pane. 멀티플렉서가 나눈 탭만 있고, 읽지 못했으면 비어 있어 탭 바는 탭 이름만 그린다
+    pub panes_by_tab: HashMap<String, Vec<TabPane>>,
 }
 
 impl TerminalTabsState {
@@ -121,7 +130,7 @@ pub fn renamed_tab_name(tabs: &[TerminalTab], tab_id: &str, draft: &str) -> Opti
 }
 
 /// 탭 상태가 바뀌어 탭을 가진 화면이 따라 해야 하는 일
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminalTabsEvent {
     /// 탭 목록을 새로 읽었다. 화면은 활성 탭에 맞춰 터미널 뷰를 바꾼다
     TabsRead,
@@ -135,6 +144,8 @@ pub enum TerminalTabsEvent {
     TabSelectStarted,
     /// 멀티플렉서가 탭 고르기를 마쳤다. 고른 창의 pane 배치가 다를 수 있어 화면은 배치를 곧 다시 읽는다
     TabSelected,
+    /// pane 칩이나 탭 미리보기 칸을 눌렀다. 화면은 그 탭을 고르고 pane에 포커스를 옮긴다
+    PaneSelected { tab_id: String, pane_id: String },
 }
 
 /// 작업 하나의 터미널 탭. 화면이 작업마다 하나씩 만들고, 버리면 진행 중인 조회·명령도 함께 멈춘다
@@ -159,6 +170,10 @@ pub struct TerminalTabsController {
     is_create_slow: bool,
     /// 터미널 탭 바로 뒤에 붙여 그리는 다른 탭 줄(채팅 탭)
     trailing_tabs: Option<gpui_kit::AnyView>,
+    /// 멀티플렉서의 활성 pane. 화면이 pane 배치를 읽을 때마다 알려 준다
+    active_pane_id: Option<String>,
+    /// 마지막으로 모든 탭의 pane 배치를 읽은 뒤 지난 주기 조회 수
+    polls_since_pane_read: u32,
     _poll: Option<Task<()>>,
     _refresh: Option<Task<()>>,
     _command: Option<Task<()>>,
@@ -185,6 +200,8 @@ impl TerminalTabsController {
             should_show_created_tab: false,
             is_create_slow: false,
             trailing_tabs: None,
+            active_pane_id: None,
+            polls_since_pane_read: 0,
             _poll: None,
             _refresh: None,
             _command: None,
@@ -215,6 +232,21 @@ impl TerminalTabsController {
 
     pub fn set_trailing_tabs(&mut self, trailing_tabs: gpui_kit::AnyView) {
         self.trailing_tabs = Some(trailing_tabs);
+    }
+
+    /// pane 채팅이 지금 탭의 배치를 읽을 때마다 받는다. 지금 탭의 칩은 따로 묻지 않고 이 배치를 따라간다
+    pub fn follow_active_tab_layout(&mut self, layout: &PaneChatLayout, cx: &mut Context<Self>) {
+        let mut is_changed = self.active_pane_id != layout.active_pane_id;
+        self.active_pane_id = layout.active_pane_id.clone();
+        for (tab_id, panes) in tab_panes::group_layout_panes_by_tab(layout) {
+            if self.state.panes_by_tab.get(&tab_id) != Some(&panes) {
+                self.state.panes_by_tab.insert(tab_id, panes);
+                is_changed = true;
+            }
+        }
+        if is_changed {
+            cx.notify();
+        }
     }
 
     /// 탭 이름 입력란이 열려 있는지. 막 연 입력란은 아직 그려지지 않아 화면이 포커스를 빼앗지 않게 묻는다
@@ -286,23 +318,46 @@ impl TerminalTabsController {
             return;
         };
         let task_id = self.task_id.clone();
+        // 조작 직후 읽기는 탭 구성이 바뀌었을 수 있어 배치도 함께 읽는다
+        let should_read_panes =
+            should_queue_if_busy || self.polls_since_pane_read + 1 >= PANE_READ_EVERY_POLLS;
+        self.polls_since_pane_read = match should_read_panes {
+            true => 0,
+            false => self.polls_since_pane_read + 1,
+        };
         let fault = tab_service_fault(LIST_TABS_SERVICE, &serde_json::json!([task_id]), cx);
         let executor = cx.background_executor().clone();
         let read = cx.background_spawn(async move {
             if let FaultOutcome::Result(value) = &fault {
-                return Ok(list_result_from_fault_value(value));
+                return Ok((list_result_from_fault_value(value), None));
             }
             apply_fault(fault, &executor)
                 .await
                 .map_err(|failure| failure.reason)?;
-            runtime
+            let list = runtime
                 .terminal_tab_service()
                 .list_terminal_tabs(&task_id)
-                .map_err(|error| error.to_string())
+                .map_err(|error| error.to_string())?;
+            // pane 배치는 탭 이름을 꾸미는 정보라, 읽지 못하면 탭 바는 탭 이름만 그린다
+            let panes = (list.is_ok && should_read_panes).then(|| {
+                runtime
+                    .pane_mirror()
+                    .list_running_session_panes(&task_id)
+                    .unwrap_or_default()
+            });
+            Ok((list, panes))
         });
         self._refresh = Some(cx.spawn(async move |this, cx| {
             let result = read.await;
-            let _ = this.update(cx, |tabs, cx| tabs.finish_tab_read(result, cx));
+            let _ = this.update(cx, |tabs, cx| match result {
+                Ok((list, panes)) => {
+                    if let Some(panes) = panes {
+                        tabs.state.panes_by_tab = tab_panes::group_panes_by_tab(panes);
+                    }
+                    tabs.finish_tab_read(Ok(list), cx)
+                }
+                Err(reason) => tabs.finish_tab_read(Err(reason), cx),
+            });
         }));
     }
 
