@@ -4,7 +4,8 @@
     {"name": "session_graph/open_pane[zellij]", "script": "desktop/session_graph/open_pane.py", "args": ["--session-type", "zellij"]},
     {"name": "session_graph/open_pane[herdr]", "script": "desktop/session_graph/open_pane.py", "args": ["--session-type", "herdr"]},
     {"name": "session_graph/open_pane[terminal]", "script": "desktop/session_graph/open_pane.py", "args": ["--session-type", "terminal"]},
-    {"name": "session_graph/card_resize", "script": "desktop/session_graph/card_resize.py", "args": []}
+    {"name": "session_graph/card_resize", "script": "desktop/session_graph/card_resize.py", "args": []},
+    {"name": "chat_tab/composer", "script": "desktop/chat_tab/composer.py", "args": []}
   ],
   "mobile": [
     {"name": "mobile-journey", "flow": "mobile/flows/mobile-journey.yaml", "fixture": ["prepare_qa_desktop.py"]},

@@ -65,6 +65,8 @@ pub struct PaneChatLayout {
 #[serde(rename_all = "lowercase")]
 pub enum PaneChatInputState {
     Ready,
+    /// 터미널 pane의 CLI 입력줄에 사용자가 쓰다 만 초안이 있다. 채팅으로 보낸 글이 그 초안 뒤에 붙지 않도록 보내기를 막는다.
+    /// 터미널 입력줄을 읽은 결과만 이 값을 쓴다. 에이전트가 응답 중인 것은 `PaneChatAgentActivity::Working`으로 알린다
     Occupied,
     Unknown,
 }
