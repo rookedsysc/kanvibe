@@ -176,12 +176,15 @@ fn render_pane_chip(
         .border_1()
         .border_color(gpui_kit::transparent_black())
         .text_scale(text_scale::XS)
+        // 칩은 굵게 그리는 지금 탭 안에 있어, 굵기를 물려받지 않게 보통 굵기로 둔다
+        .css_weight(400)
         .text_color(if is_active {
             colors.foreground
         } else {
             colors.secondary
         })
-        .hover(move |style| style.bg(colors.selected).text_color(colors.foreground))
+        // 지금 탭 배경이 `selected`라 호버는 한 단계 다른 `edge`로 보인다
+        .hover(move |style| style.bg(colors.edge).text_color(colors.foreground))
         .cursor_pointer();
     if is_active {
         chip = chip
@@ -200,6 +203,8 @@ fn render_pane_chip(
         text: label.into(),
     }))
     .on_click(cx.listener(move |_, _, _, cx| {
+        // 칩은 탭 안에 있다. 탭의 클릭(두 번 누르면 이름 바꾸기)이 같이 돌지 않게 여기서 멈춘다
+        cx.stop_propagation();
         cx.emit(TerminalTabsEvent::PaneSelected {
             tab_id: tab.clone(),
             pane_id: pane_id.clone(),

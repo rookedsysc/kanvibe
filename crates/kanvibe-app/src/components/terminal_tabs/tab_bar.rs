@@ -95,13 +95,6 @@ impl Render for TerminalTabsController {
             .overflow_x_scroll();
         for (index, tab) in tabs.tabs.iter().enumerate() {
             strip = strip.child(self.render_tab(&theme, tabs, tab, index, cx));
-            // 지금 보이는 탭의 pane은 칩으로 펼쳐 바로 고르게 한다. 나뉘지 않은 탭은 고를 pane이 없다
-            if let Some(panes) =
-                split_panes(tabs, tab).filter(|_| tab.is_active && !self.is_selection_elsewhere)
-            {
-                let active_pane = self.active_pane_id.as_deref();
-                strip = strip.child(render_pane_chips(&theme, &tab.id, panes, active_pane, cx));
-            }
         }
         let mut bar = div()
             .id("terminal-tab-bar")
@@ -156,6 +149,8 @@ impl TerminalTabsController {
         let is_tab_active = tab.is_active;
         let is_active = is_tab_active && !self.is_selection_elsewhere;
         let split = split_panes(tabs, tab);
+        // 지금 보이는 탭의 pane은 탭 박스 안에 칩으로 펼쳐 바로 고르게 한다. 나뉘지 않은 탭은 고를 pane이 없다
+        let chip_panes = split.filter(|_| is_active);
         let ring = focus_ring(theme);
         let mut element = div()
             .id(SharedString::from(format!("terminal-tab-{}", tab.id)))
@@ -170,7 +165,6 @@ impl TerminalTabsController {
             .flex_none()
             .h(px(28.0))
             .min_w(px(44.0))
-            .max_w(px(220.0))
             .items_center()
             .gap(px(5.0))
             .rounded(px(5.0))
@@ -187,11 +181,17 @@ impl TerminalTabsController {
         if is_active {
             element = element.bg(colors.selected);
         }
+        // 칩을 품은 탭은 칩만큼 넓어지고, 이름은 `render_tab_name`이 따로 줄인다
+        element = match chip_panes {
+            Some(_) => element.pr(px(4.0)),
+            None => element.max_w(px(220.0)),
+        };
         if is_busy {
             element = element.opacity(0.6);
         }
-        // 나뉜 탭은 이름 대신 분할 미리보기를 띄운다. 칸을 눌러 그 pane으로 바로 간다
-        element = match split {
+        // 다른 나뉜 탭은 이름 대신 분할 미리보기를 띄운다. 칸을 눌러 그 pane으로 바로 간다.
+        // 지금 탭은 칩이 이미 pane을 보여 주고, 미리보기가 뜨면 칩을 덮는다
+        element = match split.filter(|_| !is_active) {
             Some(panes) => element.hoverable_tooltip(pane_preview_tooltip(TabPanePreview {
                 controller: cx.entity().downgrade(),
                 tab_id: tab.id.clone(),
@@ -213,12 +213,16 @@ impl TerminalTabsController {
                         colors.secondary
                     }),
             )
-            .child(self.render_tab_name(tab, label, cx))
+            .child(self.render_tab_name(tab, label, chip_panes.is_some(), cx))
             .children(
                 split
                     .filter(|_| !is_active)
                     .map(|panes| render_layout_glyph(panes, colors.secondary)),
             )
+            .children(chip_panes.map(|panes| {
+                let active_pane = self.active_pane_id.as_deref();
+                render_pane_chips(theme, &tab.id, panes, active_pane, cx)
+            }))
             .children(
                 (!is_active && self.rename.as_ref().is_none_or(|(id, _)| id != &tab.id)).then(
                     || {
@@ -278,6 +282,7 @@ impl TerminalTabsController {
         &self,
         tab: &TerminalTab,
         label: String,
+        has_chips: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if let Some((_, input)) = self.rename.as_ref().filter(|(id, _)| *id == tab.id) {
@@ -294,7 +299,12 @@ impl TerminalTabsController {
                 .text_color(theme.task_tabs().foreground)
                 .into_any_element();
         }
-        div().min_w_0().truncate().child(label).into_any_element()
+        let name = div().min_w_0().truncate().child(label);
+        // 칩을 품은 탭은 탭 폭을 막지 않으므로, 긴 이름이 칩을 밀어내지 않게 이름만 줄인다
+        match has_chips {
+            true => name.max_w(px(160.0)).into_any_element(),
+            false => name.into_any_element(),
+        }
     }
 
     fn begin_rename(&mut self, tab_id: &str, window: &mut Window, cx: &mut Context<Self>) {
