@@ -284,11 +284,17 @@ class TerminalSurfaceBar extends StatelessWidget {
             (closingTab?.paneId == pane.id
                 ? closingTab?.progressLabel
                 : null) ??
-            pane.displayName,
-        prefix: Text(
-          '${i + 1} ·',
-          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-        ),
+            pane.displayName(i + 1),
+        // 이름 없는 pane은 라벨이 이미 `Pane N`이라 번호를 앞에 또 붙이지 않는다
+        prefix: pane.name == null
+            ? null
+            : Text(
+                '${i + 1} ·',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                ),
+              ),
         selected: pane.id == selected.id,
         onTap: () => onSelected(pane),
       ),
@@ -444,7 +450,7 @@ class _Tab extends StatefulWidget {
     required this.id,
     required this.tooltip,
     required this.label,
-    required this.prefix,
+    this.prefix,
     required this.selected,
     required this.onTap,
     this.suffix,
@@ -452,7 +458,7 @@ class _Tab extends StatefulWidget {
   final String id;
   final String tooltip;
   final String label;
-  final Widget prefix;
+  final Widget? prefix;
   final bool selected;
   final VoidCallback onTap;
 
@@ -520,8 +526,10 @@ class _TabState extends State<_Tab> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  widget.prefix,
-                  const SizedBox(width: 5),
+                  if (widget.prefix case final prefix?) ...[
+                    prefix,
+                    const SizedBox(width: 5),
+                  ],
                   Flexible(
                     child: Text(
                       widget.label,

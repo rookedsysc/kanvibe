@@ -1,7 +1,7 @@
 # 폰의 터미널 줄은 탭과 지금 탭의 pane을 한 줄에 두고, 끝의 개요 버튼이 모든 탭을 Cupertino 시트로 펼친다.
 #
 # fixture(`--split-pane-title qa-reviewer`)가 세션 태스크의 첫 창을 좌우로 나누고 오른쪽 pane에 이름을 붙인다.
-# 시트의 pane 칸은 붙인 이름과 실행 명령(bash)을 함께 보여야 하고, 누르면 시트가 닫히며 그 pane이 선택된다.
+# 시트의 pane 칸은 실행 명령(bash)이 아니라 붙인 이름을 보여야 하고, 누르면 시트가 닫히며 그 pane이 선택된다.
 # 시트의 "새 탭"은 시트를 닫고, 셸 탭을 고르면 데스크톱에 창을 하나 더 만든다. 만든 것은 probe가 tmux에서 확인한다.
 # 터미널 글자는 캔버스라 접근성 트리에 없으므로, pane 선택은 칩의 selected 상태로 단정한다.
 appId: ${APP_ID}
@@ -31,10 +31,10 @@ env:
     visible: "터미널 탭"
     timeout: 10000
 - assertVisible: "탭 1개 · pane 2개"
-# Flutter가 칸 안의 글자를 접근성 노드 하나로 합치므로, 번호·붙인 이름·실행 명령 세 줄을 그 노드에서 한 번에 본다
+# Flutter가 칸 안의 글자를 접근성 노드 하나로 합치므로, 번호와 붙인 이름 두 줄만 있는지 그 노드에서 한 번에 본다
 - assertVisible:
     id: terminal-overview-pane-${output.splitPaneId}
-    text: "2\n${SPLIT_PANE_TITLE}\nbash"
+    text: "2\n${SPLIT_PANE_TITLE}"
 - takeScreenshot: 31-탭-개요-시트
 - tapOn:
     id: terminal-overview-pane-${output.splitPaneId}

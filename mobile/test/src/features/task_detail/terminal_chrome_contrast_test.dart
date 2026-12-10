@@ -58,7 +58,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final title = tester.widget<Text>(find.text('zsh'));
+        // 이름 없는 pane 칩은 실행 명령이 아니라 Pane N을 보인다
+        final title = tester.widget<Text>(find.text('Pane 1'));
         expect(find.text('Agent tab %1'), findsNothing);
         expect(
           contrast(title.style!.color!, AppColors.terminalChrome),

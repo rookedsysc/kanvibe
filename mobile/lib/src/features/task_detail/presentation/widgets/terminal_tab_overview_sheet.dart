@@ -350,16 +350,8 @@ class _PaneCell extends StatelessWidget {
   final bool isSelected;
   final VoidCallback onTap;
 
-  /// 붙인 이름이 있고 실행 명령이 그 이름과 다를 때만 명령을 따로 보인다
-  String? get _commandLine {
-    final command = pane.command.trim();
-    if (command.isEmpty || command == pane.displayName) return null;
-    return command;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final command = _commandLine;
     return Semantics(
       identifier: 'terminal-overview-pane-${pane.id}',
       selected: isSelected,
@@ -385,20 +377,23 @@ class _PaneCell extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text(
-                      '$number',
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 11,
-                        color: isSelected
-                            ? const Color(0xff9cc2ff)
-                            : AppColors.textMuted,
+                    // 이름 없는 pane은 이름이 이미 `Pane N`이라 번호를 앞에 또 붙이지 않는다
+                    if (pane.name != null) ...[
+                      Text(
+                        '$number',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          color: isSelected
+                              ? const Color(0xff9cc2ff)
+                              : AppColors.textMuted,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
+                      const SizedBox(width: 6),
+                    ],
                     Flexible(
                       child: Text(
-                        pane.displayName,
+                        pane.displayName(number),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -412,22 +407,6 @@ class _PaneCell extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (command != null) ...[
-                  const SizedBox(height: 3),
-                  Flexible(
-                    child: Text(
-                      command,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 10,
-                        height: 1.4,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ),
-                ],
               ],
             ),
           ),

@@ -190,20 +190,21 @@ void main() {
       expect(find.byKey(const ValueKey('rename-selected-pane')), findsNothing);
     });
 
-    test('붙인 이름이 실행 명령보다 먼저 보인다', () {
-      expect(namedPane.displayName, 'api');
+    test('붙인 이름을 보이고, 없으면 실행 명령 대신 Pane N을 보인다', () {
+      expect(namedPane.displayName(1), 'api');
       const unnamed = MirrorPane(
         id: '%2',
         tabId: '@1',
         tabName: 'work',
-        command: '',
+        command: 'vim',
         left: 0,
         top: 0,
         width: 80,
         height: 24,
         title: '  ',
       );
-      expect(unnamed.displayName, 'work');
+      expect(unnamed.name, isNull);
+      expect(unnamed.displayName(2), 'Pane 2');
       expect(
         MirrorPane.fromJson({'id': '%3', 'command': 'vim', 'title': 'editor'})!
             .title,

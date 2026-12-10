@@ -460,7 +460,10 @@ void main() {
       expect(client.writtenInput['%19'], contains('left input'));
       expect(client.writtenInput['%20'], isNull);
 
-      await tapInTerminalStrip(tester, find.text('zsh').first);
+      await tapInTerminalStrip(
+        tester,
+        find.bySemanticsIdentifier('terminal-tab-%20'),
+      );
       await tester.pumpAndSettle();
       expect(find.byType(PaneTerminalView), findsOneWidget);
       expect(
@@ -510,14 +513,20 @@ void main() {
     await tester.tap(send);
     expect(client.writtenInput['%20'], isNull);
     await tester.enterText(field, 'echo 한글');
-    await tapInTerminalStrip(tester, find.text('claude').first);
+    await tapInTerminalStrip(
+      tester,
+      find.bySemanticsIdentifier('terminal-tab-%19'),
+    );
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(field).controller!.text, isEmpty);
     await tester.enterText(field, 'pwd');
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pump();
     expect(client.writtenInput['%19'], ['pwd', '\r']);
-    await tapInTerminalStrip(tester, find.text('zsh').first);
+    await tapInTerminalStrip(
+      tester,
+      find.bySemanticsIdentifier('terminal-tab-%20'),
+    );
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(field).controller!.text, 'echo 한글');
     await tester.tap(send);
@@ -1146,16 +1155,19 @@ void main() {
     await pumpDetail(tester, size: phoneSize);
 
     expect(find.bySemanticsIdentifier('terminal-window-@11'), findsOneWidget);
-    expect(find.text('claude'), findsOneWidget);
-    expect(find.text('zsh'), findsOneWidget);
-    expect(find.text('bash'), findsNothing);
+    // pane 칩은 실행 명령이 아니라 Pane N으로 보이므로 pane id로 찾는다
+    Finder paneChip(String paneId) =>
+        find.bySemanticsIdentifier('terminal-tab-$paneId');
+    expect(paneChip('%19'), findsOneWidget);
+    expect(paneChip('%20'), findsOneWidget);
+    expect(paneChip('%21'), findsNothing);
     await tapInTerminalStrip(
       tester,
       find.bySemanticsIdentifier('terminal-window-@11'),
     );
     await tester.pumpAndSettle();
-    expect(find.text('bash'), findsOneWidget);
-    expect(find.text('claude'), findsNothing);
+    expect(paneChip('%21'), findsOneWidget);
+    expect(paneChip('%19'), findsNothing);
   });
 
   testWidgets('창을 왕복하면 마지막 pane의 선택과 스트림과 초안을 복원한다', (tester) async {
@@ -2395,22 +2407,37 @@ void main() {
       expect(selectedPaneId(tester), '%19');
     });
 
-    testWidgets('pane 칸은 붙인 이름과 실행 명령을, 이름이 없으면 명령만 보인다', (tester) async {
+    testWidgets('pane 칸은 실행 명령 대신 붙인 이름을, 이름이 없으면 Pane N을 보인다', (tester) async {
       await pumpDetail(tester, size: phoneSize, surfaces: titledSurfaces);
       await openTerminalOverview(tester);
 
       expect(find.text('kanvibe'), findsWidgets);
       expect(inOverviewPane('%19', '리뷰 에이전트'), findsOneWidget);
-      expect(inOverviewPane('%19', 'claude'), findsOneWidget);
-      expect(inOverviewPane('%20', 'zsh'), findsOneWidget);
+      expect(inOverviewPane('%19', 'claude'), findsNothing);
+      expect(inOverviewPane('%20', 'Pane 2'), findsOneWidget);
+      expect(inOverviewPane('%20', 'zsh'), findsNothing);
       expect(
         find.descendant(
           of: find.bySemanticsIdentifier('terminal-overview-pane-%20'),
           matching: find.byType(Text),
         ),
-        findsNWidgets(2),
-        reason: '번호와 명령 한 줄만 있어야 한다',
+        findsOneWidget,
+        reason: '이름 없는 pane은 Pane N 한 줄만 있어야 한다',
       );
+    });
+
+    testWidgets('폰 탭 줄의 pane도 실행 명령 대신 붙인 이름이나 Pane N을 보인다', (tester) async {
+      await pumpDetail(tester, size: phoneSize, surfaces: titledSurfaces);
+
+      Finder inStripPane(String paneId, String text) => find.descendant(
+        of: find.bySemanticsIdentifier('terminal-tab-$paneId'),
+        matching: find.text(text),
+      );
+      expect(inStripPane('%19', '리뷰 에이전트'), findsOneWidget);
+      expect(inStripPane('%19', 'claude'), findsNothing);
+      expect(inStripPane('%20', 'Pane 2'), findsOneWidget);
+      expect(inStripPane('%20', 'zsh'), findsNothing);
+      expect(inStripPane('%20', '2 ·'), findsNothing);
     });
 
     testWidgets('다른 탭의 pane 칸을 누르면 시트를 닫고 그 pane을 연다', (tester) async {
