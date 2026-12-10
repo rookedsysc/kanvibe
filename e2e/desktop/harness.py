@@ -179,3 +179,21 @@ def drag(session: Session, start: tuple[float, float], end: tuple[float, float],
         time.sleep(0.05)
     session.send({"cmd": "mouse_up"})
     session.send({"cmd": "park_pointer"})
+
+
+def open_new_chat_tab(session: Session) -> None:
+    """명령 팔레트의 `new chat`으로 이 작업의 탭 줄 끝에 채팅 탭을 하나 만든다"""
+    session.send({"cmd": "key", "keys": "Mod+Shift+P"})
+    session.send({"cmd": "type", "text": "new chat"})
+    session.send({"cmd": "key", "keys": "Enter"})
+
+
+def count_targets(session: Session, target: dict) -> int:
+    """마지막 프레임에 그려진, `target`과 맞는 대상의 수"""
+    count = 0
+    while True:
+        try:
+            session.send({"cmd": "wait_for", "target": {**target, "nth": count}, "timeout_ms": 300})
+        except RuntimeError:
+            return count
+        count += 1

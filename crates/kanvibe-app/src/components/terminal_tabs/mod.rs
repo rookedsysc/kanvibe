@@ -34,6 +34,8 @@ const REMOTE_POLL_INTERVAL: Duration = Duration::from_millis(3_000);
 /// 다른 탭의 pane 배치는 이 횟수의 주기 조회마다 한 번만 읽는다. 매번 읽으면 Herdr처럼 탭마다 좌표를 묻는 멀티플렉서가
 /// 같은 세션의 pane 채팅 조회를 늦춘다. 지금 탭의 배치는 pane 채팅이 1초마다 읽은 것을 따라간다
 const PANE_READ_EVERY_POLLS: u32 = 5;
+/// 탭 추가가 이보다 오래 걸릴 때만 `+` 대신 진행 표시를 보인다
+const CREATE_PROGRESS_DELAY: Duration = Duration::from_millis(300);
 /// TS가 목록 조회 예외에 쓰던 문구
 const TAB_LIST_READ_FAILED: &str = "터미널 탭 목록을 읽지 못했습니다.";
 /// TS IPC `terminalTabs.listTerminalTabs`
@@ -162,6 +164,10 @@ pub struct TerminalTabsController {
     is_closing_tab: bool,
     /// 같은 줄의 채팅 탭을 골라 터미널이 보이지 않는 중. 활성 터미널 탭의 선택 표시를 내린다
     is_selection_elsewhere: bool,
+    /// 채팅 탭을 보는 중에 터미널 탭을 만들었다. 새 탭이 든 목록을 읽으면 본문을 그 터미널로 돌린다
+    should_show_created_tab: bool,
+    /// 탭 추가가 `CREATE_PROGRESS_DELAY`보다 오래 걸리는 중
+    is_create_slow: bool,
     /// 터미널 탭 바로 뒤에 붙여 그리는 다른 탭 줄(채팅 탭)
     trailing_tabs: Option<gpui_kit::AnyView>,
     /// 멀티플렉서의 활성 pane. 화면이 pane 배치를 읽을 때마다 알려 준다
@@ -171,6 +177,7 @@ pub struct TerminalTabsController {
     _poll: Option<Task<()>>,
     _refresh: Option<Task<()>>,
     _command: Option<Task<()>>,
+    _create_progress: Option<Task<()>>,
     _rename_events: Option<Subscription>,
     _close: Option<Task<()>>,
 }
@@ -190,12 +197,15 @@ impl TerminalTabsController {
             queued_select: None,
             is_closing_tab: false,
             is_selection_elsewhere: false,
+            should_show_created_tab: false,
+            is_create_slow: false,
             trailing_tabs: None,
             active_pane_id: None,
             polls_since_pane_read: 0,
             _poll: None,
             _refresh: None,
             _command: None,
+            _create_progress: None,
             _rename_events: None,
             _close: None,
         }
@@ -384,6 +394,9 @@ impl TerminalTabsController {
         }
         tabs.is_list_loaded = true;
         cx.emit(TerminalTabsEvent::TabsRead);
+        if std::mem::take(&mut self.should_show_created_tab) {
+            cx.emit(TerminalTabsEvent::TerminalReselected);
+        }
         if std::mem::take(&mut self.is_refresh_queued) {
             self.refresh(cx);
         }
@@ -410,6 +423,9 @@ impl TerminalTabsController {
         }
         self.state.pending = Some(command.clone());
         self.state.action_error = None;
+        if command == TabCommand::Create {
+            self.show_create_progress_if_slow(cx);
+        }
         let task_id = self.task_id.clone();
         let sent = command.clone();
         let (service, arguments) = command.service_call(&task_id);
@@ -438,7 +454,10 @@ impl TerminalTabsController {
         cx: &mut Context<Self>,
     ) {
         self.state.pending = None;
+        self.is_create_slow = false;
+        self._create_progress = None;
         let is_select = matches!(command, TabCommand::Select(_));
+        let is_create = command == TabCommand::Create;
         let failure = match result {
             Ok(mutation) if mutation.is_ok => None,
             Ok(mutation) => Some(mutation.error.unwrap_or_default()),
@@ -459,9 +478,21 @@ impl TerminalTabsController {
         if is_select && self.state.failed_command.is_none() {
             cx.emit(TerminalTabsEvent::TabSelected);
         }
+        self.should_show_created_tab =
+            is_create && self.state.failed_command.is_none() && self.is_selection_elsewhere;
         self._refresh = None;
         self.refresh(cx);
         cx.notify();
+    }
+
+    fn show_create_progress_if_slow(&mut self, cx: &mut Context<Self>) {
+        self._create_progress = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(CREATE_PROGRESS_DELAY).await;
+            let _ = this.update(cx, |tabs, cx| {
+                tabs.is_create_slow = true;
+                cx.notify();
+            });
+        }));
     }
 
     fn retry_command(&mut self, cx: &mut Context<Self>) {
