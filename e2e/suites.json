@@ -11,7 +11,10 @@
     {"name": "pane_chat/draft_import[tmux]", "script": "desktop/pane_chat/draft_import.py", "args": ["--session-type", "tmux"]},
     {"name": "pane_chat/draft_import[herdr]", "script": "desktop/pane_chat/draft_import.py", "args": ["--session-type", "herdr"]},
     {"name": "pane_chat/draft_import[terminal]", "script": "desktop/pane_chat/draft_import.py", "args": ["--session-type", "terminal"]},
-    {"name": "chat_tab/composer", "script": "desktop/chat_tab/composer.py", "args": []}
+    {"name": "chat_tab/composer", "script": "desktop/chat_tab/composer.py", "args": []},
+    {"name": "terminal_tabs/pane_chips[tmux]", "script": "desktop/terminal_tabs/pane_chips.py", "args": ["--session-type", "tmux"]},
+    {"name": "terminal_tabs/pane_chips[zellij]", "script": "desktop/terminal_tabs/pane_chips.py", "args": ["--session-type", "zellij"]},
+    {"name": "terminal_tabs/pane_chips[herdr]", "script": "desktop/terminal_tabs/pane_chips.py", "args": ["--session-type", "herdr"]}
   ],
   "mobile": [
     {"name": "mobile-journey", "flow": "mobile/flows/mobile-journey.yaml", "fixture": ["prepare_qa_desktop.py"]},
