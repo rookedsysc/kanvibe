@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """터미널 탭 바의 pane 칩과 탭 분할 미리보기를 확인한다. tmux, zellij, Herdr를 하나씩 확인한다.
 
-태스크 터미널을 좌우로 나누고 오른쪽 pane에만 이름(work)을 붙인 뒤, 탭 바에 그 이름과 `Pane 1` 칩이 보이는지 본다.
-`Pane 1` 칩을 누르면 입력이 왼쪽 pane으로 가는지, 새 탭을 연 뒤 첫 탭 위에 마우스를 올려 미리보기의 work 칸을 누르면
+태스크 터미널을 좌우로 나누고 오른쪽 pane에만 이름(work)을 붙인 뒤, 탭 바에 그 이름과 `Pane 1` 칩이 지금 탭의 박스 안에 보이는지,
+칩 위에 마우스를 올려도 그 탭의 미리보기가 칩을 덮지 않는지 본다.
+`Pane 1` 칩을 두 번 눌러도 탭 이름 바꾸기가 열리지 않고 입력이 왼쪽 pane으로 가는지, 새 탭을 연 뒤 첫 탭 위에 마우스를 올려 미리보기의 work 칸을 누르면
 첫 탭으로 돌아와 오른쪽 pane으로 입력이 가는지를 본다. 터미널 글은 화면 한 줄 단위로만 찾을 수 있어, 두 pane의 셸에 서로 다른
 `SIDE` 값을 두고 입력이 간 셸이 찍는 값으로 판정한다.
 KanVibe 자체 터미널은 탭 하나가 pane 하나라 칩이 없어 다루지 않는다.
@@ -44,6 +45,11 @@ def button(name: str) -> dict:
     return {"role": "button", "name": name, "exact": True}
 
 
+def lies_within(inner: dict, outer: dict) -> bool:
+    return (outer["x"] <= inner["x"] and inner["x"] + inner["width"] <= outer["x"] + outer["width"]
+            and outer["y"] <= inner["y"] and inner["y"] + inner["height"] <= outer["y"] + outer["height"])
+
+
 def input_reaches(session, side: str) -> bool:
     """입력을 받은 셸이 자기 `SIDE`를 찍는다. 친 명령 줄에는 값이 없어, 찍힌 값이 보이면 그 셸이 입력을 받은 것이다"""
     type_line(session, 'echo "side-$SIDE"')
@@ -74,19 +80,30 @@ def main() -> int:
         scenario.check("an unnamed pane shows as Pane N instead of its command", unnamed is not None)
         if named is None or unnamed is None:
             return
+        current_tab = wait_for_bounds(session, {"role": "tab", "nth": 0}, timeout_s=5)
+        scenario.check("the pane chips sit inside the current tab's box",
+                       current_tab is not None and all(lies_within(chip, current_tab) for chip in (named, unnamed)))
+        session.send({"cmd": "mouse_move", "x": named["x"] + named["width"] / 2,
+                      "y": named["y"] + named["height"] / 2})
+        covered = wait_for_bounds(session, button(f"preview {PANE_NAME}"), timeout_s=1.5) is not None
+        scenario.check("hovering a chip on the current tab opens no preview over the chips", not covered)
 
-        session.send({"cmd": "click", "target": button("Pane 1")})
+        # 칩은 탭 안에 있어, 두 번 눌러도 탭 이름 바꾸기가 열리지 않고 입력이 셸로 가야 한다
+        session.send({"cmd": "click", "target": button("Pane 1"), "click_count": 2})
         time.sleep(1.0)
         reached_left = input_reaches(session, "left")
         scenario.shot(session, "2-chip-selected-left-pane")
         scenario.check("clicking the Pane 1 chip sends input to the left pane", reached_left)
+        renamed = wait_for_bounds(session, {"role": "tab", "name": 'echo "side-$SIDE"'}, timeout_s=0.5)
+        scenario.check("double-clicking a chip does not start renaming its tab", renamed is None)
 
         type_line(session, NEW_TAB[session_type])
-        first_tab = wait_for_bounds(session, {"role": "tab", "nth": 0}, timeout_s=10)
         # 탭 목록은 1초마다 다시 읽으므로 새 탭이 지금 탭이 될 때까지 기다린다
         time.sleep(2.0)
         chips_gone = wait_for_bounds(session, button(PANE_NAME), timeout_s=0.5) is None
         scenario.check("chips follow the current tab, so the new unsplit tab shows none", chips_gone)
+        # 칩을 접은 뒤에 읽어야 첫 탭의 줄어든 자리를 가리킨다
+        first_tab = wait_for_bounds(session, {"role": "tab", "nth": 0}, timeout_s=10)
         if first_tab is None:
             scenario.check("the first tab is on the tab bar", False)
             return
