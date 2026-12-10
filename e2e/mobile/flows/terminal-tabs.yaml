@@ -7,7 +7,7 @@ env:
     clearState: true
 - setOrientation: PORTRAIT
 - extendedWaitUntil:
-    visible: "데스크탑에 연결"
+    visible: "데스크톱 연결"
     timeout: 90000
 - runFlow: ../subflows/pairs-and-opens-board.yaml
 - runFlow: ../subflows/opens-session-task-terminal.yaml
@@ -24,6 +24,13 @@ env:
 - setOrientation: PORTRAIT
 - tapOn:
     id: create-terminal-tab
+# Rust 데스크톱은 채팅 탭을 지원하므로 새 탭의 종류를 한 번 더 고른다
+- extendedWaitUntil:
+    visible:
+      id: new-tab-shell
+    timeout: 10000
+- tapOn:
+    id: new-tab-shell
 - runScript:
     file: ../scripts/assert-terminal-tab-created.js
     env:
