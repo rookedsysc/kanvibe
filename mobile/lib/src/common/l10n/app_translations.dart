@@ -21,6 +21,8 @@ const appTranslations = <String, (String, String)>{
     "无需终端即可与 Claude 或 Codex 对话",
   ),
   "응답을 만드는 중입니다": ("A reply is in progress", "正在生成回复"),
+  "작업 중…": ("Working…", "工作中…"),
+  "{seconds}초": ("{seconds}s", "{seconds} 秒"),
   "채팅 탭을 닫을까요?": ("Close this chat tab?", "关闭此聊天标签页？"),
   "탭을 닫으면 지금 응답을 멈춥니다. 닫을까요?": (
     "Closing the tab stops the current reply. Close it?",

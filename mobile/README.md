@@ -202,7 +202,7 @@ KANVIBE_MOBILE_PUSH_RELAY_TOKEN='<relay-config-secret>' cargo run -p kanvibe-app
 
 ### 새 채팅 탭
 
-데스크탑의 **New chat** 탭은 터미널 탭 뒤에 CLI 색 아이콘과 대화 제목(시작 전에는 `새 채팅`)으로 보인다. 탭 줄의 `+`에서 **셸 탭**과 **새 채팅**을 고르며, 새 채팅은 데스크탑이 마지막으로 쓴 CLI로 열리고 첫 메시지를 보내기 전까지만 Claude·Codex를 바꿀 수 있다. 채팅 탭은 터미널 없이 데스크탑 CLI와 대화하며, 허용 요청은 `허용`·`거절` 카드로, 응답 중에는 `중단` 버튼으로 보인다. 닫으면 확인을 받은 뒤 데스크탑 CLI를 멈춘다. 데스크탑 창과 앱은 같은 탭 목록(`kanvibe-services`의 `ChatTabRegistry`, `DesktopRuntime`이 하나만 소유)을 쓰므로 한쪽에서 만들거나 닫은 탭이 다른 쪽에도 보인다. API는 `/api/mobile/tasks/:taskId/chat-tabs`(`GET` 목록·`POST` 생성)와 `/chat-tabs/:tabId`(`GET` 대화·`PATCH` CLI·`DELETE` 닫기·`POST .../prompt`·`.../interrupt`·`.../approval`)이고, 변화는 소켓 명령 `set-chat-tab-subscription`(`taskIds`)으로 구독해 `chat-tabs-changed` 이벤트로 받는다. 구독을 모르는 데스크탑에서는 주기 조회로 동작하고, 경로를 모르는(404) 데스크탑에서는 채팅 탭을 숨기고 `+`가 바로 셸 탭을 만든다. 앱 쪽 코드는 `features/chat_tabs/`에 있다.
+데스크탑의 **New chat** 탭은 터미널 탭 뒤에 CLI 색 아이콘과 대화 제목(시작 전에는 `새 채팅`)으로 보인다. 탭 줄의 `+`에서 **셸 탭**과 **새 채팅**을 고르며, 새 채팅은 데스크탑이 마지막으로 쓴 CLI로 열리고 첫 메시지를 보내기 전까지만 Claude·Codex를 바꿀 수 있다. 채팅 탭은 터미널 없이 데스크탑 CLI와 대화하며, 허용 요청은 `허용`·`거절` 카드로, 응답 중에는 `중단` 버튼으로 보인다. 닫으면 확인을 받은 뒤 데스크탑 CLI를 멈춘다. 데스크탑 창과 앱은 같은 탭 목록(`kanvibe-services`의 `ChatTabRegistry`, `DesktopRuntime`이 하나만 소유)을 쓰므로 한쪽에서 만들거나 닫은 탭이 다른 쪽에도 보인다. API는 `/api/mobile/tasks/:taskId/chat-tabs`(`GET` 목록·`POST` 생성)와 `/chat-tabs/:tabId`(`GET` 대화·`PATCH` CLI·`DELETE` 닫기·`POST .../prompt`·`.../interrupt`·`.../approval`)이고, 변화는 소켓 명령 `set-chat-tab-subscription`(`taskIds`)으로 구독해 `chat-tabs-changed` 이벤트로 받는다. `chat-tabs-changed`는 알림 컨트롤러가 여는 상태 소켓으로 들어와 `desktopSocketEventsProvider`로 넘어가므로, 탭을 다시 고르지 않아도 답·작업 중 표시·탭 제목(첫 메시지)이 바뀐다. 구독을 모르는 데스크탑에서는 주기 조회로 동작하고, 구독 중이어도 답을 기다리는 동안에는 5초마다 한 번 대화를 다시 읽어 push를 놓쳐도 작업 중에 머물지 않는다. 경로를 모르는(404) 데스크탑에서는 채팅 탭을 숨기고 `+`가 바로 셸 탭을 만든다. 첫 메시지 전 탭은 대화를 읽는 동안에도 빈 대화와 입력창을 그대로 보이고, 다시 읽는 동안에는 가진 대화를 유지해 본문이 불러오는 표시로 깜빡이지 않는다. 탭 줄은 고른 탭이 잘려 있을 때만 가까운 끝에 맞춰 움직이고, 다 보이는 탭을 고르면 움직이지 않는다. 앱 쪽 코드는 `features/chat_tabs/`에 있다.
 
 입력창 위의 설정 버튼은 Paseo식 **에이전트 설정** 시트를 연다. 모델 줄을 누르면 Claude·Codex 묶음(접기, 아래 `모든 모델 검색...`)으로 모델을 고르고, 홈에서는 사고 강도 슬라이더, Fast·Ultracode 스위치(모델이 받을 때만), 권한 모드 목록(Bypass·Full access는 경고 색)을 바꾼다. 값은 데스크탑이 확인한 뒤에 반영되고 데스크탑 채팅 탭의 모델 버튼과 같은 값이다. 대화 중에 바꾼 값은 다음 메시지부터 적용되고, 다른 CLI의 모델은 첫 메시지 전에만 고를 수 있다(그때 CLI도 함께 바뀐다). API는 `/chat-tabs/:tabId/agent-settings`(`GET` 설정과 두 CLI의 선택지, `PUT` 변경)이고, 탭 목록의 `agentSettings`가 없는 데스크탑에서는 설정 버튼을 숨긴다.
 
@@ -250,7 +250,7 @@ maestro test -e APP_ID=com.kanvibe.kanvibe_mobile e2e/mobile/flows/mobile-journe
 
 | fixture | 흐름 |
 | --- | --- |
-| `prepare_qa_desktop.py` | mobile-journey, herdr-terminal, terminal-*, task-* 등 hook 39736·probe 19737 흐름 |
+| `prepare_qa_desktop.py` | mobile-journey, herdr-terminal, terminal-*, task-* 등 hook 39736·probe 19737 흐름. chat-tabs는 `--fake-chat-cli`로 New chat 탭의 `claude`를 정해진 답을 보내는 가짜 CLI(`e2e/fixtures/fake_chat_tab_claude.py`)로 바꾼다 |
 | `prepare_notification_desktop.py` | project-filter-notifications, task-detail-notification-read |
 | `prepare_project_registration_desktop.py` | project-registration |
 | `prepare_chat_history_desktop.py` | chat-history(`--run-dir`에 포트를 맞춘 사본), pane-chat-*(`--pane-chat`, `--live-cli`), session-graph-open-pane·session-graph-card-resize(`--pane-chat`). `fixture.json`의 `maestroEnv`를 `-e`로 넘긴다 |
