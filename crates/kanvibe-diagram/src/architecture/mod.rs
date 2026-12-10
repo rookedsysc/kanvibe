@@ -157,7 +157,7 @@ mod tests {
 
     fn baseline_definition(case: &str) -> String {
         let path = format!(
-            "{}/../../parity/diagrams/baseline/architecture-{case}.mmd",
+            "{}/../../tests/golden/diagrams/baseline/architecture-{case}.mmd",
             env!("CARGO_MANIFEST_DIR")
         );
         std::fs::read_to_string(path).expect("기준 정의")

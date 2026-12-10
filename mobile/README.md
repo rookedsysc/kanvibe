@@ -131,7 +131,7 @@ PC의 기기 목록에서도 이 기기가 지워지며, 다른 PC의 연결은 
 
 화면과 경로 입력은 `features/project_registry/presentation/project_registry_screen.dart`, 탐색·등록 상태와 액션은 `application/project_registry_controller.dart`, 스캔 응답 변환은 `data/project_scan_result.dart`가 담당한다. 전송은 공통 `DesktopClient`를 사용한다. 화면 진입 시 선택한 PC에 요청하며, 등록 중 경로 이동·중복 요청·뒤로 가기를 막는다.
 
-기기 검증은 `python3 e2e/fixtures/prepare_project_registration_desktop.py --run-dir <새 폴더>`가 띄운 격리된 Rust 데스크톱(hook 20736, 모바일 20746, probe 20737)과 `project-registration` Maestro 흐름으로 폴더 탐색, 신규 등록, 중복 등록, 보드 반영을 확인한다.
+기기 검증은 `python3 tests/fixtures/prepare_project_registration_desktop.py --run-dir <새 폴더>`가 띄운 격리된 Rust 데스크톱(hook 20736, 모바일 20746, probe 20737)과 `project-registration` Maestro 흐름으로 폴더 탐색, 신규 등록, 중복 등록, 보드 반영을 확인한다.
 
 ## 데스크톱 알림함
 
@@ -148,7 +148,7 @@ PC의 기기 목록에서도 이 기기가 지워지며, 다른 PC의 연결은 
 
 필터 상태는 `features/board/application/board_project_filter_controller.dart`, 필터 UI는 `features/board/presentation/widgets/project_filter_button.dart`가 관리한다. 알림함의 조회·읽음 상태는 `features/notifications/application/notification_inbox_controller.dart`, 목록과 배지는 `features/notifications/presentation/notification_center_screen.dart`에 있다. 기존 푸시 구독용 `PUT/DELETE /api/mobile/notifications`도 계속 사용한다.
 
-실제 데스크톱과의 기기 검증은 `python3 e2e/fixtures/prepare_notification_desktop.py --run-dir <새 폴더>`로 격리된 Rust 데스크톱과 PC 데이터를 준비한 뒤 `project-filter-notifications` Maestro 흐름을 실행한다. 이 흐름은 프로젝트·worktree 필터와 데스크톱·모바일 양쪽 읽음 상태, 새 알림 수신, 최신 태스크 이동을 확인한다.
+실제 데스크톱과의 기기 검증은 `python3 tests/fixtures/prepare_notification_desktop.py --run-dir <새 폴더>`로 격리된 Rust 데스크톱과 PC 데이터를 준비한 뒤 `project-filter-notifications` Maestro 흐름을 실행한다. 이 흐름은 프로젝트·worktree 필터와 데스크톱·모바일 양쪽 읽음 상태, 새 알림 수신, 최신 태스크 이동을 확인한다.
 
 ## Hook 상태 알림
 
@@ -198,7 +198,7 @@ KANVIBE_MOBILE_PUSH_RELAY_TOKEN='<relay-config-secret>' cargo run -p kanvibe-app
 
 채팅 모드에서 에이전트가 일하는 동안 대화 맨 아래에 `작업 중…`과 경과 초를 표시하고, 입력이 비어 있으면 전송 버튼을 `응답 중단`으로 바꾼다. 작업 여부는 데스크탑이 CLI 화면으로 판정해 스냅샷의 `agentActivity`(`working`·`idle`·`unknown`)로 보내며, `unknown`이면 보낸 메시지가 기록에 나타날 때까지만 작업 중으로 본다. 판정은 `paneChatAgentWorkingProvider`가 모아 `PaneChatTranscriptList`와 `PaneChatComposer`가 함께 쓴다.
 
-Claude Code·Codex 입력줄에 보내지 않은 글이 남아 있으면 데스크탑이 스냅샷의 `inputDraft`로 그 글을 보낸다. 채팅 입력창이 비어 있고 첨부도 없을 때만 `PaneChatComposerController.importTerminalDraft`가 그 글을 한 번 넣고 `터미널 입력줄의 초안을 가져왔습니다. 보내면 터미널의 초안은 지워집니다.`를 보인다. 같은 초안은 다시 넣지 않고, 이미 쓰던 글은 덮지 않는다. 그 글을 보낼 때는 prompt 본문에 `importedInputDraft`를 함께 보내고, 데스크탑은 입력줄이 그 초안 그대로일 때만 지운 뒤 채팅 글을 보낸다. 지우지 못하면 보내지 않고 오류를 돌려준다. `inputDraft`를 보내지 않는 예전 데스크탑에서는 지금처럼 `CLI에서 응답을 기다리고 있습니다` 안내와 함께 전송을 막는다. 흐름은 `e2e/mobile/flows/pane-chat-draft-import.yaml`이다.
+Claude Code·Codex 입력줄에 보내지 않은 글이 남아 있으면 데스크탑이 스냅샷의 `inputDraft`로 그 글을 보낸다. 채팅 입력창이 비어 있고 첨부도 없을 때만 `PaneChatComposerController.importTerminalDraft`가 그 글을 한 번 넣고 `터미널 입력줄의 초안을 가져왔습니다. 보내면 터미널의 초안은 지워집니다.`를 보인다. 같은 초안은 다시 넣지 않고, 이미 쓰던 글은 덮지 않는다. 그 글을 보낼 때는 prompt 본문에 `importedInputDraft`를 함께 보내고, 데스크탑은 입력줄이 그 초안 그대로일 때만 지운 뒤 채팅 글을 보낸다. 지우지 못하면 보내지 않고 오류를 돌려준다. `inputDraft`를 보내지 않는 예전 데스크탑에서는 지금처럼 `CLI에서 응답을 기다리고 있습니다` 안내와 함께 전송을 막는다. 흐름은 `tests/mobile/flows/pane-chat-draft-import.yaml`이다.
 
 연속된 도구 호출 묶음은 데스크탑과 같은 요약(`명령 2개 실행, 파일 1개 읽음`)을 머리줄에 쓰고, 카드마다 `Shell`·`Edit`·`Read` 같은 종류 이름과 대상을 보인다. 셸 카드를 펼치면 실행한 명령을 `$ 명령` 형태로 구문 강조하고 그 아래에 결과를 보인다. 종류·대상·명령·결과 위치는 데스크탑이 메시지의 `toolActivity`로 보내며(`chat_history/domain/chat_history.dart`의 `ChatToolActivity`), 이 값을 보내지 않는 데스크탑의 도구 호출은 `다른 도구`로 센다. 요약 계산은 `chat_tool_run_summary.dart`, 명령 강조는 데스크탑 `kanvibe_markdown::highlight::shell_command`와 같은 규칙의 `shell_command_highlight.dart`가 맡는다.
 
@@ -238,7 +238,7 @@ Flutter 기본값보다 한 단계 올려 두었다.
 
 ### 기기 E2E용 데스크톱 fixture
 
-Maestro 흐름은 `e2e/fixtures/`의 Python 3(표준 라이브러리만) fixture가 띄운 격리 Rust 데스크톱을 상대한다.
+Maestro 흐름은 `tests/fixtures/`의 Python 3(표준 라이브러리만) fixture가 띄운 격리 Rust 데스크톱을 상대한다.
 fixture는 `target/release/kanvibe`(다른 경로는 `--app`)를 자체 Xvfb 화면에서 자동 QA 모드로 띄우고,
 `--run-dir`(새 폴더)에 DB·로그·데스크톱 화면·probe 관측 기록을 남긴다. HOME·XDG·tmux 소켓은 짧은 임시 폴더로
 따로 두므로 사용자의 `~/.kanvibe`, tmux 기본 서버, herdr는 건드리지 않는다. 흐름이 끝나면 fixture에 Ctrl+C(SIGINT)를 보내
@@ -246,15 +246,15 @@ fixture는 `target/release/kanvibe`(다른 경로는 `--app`)를 자체 Xvfb 화
 
 ```bash
 cargo build --release -p kanvibe-app
-python3 e2e/fixtures/prepare_qa_desktop.py --run-dir <새 폴더> [--default-session-type herdr]
-maestro test -e APP_ID=com.kanvibe.kanvibe_mobile e2e/mobile/flows/mobile-journey.yaml
+python3 tests/fixtures/prepare_qa_desktop.py --run-dir <새 폴더> [--default-session-type herdr]
+maestro test -e APP_ID=com.kanvibe.kanvibe_mobile tests/mobile/flows/mobile-journey.yaml
 ```
 
-`python3 e2e/run.py mobile`은 아래 표대로 fixture를 띄우고 흐름을 돌린 뒤 fixture를 정리하기를 흐름마다 반복하고 결과를 한 표로 모은다(`e2e/README.md`).
+`python3 tests/run.py mobile`은 아래 표대로 fixture를 띄우고 흐름을 돌린 뒤 fixture를 정리하기를 흐름마다 반복하고 결과를 한 표로 모은다(`tests/README.md`).
 
 | fixture | 흐름 |
 | --- | --- |
-| `prepare_qa_desktop.py` | mobile-journey, herdr-terminal, terminal-*, task-* 등 hook 39736·probe 19737 흐름. terminal-tab-overview-sheet는 `--split-pane-title qa-reviewer`로 첫 창을 나누고 오른쪽 pane에 이름을 붙인다. chat-tabs는 `--fake-chat-cli`로 New chat 탭의 `claude`를 정해진 답을 보내는 가짜 CLI(`e2e/fixtures/fake_chat_tab_claude.py`)로 바꾼다 |
+| `prepare_qa_desktop.py` | mobile-journey, herdr-terminal, terminal-*, task-* 등 hook 39736·probe 19737 흐름. terminal-tab-overview-sheet는 `--split-pane-title qa-reviewer`로 첫 창을 나누고 오른쪽 pane에 이름을 붙인다. chat-tabs는 `--fake-chat-cli`로 New chat 탭의 `claude`를 정해진 답을 보내는 가짜 CLI(`tests/fixtures/fake_chat_tab_claude.py`)로 바꾼다 |
 | `prepare_notification_desktop.py` | project-filter-notifications, task-detail-notification-read |
 | `prepare_project_registration_desktop.py` | project-registration |
 | `prepare_chat_history_desktop.py` | chat-history(`--run-dir`에 포트를 맞춘 사본), pane-chat-*(`--pane-chat`, `--live-cli`, `--draft-import`), session-graph-open-pane·session-graph-card-resize(`--pane-chat`). `fixture.json`의 `maestroEnv`를 `-e`로 넘긴다 |
@@ -323,9 +323,9 @@ Zellij는 모바일에서 선택한 pane의 탭을 PC에서도 활성화한 뒤,
 
 모바일에 연결하기 전에 쌓인 출력도 스크롤할 수 있도록 tmux는 이전 2000줄을 함께 가져오고, Herdr는 `pane read --source recent`로 이전 출력을 가져온다. Zellij는 `dump-screen`으로 지금 보이는 화면만 가져오고 이전 출력은 Zellij 자체 스크롤로 본다. Zellij는 기존 pane 지정 덤프 API를 지원하는 버전이 필요하며 모바일 터미널은 최대 2000줄을 보관한다. 스크롤 중 화면 덤프가 갱신되어도 기존 xterm 스크롤 위치를 유지한다. tmux는 화면 크기를 바꾼 뒤 새 크기의 화면을 다시 받아 마지막 출력과 커서 위치도 유지한다.
 
-격리 데스크탑 fixture(`python3 e2e/fixtures/prepare_qa_desktop.py --run-dir <새 폴더>`)에 이전 출력을 준비하고 모바일을 페어링해 보드를 연 뒤 `e2e/mobile/flows/terminal-notification-settings.yaml`로 설정 저장·재진입과 터미널 스와이프를 검증한다. 녹화는 흐름 안의 `startRecording`을 사용한다.
+격리 데스크탑 fixture(`python3 tests/fixtures/prepare_qa_desktop.py --run-dir <새 폴더>`)에 이전 출력을 준비하고 모바일을 페어링해 보드를 연 뒤 `tests/mobile/flows/terminal-notification-settings.yaml`로 설정 저장·재진입과 터미널 스와이프를 검증한다. 녹화는 흐름 안의 `startRecording`을 사용한다.
 
-Herdr 세션은 같은 fixture에서 `e2e/mobile/flows/herdr-terminal.yaml`로 생성·입력·손가락 스크롤·단축키 구성을 검증한다. fixture에 `--default-session-type herdr`를 주고, fixture를 띄우는 셸의 `PATH`에 `herdr`가 있어야 한다.
+Herdr 세션은 같은 fixture에서 `tests/mobile/flows/herdr-terminal.yaml`로 생성·입력·손가락 스크롤·단축키 구성을 검증한다. fixture에 `--default-session-type herdr`를 주고, fixture를 띄우는 셸의 `PATH`에 `herdr`가 있어야 한다.
 
 ## 터미널 글자 선택과 복사
 

@@ -1,0 +1,186 @@
+# `python3 tests/fixtures/prepare_qa_desktop.py`가 띄운 격리 데스크탑(hook 서버 39736, 모바일 포트 39746)의
+# tmux 세션 태스크에서 단축키를 누른다.
+appId: ${APP_ID}
+env:
+  SHORTCUT_DESKTOP_PORT: "39746"
+  DESKTOP_API_FROM_HOST: http://127.0.0.1:39736
+  PROBE_API_FROM_HOST: http://127.0.0.1:19737
+---
+- launchApp:
+    clearState: true
+# 에뮬레이터의 디버그 빌드는 첫 화면까지 기본 대기 시간보다 오래 걸린다
+- extendedWaitUntil:
+    visible: "데스크탑 주소"
+    timeout: 90000
+- runScript:
+    file: ../scripts/issue-dev-pairing-code.js
+- tapOn: "데스크탑 주소"
+- eraseText
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - inputText: "10.0.2.2"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - inputText: "127.0.0.1"
+- scrollUntilVisible:
+    element: "포트"
+- tapOn: "포트"
+- eraseText
+- inputText: ${SHORTCUT_DESKTOP_PORT}
+- scrollUntilVisible:
+    element: "연결 코드"
+- tapOn: "연결 코드"
+- eraseText
+- inputText: ${output.pairingCode}
+- hideKeyboard
+- scrollUntilVisible:
+    element: "연결"
+- tapOn: "연결"
+- extendedWaitUntil:
+    visible: "(?s).*Maestro Fixture Session.*"
+    timeout: 40000
+- tapOn: "(?s).*Maestro Fixture Session.*"
+- extendedWaitUntil:
+    visible:
+      id: pane-terminal
+    timeout: 20000
+- tapOn:
+    id: pane-terminal
+- assertVisible:
+    id: shortcut-collapse
+- takeScreenshot: shortcut-above-keyboard
+- inputText: "printf SHORTCUT_QA_OK"
+- pressKey: Enter
+- tapOn:
+    id: shortcut-collapse
+- assertVisible:
+    id: shortcut-expand
+- assertNotVisible:
+    id: shortcut-settings
+- takeScreenshot: shortcut-collapsed
+- tapOn:
+    id: shortcut-expand
+- tapOn:
+    id: shortcut-settings
+- assertVisible: "터미널 콤보"
+- assertVisible: "(?s)입력 바 표시.*"
+- takeScreenshot: shortcut-settings
+- tapOn: "(?s)입력 바 표시.*"
+- tapOn: "설정 저장"
+- assertVisible: "tmux · 단축키 꺼짐"
+- tapOn:
+    id: shortcut-settings
+- tapOn: "(?s)입력 바 표시.*"
+- tapOn: "설정 저장"
+- assertVisible: "단축키 추가"
+- takeScreenshot: shortcut-restored
+# 빠른 패널을 없앴으므로 바 왼쪽 세션 이름은 눌러도 다른 키를 꺼내지 않는다
+- tapOn: "tmux"
+- assertNotVisible: "좌우 분할"
+- tapOn:
+    id: shortcut-settings
+- assertVisible: "입력 바 미리보기"
+- takeScreenshot: shortcut-settings-page
+- scrollUntilVisible:
+    element:
+      id: combo-add
+- tapOn:
+    id: combo-add
+- assertVisible: "키 조합"
+- tapOn:
+    id: combo-name
+- inputText: "Run command"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: combo-modifier-ctrl
+- tapOn:
+    id: combo-modifier-ctrl
+- tapOn:
+    id: combo-modifier-shift
+- scrollUntilVisible:
+    element:
+      id: combo-key-input
+- tapOn:
+    id: combo-key-input
+- inputText: "ab"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: combo-special-up
+- tapOn:
+    id: combo-special-up
+- scrollUntilVisible:
+    element:
+      id: combo-preview
+    direction: UP
+- assertVisible: 'Ctrl\+Shift\+↑\+a\+b'
+- takeScreenshot: shortcut-combo-editor
+# 셸 실행을 확인할 수 있는 조합으로 바꾸어 저장한다.
+- scrollUntilVisible:
+    element:
+      id: combo-modifier-shift
+- tapOn:
+    id: combo-modifier-shift
+- scrollUntilVisible:
+    element:
+      id: combo-special-up
+- tapOn:
+    id: combo-special-up
+- scrollUntilVisible:
+    element:
+      id: combo-key-input
+    direction: UP
+- tapOn:
+    id: combo-key-input
+- eraseText
+- inputText: "m"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: combo-preview
+    direction: UP
+- assertVisible: 'Ctrl\+m'
+- tapOn: "적용"
+- scrollUntilVisible:
+    element: "다른 세션 설정 가져오기"
+- tapOn: "다른 세션 설정 가져오기"
+- assertVisible: "zellij"
+- takeScreenshot: shortcut-settings-import
+- pressKey: Back
+- tapOn: "설정 저장"
+- assertVisible: "Run command"
+# Ctrl+m은 셸에 Enter를 보낸다. 키보드의 Enter 없이 콤보가 명령을 실행해야 한다.
+- evalScript: ${output.comboMarker = 'MAESTRO_SHORTCUT_COMBO_' + Date.now()}
+- tapOn:
+    id: pane-terminal
+- inputText: "touch ${output.comboMarker}"
+- tapOn: "Run command"
+- runScript:
+    file: ../scripts/assert-terminal-command-ran.js
+    env:
+      MARKER: ${output.comboMarker}
+- assertTrue: ${output.terminalCommandRan}
+- takeScreenshot: shortcut-saved-combo
+- tapOn:
+    id: shortcut-settings
+# 기본 키를 입력 바 구성에서 활성화한다.
+- scrollUntilVisible:
+    element:
+      id: shortcut-configuration
+- tapOn:
+    id: shortcut-configuration
+- scrollUntilVisible:
+    element: "Esc"
+- tapOn: "Esc"
+- takeScreenshot: shortcut-default-checked
+- tapOn: "설정 저장"
+- assertVisible:
+    id: shortcut-escape
+- assertVisible:
+    id: shortcut-combo-.*
+- takeScreenshot: shortcut-default-on-bar

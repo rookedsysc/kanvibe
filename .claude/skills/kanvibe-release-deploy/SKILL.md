@@ -286,7 +286,7 @@ xcrun notarytool log <submission-id> --key "$APPLE_API_KEY" --key-id "$APPLE_API
 
 **Do not publish a release without this step.** Code signing, notarization, stapling, and checksum verification all pass on a bundle whose app cannot start. KanVibe 1.0.4 shipped exactly that way: the DMG was signed, notarized, stapled, and its checksum matched, but the app died on launch. The Rust bundle has no `app.asar`, but the same class of failure remains: a binary that panics at startup, a database migration that fails on an empty data directory, a hook server that never binds, or missing remote-agent binaries all survive signing.
 
-The checks mirror `parity/tools/app-launch/check_release_launch.py`, the Linux release-launch check used by `packaging/linux/build-linux.sh --verify` (Xvfb/xdotool, Linux only). On the release Mac, mount the DMG you are about to publish, copy the app out, check its contents, launch it against a throwaway data directory and port, and read that run's own diagnostics log:
+The checks mirror `tests/release/check_release_launch.py`, the Linux release-launch check used by `packaging/linux/build-linux.sh --verify` (Xvfb/xdotool, Linux only). On the release Mac, mount the DMG you are about to publish, copy the app out, check its contents, launch it against a throwaway data directory and port, and read that run's own diagnostics log:
 
 ```bash
 VERSION=$(cargo metadata --no-deps --format-version 1 --manifest-path Cargo.toml \

@@ -20,7 +20,7 @@ KanVibe 桌面应用已从 Electron 与 TypeScript 迁移到 Rust 与 GPUI。在
 内存、空闲 CPU 和终端输入方面 Rust 明显更好；启动速度和看板按键响应则是 Electron 更快。2026 年 12 月的当前 Rust 构建（`a9c0cfdb`）与迁移时相近（首次看板 946ms、内存 227.5MiB、空闲 CPU 0.225%、看板按键 19.8ms）。
 
 <div className="kv-note">
-  <p><strong>测量环境：</strong>无 GPU 的 Linux 虚拟机（16 个虚拟 CPU、30GiB 内存、Ubuntu 26.04），使用 Xvfb 1600×1000 屏幕。Rust 通过 llvmpipe 绘制，Electron 32.3.3 关闭 GPU 以软件渲染。这是同一台机器上的相对比较，在有 GPU 的 macOS 上排序可能不同。测量工具为仓库中的 <code>parity/tools/perf/run_perf.py</code>。</p>
+  <p><strong>测量环境：</strong>无 GPU 的 Linux 虚拟机（16 个虚拟 CPU、30GiB 内存、Ubuntu 26.04），使用 Xvfb 1600×1000 屏幕。Rust 通过 llvmpipe 绘制，Electron 32.3.3 关闭 GPU 以软件渲染。这是同一台机器上的相对比较，在有 GPU 的 macOS 上排序可能不同。测量工具为仓库中的 <code>tests/perf/run_perf.py</code>。</p>
 </div>
 
 ## 远程终端与 Pane 聊天改进（2026 年 11 月）

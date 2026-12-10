@@ -214,7 +214,7 @@ mod tests {
     #[test]
     fn 클래스_스타일과_앞머리_제목을_기준_svg대로_그린다() {
         let fonts = bundled_fonts();
-        let source = include_str!("../../../../parity/diagrams/baseline/er-styles.mmd");
+        let source = include_str!("../../../../tests/golden/diagrams/baseline/er-styles.mmd");
         let scene = render_scene(
             source,
             Theme::Light,

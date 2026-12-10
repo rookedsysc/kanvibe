@@ -1,4 +1,4 @@
-//! QA 모드의 바깥 HTTP 응답 표(`parity/fixtures/network/*.json`). 표가 주어지면 AI 사용량 조회, 릴리스 확인,
+//! QA 모드의 바깥 HTTP 응답 표(`tests/fixtures/network/*.json`). 표가 주어지면 AI 사용량 조회, 릴리스 확인,
 //! 프로젝트 아이콘 내려받기가 실제 네트워크 대신 이 표로 답하고, 표에 없는 주소는 즉시 실패한다.
 
 use std::path::Path;

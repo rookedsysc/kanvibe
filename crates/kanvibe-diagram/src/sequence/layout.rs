@@ -381,8 +381,8 @@ mod tests {
     use crate::sequence::parser::parse;
     use crate::text::tests::bundled_fonts;
 
-    const BASIC: &str = include_str!("../../../../parity/diagrams/baseline/seq-basic.mmd");
-    const FULL: &str = include_str!("../../../../parity/diagrams/baseline/seq-full.mmd");
+    const BASIC: &str = include_str!("../../../../tests/golden/diagrams/baseline/seq-basic.mmd");
+    const FULL: &str = include_str!("../../../../tests/golden/diagrams/baseline/seq-full.mmd");
 
     #[test]
     fn 기준_svg와_같은_viewbox를_만든다() {
@@ -427,7 +427,7 @@ mod tests {
     #[test]
     fn sequence_설정이_간격과_거울_참여자와_꺾은_자기_메시지를_바꾼다() {
         let fonts = bundled_fonts();
-        let source = include_str!("../../../../parity/diagrams/baseline/seq-config.mmd");
+        let source = include_str!("../../../../tests/golden/diagrams/baseline/seq-config.mmd");
         let config = SequenceConfig::read(source);
         let placed = layout(&parse(source).unwrap(), &fonts, &config);
         // seq-config 기준 SVG viewBox: -20 -30 361 463

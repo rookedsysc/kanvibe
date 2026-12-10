@@ -43,7 +43,7 @@ fn init_app(cx: &mut TestAppContext, data_dir: PathBuf, is_qa: bool) -> Arc<Data
     init_app_with_network(cx, data_dir, is_qa, is_qa.then_some("default"))
 }
 
-/// QA 네트워크 응답 표(`parity/fixtures/network/*.json`)를 쓰는 앱
+/// QA 네트워크 응답 표(`tests/fixtures/network/*.json`)를 쓰는 앱
 fn init_app_with_network(
     cx: &mut TestAppContext,
     data_dir: PathBuf,
@@ -52,7 +52,7 @@ fn init_app_with_network(
 ) -> Arc<Database> {
     let network_responses_path = network.map(|name| {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../parity/fixtures/network")
+            .join("../../tests/fixtures/network")
             .join(format!("{name}.json"))
     });
     let launch = LaunchOptions {

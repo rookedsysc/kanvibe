@@ -444,7 +444,7 @@ mod tests {
     /// 기준 사례 정의를 읽어 배치한다
     fn baseline_layout(fonts: &FontBook, id: &str) -> C4Layout {
         let path = format!(
-            "{}/../../parity/diagrams/baseline/{id}.mmd",
+            "{}/../../tests/golden/diagrams/baseline/{id}.mmd",
             env!("CARGO_MANIFEST_DIR")
         );
         let source = std::fs::read_to_string(path).unwrap();

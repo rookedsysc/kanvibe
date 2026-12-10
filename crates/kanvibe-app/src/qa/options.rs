@@ -11,7 +11,7 @@ pub struct QaOptions {
     pub fixture_root: Option<PathBuf>,
     /// 앱이 보는 현재 시각의 출발점(epoch ms). 이후에는 실제 경과 시간만큼만 흐른다
     pub fixed_now_ms: i64,
-    /// 바깥 HTTP 요청에 돌려줄 고정 응답 표(`parity/fixtures/network/*.json`)
+    /// 바깥 HTTP 요청에 돌려줄 고정 응답 표(`tests/fixtures/network/*.json`)
     pub network_responses_path: Option<PathBuf>,
     /// 첫 화면 전에 걸 서비스 고장 목록(JSON 배열)
     pub faults_path: Option<PathBuf>,

@@ -1,4 +1,4 @@
-//! 성능 하네스(`parity/tools/perf/run_perf.py`)가 읽는 표식. `--qa-harness --perf-markers`일 때만 켠다.
+//! 성능 하네스(`tests/perf/run_perf.py`)가 읽는 표식. `--qa-harness --perf-markers`일 때만 켠다.
 //!
 //! 표식은 stdout 한 줄 `KANVIBE_PERF <이름> <유닉스 epoch ns>`다. TS 앱을 재던 표식(커밋 a73f3498까지 `parity/tools/perf/ts_perf_preload.cjs`)과
 //! 같은 시점을 가리키도록, 화면 변화가 그려진 프레임의 "다음 프레임 시작"에서 쓴다. GPUI는 프레임 시작에서 next-frame
@@ -14,7 +14,7 @@
 //! - `pane_chat:<단계>`·`history:<단계>`: pane 채팅과 대화 기록 화면의 열림(`open`·`shown`), 조회(`read_start`·`read_done`,
 //!   층의 배치 조회 `layout_start`·`layout_done`과 자동 열기 확인 `probe_start`·`probe_done`), 첫 그리기(`frame`·`rows`·`ready`, 대화 대상이 바뀐 뒤 보낼 수 있게 된
 //!   `retarget`), 보내기(`submit`·`send_done`: 입력창에서 보내기를 누름·CLI 전달이 끝남,
-//!   `send_commands:<수>`: 그 전송이 실행한 외부 명령 수). `parity/tools/perf/pane_chat_latency.py`와
+//!   `send_commands:<수>`: 그 전송이 실행한 외부 명령 수). `tests/perf/pane_chat_latency.py`와
 //!   `pane_chat_responsiveness.py`가 읽는다
 //! - `terminal:resize`: 터미널이 PTY에 새 크기를 알렸다(처음 크기는 빼고). 동작 하나가 크기를 몇 번 바꾸는지 센다
 //!

@@ -285,7 +285,8 @@ mod tests {
     #[test]
     fn 시드를_준_손그림_다이어그램이_기준_svg_viewbox와_같다() {
         let fonts = bundled_fonts();
-        let source = include_str!("../../../../parity/diagrams/baseline/state-look-handdrawn.mmd");
+        let source =
+            include_str!("../../../../tests/golden/diagrams/baseline/state-look-handdrawn.mmd");
         let scene = render_scene(
             source,
             Theme::Light,
@@ -306,8 +307,9 @@ mod tests {
     #[test]
     fn 손그림_모양_모음의_폭이_기준_이미지의_원래_폭과_같다() {
         let fonts = bundled_fonts();
-        let source =
-            include_str!("../../../../parity/diagrams/baseline/state-look-handdrawn-shapes.mmd");
+        let source = include_str!(
+            "../../../../tests/golden/diagrams/baseline/state-look-handdrawn-shapes.mmd"
+        );
         let scene = render_scene(
             source,
             Theme::Light,
