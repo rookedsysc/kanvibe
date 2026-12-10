@@ -14,6 +14,7 @@ KanVibe는 터미널을 새로 만들지 않고, 이미 쓰는 세션 위에 칸
 - **tmux, zellij, Herdr 세션을 그대로 씁니다.** 태스크마다 세션(Herdr는 workspace)을 만들고, KanVibe 탭과 tmux window·zellij tab·Herdr tab이 양방향으로 맞춰집니다. 자세한 동작은 [터미널 탭](#터미널-탭)에 있습니다.
 - **KanVibe 밖에서도 같은 세션을 엽니다.** `tmux attach`나 `herdr session attach kanvibe`로 다른 터미널에서 붙어도 같은 셸이 이어집니다.
 - **에이전트 CLI도 터미널에서 실행합니다.** Claude Code, Codex, Gemini CLI, OpenCode를 pane에서 띄우면 hook이 카드 상태를 옮기고, [채팅 화면](#태스크별-ai-채팅-히스토리)은 그 pane의 대화를 읽어 보여 줍니다.
+- **터미널에서 쓰다 만 글을 채팅으로 옮깁니다.** Claude Code나 Codex 입력줄에 보내지 않은 글이 있으면, 데스크톱과 모바일의 빈 채팅 입력창이 그 글을 한 번 가져옵니다. 채팅에서 보내면 터미널 입력줄의 그 글을 지운 뒤 채팅 글만 보내고, 지우지 못하면 보내지 않습니다. Gemini CLI와 OpenCode는 입력줄에 글이 남아 있는 동안 지금처럼 전송을 막습니다.
 
 ## 알림 센터만 보면 됩니다
 
