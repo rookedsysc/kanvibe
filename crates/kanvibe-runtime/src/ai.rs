@@ -48,7 +48,7 @@ pub(crate) fn build_ai(
     let session_host = SessionHost::local(
         config.home_directory.as_str(),
         foundation.environment.shell_environment.clone(),
-        Arc::new(ShellSessionCommandRunner::new(Arc::clone(
+        Arc::new(ShellSessionCommandRunner::on_this_machine(Arc::clone(
             &foundation.runner,
         ))),
     );

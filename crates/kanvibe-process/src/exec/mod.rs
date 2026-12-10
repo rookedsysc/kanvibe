@@ -2,7 +2,9 @@
 //! ssh_host가 없으면 로컬 `sh -c`로, 있으면 시스템 `ssh`로 같은 셸 문자열을 실행하고 앞뒤 공백을 뺀 stdout을 돌려준다.
 //! 다른 모듈은 이 trait만 받으므로 테스트에서는 `testing`의 가짜 실행기로 명령 문자열을 검사한다.
 
+pub mod command_count;
 pub mod local;
+mod plain_command;
 pub mod remote;
 mod remote_admission;
 mod remote_command;

@@ -329,6 +329,7 @@ impl RemoteSshExecutor {
         ssh_host: &str,
         options: &ExecGitOptions,
     ) -> Result<String, ExecGitError> {
+        super::command_count::count_started_command();
         let shared = &self.shared;
         let timeout = options.timeout.unwrap_or(shared.settings.command_timeout);
         let requested_at = Instant::now();

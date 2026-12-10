@@ -263,6 +263,7 @@ fn snapshot_of(texts: &[&str]) -> PaneChatSnapshot {
         conversation_key: None,
         can_send: true,
         input_state: PaneChatInputState::Ready,
+        input_draft: None,
         agent_activity: PaneChatAgentActivity::Idle,
         screen: "화면 A".into(),
         reason: None,

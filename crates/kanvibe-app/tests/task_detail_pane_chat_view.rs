@@ -842,6 +842,150 @@ fn occupied_cli_keeps_the_draft_and_blocks_send_and_model(cx: &mut TestAppContex
     assert_eq!(backend.call_count(SEND), 0);
 }
 
+/// 터미널 입력줄에 서비스가 읽은 초안이 남은 pane
+fn terminal_draft_snapshot(draft: &str) -> Value {
+    let mut value = with(snapshot("process-a"), "inputState", json!("occupied"));
+    value["inputDraft"] = json!(draft);
+    value
+}
+
+#[gpui::test]
+fn a_terminal_draft_fills_the_empty_composer_once_and_is_sent_for_clearing(
+    cx: &mut TestAppContext,
+) {
+    init(cx);
+    let backend = backend(terminal_draft_snapshot("fix the"));
+    let (view, cx) = open_view(cx, &backend, None, None);
+    assert_eq!(view.read_with(cx, |view, _| view.draft_text()), "fix the");
+    let notes = view.read_with(cx, |view, _| view.composer_notes());
+    assert!(notes.contains(&t("inputDraftImported")));
+    assert!(!notes.contains(&t("inputOccupied")));
+    assert!(!view.read_with(cx, |view, _| view.is_send_disabled()));
+    type_text(&view, cx, "fix the tests");
+    send(&view, cx);
+    let call = backend.last_call(SEND).unwrap();
+    assert_eq!(call[2], json!("fix the tests"));
+    assert_eq!(call[5], json!("fix the"));
+}
+
+#[gpui::test]
+fn a_cleared_composer_does_not_take_the_same_terminal_draft_again(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(terminal_draft_snapshot("fix the"));
+    let (view, cx) = open_view(cx, &backend, None, None);
+    type_text(&view, cx, "");
+    refresh(&view, cx);
+    assert_eq!(view.read_with(cx, |view, _| view.draft_text()), "");
+    backend.respond(SNAPSHOT, snapshot("process-a"));
+    refresh(&view, cx);
+    backend.respond(SNAPSHOT, terminal_draft_snapshot("a new draft"));
+    refresh(&view, cx);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.draft_text()),
+        "a new draft"
+    );
+}
+
+#[gpui::test]
+fn a_terminal_draft_does_not_replace_text_already_in_the_composer(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(snapshot("process-a"));
+    let (view, cx) = open_view(cx, &backend, None, None);
+    type_text(&view, cx, "my chat message");
+    backend.respond(SNAPSHOT, terminal_draft_snapshot("fix the"));
+    refresh(&view, cx);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.draft_text()),
+        "my chat message"
+    );
+    assert!(
+        view.read_with(cx, |view, _| view.composer_notes())
+            .contains(&t("inputOccupied"))
+    );
+    send(&view, cx);
+    assert_eq!(backend.call_count(SEND), 0);
+}
+
+/// 새 채팅 탭의 스냅샷(`chat_tabs::backend::chat_tab_snapshot`). 터미널이 없고, 모델 버튼이 에이전트 설정 시트를 연다
+fn chat_tab_snapshot(agent_activity: &str) -> Value {
+    let mut value = snapshot("chat:tab-1");
+    value["paneId"] = json!("tab-1");
+    value["sessionType"] = Value::Null;
+    value["provider"] = json!("claude");
+    value["screen"] = json!("");
+    value["agentActivity"] = json!(agent_activity);
+    value["modelPicker"] =
+        json!({ "supported": true, "mode": "agent-settings", "apiSupported": true });
+    value["composer"] = json!({ "attachments": false, "skills": false, "fileMentions": false,
+        "canSendWhileBusy": false, "maxAttachments": 0, "maxAttachmentBytes": 0 });
+    value
+}
+
+#[gpui::test]
+fn a_working_chat_tab_blocks_sending_without_the_terminal_draft_note(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(chat_tab_snapshot("working"));
+    let (view, cx) = open_view(cx, &backend, Some("tab-1"), None);
+    type_text(&view, cx, "Next question");
+    assert!(
+        view.read_with(cx, |view, _| view.composer_notes())
+            .is_empty(),
+        "a chat tab has no terminal, so no input note appears and the composer keeps its height"
+    );
+    assert!(view.read_with(cx, |view, _| view.is_send_disabled()));
+    send(&view, cx);
+    assert_eq!(backend.call_count(SEND), 0);
+
+    backend.respond(SNAPSHOT, chat_tab_snapshot("idle"));
+    refresh(&view, cx);
+    assert!(
+        view.read_with(cx, |view, _| view.composer_notes())
+            .is_empty()
+    );
+    assert!(!view.read_with(cx, |view, _| view.is_send_disabled()));
+}
+
+#[gpui::test]
+fn a_chat_tab_uses_chat_copy_and_shows_interrupt_only_while_working(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(with_transcript(
+        chat_tab_snapshot("idle"),
+        "messages",
+        json!([]),
+    ));
+    let (view, cx) = open_view(cx, &backend, Some("tab-1"), None);
+    let provider = [("provider", "Claude")];
+    assert_eq!(
+        view.read_with(cx, |view, _| view.composer_placeholder()),
+        translator().translate_with("paneChat.chatTabPlaceholder", &provider)
+    );
+    let welcome_hint = blocks(&view, cx).into_iter().find_map(|block| match block {
+        BodyBlock::Welcome { hint, .. } => Some(hint),
+        _ => None,
+    });
+    assert_eq!(
+        welcome_hint,
+        Some(translator().translate_with("paneChat.chatTabWelcomeHint", &provider))
+    );
+    assert!(!view.read_with(cx, |view, _| view.is_interrupt_shown()));
+
+    backend.respond(SNAPSHOT, chat_tab_snapshot("working"));
+    refresh(&view, cx);
+    assert!(view.read_with(cx, |view, _| view.is_interrupt_shown()));
+}
+
+#[gpui::test]
+fn a_terminal_pane_keeps_its_pane_copy_and_interrupt(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(snapshot("process-a"));
+    let (view, cx) = open_view(cx, &backend, None, None);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.composer_placeholder()),
+        t("placeholder")
+    );
+    assert!(view.read_with(cx, |view, _| view.is_interrupt_shown()));
+}
+
 fn set_visible(view: &Entity<PaneChatView>, cx: &mut VisualTestContext, is_visible: bool) {
     view.update_in(cx, |view, window, cx| {
         view.set_visible(is_visible, window, cx)

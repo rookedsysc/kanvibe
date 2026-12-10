@@ -299,6 +299,9 @@ pub enum PaneChatAction {
         text: Value,
         attachment_ids: Option<Value>,
         request_id: Option<Value>,
+        /// 채팅 입력창이 가져간 터미널 입력줄 초안(`importedInputDraft`). 예전 모바일은 보내지 않는다.
+        /// 글이 아닌 값은 초안이 없는 것으로 보아, 서비스가 지금처럼 입력줄이 차 있으면 전송을 막는다
+        imported_input_draft: Option<String>,
     },
     Interrupt,
     ModelPicker,

@@ -201,7 +201,7 @@ impl PaneChatRuntime {
             .remove_pane_chat_attachment(task_id, target_token, id)
     }
 
-    /// 본문의 `text`, `attachmentIds`, `requestId`를 그대로 받는다. 빠진 `attachmentIds`는 빈 목록이다
+    /// 본문의 `text`, `attachmentIds`, `requestId`, `importedInputDraft`를 그대로 받는다. 빠진 `attachmentIds`는 빈 목록이다
     pub fn send_pane_chat_prompt(
         &self,
         task_id: &str,
@@ -209,6 +209,7 @@ impl PaneChatRuntime {
         text: &Value,
         attachment_ids: Option<&Value>,
         request_id: Option<&Value>,
+        imported_input_draft: Option<&Value>,
     ) -> Result<(), PaneChatError> {
         let invalid = || input_error("메시지·첨부 파일·요청 식별자가 올바르지 않습니다.");
         let text = text.as_str().ok_or_else(invalid)?;
@@ -220,8 +221,18 @@ impl PaneChatRuntime {
             None => None,
             Some(id) => Some(id.as_str().ok_or_else(invalid)?),
         };
-        self.service
-            .send_pane_chat_prompt(task_id, target_token, text, &attachment_ids, request_id)
+        let imported_input_draft = match imported_input_draft.filter(|draft| !draft.is_null()) {
+            None => None,
+            Some(draft) => Some(draft.as_str().ok_or_else(invalid)?),
+        };
+        self.service.send_pane_chat_prompt(
+            task_id,
+            target_token,
+            text,
+            &attachment_ids,
+            request_id,
+            imported_input_draft,
+        )
     }
 
     pub fn interrupt_pane_chat(

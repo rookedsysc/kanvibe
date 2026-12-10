@@ -105,7 +105,7 @@ class MobileNotificationController {
   final void Function(String connectionId) onBoardChanged;
   final Future<void> Function(DesktopConnection connection) onDeviceUnpaired;
 
-  /// pane 채팅이 듣는 소켓 이벤트. 연결됨·끊김도 함께 알려 push와 주기 조회를 오가게 한다
+  /// pane 채팅과 채팅 탭이 듣는 소켓 이벤트. 연결됨·끊김도 함께 알려 push와 주기 조회를 오가게 한다
   final void Function(String connectionId, Map<String, dynamic> event)
   onPaneChatEvent;
   final _openRequests = StreamController<TaskNotification>.broadcast();
@@ -230,7 +230,8 @@ class MobileNotificationController {
       return;
     }
     final type = json['type'];
-    if (type is String && type.startsWith('pane-chat-')) {
+    if (type is String && type.startsWith('pane-chat-') ||
+        type == 'chat-tabs-changed') {
       onPaneChatEvent(session.connection.id, json);
       return;
     }

@@ -45,6 +45,17 @@ impl PaneMirror {
 
 impl MirrorShared {
     fn write_to_pane(&self, task_id: &str, pane_id: &str, input: &str) -> MirrorResult<()> {
+        self.write_pane_input(task_id, pane_id, input, false)
+    }
+
+    /// `is_membership_confirmed`면 호출자가 같은 동작에서 이 pane이 태스크 세션에 있음을 방금 확인했으므로 다시 묻지 않는다
+    fn write_pane_input(
+        &self,
+        task_id: &str,
+        pane_id: &str,
+        input: &str,
+        is_membership_confirmed: bool,
+    ) -> MirrorResult<()> {
         let target = self.find_mirror_target(task_id)?;
         if target.session_type == SessionType::Terminal {
             if !self
@@ -56,7 +67,9 @@ impl MirrorShared {
             return Ok(());
         }
         // 구독이 붙기 전에도 소켓은 입력을 받을 수 있어, 기억해 둔 확인이 없으면 여기서 직접 확인한다
-        if !self.has_pane_subscription(&subscription_key(task_id, pane_id)) {
+        if !is_membership_confirmed
+            && !self.has_pane_subscription(&subscription_key(task_id, pane_id))
+        {
             self.ensure_pane_belongs_to_session(&target, pane_id)?;
         }
         let command = match target.session_type {
@@ -169,6 +182,8 @@ impl PaneChatMobileBridge for PaneMirror {
     }
 
     fn write_to_pane(&self, task_id: &str, pane_id: &str, bytes: &str) -> Result<(), String> {
-        PaneMirror::write_to_pane(self, task_id, pane_id, bytes).map_err(|error| error.to_string())
+        self.shared
+            .write_pane_input(task_id, pane_id, bytes, true)
+            .map_err(|error| error.to_string())
     }
 }

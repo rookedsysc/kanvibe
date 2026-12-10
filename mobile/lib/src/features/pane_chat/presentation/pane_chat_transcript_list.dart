@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/constants/app_colors.dart';
 import '../../../common/constants/app_sizes.dart';
+import '../../../common/l10n/app_localizations.dart';
 import '../../../common/providers.dart';
 import '../../chat_history/domain/chat_history.dart';
 import '../../chat_history/presentation/chat_message_tile.dart';
@@ -287,10 +288,13 @@ class _AgentWorkingIndicatorState extends State<AgentWorkingIndicator>
               ),
             ),
             const SizedBox(width: AppSizes.p8),
-            Text('작업 중…', style: style),
+            Text(context.tr('작업 중…'), style: style),
             if (_elapsedSeconds > 0) ...[
               const SizedBox(width: AppSizes.p8),
-              Text('$_elapsedSeconds초', style: style),
+              Text(
+                context.tr('{seconds}초', {'seconds': _elapsedSeconds}),
+                style: style,
+              ),
             ],
           ],
         ),

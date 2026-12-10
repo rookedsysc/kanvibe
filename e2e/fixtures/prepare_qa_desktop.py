@@ -14,9 +14,14 @@ pty는 받은 키를 되비추므로 pane 글자로도 단정할 수 없다. 그
   python3 e2e/fixtures/prepare_qa_desktop.py --run-dir qa-results/mobile/journey-1
   python3 e2e/fixtures/prepare_qa_desktop.py --run-dir qa-results/mobile/herdr-1 --default-session-type herdr
   python3 e2e/fixtures/prepare_qa_desktop.py --run-dir qa-results/mobile/tab-sheet-1 --split-pane-title qa-reviewer
+  python3 e2e/fixtures/prepare_qa_desktop.py --run-dir qa-results/mobile/chat-tabs-1 --fake-chat-cli
+
+  --fake-chat-cli  New chat 탭이 띄우는 `claude`를 `fake_chat_tab_claude.py`로 바꾼다. 데스크톱 PATH 앞에 격리
+                   폴더를 더할 뿐이고 외부 모델 API는 부르지 않는다.
 """
 from __future__ import annotations
 
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -48,6 +53,7 @@ SOURCE_BRANCH_FILE = "SOURCE_BRANCH_ONLY.txt"
 DEFAULT_SESSION_TYPE = "tmux"
 KNOWN_SESSION_TYPES = ("tmux", "zellij", "herdr", "terminal")
 MARKER_POLL_INTERVAL_S = 0.5
+FAKE_CHAT_CLI_SOURCE = Path(__file__).resolve().parent / "fake_chat_tab_claude.py"
 TERMINAL_PROBE_TIMEOUT_S = 5
 
 
@@ -194,8 +200,21 @@ class PaneProbe:
         }
 
 
-def prepare(desktop: IsolatedDesktop, default_session_type: str, split_pane_title: str | None):
+def install_fake_chat_cli(desktop: IsolatedDesktop) -> None:
+    """데스크톱이 New chat 탭에서 찾는 `claude`를 가짜 CLI로 둔다. 앱을 띄우기 전에 앱 PATH 맨 앞에 더한다"""
+    executable_directory = desktop.isolation_root / "fake-chat-bin"
+    executable_directory.mkdir()
+    executable = executable_directory / "claude"
+    shutil.copyfile(FAKE_CHAT_CLI_SOURCE, executable)
+    executable.chmod(0o755)
+    desktop.environment["PATH"] = f"{executable_directory}:{desktop.environment['PATH']}"
+
+
+def prepare(desktop: IsolatedDesktop, default_session_type: str, has_fake_chat_cli: bool,
+            split_pane_title: str | None):
     run_dir = desktop.run_dir
+    if has_fake_chat_cli:
+        install_fake_chat_cli(desktop)
     repo_path = create_repository(run_dir / FIXTURE_PROJECT_NAME, "KanVibe mobile QA fixture\n", desktop.environment)
     desktop.start()
     desktop.quit()
@@ -230,11 +249,14 @@ def main() -> None:
     parser = base_argument_parser(__doc__)
     parser.add_argument("--default-session-type", default=DEFAULT_SESSION_TYPE, choices=KNOWN_SESSION_TYPES,
                         help="모바일에서 만든 태스크의 세션 종류. 모르는 값은 데스크톱이 herdr로 읽으므로 여기서 막는다")
+    parser.add_argument("--fake-chat-cli", action="store_true",
+                        help="New chat 탭의 claude를 정해진 답을 보내는 가짜 CLI로 바꾼다(chat-tabs 흐름용)")
     parser.add_argument("--split-pane-title",
                         help="세션 태스크의 첫 창을 좌우로 나누고 오른쪽 pane에 붙일 이름. 탭 개요 시트 흐름이 쓴다")
     arguments = parser.parse_args()
     run_dir = require_fresh_run_dir(arguments.run_dir)
-    run_fixture(lambda desktop: prepare(desktop, arguments.default_session_type, arguments.split_pane_title),
+    run_fixture(lambda desktop: prepare(desktop, arguments.default_session_type, arguments.fake_chat_cli,
+                                        arguments.split_pane_title),
                 run_dir, Path(arguments.app), DESKTOP_HOOK_PORT, [PROBE_PORT])
 
 

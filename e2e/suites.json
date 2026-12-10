@@ -4,7 +4,14 @@
     {"name": "session_graph/open_pane[zellij]", "script": "desktop/session_graph/open_pane.py", "args": ["--session-type", "zellij"]},
     {"name": "session_graph/open_pane[herdr]", "script": "desktop/session_graph/open_pane.py", "args": ["--session-type", "herdr"]},
     {"name": "session_graph/open_pane[terminal]", "script": "desktop/session_graph/open_pane.py", "args": ["--session-type", "terminal"]},
-    {"name": "session_graph/card_resize", "script": "desktop/session_graph/card_resize.py", "args": []}
+    {"name": "session_graph/card_resize", "script": "desktop/session_graph/card_resize.py", "args": []},
+    {"name": "pane_chat/send_rounds[tmux]", "script": "desktop/pane_chat/send_rounds.py", "args": ["--session-type", "tmux", "--max-commands", "6", "--max-send-ms", "80"]},
+    {"name": "pane_chat/send_rounds[herdr]", "script": "desktop/pane_chat/send_rounds.py", "args": ["--session-type", "herdr", "--max-commands", "12", "--max-send-ms", "1000"]},
+    {"name": "pane_chat/send_rounds[terminal]", "script": "desktop/pane_chat/send_rounds.py", "args": ["--session-type", "terminal", "--max-commands", "2", "--max-send-ms", "90"]},
+    {"name": "pane_chat/draft_import[tmux]", "script": "desktop/pane_chat/draft_import.py", "args": ["--session-type", "tmux"]},
+    {"name": "pane_chat/draft_import[herdr]", "script": "desktop/pane_chat/draft_import.py", "args": ["--session-type", "herdr"]},
+    {"name": "pane_chat/draft_import[terminal]", "script": "desktop/pane_chat/draft_import.py", "args": ["--session-type", "terminal"]},
+    {"name": "chat_tab/composer", "script": "desktop/chat_tab/composer.py", "args": []}
   ],
   "mobile": [
     {"name": "mobile-journey", "flow": "mobile/flows/mobile-journey.yaml", "fixture": ["prepare_qa_desktop.py"]},
@@ -18,6 +25,7 @@
     {"name": "terminal-selection-toolbar", "flow": "mobile/flows/terminal-selection-toolbar.yaml", "fixture": ["prepare_qa_desktop.py"]},
     {"name": "terminal-tabs", "flow": "mobile/flows/terminal-tabs.yaml", "fixture": ["prepare_qa_desktop.py"]},
     {"name": "terminal-tab-overview-sheet", "flow": "mobile/flows/terminal-tab-overview-sheet.yaml", "fixture": ["prepare_qa_desktop.py", "--split-pane-title", "qa-reviewer"]},
+    {"name": "chat-tabs", "flow": "mobile/flows/chat-tabs.yaml", "fixture": ["prepare_qa_desktop.py", "--fake-chat-cli"]},
     {"name": "project-filter-notifications", "flow": "mobile/flows/project-filter-notifications.yaml", "fixture": ["prepare_notification_desktop.py"]},
     {"name": "task-detail-notification-read", "flow": "mobile/flows/task-detail-notification-read.yaml", "fixture": ["prepare_notification_desktop.py"]},
     {"name": "project-registration", "flow": "mobile/flows/project-registration.yaml", "fixture": ["prepare_project_registration_desktop.py"]},
@@ -25,6 +33,7 @@
     {"name": "pane-chat-claude-suggestion", "flow": "mobile/flows/pane-chat-claude-suggestion.yaml", "fixture": ["prepare_chat_history_desktop.py", "--pane-chat"]},
     {"name": "pane-chat-model-settings", "flow": "mobile/flows/pane-chat-model-settings.yaml", "fixture": ["prepare_chat_history_desktop.py", "--pane-chat"]},
     {"name": "pane-chat-skill-autocomplete", "flow": "mobile/flows/pane-chat-skill-autocomplete.yaml", "fixture": ["prepare_chat_history_desktop.py", "--live-cli"]},
+    {"name": "pane-chat-draft-import", "flow": "mobile/flows/pane-chat-draft-import.yaml", "fixture": ["prepare_chat_history_desktop.py", "--draft-import"]},
     {"name": "session-graph-open-pane", "flow": "mobile/flows/session-graph-open-pane.yaml", "fixture": ["prepare_chat_history_desktop.py", "--pane-chat"]},
     {"name": "session-graph-card-resize", "flow": "mobile/flows/session-graph-card-resize.yaml", "fixture": ["prepare_chat_history_desktop.py", "--pane-chat"]},
     {"name": "background-sync", "flow": "mobile/flows/background-sync.yaml", "manual": "this flow does not record which desktop fixture it needs"},

@@ -1,11 +1,16 @@
 //! 로컬 `sh -c` 실행. Node `child_process.exec`의 오류 형식과 기본 출력 상한(1 MiB)을 그대로 따른다.
 //! 환경은 호출자가 만든 좁은 셸 환경만 넘기고 부모 프로세스 환경을 물려주지 않는다.
+//! 셸 문법이 없는 명령은 셸을 거치지 않고 바로 띄운다([`super::plain_command`]). 셸이 하던 일이 낱말 나누기와 PATH 찾기뿐이라
+//! 결과는 같고 프로세스 하나를 덜 띄운다.
 
 use std::io::Read;
+use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
+use super::command_count::count_started_command;
+use super::plain_command::parse_plain_command;
 use super::{ExecGitError, ExecGitOptions};
 use crate::shell_environment::ShellEnvironment;
 
@@ -104,22 +109,42 @@ fn build_failure(
     }
 }
 
+fn prepare(command: &mut Command, environment: &ShellEnvironment) {
+    command
+        .env_clear()
+        .envs(environment)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+}
+
+/// 셸 문법이 없으면 프로그램을 바로, 아니면 `sh -c`로 띄운다. 바로 띄우지 못하면 셸에 맡긴다
+fn spawn_local(command: &str, environment: &ShellEnvironment) -> Result<Child, ExecGitError> {
+    let path_variable = environment.get("PATH").map(String::as_str);
+    if let Some(plain) = parse_plain_command(command, path_variable) {
+        let mut direct = Command::new(&plain.program);
+        direct.arg0(&plain.argument_zero).args(&plain.arguments);
+        prepare(&mut direct, environment);
+        if let Ok(child) = direct.spawn() {
+            return Ok(child);
+        }
+    }
+    let mut shell = Command::new("/bin/sh");
+    shell.arg("-c").arg(command);
+    prepare(&mut shell, environment);
+    shell
+        .spawn()
+        .map_err(|error| ExecGitError::new(format!("spawn /bin/sh ENOENT: {error}")))
+}
+
 /// 로컬 셸에서 명령을 실행하고 앞뒤 공백을 뺀 stdout을 돌려준다
 pub fn exec_local(
     command: &str,
     environment: &ShellEnvironment,
     options: &ExecGitOptions,
 ) -> Result<String, ExecGitError> {
-    let mut child = Command::new("/bin/sh")
-        .arg("-c")
-        .arg(command)
-        .env_clear()
-        .envs(environment)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| ExecGitError::new(format!("spawn /bin/sh ENOENT: {error}")))?;
+    count_started_command();
+    let mut child = spawn_local(command, environment)?;
     let process_id = child.id();
     let stdout_reader = capture_stream(child.stdout.take().expect("piped stdout"), process_id);
     let stderr_reader = capture_stream(child.stderr.take().expect("piped stderr"), process_id);
@@ -203,6 +228,41 @@ mod tests {
 
         assert!(error.was_killed);
         assert_eq!(error.signal, Some("SIGTERM"));
+    }
+
+    #[test]
+    fn a_plain_command_runs_without_a_shell_and_keeps_the_same_output_and_failure() {
+        let output = exec_local(
+            r#"sh -c 'printf "%s" "$0"' kanvibe-direct"#,
+            &environment(),
+            &ExecGitOptions::default(),
+        );
+        let error = exec_local(
+            "sh -c 'echo err >&2; exit 4'",
+            &environment(),
+            &ExecGitOptions::default(),
+        )
+        .unwrap_err();
+
+        assert_eq!(output.unwrap(), "kanvibe-direct");
+        assert_eq!(
+            error.message,
+            "Command failed: sh -c 'echo err >&2; exit 4'\nerr\n"
+        );
+        assert_eq!(error.exit_code, Some(4));
+    }
+
+    #[test]
+    fn an_unknown_program_still_fails_the_way_the_shell_reports_it() {
+        let error = exec_local(
+            "no-such-kanvibe-program --flag",
+            &environment(),
+            &ExecGitOptions::default(),
+        )
+        .unwrap_err();
+
+        assert_eq!(error.exit_code, Some(127));
+        assert!(error.stderr.contains("no-such-kanvibe-program"));
     }
 
     #[test]

@@ -277,6 +277,9 @@ class ChatTabChatController extends AsyncNotifier<ChatTabChatState> {
   static const _workingPollInterval = Duration(milliseconds: 700);
   static const _refreshGap = Duration(milliseconds: 250);
 
+  /// push가 살아 있어도 답을 기다리는 동안에는 이 간격으로 한 번씩 확인한다. 끝났다는 push를 놓쳐도 작업 중에 머물지 않는다
+  static const _livePushFallbackInterval = Duration(seconds: 5);
+
   Timer? _pollTimer;
   ChatTabChangeListener? _listener;
   late _CoalescedRefresh _refresh;
@@ -314,12 +317,15 @@ class ChatTabChatController extends AsyncNotifier<ChatTabChatState> {
 
   void _schedulePoll({bool? isWorking}) {
     _pollTimer?.cancel();
-    if (!ref.mounted || ref.read(chatTabSubscriptionsProvider).isLive) return;
+    if (!ref.mounted) return;
     final working = isWorking ?? state.value?.snapshot.isWorking ?? false;
-    _pollTimer = Timer(
-      working ? _workingPollInterval : _idlePollInterval,
-      _refresh.request,
-    );
+    final isLive = ref.read(chatTabSubscriptionsProvider).isLive;
+    if (isLive && !working) return;
+    _pollTimer = Timer(switch ((isLive, working)) {
+      (true, _) => _livePushFallbackInterval,
+      (false, true) => _workingPollInterval,
+      (false, false) => _idlePollInterval,
+    }, _refresh.request);
   }
 
   Future<void> refresh() async {

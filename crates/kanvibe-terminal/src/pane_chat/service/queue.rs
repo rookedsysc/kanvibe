@@ -4,6 +4,7 @@
 //! 같은 요청 식별자나 같은 공유 조회를 기다리는 호출자는 먼저 시작한 쪽의 결과를 함께 받는다.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 use super::{PaneChatError, PaneChatService, lock};
@@ -58,6 +59,8 @@ struct TaskTickets {
 pub(super) struct MutationQueue {
     tickets: Mutex<HashMap<String, TaskTickets>>,
     turn_changed: Condvar,
+    /// 어느 태스크든 동작이 시작하거나 끝날 때마다 하나씩 는다. 화면을 읽는 사이 동작이 있었는지 견준다
+    epoch: AtomicU64,
 }
 
 /// 동작이 패닉으로 끝나도 다음 번호로 넘긴다
@@ -68,6 +71,7 @@ struct TurnRelease<'a> {
 
 impl Drop for TurnRelease<'_> {
     fn drop(&mut self) {
+        self.queue.epoch.fetch_add(1, Ordering::SeqCst);
         let mut tickets = lock(&self.queue.tickets);
         if let Some(entry) = tickets.get_mut(self.task_id) {
             entry.serving += 1;
@@ -83,6 +87,11 @@ impl MutationQueue {
     /// 이 태스크에 줄 선 동작이 있는지(TS `mutations.has(taskId)`)
     pub(super) fn is_active(&self, task_id: &str) -> bool {
         lock(&self.tickets).contains_key(task_id)
+    }
+
+    /// 동작이 시작하거나 끝날 때마다 바뀌는 값
+    pub(super) fn epoch(&self) -> u64 {
+        self.epoch.load(Ordering::SeqCst)
     }
 
     /// 앞선 동작이 성공했든 실패했든 끝나기를 기다렸다가 실행한다
@@ -104,6 +113,7 @@ impl MutationQueue {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
         }
         drop(tickets);
+        self.epoch.fetch_add(1, Ordering::SeqCst);
         let _release = TurnRelease {
             queue: self,
             task_id,

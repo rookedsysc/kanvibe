@@ -154,6 +154,8 @@ pub struct PaneChatService {
     shared_readings: Mutex<Vec<(String, reading::SharedReading)>>,
     /// 호스트(로컬은 빈 문자열)와 세션 종류마다 읽은 멀티플렉서 prefix 키. 설정을 두 번 읽지 않는다
     terminal_prefixes: Mutex<HashMap<(String, SessionType), Vec<String>>>,
+    /// 태스크마다 마지막으로 CLI 입력줄에 붙여넣은 채팅 글. Enter 뒤 CLI가 입력줄을 다시 그리기 전에 읽은 그 글을 초안으로 보지 않는다
+    last_pasted_prompts: Mutex<HashMap<String, String>>,
 }
 
 impl PaneChatService {
@@ -174,6 +176,7 @@ impl PaneChatService {
             codex_model_catalogs: Mutex::new(HashMap::new()),
             shared_readings: Mutex::new(Vec::new()),
             terminal_prefixes: Mutex::new(HashMap::new()),
+            last_pasted_prompts: Mutex::new(HashMap::new()),
         }
     }
 

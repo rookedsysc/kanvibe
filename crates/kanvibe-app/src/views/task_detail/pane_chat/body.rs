@@ -279,7 +279,7 @@ impl PaneChatView {
                 .translate_with("paneChat.welcomeTitle", &[("provider", provider.label())]);
             blocks.push(BodyBlock::Welcome {
                 title,
-                hint: self.t("welcomeHint"),
+                hint: self.welcome_hint(),
                 provider,
             });
         }
@@ -910,7 +910,16 @@ fn render_welcome(
                         .child(aligned_text(title, text_scale::XL, TextFamily::Sans)),
                 ),
         )
-        .child(secondary_text(theme, hint))
+        .child(
+            div()
+                .relative()
+                .child(secondary_text(theme, hint.clone()))
+                .child(qa_target_layer(QaTargetDescription {
+                    role: "text",
+                    name: hint.clone().into(),
+                    text: hint.into(),
+                })),
+        )
         .into_any_element()
 }
 

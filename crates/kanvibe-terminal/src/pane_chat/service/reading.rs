@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, LazyLock};
 
+use kanvibe_ai::javascript::is_js_whitespace;
 use kanvibe_ai::pane_chat::process::PaneChatProcess;
 use kanvibe_ai::pane_chat::session_bindings::PaneChatSessionBinding;
 use kanvibe_ai::pane_chat::snapshot::{
@@ -20,7 +21,7 @@ use super::conversation::{
     ReadTranscript, TRANSCRIPT_PAGE_LIMIT, conversation_identity, empty_transcript, model_provider,
     read_shown_prompt, reader_scope, snapshot_provider,
 };
-use super::input_state::{read_agent_activity, read_input_state};
+use super::input_state::{read_agent_activity, read_input_draft, read_input_state};
 use super::queue::SharedOutcome;
 use super::target::{conversation_key_for, conversation_parts, identity_for};
 use super::{
@@ -65,6 +66,7 @@ fn disabled_snapshot(task_id: &str) -> PaneChatSnapshot {
         conversation_key: None,
         can_send: false,
         input_state: PaneChatInputState::Unknown,
+        input_draft: None,
         agent_activity: PaneChatAgentActivity::Unknown,
         screen: String::new(),
         reason: Some("pane-unavailable".to_string()),
@@ -102,6 +104,8 @@ struct VerifiedTarget<'a> {
     identity: String,
     is_display: bool,
     binding: Option<PaneChatSessionBinding>,
+    /// 화면을 읽기 전, 이 태스크에 동작이 없을 때의 동작 번호. 동작 중이었으면 `None`이다
+    idle_mutation_epoch: Option<u64>,
 }
 
 impl PaneChatService {
@@ -199,6 +203,8 @@ impl PaneChatService {
             return Err(input_error("태스크와 pane 식별자가 올바르지 않습니다."));
         }
         let disabled = || reading_of(disabled_snapshot(task_id));
+        let idle_mutation_epoch =
+            (!self.mutations.is_active(task_id)).then(|| self.mutations.epoch());
         let Ok(Some(surface)) = self.surfaces.read_pane_chat_surface(task_id, pane_id, true) else {
             return Ok(disabled());
         };
@@ -234,6 +240,7 @@ impl PaneChatService {
             identity,
             is_display,
             binding,
+            idle_mutation_epoch,
         };
         Ok(self.read_verified_target(target, snapshot, should_include_screen))
     }
@@ -399,6 +406,17 @@ impl PaneChatService {
         snapshot.provider = Some(snapshot_provider(process.provider));
         snapshot.can_send = can_send;
         snapshot.input_state = read_input_state(surface, process, target.is_display);
+        // Codex 표시 대상은 글을 app-server로 보내 입력줄 초안에 막히지 않으므로 가져올 까닭이 없다.
+        // 읽는 사이 KanVibe가 입력줄에 쓰고 있었으면 그 글은 사용자의 초안이 아니라 보내는 중인 채팅 글이다
+        let is_input_line_untouched = target.idle_mutation_epoch == Some(self.mutations.epoch());
+        let can_take_draft = snapshot.input_state == PaneChatInputState::Occupied
+            && !target.is_display
+            && is_input_line_untouched;
+        snapshot.input_draft = can_take_draft
+            .then(|| read_input_draft(surface, process))
+            .flatten()
+            .map(|draft| draft.text)
+            .filter(|draft| !self.is_last_pasted_prompt(target.task_id, draft));
         snapshot.agent_activity = read_agent_activity(surface, process);
         snapshot.reason = if can_send {
             None
@@ -423,6 +441,15 @@ impl PaneChatService {
 }
 
 impl PaneChatService {
+    /// 화면의 초안이 이 태스크에 마지막으로 붙여넣은 채팅 글인지. 화면은 긴 글을 접어 그리므로 공백은 견주지 않는다
+    fn is_last_pasted_prompt(&self, task_id: &str, draft: &str) -> bool {
+        let without_whitespace =
+            |text: &str| -> String { text.chars().filter(|c| !is_js_whitespace(*c)).collect() };
+        lock(&self.last_pasted_prompts)
+            .get(task_id)
+            .is_some_and(|pasted| without_whitespace(pasted) == without_whitespace(draft))
+    }
+
     pub fn get_pane_chat_layout(
         &self,
         task_id: &str,

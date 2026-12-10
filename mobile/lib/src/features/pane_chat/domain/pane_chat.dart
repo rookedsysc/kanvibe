@@ -118,6 +118,7 @@ class PaneChatSnapshot {
     required this.targetToken,
     required this.canSend,
     required this.inputState,
+    this.inputDraft,
     this.agentActivity = PaneChatAgentActivity.unknown,
     required this.screen,
     required this.reason,
@@ -140,6 +141,9 @@ class PaneChatSnapshot {
   final String? conversationKey;
   final bool canSend;
   final PaneChatInputState inputState;
+
+  /// 터미널 CLI 입력줄에 남은 초안. 데스크톱이 지울 수 있는 초안만 보낸다. 오래된 데스크톱은 보내지 않는다
+  final String? inputDraft;
   final PaneChatAgentActivity agentActivity;
   final String screen;
   final String? reason;
@@ -147,9 +151,17 @@ class PaneChatSnapshot {
   final bool modelPickerSupported;
 
   /// 데스크톱 composer의 전송 조건과 같다. 작업 중에도 받을 수 있는 CLI라도 `/` 명령은 CLI 입력란에 직접 치므로 빈 입력란이 필요하다
-  bool acceptsPromptText(String text) =>
+  /// 입력창이 터미널 초안을 가져왔으면([importedInputDraft]가 지금 초안과 같으면) 데스크톱이 그 초안을 지우고 보낸다
+  bool acceptsPromptText(String text, {String? importedInputDraft}) =>
       inputState == PaneChatInputState.ready ||
-      (composer.canSendWhileBusy && !text.trimLeft().startsWith('/'));
+      (composer.canSendWhileBusy && !text.trimLeft().startsWith('/')) ||
+      hasImportedInputDraft(importedInputDraft);
+
+  /// 터미널 입력줄의 초안을 입력창이 가져왔는지
+  bool hasImportedInputDraft(String? importedInputDraft) =>
+      inputState == PaneChatInputState.occupied &&
+      inputDraft != null &&
+      inputDraft == importedInputDraft;
   final PaneChatCapabilities composer;
 
   /// 데스크탑이 밀어 준 상태에서 실려 온 값만 덮어쓴다. 대화 줄은 건드리지 않는다
@@ -187,6 +199,7 @@ class PaneChatSnapshot {
                 .firstOrNull ??
             PaneChatInputState.unknown,
       ),
+      inputDraft: pick('inputDraft', inputDraft, (value) => value as String?),
       agentActivity: pick(
         'agentActivity',
         agentActivity,
@@ -224,6 +237,7 @@ class PaneChatSnapshot {
     conversationKey: conversationKey,
     canSend: canSend,
     inputState: inputState,
+    inputDraft: inputDraft,
     agentActivity: agentActivity,
     screen: screen,
     reason: reason,
@@ -252,6 +266,7 @@ class PaneChatSnapshot {
               .where((state) => state.name == value['inputState'])
               .firstOrNull ??
           PaneChatInputState.unknown,
+      inputDraft: value['inputDraft'] as String?,
       agentActivity: PaneChatAgentActivity.fromJson(value['agentActivity']),
       screen: value['screen'] as String? ?? '',
       reason: value['reason'] as String?,

@@ -251,13 +251,17 @@ impl PaneChatClient {
         message: &OutgoingMessage,
         cx: &App,
     ) -> Task<PaneChatResult<bool>> {
-        let arguments = vec![
+        let mut arguments = vec![
             json!(task_id),
             json!(token),
             json!(message.text),
             json!(message.attachment_ids),
             json!(message.request_id),
         ];
+        // 가져온 초안이 없을 때는 예전 인자 그대로 보낸다
+        if let Some(draft) = &message.imported_input_draft {
+            arguments.push(json!(draft));
+        }
         self.act("paneChat.sendPaneChatPrompt", arguments, cx)
     }
 
@@ -421,6 +425,8 @@ pub struct OutgoingMessage {
     pub text: String,
     pub attachment_ids: Vec<String>,
     pub request_id: String,
+    /// 입력창이 가져온 터미널 입력줄 초안. 서비스는 입력줄이 이 글일 때만 지우고 보낸다
+    pub imported_input_draft: Option<String>,
 }
 
 /// 입력창 메뉴가 찾는 종류(TS `PaneChatSuggestionKind`)
