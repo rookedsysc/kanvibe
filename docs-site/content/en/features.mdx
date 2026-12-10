@@ -101,6 +101,8 @@ Open several terminals inside one task to keep a server, a test run, and an agen
 </figure>
 
 - Add, switch, and close tabs from the tab bar, rename with a double-click, and reorder by dragging.
+- When there are more tabs than the tab bar can fit, only the tabs scroll sideways, so `+` and the session label on the right stay visible.
+- Pressing `+` while a chat tab is open adds the new terminal tab after the existing terminal tabs, selects it, and shows its terminal. Creating a shell tab in the mobile app works the same way.
 - While the task info panel is open it overlays the left portion of the tab bar. Click the terminal outside the panel, or press the task info dock button again, to reveal the whole bar.
 - Tabs on Herdr, tmux, and zellij sessions stay **synchronized in both directions** with Herdr tabs, tmux windows, and zellij tabs. A window created outside KanVibe with `tmux new-window` shows up in the tab bar, and clicking a tab moves the multiplexer's active target too.
 - Because KanVibe draws its own tab bar, the tmux status bar and the zellij tab bar are turned off — only for sessions KanVibe creates. tmux is turned off on every reattach, so sessions made before the tab bar shipped get cleaned up too. zellij fixes its layout when the session is created, so it only applies to sessions created after that.
