@@ -1,0 +1,66 @@
+# New chat 탭(#599, #600, #601). fixture: prepare_qa_desktop.py --fake-chat-cli
+#
+# 가짜 claude는 메시지를 받으면 1초 뒤 "pong-from-fixture"로 답한다. 데스크탑이 `chat-tabs-changed`를 밀어 주고
+# 기기가 그것을 받아야 탭을 다시 고르지 않아도 답이 보이고, 탭 제목이 "새 채팅"에서 첫 메시지로 바뀐다.
+# 탭 줄의 글자는 Tooltip과 합쳐져 한 시맨틱스가 되므로 `(?s).*새 채팅.*`처럼 감싸 찾는다.
+appId: ${APP_ID}
+env:
+  DESKTOP_API_FROM_HOST: http://127.0.0.1:39736
+  PROBE_API_FROM_HOST: http://127.0.0.1:19737
+---
+- launchApp:
+    clearState: true
+- setOrientation: PORTRAIT
+- extendedWaitUntil:
+    visible: "데스크탑에 연결"
+    timeout: 90000
+- runFlow: ../subflows/pairs-and-opens-board.yaml
+- runFlow: ../subflows/opens-session-task-terminal.yaml
+- startRecording: chat-tabs
+# 새 채팅을 만들면 빈 대화와 입력창이 바로 보인다
+- tapOn:
+    id: create-terminal-tab
+- tapOn:
+    id: new-tab-chat
+- extendedWaitUntil:
+    visible: "Claude에게 첫 메시지를 보내 대화를 시작하세요."
+    timeout: 10000
+- assertVisible:
+    id: chat-tab-input
+- takeScreenshot: chat-tab-created
+# 답과 제목은 탭을 다시 고르지 않아도 push로 바뀐다
+- tapOn:
+    id: chat-tab-input
+- inputText: "ping-from-mobile"
+- tapOn:
+    id: chat-tab-send
+- extendedWaitUntil:
+    visible: "pong-from-fixture"
+    timeout: 4000
+- extendedWaitUntil:
+    notVisible: "(?s).*작업 중….*"
+    timeout: 3000
+- extendedWaitUntil:
+    notVisible: "(?s).*새 채팅.*"
+    timeout: 3000
+- hideKeyboard
+- takeScreenshot: chat-tab-reply-and-title
+# 탭을 여러 개 만들어도 고른 탭만 보이게 하고, 다 보이는 탭을 누르면 줄이 움직이지 않는다
+- repeat:
+    times: 5
+    commands:
+      - tapOn:
+          id: create-terminal-tab
+      - tapOn:
+          id: new-tab-chat
+      - extendedWaitUntil:
+          visible: "Claude에게 첫 메시지를 보내 대화를 시작하세요."
+          timeout: 10000
+- takeScreenshot: chat-tabs-strip
+- tapOn:
+    text: "(?s).*새 채팅.*"
+    index: 0
+- assertNotVisible: "채팅 탭을 닫을까요?"
+- assertVisible: "Claude에게 첫 메시지를 보내 대화를 시작하세요."
+- takeScreenshot: chat-tabs-strip-after-select
+- stopRecording

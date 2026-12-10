@@ -17,6 +17,7 @@
     {"name": "terminal-notification-settings", "flow": "mobile/flows/terminal-notification-settings.yaml", "fixture": ["prepare_qa_desktop.py"]},
     {"name": "terminal-selection-toolbar", "flow": "mobile/flows/terminal-selection-toolbar.yaml", "fixture": ["prepare_qa_desktop.py"]},
     {"name": "terminal-tabs", "flow": "mobile/flows/terminal-tabs.yaml", "fixture": ["prepare_qa_desktop.py"]},
+    {"name": "chat-tabs", "flow": "mobile/flows/chat-tabs.yaml", "fixture": ["prepare_qa_desktop.py", "--fake-chat-cli"]},
     {"name": "project-filter-notifications", "flow": "mobile/flows/project-filter-notifications.yaml", "fixture": ["prepare_notification_desktop.py"]},
     {"name": "task-detail-notification-read", "flow": "mobile/flows/task-detail-notification-read.yaml", "fixture": ["prepare_notification_desktop.py"]},
     {"name": "project-registration", "flow": "mobile/flows/project-registration.yaml", "fixture": ["prepare_project_registration_desktop.py"]},
