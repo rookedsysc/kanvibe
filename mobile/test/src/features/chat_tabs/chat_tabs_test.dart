@@ -787,6 +787,12 @@ void main() {
           rect.left >= viewport.left - 0.5 &&
           rect.right <= viewport.right + 0.5;
 
+      // 폰은 탭과 pane을 한 줄에 두어 채팅 탭이 지금 탭의 pane 칩 뒤에서 시작한다. 사용자처럼 채팅 탭까지 민다
+      position().jumpTo(
+        position().pixels + tabRect('chat-1').left - viewport.left,
+      );
+      await tester.pump();
+
       // 지금 다 보이는 탭 가운데 가장 오른쪽 탭
       final visibleIds = [
         for (var index = 1; index <= 10; index++)
