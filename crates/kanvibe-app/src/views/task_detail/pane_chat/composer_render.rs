@@ -21,7 +21,7 @@ use crate::components::TailwindText;
 use crate::components::skeleton::skeleton_list;
 use crate::components::spinner::is_spinner_animated;
 use crate::qa::targets::{
-    QaTargetBehavior, QaTargetDescription, qa_target_layer, qa_target_layer_with,
+    QaTargetBehavior, QaTargetDescription, qa_target_layer, qa_target_layer_with, qa_text_layer,
 };
 use crate::shortcuts::terminal_prefixes_key_context;
 use crate::text_baseline::{TextFamily, aligned_text};
@@ -900,6 +900,8 @@ fn menu_note(text: String, color: gpui_kit::Rgba) -> AnyElement {
 
 fn note_line(text: String, color: gpui_kit::Rgba) -> AnyElement {
     div()
+        .relative()
+        .child(qa_text_layer("text", &text))
         .px(spacing(2.0))
         .py(spacing(1.0))
         .text_scale(text_scale::XS)

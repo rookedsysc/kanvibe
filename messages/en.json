@@ -746,6 +746,7 @@
       "messageSent": "Sent",
       "inputOccupied": "There is an unfinished draft in the terminal. Submit or clear it there before sending a chat message.",
       "inputWaiting": "Send when the CLI is ready for a prompt.",
+      "inputDraftImported": "Moved the terminal draft here. Sending clears it from the terminal input.",
       "promptQuestion": "Question from AI",
       "promptPermission": "Permission request",
       "promptConfirmation": "CLI confirmation",

@@ -296,6 +296,7 @@ pub fn chat_tab_snapshot(
         // 채팅 탭에는 터미널 입력줄이 없어 `Occupied`(터미널에 남은 초안)를 쓰지 않는다
         can_send: true,
         input_state: PaneChatInputState::Ready,
+        input_draft: None,
         agent_activity: match state.is_working {
             true => PaneChatAgentActivity::Working,
             false => PaneChatAgentActivity::Idle,

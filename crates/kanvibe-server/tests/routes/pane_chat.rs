@@ -114,6 +114,7 @@ async fn prompts_keep_authentication_and_the_target_token() {
         text: json!("First\nSecond"),
         attachment_ids: None,
         request_id: None,
+        imported_input_draft: None,
     };
     assert_eq!(
         server.fake.pane_chat_actions(),
@@ -279,6 +280,25 @@ async fn attachment_ids_and_the_dedupe_id_travel_with_the_prompt() {
         text: json!("caption"),
         attachment_ids: Some(json!(["owned-id"])),
         request_id: Some(json!("once")),
+        imported_input_draft: None,
+    };
+    assert_eq!(
+        server.fake.pane_chat_actions(),
+        vec![action("task-1", "token", prompt)]
+    );
+}
+
+#[tokio::test]
+async fn the_imported_terminal_draft_travels_with_the_prompt() {
+    let server = TestServer::start().await;
+    let body =
+        json!({ "targetToken": "token", "text": "fix the tests", "importedInputDraft": "fix the" });
+    server.request(post("prompt", &body).auth(GOOD)).await;
+    let prompt = PaneChatAction::Prompt {
+        text: json!("fix the tests"),
+        attachment_ids: None,
+        request_id: None,
+        imported_input_draft: Some("fix the".to_string()),
     };
     assert_eq!(
         server.fake.pane_chat_actions(),
@@ -303,6 +323,7 @@ async fn a_missing_attachment_list_or_dedupe_id_stays_missing_instead_of_becomin
                 text: json!(text),
                 attachment_ids,
                 request_id,
+                imported_input_draft: None,
             },
         )
     };

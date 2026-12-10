@@ -82,6 +82,9 @@ impl PaneChatView {
             };
             notes.push(self.t(key));
         }
+        if self.has_imported_terminal_draft() {
+            notes.push(self.t("inputDraftImported"));
+        }
         notes
     }
 

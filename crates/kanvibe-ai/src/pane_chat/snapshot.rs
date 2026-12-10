@@ -153,6 +153,10 @@ pub struct PaneChatSnapshot {
     pub conversation_key: Option<String>,
     pub can_send: bool,
     pub input_state: PaneChatInputState,
+    /// `Occupied`일 때 터미널 CLI 입력줄에서 읽은 초안. 지우는 키를 확인한 CLI에서 초안 전체를 읽은 경우만 있다.
+    /// 채팅 입력창이 이 글을 가져가면, 보낼 때 터미널 입력줄을 비우고 채팅 글을 넣는다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_draft: Option<String>,
     pub agent_activity: PaneChatAgentActivity,
     pub screen: String,
     pub reason: Option<String>,
@@ -236,6 +240,9 @@ pub struct PaneChatPushedState {
     pub can_send: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_state: Option<PaneChatInputState>,
+    /// 초안이 사라지면 `null`로 알린다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_draft: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_activity: Option<PaneChatAgentActivity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

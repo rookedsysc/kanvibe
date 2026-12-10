@@ -204,6 +204,9 @@ async fn run_pane_chat_action(
             text: field("text"),
             attachment_ids: optional_property(&body, "attachmentIds").cloned(),
             request_id: optional_property(&body, "requestId").cloned(),
+            imported_input_draft: optional_property(&body, "importedInputDraft")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
         },
         "interrupt" => PaneChatAction::Interrupt,
         "model-picker" => PaneChatAction::ModelPicker,

@@ -263,7 +263,44 @@ impl PaneChatView {
             .and_then(|composer| composer.can_send_while_busy)
             == Some(true);
         let is_command = self.composer.draft().text.trim_start().starts_with('/');
-        snapshot.input_state == PaneChatInputState::Ready || (can_send_while_busy && !is_command)
+        snapshot.input_state == PaneChatInputState::Ready
+            || (can_send_while_busy && !is_command)
+            || self.has_imported_terminal_draft()
+    }
+
+    /// 터미널 입력줄에 남은 초안을 이 입력창이 가져왔는지. 그러면 보낼 때 서비스가 터미널의 초안을 지우고 보낸다
+    pub fn has_imported_terminal_draft(&self) -> bool {
+        let Some(snapshot) = self.session.snapshot() else {
+            return false;
+        };
+        snapshot.input_state == PaneChatInputState::Occupied
+            && snapshot.input_draft.is_some()
+            && snapshot.input_draft == self.composer.draft().imported_input_draft
+    }
+
+    /// 터미널 입력줄의 초안을 비어 있는 입력창에 한 번 넣는다. 같은 초안은 사용자가 입력창에서 지워도 다시 넣지 않고,
+    /// 터미널에서 초안이 사라지면 가져온 기록을 지워 다음 초안을 다시 가져온다
+    fn import_terminal_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let terminal_draft = self
+            .session
+            .snapshot()
+            .and_then(|snapshot| snapshot.input_draft.clone());
+        let key = self.composer.draft_key.clone();
+        let draft = self.composer.draft();
+        let Some(terminal_draft) = terminal_draft else {
+            if draft.imported_input_draft.is_some() {
+                self.composer.drafts.entry(&key).imported_input_draft = None;
+            }
+            return;
+        };
+        let is_composer_empty = draft.text.is_empty() && draft.attachments.is_empty();
+        let is_already_imported = draft.imported_input_draft.as_deref() == Some(&terminal_draft);
+        if is_already_imported || !is_composer_empty || !ComposerState::can_edit(&self.session) {
+            return;
+        }
+        self.set_composer_text(&terminal_draft, terminal_draft.len(), window, cx);
+        self.composer.drafts.entry(&key).imported_input_draft = Some(terminal_draft);
+        cx.notify();
     }
 
     /// 보내기·모델·중단을 막는 상태(TS `disabled`)
@@ -401,6 +438,7 @@ impl PaneChatView {
             }
             self.composer.caret = self.composer.textarea.read(cx).cursor();
         }
+        self.import_terminal_draft(window, cx);
         self.sync_suggestions(window, cx);
     }
 
@@ -515,6 +553,10 @@ impl PaneChatView {
 
     /// 초안을 보내는 중으로 표시하고 보낼 메시지를 만든다. 글·첨부가 그대로면 지난 요청 식별값을 다시 쓴다
     fn mark_draft_sending(&mut self, key: &str, captured: &Draft) -> OutgoingMessage {
+        let imported_input_draft = self
+            .has_imported_terminal_draft()
+            .then(|| captured.imported_input_draft.clone())
+            .flatten();
         let fingerprint = captured.fingerprint();
         let request = match captured.request.clone() {
             Some(request) if request.fingerprint == fingerprint => request,
@@ -535,6 +577,7 @@ impl PaneChatView {
                 .filter_map(|item| item.staged_id.clone())
                 .collect(),
             request_id: request.id,
+            imported_input_draft,
         }
     }
 
