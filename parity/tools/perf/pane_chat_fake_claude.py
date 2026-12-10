@@ -11,6 +11,8 @@
 - `--composer`이면 실제 Claude Code처럼 경계선 아래 `❯ ` 입력란을 그리고 터미널을 raw로 둔다. bracketed paste로 받은 글을
   입력란에 그대로 보여 주고, 붙여넣기 밖의 Enter(`\r`)에서 그 글을 대화 기록에 남긴 뒤 `submitted`(text 포함)를 남긴다.
   pane chat 전송은 빈 입력란·붙여넣은 글의 에코를 화면에서 확인한 뒤에야 Enter를 보내므로, 전송을 재려면 이 모드가 필요하다.
+  실제 Claude Code 2.1.341처럼 입력 줄 아래에도 경계선을 긋고 커서를 글 끝에 둔다. `Ctrl+U`는 마지막 줄의 글을, 그 줄이 비었으면
+  앞 줄바꿈을 지운다. 터미널에서 친 초안을 pane chat이 가져와 지우는 흐름(#609)을 이 동작으로 확인한다.
 
 파일 이름이 `claude`여야 KanVibe의 프로세스 판정이 Claude로 본다. 드라이버가 `<작업 폴더>/agent/claude`로 복사해 실행한다.
 사용법: claude [--resume <id>] [--switch-to <id>] [--trust-wait] [--composer] --events <파일>
@@ -112,11 +114,21 @@ write_record(session_id, "start")
 
 
 def draw_composer(draft: str) -> None:
-    """Claude Code 2.1.326의 입력란 배치. 경계선 바로 아래 `❯ `로 시작하고 이어지는 줄은 두 칸 들여 쓴다"""
+    """Claude Code 2.1.341의 입력란 배치. 위아래 경계선 사이에서 `❯ `로 시작하고 이어지는 줄은 두 칸 들여 쓴다.
+    아래 경계선을 그린 뒤 커서를 마지막 입력 줄의 글 끝으로 되돌린다"""
     composer = "\r\n  ".join(draft.split("\n"))
+    cursor_column = 3 + len(draft.split("\n")[-1])
     sys.stdout.write("\x1b[2J\x1b[H Claude Code (latency fake)\r\n\r\n Ready for a prompt\r\n\r\n"
-                     + "─" * 40 + "\r\n❯ " + composer)
+                     + "─" * 40 + "\r\n❯ " + composer + "\r\n" + "─" * 40 + f"\x1b[1A\x1b[{cursor_column}G")
     sys.stdout.flush()
+
+
+def delete_to_line_start(draft: str) -> str:
+    """`Ctrl+U`. 마지막 줄에 글이 있으면 그 글을, 없으면 그 앞 줄바꿈을 지운다"""
+    head, separator, last_row = draft.rpartition("\n")
+    if last_row:
+        return head + separator
+    return head
 
 
 def run_composer() -> None:
@@ -147,6 +159,8 @@ def run_composer() -> None:
                     draft = ""
                 elif byte == b"\x03":
                     draft = ""
+                elif byte == b"\x15" and not is_pasting:
+                    draft = delete_to_line_start(draft)
                 else:
                     draft += decoder.decode(byte).replace("\r", "\n")
             draw_composer(draft)

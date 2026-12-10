@@ -9,7 +9,9 @@ use gpui_kit::{
     App, AppContext, Bounds, Context, Entity, FocusHandle, Focusable, Pixels, Point, SharedString,
     Subscription, Task, Window,
 };
-use kanvibe_ai::pane_chat::snapshot::PaneChatInputState;
+use kanvibe_ai::pane_chat::snapshot::{
+    PaneChatAgentActivity, PaneChatInputState, PaneChatModelPickerMode,
+};
 use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_domain::i18n::Translator;
 
@@ -49,6 +51,8 @@ pub struct ComposerState {
     pub(super) next_local_id: u64,
     /// 입력란에 마지막으로 건 쓰기 막음(TS `disabled={!canEdit}`). 같으면 다시 걸지 않는다
     is_textarea_disabled: Option<bool>,
+    /// 입력란에 지금 걸린 안내 글. 채팅 탭과 pane은 글이 달라, 대상이 바뀌어 글이 달라질 때만 다시 건다
+    pub(super) shown_placeholder: SharedString,
     initial_provider: Option<AiSessionProvider>,
     pub(super) _query: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -66,7 +70,7 @@ impl ComposerState {
         let textarea = cx.new(|cx| {
             // 우클릭 메뉴는 채팅 칸이 연다(`text_menu`). 입력란 기본 메뉴는 macOS에서 두 번째 메뉴를 띄운다
             TextareaState::new(window, cx)
-                .placeholder(placeholder)
+                .placeholder(placeholder.clone())
                 .submit_on_enter(true)
                 .context_menu(false)
         });
@@ -93,6 +97,7 @@ impl ComposerState {
             last_target: None,
             next_local_id: 0,
             is_textarea_disabled: None,
+            shown_placeholder: placeholder,
             initial_provider,
             _query: None,
             _subscriptions: subscriptions,
@@ -236,18 +241,66 @@ impl PaneChatView {
             .and_then(|snapshot| snapshot.target_token.clone())
     }
 
-    /// 입력이 CLI에 바로 들어갈 수 있는지(TS `inputReady`). API 대화는 작업 중에도 받지만 슬래시 명령은 빈 입력란에서만 넣는다
+    /// 터미널 없이 에이전트와 바로 대화하는 새 채팅 탭인지. 모델 버튼이 에이전트 설정 시트를 여는 화면은 채팅 탭뿐이다
+    pub fn is_chat_tab(&self) -> bool {
+        self.session.snapshot().is_some_and(|snapshot| {
+            snapshot.model_picker.mode == PaneChatModelPickerMode::AgentSettings
+        })
+    }
+
+    /// 입력이 CLI에 바로 들어갈 수 있는지(TS `inputReady`). API 대화는 작업 중에도 받지만 슬래시 명령은 빈 입력란에서만 넣는다.
+    /// 채팅 탭은 응답이 끝나야 다음 글을 받는다
     pub fn is_input_ready(&self) -> bool {
         let Some(snapshot) = self.session.snapshot() else {
             return false;
         };
+        if self.is_chat_tab() {
+            return snapshot.agent_activity != PaneChatAgentActivity::Working;
+        }
         let can_send_while_busy = snapshot
             .composer
             .as_ref()
             .and_then(|composer| composer.can_send_while_busy)
             == Some(true);
         let is_command = self.composer.draft().text.trim_start().starts_with('/');
-        snapshot.input_state == PaneChatInputState::Ready || (can_send_while_busy && !is_command)
+        snapshot.input_state == PaneChatInputState::Ready
+            || (can_send_while_busy && !is_command)
+            || self.has_imported_terminal_draft()
+    }
+
+    /// 터미널 입력줄에 남은 초안을 이 입력창이 가져왔는지. 그러면 보낼 때 서비스가 터미널의 초안을 지우고 보낸다
+    pub fn has_imported_terminal_draft(&self) -> bool {
+        let Some(snapshot) = self.session.snapshot() else {
+            return false;
+        };
+        snapshot.input_state == PaneChatInputState::Occupied
+            && snapshot.input_draft.is_some()
+            && snapshot.input_draft == self.composer.draft().imported_input_draft
+    }
+
+    /// 터미널 입력줄의 초안을 비어 있는 입력창에 한 번 넣는다. 같은 초안은 사용자가 입력창에서 지워도 다시 넣지 않고,
+    /// 터미널에서 초안이 사라지면 가져온 기록을 지워 다음 초안을 다시 가져온다
+    fn import_terminal_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let terminal_draft = self
+            .session
+            .snapshot()
+            .and_then(|snapshot| snapshot.input_draft.clone());
+        let key = self.composer.draft_key.clone();
+        let draft = self.composer.draft();
+        let Some(terminal_draft) = terminal_draft else {
+            if draft.imported_input_draft.is_some() {
+                self.composer.drafts.entry(&key).imported_input_draft = None;
+            }
+            return;
+        };
+        let is_composer_empty = draft.text.is_empty() && draft.attachments.is_empty();
+        let is_already_imported = draft.imported_input_draft.as_deref() == Some(&terminal_draft);
+        if is_already_imported || !is_composer_empty || !ComposerState::can_edit(&self.session) {
+            return;
+        }
+        self.set_composer_text(&terminal_draft, terminal_draft.len(), window, cx);
+        self.composer.drafts.entry(&key).imported_input_draft = Some(terminal_draft);
+        cx.notify();
     }
 
     /// 보내기·모델·중단을 막는 상태(TS `disabled`)
@@ -327,8 +380,26 @@ impl PaneChatView {
         }
     }
 
+    /// 대상에 맞는 안내 글을 입력란에 건다. 글이 그대로면 입력란을 다시 그리지 않는다
+    fn sync_textarea_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let placeholder = SharedString::from(match self.chat_tab_provider_label() {
+            Some(provider) => self
+                .translator
+                .translate_with("paneChat.chatTabPlaceholder", &[("provider", provider)]),
+            None => self.t("placeholder"),
+        });
+        if placeholder == self.composer.shown_placeholder {
+            return;
+        }
+        self.composer.shown_placeholder = placeholder.clone();
+        self.composer.textarea.update(cx, |state, cx| {
+            state.set_placeholder(placeholder, window, cx)
+        });
+    }
+
     /// 새 스냅샷의 대화로 초안을 맞춘다. 같은 대화에서 대상 토큰만 바뀌면 올려 둔 첨부를 다시 올리게 하고 옛 첨부는 버린다
     pub(super) fn sync_composer_target(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_textarea_placeholder(window, cx);
         let snapshot = self.session.snapshot().cloned();
         let key = draft_key(&self.session.task_id, snapshot.as_ref());
         if let Some(token) = snapshot
@@ -367,6 +438,7 @@ impl PaneChatView {
             }
             self.composer.caret = self.composer.textarea.read(cx).cursor();
         }
+        self.import_terminal_draft(window, cx);
         self.sync_suggestions(window, cx);
     }
 
@@ -481,6 +553,10 @@ impl PaneChatView {
 
     /// 초안을 보내는 중으로 표시하고 보낼 메시지를 만든다. 글·첨부가 그대로면 지난 요청 식별값을 다시 쓴다
     fn mark_draft_sending(&mut self, key: &str, captured: &Draft) -> OutgoingMessage {
+        let imported_input_draft = self
+            .has_imported_terminal_draft()
+            .then(|| captured.imported_input_draft.clone())
+            .flatten();
         let fingerprint = captured.fingerprint();
         let request = match captured.request.clone() {
             Some(request) if request.fingerprint == fingerprint => request,
@@ -501,6 +577,7 @@ impl PaneChatView {
                 .filter_map(|item| item.staged_id.clone())
                 .collect(),
             request_id: request.id,
+            imported_input_draft,
         }
     }
 

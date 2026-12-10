@@ -50,8 +50,12 @@ class PaneChatComposerState {
     this.isSending = false,
     this.error,
     this.suggestionError,
+    this.importedInputDraft,
   });
   final String text;
+
+  /// 터미널 입력줄에서 가져온 초안. 같은 초안은 다시 가져오지 않고, 보낼 때 데스크톱이 터미널에서 지울 글로 함께 보낸다
+  final String? importedInputDraft;
   final List<PaneChatDraftAttachment> attachments;
   final List<PaneChatSuggestion> suggestions;
   final bool isLoadingSuggestions, isSending;
@@ -100,6 +104,9 @@ class _ComposerLifetime {
     }
   }
 }
+
+/// [PaneChatComposerController._update]에서 가져온 초안 기록을 그대로 둔다는 표시
+const Object _keepImportedInputDraft = Object();
 
 class PaneChatComposerController extends Notifier<PaneChatComposerState> {
   PaneChatComposerController(this.target);
@@ -189,6 +196,7 @@ class PaneChatComposerController extends Notifier<PaneChatComposerState> {
     bool? sending,
     String? error,
     String? suggestionError,
+    Object? importedInputDraft = _keepImportedInputDraft,
   }) {
     state = PaneChatComposerState(
       text: text ?? state.text,
@@ -198,7 +206,26 @@ class PaneChatComposerController extends Notifier<PaneChatComposerState> {
       isSending: sending ?? state.isSending,
       error: error,
       suggestionError: suggestionError,
+      importedInputDraft: identical(importedInputDraft, _keepImportedInputDraft)
+          ? state.importedInputDraft
+          : importedInputDraft as String?,
     );
+  }
+
+  /// 터미널 입력줄의 초안을 비어 있는 입력창에 한 번 넣는다. 같은 초안은 입력창에서 지워도 다시 넣지 않고,
+  /// 터미널에서 초안이 사라지면 가져온 기록을 지워 다음 초안을 다시 가져온다
+  void importTerminalDraft(String? terminalDraft) {
+    if (terminalDraft == null) {
+      if (state.importedInputDraft != null) _update(importedInputDraft: null);
+      return;
+    }
+    final isEmpty = state.text.isEmpty && state.attachments.isEmpty;
+    if (state.importedInputDraft == terminalDraft ||
+        !isEmpty ||
+        state.isSending) {
+      return;
+    }
+    _update(text: terminalDraft, importedInputDraft: terminalDraft);
   }
 
   Future<void> setActive(bool active, {bool attachmentsEnabled = true}) async {
@@ -428,9 +455,17 @@ class PaneChatComposerController extends Notifier<PaneChatComposerState> {
   }
 
   Future<bool> send() async {
+    final importedInputDraft =
+        _pane?.snapshot.hasImportedInputDraft(state.importedInputDraft) == true
+        ? state.importedInputDraft
+        : null;
     if (!_ownsTarget ||
         !state.canSend ||
-        _pane?.canSendPrompt(state.text) != true) {
+        _pane?.canSendPrompt(
+              state.text,
+              importedInputDraft: importedInputDraft,
+            ) !=
+            true) {
       return false;
     }
     final lifetime = _lifetime;
@@ -454,7 +489,12 @@ class PaneChatComposerController extends Notifier<PaneChatComposerState> {
           paneChatProvider((taskId: target.taskId, paneId: target.paneId))
               .notifier,
         )
-        .send(text, attachmentIds: ids, requestId: _requestId);
+        .send(
+          text,
+          attachmentIds: ids,
+          requestId: _requestId,
+          importedInputDraft: importedInputDraft,
+        );
     lifetime.pendingSendIds.removeAll(ids);
     if (lifetime.disposed) {
       await lifetime.cleanup(ids);

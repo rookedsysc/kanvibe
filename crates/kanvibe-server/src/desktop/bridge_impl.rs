@@ -705,6 +705,7 @@ impl DesktopServices {
                 text,
                 attachment_ids,
                 request_id,
+                imported_input_draft,
             } => {
                 let sent = chat.send_pane_chat_prompt(
                     task_id,
@@ -712,6 +713,7 @@ impl DesktopServices {
                     &text,
                     attachment_ids.as_ref(),
                     request_id.as_ref(),
+                    imported_input_draft.map(Value::String).as_ref(),
                 );
                 pane_chat_action_succeeded(sent)
             }

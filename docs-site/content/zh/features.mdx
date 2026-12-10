@@ -14,6 +14,7 @@ KanVibe 不另造终端，而是在你已经在用的会话之上加上看板和
 - **tmux、zellij、Herdr 会话保持原样。** 每个任务对应一个会话（Herdr 为 workspace），KanVibe 标签页与 tmux window、zellij tab、Herdr tab 双向同步。
 - **在 KanVibe 之外也能打开同一会话。** 在其他终端用 `tmux attach` 或 `herdr session attach kanvibe` 连接，接着使用同一个 shell。
 - **代理 CLI 也在终端中运行。** 在 pane 中启动 Claude Code、Codex、Gemini CLI 或 OpenCode，hook 会移动卡片，聊天界面会读取该 pane 的对话。
+- **把终端中写了一半的内容移到聊天中。** 当 Claude Code 或 Codex 的输入行中有未发送的文字时，桌面端和移动端的空聊天输入框会接收一次这段文字。从聊天发送时，会先清除终端输入行中的这段文字，再只发送聊天文字；如果无法清除，就不会发送。Gemini CLI 和 OpenCode 在输入行中有文字时仍会像以前一样阻止发送。
 
 ## 只看通知中心就够了
 

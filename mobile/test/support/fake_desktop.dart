@@ -666,6 +666,7 @@ class FakeDesktopClient implements DesktopClient {
     PaneChatKey? key,
     List<String>? attachmentIds,
     String? requestId,
+    String? importedInputDraft,
     Map<String, Object?>? modelSettingChange,
   }) async => throw StateError('No live pane fixture configured');
 

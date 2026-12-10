@@ -3,7 +3,7 @@
 
 mod codex_footer;
 mod exact_control;
-mod harness;
+pub(super) mod harness;
 mod prompt_answers;
 
 pub(super) use harness::*;

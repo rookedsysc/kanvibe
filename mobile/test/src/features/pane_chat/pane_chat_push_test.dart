@@ -54,6 +54,7 @@ class _PushDesktop extends FakeDesktopClient {
     PaneChatKey? key,
     List<String>? attachmentIds,
     String? requestId,
+    String? importedInputDraft,
     Map<String, Object?>? modelSettingChange,
   }) async {
     actionTokens.add(targetToken);

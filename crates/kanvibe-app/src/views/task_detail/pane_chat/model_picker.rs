@@ -8,7 +8,6 @@ use gpui_kit::{
 use kanvibe_ai::pane_chat::model_settings::{
     PaneChatModelOption, PaneChatModelSettingChange, PaneChatModelSettings,
 };
-use kanvibe_ai::pane_chat::snapshot::PaneChatModelPickerMode;
 
 use super::view::PaneChatView;
 use crate::components::TailwindText;
@@ -78,10 +77,7 @@ impl PaneChatView {
 
     /// 새 채팅 탭의 빈 대화는 입력창이 가운데라 그 위 공간이 좁다. 그때 모델 팝오버는 pane 전체 높이에 띄운다
     pub(super) fn is_model_picker_overlaid(&self, is_new_conversation: bool) -> bool {
-        is_new_conversation
-            && self.session.snapshot().is_some_and(|snapshot| {
-                snapshot.model_picker.mode == PaneChatModelPickerMode::AgentSettings
-            })
+        is_new_conversation && self.is_chat_tab()
     }
 
     /// 열 때와 다시 시도할 때 모델 목록을 새로 읽는다

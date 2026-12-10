@@ -34,6 +34,7 @@ pub(super) fn build_subscriber_state(
         conversation_key: snapshot.conversation_key.clone(),
         can_send: Some(snapshot.can_send),
         input_state: Some(snapshot.input_state),
+        input_draft: Some(snapshot.input_draft.clone()),
         agent_activity: Some(snapshot.agent_activity),
         screen: target
             .should_include_screen

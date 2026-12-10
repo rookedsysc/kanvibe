@@ -44,6 +44,23 @@ class _PaneChatComposerState extends ConsumerState<PaneChatComposer> {
     super.initState();
     _input.addListener(_edited);
     _synchronizeActivity();
+    // 입력창이 열릴 때 이미 터미널에 남아 있던 초안도 가져온다. 빌드 중에는 상태를 바꿀 수 없어 첫 프레임 뒤에 넣는다
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final terminalDraft = ref
+          .read(
+            paneChatProvider((
+              taskId: widget.target.taskId,
+              paneId: widget.target.paneId,
+            )),
+          )
+          .value
+          ?.snapshot
+          .inputDraft;
+      ref
+          .read(paneChatComposerProvider(widget.target).notifier)
+          .importTerminalDraft(terminalDraft);
+    });
   }
 
   @override
@@ -213,7 +230,11 @@ class _PaneChatComposerState extends ConsumerState<PaneChatComposer> {
             )),
           )
           .value;
-      if (state.canSend && pane?.canSendPrompt(state.text) == true) {
+      final canSendPrompt = pane?.canSendPrompt(
+        state.text,
+        importedInputDraft: state.importedInputDraft,
+      );
+      if (state.canSend && canSendPrompt == true) {
         unawaited(
           ref.read(paneChatComposerProvider(widget.target).notifier).send(),
         );
@@ -313,6 +334,14 @@ class _PaneChatComposerState extends ConsumerState<PaneChatComposer> {
       },
     );
     final provider = paneChatComposerProvider(widget.target);
+    ref.listen(
+      paneChatProvider((
+        taskId: widget.target.taskId,
+        paneId: widget.target.paneId,
+      )).select((value) => value.value?.snapshot.inputDraft),
+      (_, terminalDraft) =>
+          ref.read(provider.notifier).importTerminalDraft(terminalDraft),
+    );
     ref.listen(provider.select((value) => value.text), (_, text) {
       if (_input.text == text) return;
       _syncing = true;
@@ -511,7 +540,11 @@ class _PaneChatComposerState extends ConsumerState<PaneChatComposer> {
                     ),
                     onPressed:
                         widget.isActive &&
-                            pane?.canSendPrompt(draft.text) == true &&
+                            pane?.canSendPrompt(
+                                  draft.text,
+                                  importedInputDraft: draft.importedInputDraft,
+                                ) ==
+                                true &&
                             draft.canSend
                         ? notifier.send
                         : null,

@@ -36,6 +36,7 @@ Map<String, dynamic> snapshotJson({
   String screen = '› 현재 CLI 화면',
   bool canSendWhileBusy = false,
   String? agentActivity,
+  String? inputDraft,
 }) => {
   'taskId': target.taskId,
   'paneId': target.paneId,
@@ -44,6 +45,7 @@ Map<String, dynamic> snapshotJson({
   'targetToken': provider == null ? null : token,
   'canSend': provider != null,
   'inputState': inputState,
+  'inputDraft': ?inputDraft,
   'agentActivity': ?agentActivity,
   'screen': screen,
   'reason': provider == null ? 'no-foreground-ai-cli' : null,
@@ -969,6 +971,109 @@ void main() {
       matching: find.byType(IconButton),
     );
     expect(send, findsOneWidget);
+    expect(tester.widget<IconButton>(send).onPressed, isNull);
+    expect(
+      find.text('CLI에서 응답을 기다리고 있습니다. CLI 버튼으로 현재 화면을 확인하세요.'),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+    await tester.pump();
+  });
+
+  test('밀려온 상태의 터미널 초안을 반영하고, null이면 초안이 사라진 것으로 본다', () {
+    final shown = PaneChatSnapshot.fromJson(
+      snapshotJson(inputState: 'occupied', inputDraft: 'fix the'),
+    );
+    expect(shown.inputDraft, 'fix the');
+    expect(
+      shown.acceptsPromptText('fix', importedInputDraft: 'fix the'),
+      isTrue,
+    );
+    expect(
+      shown.acceptsPromptText('fix', importedInputDraft: 'other'),
+      isFalse,
+    );
+    final cleared = shown.applyPushedState({
+      'inputState': 'ready',
+      'inputDraft': null,
+    });
+    expect(cleared.inputDraft, isNull);
+    final olderDesktop = PaneChatSnapshot.fromJson(
+      snapshotJson(inputState: 'occupied'),
+    );
+    expect(olderDesktop.acceptsPromptText('fix'), isFalse);
+  });
+
+  testWidgets('터미널 초안을 빈 입력창으로 가져오고, 보낼 때 그 초안을 지울 글로 함께 보낸다', (tester) async {
+    final bodies = <Map<String, dynamic>>[];
+    final client = DesktopClient(
+      httpClient: MockClient((request) async {
+        if (request.method == 'GET') {
+          return response({
+            'snapshot': snapshotJson(
+              inputState: 'occupied',
+              inputDraft: 'fix the',
+            ),
+          });
+        }
+        bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+        return response({'success': true});
+      }),
+    );
+    final container = setup(client);
+    addTearDown(container.dispose);
+    addTearDown(client.close);
+    await pumpChat(tester, container);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'fix the',
+    );
+    expect(
+      find.text('터미널 입력줄의 초안을 가져왔습니다. 보내면 터미널의 초안은 지워집니다.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('CLI에서 응답을 기다리고 있습니다'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'fix the tests');
+    await tester.pump();
+    final send = find.descendant(
+      of: find.bySemanticsIdentifier('pane-chat-send'),
+      matching: find.byType(IconButton),
+    );
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(bodies, hasLength(1));
+    expect(bodies.single['text'], 'fix the tests');
+    expect(bodies.single['importedInputDraft'], 'fix the');
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('이미 쓰던 글은 터미널 초안으로 덮지 않고 지금처럼 전송을 막는다', (tester) async {
+    var snapshot = snapshotJson();
+    final client = DesktopClient(
+      httpClient: MockClient(
+        (request) async => response({'snapshot': snapshot}),
+      ),
+    );
+    final container = setup(client);
+    addTearDown(container.dispose);
+    addTearDown(client.close);
+    await pumpChat(tester, container);
+    await tester.enterText(find.byType(TextField), '내 채팅 글');
+    await tester.pump();
+    snapshot = snapshotJson(inputState: 'occupied', inputDraft: 'fix the');
+    await container.read(paneChatProvider(target).notifier).refresh();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '내 채팅 글',
+    );
+    final send = find.descendant(
+      of: find.bySemanticsIdentifier('pane-chat-send'),
+      matching: find.byType(IconButton),
+    );
     expect(tester.widget<IconButton>(send).onPressed, isNull);
     expect(
       find.text('CLI에서 응답을 기다리고 있습니다. CLI 버튼으로 현재 화면을 확인하세요.'),

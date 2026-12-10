@@ -292,6 +292,7 @@ fn dispatch_action(
                 argument(request, 2),
                 Some(argument(request, 3)),
                 request.arguments.get(4).filter(|value| !value.is_null()),
+                request.arguments.get(5),
             );
             let send_commands = started_command_count() - commands_before;
             mark_screen_phase(PERF_SCREEN, &format!("send_commands:{send_commands}"));

@@ -17,6 +17,7 @@ use serde_json::json;
 use super::actions::{bracketed_paste, empty_codex_composer, format_file_mention};
 use super::conversation::reader_scope;
 use super::dependencies::{CodexThreadAddress, CodexThreadDelivery};
+use super::input_state::read_input_draft;
 use super::queue::{Receipt, SharedOutcome};
 use super::target::{TargetLease, conversation_parts, sha256_hex};
 use super::{PaneChatError, PaneChatService, input_error, lock};
@@ -28,6 +29,14 @@ use crate::pane_chat::surface::PaneChatSurface;
 const MAX_PROMPT_BYTES: usize = 64 * 1024;
 const MAX_REQUEST_ID_BYTES: usize = 128;
 const IMAGE_ATTACHMENT_SETTLE_MS: u64 = 300;
+/// CLI 입력줄을 커서 앞까지 지우는 키(`Ctrl+U`). Claude Code 2.1.341과 Codex 0.175에서 한 번 누를 때마다 화면 한 줄의 글이나
+/// 줄바꿈 하나가 지워지고, 빈 입력란에서는 아무 일도 하지 않는 것을 확인했다
+const CLEAR_INPUT_LINE_KEY: &str = "\x15";
+/// 초안이 차지한 화면 한 줄마다 누르는 수. 그 줄의 글과 그 앞 줄바꿈을 지운다
+const CLEAR_KEYS_PER_DRAFT_ROW: usize = 2;
+/// 지운 입력줄이 화면에 비어 보이기를 기다리는 최대 시간과 다시 읽는 간격
+const CLEARED_INPUT_WAIT_MS: u64 = 500;
+const CLEARED_INPUT_POLL_MS: u64 = 50;
 
 fn compile(pattern: &str) -> Regex {
     Regex::new(&pattern.replace(r"\s", &format!("[{JS_WHITESPACE_CLASS}]"))).expect("전송 패턴")
@@ -65,6 +74,8 @@ struct PromptRequest<'a> {
     text: &'a str,
     attachment_ids: &'a [String],
     request_id: Option<&'a str>,
+    /// 채팅 입력창이 가져간 터미널 입력줄 초안. 보낼 때 입력줄의 초안이 이 글과 같으면 지우고 보낸다
+    imported_input_draft: Option<&'a str>,
     write_attempted: &'a AtomicBool,
 }
 
@@ -87,6 +98,7 @@ impl PaneChatService {
         text: &str,
         attachment_ids: &[String],
         request_id: Option<&str>,
+        imported_input_draft: Option<&str>,
     ) -> Result<(), PaneChatError> {
         if !is_valid_prompt(text, attachment_ids, request_id) {
             return Err(input_error(
@@ -106,6 +118,7 @@ impl PaneChatService {
             text,
             attachment_ids,
             request_id,
+            imported_input_draft,
             write_attempted: &write_attempted,
         };
         let result = self
@@ -325,9 +338,9 @@ impl PaneChatService {
                 Some(expected),
             )
         };
-        match &ready_surface {
-            Some(surface) => self.require_ready_surface(Some(surface), lease)?,
-            None => self.require_ready_input(task_id, lease)?,
+        self.require_empty_input_line(request, lease, ready_surface)?;
+        if !body.is_empty() {
+            lock(&self.last_pasted_prompts).insert(task_id.to_string(), body.to_string());
         }
         let mut expected_composer = empty_codex_composer();
         for (index, image) in images.iter().enumerate() {
@@ -359,6 +372,70 @@ impl PaneChatService {
         }
     }
 
+    /// 붙여넣기 전에 CLI 입력란이 비었는지 본다. 입력줄의 초안이 채팅 입력창이 가져간 글과 같으면 그 초안을 지우고, 다시 읽은
+    /// 화면에서 입력란이 비었고 같은 실행·대화인지 확인한 뒤에만 이어 간다. 지우는 쓰기는 메시지 쓰기가 아니므로 여기서 멈추면
+    /// 메시지는 보내지 않은 것이다. 초안이 다르거나 읽을 수 없으면 지우지 않고 지금처럼 막는다
+    fn require_empty_input_line(
+        &self,
+        request: &PromptRequest<'_>,
+        lease: &Arc<TargetLease>,
+        ready_surface: Option<PaneChatSurface>,
+    ) -> Result<(), PaneChatError> {
+        let (task_id, token) = (request.task_id, request.token);
+        let surface = match ready_surface {
+            Some(surface) => Some(surface),
+            None => self.surfaces.read_pane_chat_surface(
+                task_id,
+                lease.requested_pane_id.as_deref(),
+                true,
+            )?,
+        };
+        if self.require_ready_surface(surface.as_ref(), lease).is_ok() {
+            return Ok(());
+        }
+        let imported_draft = surface.as_ref().and_then(|surface| {
+            let is_display = self
+                .codex_display_execution(surface, &lease.process)
+                .is_some();
+            let imported = request.imported_input_draft.filter(|_| !is_display)?;
+            read_input_draft(surface, &lease.process).filter(|draft| draft.text == imported)
+        });
+        let Some(draft) = imported_draft else {
+            return self.require_ready_surface(surface.as_ref(), lease);
+        };
+        let clear_keys = CLEAR_INPUT_LINE_KEY.repeat(draft.rows * CLEAR_KEYS_PER_DRAFT_ROW);
+        self.write_to_verified_target(task_id, token, lease, &clear_keys)?;
+        let cleared = self
+            .wait_for_cleared_input(task_id, lease)
+            .ok_or_else(uncleared_draft_error)?;
+        self.assert_target_on_surface(task_id, token, cleared)?;
+        Ok(())
+    }
+
+    /// 지운 입력줄이 빈 입력란으로 보일 때까지 짧은 간격으로 다시 읽는다. 끝내 비지 않으면 `None`이다
+    fn wait_for_cleared_input(
+        &self,
+        task_id: &str,
+        lease: &TargetLease,
+    ) -> Option<PaneChatSurface> {
+        let mut waited_ms = 0;
+        loop {
+            let surface = self
+                .surfaces
+                .read_pane_chat_surface(task_id, lease.requested_pane_id.as_deref(), true)
+                .ok()
+                .flatten();
+            if self.require_ready_surface(surface.as_ref(), lease).is_ok() {
+                return surface;
+            }
+            if waited_ms >= CLEARED_INPUT_WAIT_MS {
+                return None;
+            }
+            self.sleep_ms(CLEARED_INPUT_POLL_MS);
+            waited_ms += CLEARED_INPUT_POLL_MS;
+        }
+    }
+
     /// 에코를 확인한 화면으로 pane과 CLI 실행을 확인하고 Enter를 보낸다. pane은 다시 읽지 않지만 CLI 프로세스는 Enter 직전에
     /// 다시 조회해, 붙여넣은 뒤 CLI가 끝나거나 다른 실행으로 바뀌었으면 Enter를 보내지 않는다.
     /// Codex 표시 대상은 입력란 글까지 새로 견줘야 하므로 이 길로 오지 않는다
@@ -372,6 +449,12 @@ impl PaneChatService {
         request.write_attempted.store(true, Ordering::SeqCst);
         self.write_to_verified_target(task_id, token, &verified, "\r")
     }
+}
+
+fn uncleared_draft_error() -> PaneChatError {
+    input_error(
+        "터미널 입력줄의 초안을 지우지 못해 메시지를 보내지 않았습니다. 터미널에서 현재 상태를 확인해 주세요.",
+    )
 }
 
 /// 쓰기를 시도하기 전의 실패와 대상 변경은 그대로 알리고, 쓰기를 시도한 뒤의 실패는 결과를 알 수 없다고 알린다
