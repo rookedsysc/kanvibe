@@ -2290,6 +2290,7 @@ fn claude_message_enter_follows_as_soon_as_the_paste_is_shown_with_one_target_ch
         claude_composer(&["❯\u{a0}Reply with exactly: OK"]),
     );
     let lookups_before = harness.process_lookups().len();
+    harness.surfaces.clear_calls();
     harness
         .service
         .send_pane_chat_prompt(
@@ -2300,13 +2301,23 @@ fn claude_message_enter_follows_as_soon_as_the_paste_is_shown_with_one_target_ch
             Some("claude-message"),
         )
         .unwrap();
-    assert_eq!(harness.clock.sleeps(), vec![50]);
+    // 붙여넣은 직후 바로 한 번 보고, 이미 보이면 기다리지 않는다
+    assert!(harness.clock.sleeps().is_empty());
     assert_eq!(
         harness.bridge.written_bytes(),
         vec![bracketed("Reply with exactly: OK"), "\r".to_string()]
     );
     // 동작을 시작할 때 한 번, Enter 직전에 한 번만 대상을 다시 확인한다
     assert_eq!(harness.process_lookups().len() - lookups_before, 2);
+    // pane은 두 번만 읽는다. 시작할 때 대상 확인과 빈 입력란 확인을 한 번에, 붙여넣은 뒤 에코 확인을 한 번.
+    // Claude 입력란 확인과 Enter 직전 대상 확인은 그 에코 화면을 다시 쓴다
+    assert_eq!(
+        harness.surfaces.calls(),
+        vec![
+            (TASK.to_string(), Some("%3".to_string()), true),
+            (TASK.to_string(), Some("%3".to_string()), true),
+        ]
+    );
 }
 
 #[test]

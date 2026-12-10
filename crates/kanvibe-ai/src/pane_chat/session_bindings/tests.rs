@@ -889,3 +889,56 @@ fn two_panes_in_the_same_cwd_keep_their_own_claude_conversations() {
     assert_eq!(find_pid(200).unwrap().session_id, "session-next");
     assert_eq!(find_pid(100).unwrap().session_id, "session-a");
 }
+
+#[test]
+fn a_local_process_identity_read_without_commands_matches_the_shell_probe() {
+    if !std::path::Path::new("/proc/self/stat").exists() {
+        return;
+    }
+    let pid = i64::from(std::process::id());
+    let shell = std::process::Command::new("sh")
+        .args(["-c", &super::build_process_incarnation_command(pid)])
+        .output()
+        .expect("sh 실행");
+    let shell_probe = String::from_utf8_lossy(&shell.stdout).into_owned();
+
+    let direct_probe = super::read_local_process_incarnation(pid).expect("/proc 읽기");
+
+    // stat의 시작 표시(22번째 값)와 PID 영역 줄이 같아야 한다. stat의 다른 값(CPU 시간 등)은 읽는 사이 바뀔 수 있다
+    let marker_and_domain = |probe: &str| {
+        let mut lines = probe.lines();
+        let stat = lines.next().unwrap_or_default().to_string();
+        let marker = stat[stat.rfind(") ").unwrap() + 2..]
+            .split_whitespace()
+            .nth(19)
+            .map(str::to_string);
+        (marker, lines.next().map(str::to_string))
+    };
+    assert_eq!(
+        marker_and_domain(&direct_probe),
+        marker_and_domain(&shell_probe)
+    );
+    assert!(
+        marker_and_domain(&direct_probe)
+            .1
+            .unwrap()
+            .starts_with("linux:")
+    );
+}
+
+#[test]
+fn a_scripted_or_remote_host_still_reads_the_process_identity_with_a_command() {
+    let scene = ProcessFixture::new(&descriptor(json!({})));
+    write_file(&scene.transcript("session-a"), "");
+
+    scene.find(PaneChatProvider::Claude).unwrap();
+
+    assert!(
+        scene
+            .fixture
+            .runner
+            .commands()
+            .iter()
+            .any(|command| command.contains("/proc/100/stat"))
+    );
+}

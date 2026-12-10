@@ -703,6 +703,38 @@ fn tmux_capture_reads_cursor_viewport_width_and_native_placeholder_style_togethe
     );
 }
 
+/// 고른 pane을 화면까지 읽을 때는 세션 pane 목록과 커서·화면을 tmux 호출 하나로 읽는다
+#[test]
+fn a_requested_tmux_pane_is_listed_and_captured_in_one_tmux_call() {
+    let harness = Harness::new();
+    respond_with_tmux_capture(&harness, Arc::new(Mutex::new(codex_composer_capture(true))));
+
+    let surface = harness.surface(Some("%3")).unwrap();
+
+    assert_eq!(surface.cursor_column, Some(2));
+    assert_eq!(surface.viewport_columns, Some(80));
+    let commands = harness.runner.commands();
+    assert_eq!(commands.len(), 1, "{commands:?}");
+    assert!(commands[0].starts_with("tmux list-panes -s -t 'kv'"));
+    assert!(commands[0].contains("capture-pane -ep -t '%3'"));
+}
+
+/// 고른 pane이 이미 닫혀 tmux가 화면 조회에서 실패하면, 목록만 다시 읽어 이전처럼 "pane 없음"으로 본다
+#[test]
+fn a_closed_tmux_pane_is_reported_missing_when_the_combined_read_fails() {
+    let harness = Harness::new();
+    harness.runner.respond(|command, _| {
+        let reply = match command.contains("capture-pane") {
+            true => Err(ExecGitError::new("can't find pane: %3")),
+            false => Ok("%4\t400\t1\t1".to_string()),
+        };
+        Some(reply)
+    });
+
+    assert_eq!(harness.surface(Some("%3")), None);
+    assert_eq!(harness.runner.commands().len(), 2);
+}
+
 #[test]
 fn claude_dim_suggestion_after_reply_differs_from_typed_text() {
     // 실제 화면은 `❯` 뒤에 일반 공백이 아닌 no-break space(U+00A0)를 그린다

@@ -8,9 +8,12 @@
 - 신호를 쓴 시각(유닉스 epoch ns)은 `--events` 파일에 한 줄 JSON으로 남긴다. 측정 드라이버가 그 시각부터 잰다.
 - `--trust-wait`이면 처음 쓰는 폴더의 신뢰 화면(2.1.332 화면과 같은 줄 순서)을 그리고 `trust_shown`을 남긴 뒤, 한 줄(Enter)을
   읽을 때까지 세션 기록을 쓰지 않는다. 실제 CLI도 신뢰를 수락한 뒤에야 기록을 쓴다.
+- `--composer`이면 실제 Claude Code처럼 경계선 아래 `❯ ` 입력란을 그리고 터미널을 raw로 둔다. bracketed paste로 받은 글을
+  입력란에 그대로 보여 주고, 붙여넣기 밖의 Enter(`\r`)에서 그 글을 대화 기록에 남긴 뒤 `submitted`(text 포함)를 남긴다.
+  pane chat 전송은 빈 입력란·붙여넣은 글의 에코를 화면에서 확인한 뒤에야 Enter를 보내므로, 전송을 재려면 이 모드가 필요하다.
 
 파일 이름이 `claude`여야 KanVibe의 프로세스 판정이 Claude로 본다. 드라이버가 `<작업 폴더>/agent/claude`로 복사해 실행한다.
-사용법: claude [--resume <id>] [--switch-to <id>] [--trust-wait] --events <파일>
+사용법: claude [--resume <id>] [--switch-to <id>] [--trust-wait] [--composer] --events <파일>
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ parser.add_argument("--resume")
 parser.add_argument("--switch-to")
 parser.add_argument("--events", required=True)
 parser.add_argument("--trust-wait", action="store_true")
+parser.add_argument("--composer", action="store_true")
 args = parser.parse_args()
 
 home = Path(os.environ["HOME"])
@@ -105,6 +109,54 @@ signal.signal(signal.SIGUSR2, resume)
 if args.trust_wait:
     wait_for_trust()
 write_record(session_id, "start")
+
+
+def draw_composer(draft: str) -> None:
+    """Claude Code 2.1.326의 입력란 배치. 경계선 바로 아래 `❯ `로 시작하고 이어지는 줄은 두 칸 들여 쓴다"""
+    composer = "\r\n  ".join(draft.split("\n"))
+    sys.stdout.write("\x1b[2J\x1b[H Claude Code (latency fake)\r\n\r\n Ready for a prompt\r\n\r\n"
+                     + "─" * 40 + "\r\n❯ " + composer)
+    sys.stdout.flush()
+
+
+def run_composer() -> None:
+    import codecs
+    import termios
+    import tty
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    descriptor = sys.stdin.fileno()
+    saved = termios.tcgetattr(descriptor)
+    tty.setraw(descriptor)
+    draft, pending, is_pasting = "", b"", False
+    try:
+        draw_composer(draft)
+        while chunk := os.read(descriptor, 65536):
+            pending += chunk
+            while pending:
+                if pending.startswith(b"\x1b[200~") or pending.startswith(b"\x1b[201~"):
+                    is_pasting = pending[4:5] == b"0"
+                    pending = pending[6:]
+                    continue
+                if b"\x1b[200~".startswith(pending) or b"\x1b[201~".startswith(pending):
+                    break
+                byte, pending = pending[:1], pending[1:]
+                if byte == b"\r" and not is_pasting:
+                    if draft.strip():
+                        append_turn(session_id, draft)
+                        events.write(json.dumps({"event": "submitted", "text": draft, "ns": time.time_ns()}) + "\n")
+                    draft = ""
+                elif byte == b"\x03":
+                    draft = ""
+                else:
+                    draft += decoder.decode(byte).replace("\r", "\n")
+            draw_composer(draft)
+    finally:
+        termios.tcsetattr(descriptor, termios.TCSADRAIN, saved)
+
+
+if args.composer:
+    run_composer()
+    sys.exit(0)
 sys.stdout.write("\x1b[2J\x1b[H Claude Code (latency fake)\r\n\r\n Ready for a prompt\r\n\r\n> ")
 sys.stdout.flush()
 # 터미널은 줄 단위(cooked) 그대로 둔다. 신호 처리기가 끝나면 readline은 이어서 기다린다(PEP 475)

@@ -3,7 +3,7 @@
 //! 대화 ID는 hook payload나 CLI가 남긴 프로세스 기록에서 받고, 실행 ID(PID·시작 시각)는 실제 에이전트 조상 프로세스에서만 얻는다.
 //! hook이 보낸 파일 경로는 열지 않고, 세션 리더가 허용한 기록만 쓴다. 세션 리더는 [`PaneChatSessionCatalog`]로 주입한다.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -674,22 +674,7 @@ fn is_same_process_incarnation(
     pid: i64,
     descriptor: &ClaudeProcessDescriptor,
 ) -> AiResult<bool> {
-    let probe_command = [
-        format!("if test -r /proc/{pid}/stat; then"),
-        format!("  cat /proc/{pid}/stat"),
-        "  printf 'linux:%s:%s\\n' \"$(cat /etc/machine-id)\" \"$(readlink /proc/self/ns/pid)\""
-            .to_string(),
-        "else".to_string(),
-        format!("  LC_ALL=C TZ=UTC ps -o lstart= -p {pid}"),
-        "  uname -s | tr '[:upper:]' '[:lower:]'".to_string(),
-        "fi".to_string(),
-    ]
-    .join("\n");
-    let options = CommandOptions {
-        max_buffer_bytes: None,
-        timeout_ms: Some(PROCESS_PROBE_TIMEOUT_MS),
-    };
-    let probe = context.host.run(&probe_command, options)?;
+    let probe = read_process_incarnation(context, pid)?;
     let trimmed = js_trim_end(&probe);
     let mut lines = trimmed.split('\n');
     let process_record = lines.next().unwrap_or_default();
@@ -703,6 +688,55 @@ fn is_same_process_incarnation(
     };
     Ok(marker.as_deref() == Some(descriptor.proc_start.as_str())
         && domain == Some(descriptor.pid_domain.as_str()))
+}
+
+/// 프로세스의 시작 표시와 PID 영역. 첫 줄은 Linux `/proc/<pid>/stat`(macOS는 UTC 시작 시각), 둘째 줄은 PID 영역이다
+fn read_process_incarnation(context: &AiSessionReaderContext, pid: i64) -> AiResult<String> {
+    let is_this_machine = !context.host.is_remote() && context.host.runner().runs_on_this_machine();
+    if is_this_machine && let Some(probe) = read_local_process_incarnation(pid) {
+        return Ok(probe);
+    }
+    let options = CommandOptions {
+        max_buffer_bytes: None,
+        timeout_ms: Some(PROCESS_PROBE_TIMEOUT_MS),
+    };
+    context
+        .host
+        .run(&build_process_incarnation_command(pid), options)
+}
+
+fn build_process_incarnation_command(pid: i64) -> String {
+    [
+        format!("if test -r /proc/{pid}/stat; then"),
+        format!("  cat /proc/{pid}/stat"),
+        "  printf 'linux:%s:%s\\n' \"$(cat /etc/machine-id)\" \"$(readlink /proc/self/ns/pid)\""
+            .to_string(),
+        "else".to_string(),
+        format!("  LC_ALL=C TZ=UTC ps -o lstart= -p {pid}"),
+        "  uname -s | tr '[:upper:]' '[:lower:]'".to_string(),
+        "fi".to_string(),
+    ]
+    .join("\n")
+}
+
+/// [`build_process_incarnation_command`]가 Linux에서 내는 출력과 같은 글을 명령 없이 읽는다. `/proc/<pid>/stat`을 읽지
+/// 못하면(macOS, 이미 끝난 프로세스) `None`이고 호출자는 명령으로 읽는다
+fn read_local_process_incarnation(pid: i64) -> Option<String> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    Some(format!("{stat}{}\n", local_pid_domain()))
+}
+
+/// 이 머신과 앱의 PID 네임스페이스(`linux:<machine-id>:<pid:[...]>`). 앱이 도는 동안 바뀌지 않아 한 번만 읽는다.
+/// 명령의 자식 프로세스도 앱과 같은 PID 네임스페이스에 있으므로 `/proc/self/ns/pid`는 셸 조회와 같다
+fn local_pid_domain() -> &'static str {
+    static LOCAL_PID_DOMAIN: OnceLock<String> = OnceLock::new();
+    LOCAL_PID_DOMAIN.get_or_init(|| {
+        let machine_id = std::fs::read_to_string("/etc/machine-id").unwrap_or_default();
+        let namespace = std::fs::read_link("/proc/self/ns/pid")
+            .map(|link| link.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        format!("linux:{}:{namespace}", machine_id.trim_end_matches('\n'))
+    })
 }
 
 /// KanVibe OpenCode 플러그인이 `<worktree>/.kanvibe/pane-chat/opencode-<pid>.json`에 남긴 현재 세션.

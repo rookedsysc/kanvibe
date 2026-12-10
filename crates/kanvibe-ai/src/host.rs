@@ -27,6 +27,12 @@ pub trait CommandRunner: Send + Sync {
         ssh_host: Option<&str>,
         options: CommandOptions,
     ) -> AiResult<String>;
+
+    /// 로컬 명령이 이 앱과 같은 머신에서 실제로 도는지. 참이면 호출자는 로컬 명령과 같은 값을 명령 없이 직접 읽어도 된다.
+    /// 정해 둔 출력을 돌려주는 테스트 실행기와 명령을 돌릴 수 없는 실행기는 거짓이다
+    fn runs_on_this_machine(&self) -> bool {
+        false
+    }
 }
 
 /// 명령을 돌릴 수 없는 호스트. 파일만 읽는 로컬 조회에서 명령이 필요해지면 실패로 알린다
