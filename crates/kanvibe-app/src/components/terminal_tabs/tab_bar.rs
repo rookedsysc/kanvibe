@@ -74,6 +74,17 @@ impl Render for TerminalTabsController {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<ThemeTokens>();
         let tabs = &self.state;
+        // 탭만 가로로 굴리고 `+`와 닫기는 그 밖에 둔다. 탭이 많아도 `+`가 보이고 오른쪽 세션 표시를 덮지 않는다
+        let mut strip = div()
+            .id("terminal-tab-strip")
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap(px(3.0))
+            .overflow_x_scroll();
+        for (index, tab) in tabs.tabs.iter().enumerate() {
+            strip = strip.child(self.render_tab(&theme, tabs, tab, index, cx));
+        }
         let mut bar = div()
             .id("terminal-tab-bar")
             .tab_group()
@@ -82,13 +93,14 @@ impl Render for TerminalTabsController {
             .min_w_0()
             .items_center()
             .gap(px(3.0))
-            .overflow_x_scroll();
-        for (index, tab) in tabs.tabs.iter().enumerate() {
-            bar = bar.child(self.render_tab(&theme, tabs, tab, index, cx));
-        }
-        let mut bar = bar
-            .children(self.trailing_tabs.clone())
-            .child(render_new_tab_button(&theme, tabs, &self.translator, cx));
+            .child(strip.children(self.trailing_tabs.clone()))
+            .child(render_new_tab_button(
+                &theme,
+                tabs,
+                self.is_create_slow,
+                &self.translator,
+                cx,
+            ));
         // 채팅 탭이 보이는 동안에는 채팅 탭의 닫기가 보이는 탭을 닫는다. 여기 닫기는 숨긴 터미널 탭을 닫으므로 내린다
         if tabs.tabs.len() > 1
             && !self.is_selection_elsewhere
@@ -344,15 +356,16 @@ fn render_close_button(
 fn render_new_tab_button(
     theme: &ThemeTokens,
     tabs: &TerminalTabsState,
+    is_create_slow: bool,
     translator: &Translator,
     cx: &mut Context<TerminalTabsController>,
 ) -> impl IntoElement {
     let label = translator.translate("newTerminalTab");
     let colors = theme.task_tabs();
     let is_disabled = tabs.pending.is_some();
-    // 추가를 기다리는 동안 `+` 대신 진행 표시를 보인다(TS `aria-busy`)
+    // 추가가 오래 걸릴 때만 `+` 대신 진행 표시를 보인다(TS `aria-busy`). 금방 끝나는 추가에서는 `+`가 깜빡이지 않는다
     let glyph = match tabs.pending {
-        Some(TabCommand::Create) => "…",
+        Some(TabCommand::Create) if is_create_slow => "…",
         _ => "+",
     };
     let mut button = div()
