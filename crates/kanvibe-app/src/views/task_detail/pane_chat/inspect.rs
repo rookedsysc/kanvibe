@@ -57,7 +57,8 @@ impl PaneChatView {
         })
     }
 
-    /// 입력창 아래 안내: 서비스가 거절한 이유나 초안 안내, CLI가 입력을 받지 못하는 이유
+    /// 입력창 아래 안내: 서비스가 거절한 이유나 초안 안내, CLI가 입력을 받지 못하는 이유.
+    /// 채팅 탭은 응답 중에만 입력을 받지 않고 그 상태는 작업 중 표시로 보이므로, 입력 안내 줄을 더해 입력창 높이를 바꾸지 않는다
     pub fn composer_notes(&self) -> Vec<String> {
         let draft = self.composer.draft();
         let mut notes = Vec::new();
@@ -69,7 +70,10 @@ impl PaneChatView {
         });
         notes.extend(error);
         let snapshot = self.session.snapshot();
-        if snapshot.is_some_and(|snapshot| snapshot.can_send) && !self.is_input_ready() {
+        if snapshot.is_some_and(|snapshot| snapshot.can_send)
+            && !self.is_input_ready()
+            && !self.is_chat_tab()
+        {
             let key = match snapshot.map(|snapshot| snapshot.input_state) {
                 Some(kanvibe_ai::pane_chat::snapshot::PaneChatInputState::Occupied) => {
                     "inputOccupied"
@@ -79,6 +83,32 @@ impl PaneChatView {
             notes.push(self.t(key));
         }
         notes
+    }
+
+    /// 입력란이 비었을 때 보이는 안내 글
+    pub fn composer_placeholder(&self) -> String {
+        self.composer.shown_placeholder.to_string()
+    }
+
+    /// 빈 대화의 환영 글 아래 안내
+    pub fn welcome_hint(&self) -> String {
+        match self.chat_tab_provider_label() {
+            Some(provider) => self
+                .translator
+                .translate_with("paneChat.chatTabWelcomeHint", &[("provider", provider)]),
+            None => self.t("welcomeHint"),
+        }
+    }
+
+    /// 채팅 탭이면 대화 상대 CLI의 이름
+    pub(super) fn chat_tab_provider_label(&self) -> Option<&'static str> {
+        let provider = self.session.snapshot()?.provider?;
+        self.is_chat_tab().then(|| provider.label())
+    }
+
+    /// 도구 줄에 "중단" 버튼을 보이는지. 채팅 탭은 응답 중에만 멈출 것이 있다
+    pub fn is_interrupt_shown(&self) -> bool {
+        !self.is_chat_tab() || self.session.is_agent_working()
     }
 
     /// 선택 화면이 떠서 입력창을 가린 상태인지

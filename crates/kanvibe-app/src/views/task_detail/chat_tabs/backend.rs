@@ -292,12 +292,10 @@ pub fn chat_tab_snapshot(
         provider: Some(session_provider(tab.provider)),
         target_token: Some(target.clone()),
         conversation_key: Some(target),
-        // 보낼 대상(채팅 탭)은 늘 있다. 응답 중인지는 `agent_activity`·`input_state`로 알리고, 그동안 보내기는 `composer`가 막는다
+        // 보낼 대상(채팅 탭)은 늘 있다. 응답 중인지는 `agent_activity`로만 알리고, 그동안 보내기는 `composer`가 막는다.
+        // 채팅 탭에는 터미널 입력줄이 없어 `Occupied`(터미널에 남은 초안)를 쓰지 않는다
         can_send: true,
-        input_state: match state.is_working {
-            true => PaneChatInputState::Occupied,
-            false => PaneChatInputState::Ready,
-        },
+        input_state: PaneChatInputState::Ready,
         agent_activity: match state.is_working {
             true => PaneChatAgentActivity::Working,
             false => PaneChatAgentActivity::Idle,
@@ -394,7 +392,11 @@ mod tests {
 
         assert!(snapshot.can_send, "응답 중에도 대화는 보여야 한다");
         assert_eq!(snapshot.agent_activity, PaneChatAgentActivity::Working);
-        assert_eq!(snapshot.input_state, PaneChatInputState::Occupied);
+        assert_eq!(
+            snapshot.input_state,
+            PaneChatInputState::Ready,
+            "채팅 탭은 터미널 입력줄이 없어 응답 중에도 `Occupied`(터미널 초안)를 쓰지 않는다"
+        );
         assert_eq!(snapshot.target_token.as_deref(), Some("chat:tab-1"));
         assert_eq!(snapshot.provider, Some(AiSessionProvider::Codex));
         assert_eq!(snapshot.transcript.messages[0].full_text, "a.rs");

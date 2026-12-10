@@ -842,6 +842,86 @@ fn occupied_cli_keeps_the_draft_and_blocks_send_and_model(cx: &mut TestAppContex
     assert_eq!(backend.call_count(SEND), 0);
 }
 
+/// 새 채팅 탭의 스냅샷(`chat_tabs::backend::chat_tab_snapshot`). 터미널이 없고, 모델 버튼이 에이전트 설정 시트를 연다
+fn chat_tab_snapshot(agent_activity: &str) -> Value {
+    let mut value = snapshot("chat:tab-1");
+    value["paneId"] = json!("tab-1");
+    value["sessionType"] = Value::Null;
+    value["provider"] = json!("claude");
+    value["screen"] = json!("");
+    value["agentActivity"] = json!(agent_activity);
+    value["modelPicker"] =
+        json!({ "supported": true, "mode": "agent-settings", "apiSupported": true });
+    value["composer"] = json!({ "attachments": false, "skills": false, "fileMentions": false,
+        "canSendWhileBusy": false, "maxAttachments": 0, "maxAttachmentBytes": 0 });
+    value
+}
+
+#[gpui::test]
+fn a_working_chat_tab_blocks_sending_without_the_terminal_draft_note(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(chat_tab_snapshot("working"));
+    let (view, cx) = open_view(cx, &backend, Some("tab-1"), None);
+    type_text(&view, cx, "Next question");
+    assert!(
+        view.read_with(cx, |view, _| view.composer_notes())
+            .is_empty(),
+        "a chat tab has no terminal, so no input note appears and the composer keeps its height"
+    );
+    assert!(view.read_with(cx, |view, _| view.is_send_disabled()));
+    send(&view, cx);
+    assert_eq!(backend.call_count(SEND), 0);
+
+    backend.respond(SNAPSHOT, chat_tab_snapshot("idle"));
+    refresh(&view, cx);
+    assert!(
+        view.read_with(cx, |view, _| view.composer_notes())
+            .is_empty()
+    );
+    assert!(!view.read_with(cx, |view, _| view.is_send_disabled()));
+}
+
+#[gpui::test]
+fn a_chat_tab_uses_chat_copy_and_shows_interrupt_only_while_working(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(with_transcript(
+        chat_tab_snapshot("idle"),
+        "messages",
+        json!([]),
+    ));
+    let (view, cx) = open_view(cx, &backend, Some("tab-1"), None);
+    let provider = [("provider", "Claude")];
+    assert_eq!(
+        view.read_with(cx, |view, _| view.composer_placeholder()),
+        translator().translate_with("paneChat.chatTabPlaceholder", &provider)
+    );
+    let welcome_hint = blocks(&view, cx).into_iter().find_map(|block| match block {
+        BodyBlock::Welcome { hint, .. } => Some(hint),
+        _ => None,
+    });
+    assert_eq!(
+        welcome_hint,
+        Some(translator().translate_with("paneChat.chatTabWelcomeHint", &provider))
+    );
+    assert!(!view.read_with(cx, |view, _| view.is_interrupt_shown()));
+
+    backend.respond(SNAPSHOT, chat_tab_snapshot("working"));
+    refresh(&view, cx);
+    assert!(view.read_with(cx, |view, _| view.is_interrupt_shown()));
+}
+
+#[gpui::test]
+fn a_terminal_pane_keeps_its_pane_copy_and_interrupt(cx: &mut TestAppContext) {
+    init(cx);
+    let backend = backend(snapshot("process-a"));
+    let (view, cx) = open_view(cx, &backend, None, None);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.composer_placeholder()),
+        t("placeholder")
+    );
+    assert!(view.read_with(cx, |view, _| view.is_interrupt_shown()));
+}
+
 fn set_visible(view: &Entity<PaneChatView>, cx: &mut VisualTestContext, is_visible: bool) {
     view.update_in(cx, |view, window, cx| {
         view.set_visible(is_visible, window, cx)

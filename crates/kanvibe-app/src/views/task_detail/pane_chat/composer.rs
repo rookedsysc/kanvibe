@@ -9,7 +9,9 @@ use gpui_kit::{
     App, AppContext, Bounds, Context, Entity, FocusHandle, Focusable, Pixels, Point, SharedString,
     Subscription, Task, Window,
 };
-use kanvibe_ai::pane_chat::snapshot::PaneChatInputState;
+use kanvibe_ai::pane_chat::snapshot::{
+    PaneChatAgentActivity, PaneChatInputState, PaneChatModelPickerMode,
+};
 use kanvibe_ai::providers::AiSessionProvider;
 use kanvibe_domain::i18n::Translator;
 
@@ -49,6 +51,8 @@ pub struct ComposerState {
     pub(super) next_local_id: u64,
     /// 입력란에 마지막으로 건 쓰기 막음(TS `disabled={!canEdit}`). 같으면 다시 걸지 않는다
     is_textarea_disabled: Option<bool>,
+    /// 입력란에 지금 걸린 안내 글. 채팅 탭과 pane은 글이 달라, 대상이 바뀌어 글이 달라질 때만 다시 건다
+    pub(super) shown_placeholder: SharedString,
     initial_provider: Option<AiSessionProvider>,
     pub(super) _query: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -66,7 +70,7 @@ impl ComposerState {
         let textarea = cx.new(|cx| {
             // 우클릭 메뉴는 채팅 칸이 연다(`text_menu`). 입력란 기본 메뉴는 macOS에서 두 번째 메뉴를 띄운다
             TextareaState::new(window, cx)
-                .placeholder(placeholder)
+                .placeholder(placeholder.clone())
                 .submit_on_enter(true)
                 .context_menu(false)
         });
@@ -93,6 +97,7 @@ impl ComposerState {
             last_target: None,
             next_local_id: 0,
             is_textarea_disabled: None,
+            shown_placeholder: placeholder,
             initial_provider,
             _query: None,
             _subscriptions: subscriptions,
@@ -236,11 +241,22 @@ impl PaneChatView {
             .and_then(|snapshot| snapshot.target_token.clone())
     }
 
-    /// 입력이 CLI에 바로 들어갈 수 있는지(TS `inputReady`). API 대화는 작업 중에도 받지만 슬래시 명령은 빈 입력란에서만 넣는다
+    /// 터미널 없이 에이전트와 바로 대화하는 새 채팅 탭인지. 모델 버튼이 에이전트 설정 시트를 여는 화면은 채팅 탭뿐이다
+    pub fn is_chat_tab(&self) -> bool {
+        self.session.snapshot().is_some_and(|snapshot| {
+            snapshot.model_picker.mode == PaneChatModelPickerMode::AgentSettings
+        })
+    }
+
+    /// 입력이 CLI에 바로 들어갈 수 있는지(TS `inputReady`). API 대화는 작업 중에도 받지만 슬래시 명령은 빈 입력란에서만 넣는다.
+    /// 채팅 탭은 응답이 끝나야 다음 글을 받는다
     pub fn is_input_ready(&self) -> bool {
         let Some(snapshot) = self.session.snapshot() else {
             return false;
         };
+        if self.is_chat_tab() {
+            return snapshot.agent_activity != PaneChatAgentActivity::Working;
+        }
         let can_send_while_busy = snapshot
             .composer
             .as_ref()
@@ -327,8 +343,26 @@ impl PaneChatView {
         }
     }
 
+    /// 대상에 맞는 안내 글을 입력란에 건다. 글이 그대로면 입력란을 다시 그리지 않는다
+    fn sync_textarea_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let placeholder = SharedString::from(match self.chat_tab_provider_label() {
+            Some(provider) => self
+                .translator
+                .translate_with("paneChat.chatTabPlaceholder", &[("provider", provider)]),
+            None => self.t("placeholder"),
+        });
+        if placeholder == self.composer.shown_placeholder {
+            return;
+        }
+        self.composer.shown_placeholder = placeholder.clone();
+        self.composer.textarea.update(cx, |state, cx| {
+            state.set_placeholder(placeholder, window, cx)
+        });
+    }
+
     /// 새 스냅샷의 대화로 초안을 맞춘다. 같은 대화에서 대상 토큰만 바뀌면 올려 둔 첨부를 다시 올리게 하고 옛 첨부는 버린다
     pub(super) fn sync_composer_target(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_textarea_placeholder(window, cx);
         let snapshot = self.session.snapshot().cloned();
         let key = draft_key(&self.session.task_id, snapshot.as_ref());
         if let Some(token) = snapshot

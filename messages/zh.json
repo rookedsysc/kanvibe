@@ -712,6 +712,8 @@
       "toggle": "切换当前窗格终端/聊天",
       "welcomeTitle": "开始与 {provider} 对话",
       "welcomeHint": "在下方输入消息，会直接发送到此窗格中的 CLI。",
+      "chatTabPlaceholder": "给 {provider} 发消息…",
+      "chatTabWelcomeHint": "在下方输入消息，即可直接发送给 {provider}。",
       "promptQuestion": "AI 的提问",
       "promptPermission": "权限确认",
       "promptConfirmation": "CLI 确认",
