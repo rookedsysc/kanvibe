@@ -339,6 +339,7 @@ class DesktopClient {
     PaneChatKey? key,
     List<String>? attachmentIds,
     String? requestId,
+    String? importedInputDraft,
     Map<String, Object?>? modelSettingChange,
   }) async {
     final response = await _clientFor(connection)
@@ -365,6 +366,7 @@ class DesktopClient {
             if (action == PaneChatAction.key) 'key': key?.name,
             'attachmentIds': ?attachmentIds,
             'requestId': ?requestId,
+            'importedInputDraft': ?importedInputDraft,
             'change': ?modelSettingChange,
           }),
         )

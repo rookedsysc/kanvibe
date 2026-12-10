@@ -308,7 +308,7 @@ pub fn read_codex_display<S: AsRef<str>>(
 }
 
 /// 실제 Codex에서 확인한 칸 수. ASCII는 한 칸, 나머지(완성형 한글)는 두 칸이다
-fn display_columns(text: &str) -> isize {
+pub fn display_columns(text: &str) -> isize {
     text.chars()
         .map(|character| if (character as u32) < 0x80 { 1 } else { 2 })
         .sum()

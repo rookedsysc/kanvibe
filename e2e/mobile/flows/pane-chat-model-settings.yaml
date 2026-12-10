@@ -8,7 +8,7 @@ appId: ${APP_ID}
     clearState: true
 - setOrientation: PORTRAIT
 - extendedWaitUntil:
-    visible: "데스크탑에 연결"
+    visible: "데스크톱 연결"
     timeout: 90000
 - runScript:
     file: ../scripts/issue-dev-pairing-code.js

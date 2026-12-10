@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../common/constants/app_colors.dart';
 import '../../../common/constants/app_sizes.dart';
 import '../../../common/constants/app_theme.dart';
+import '../../../common/l10n/app_localizations.dart';
+import '../application/pane_chat_composer_controller.dart';
 import '../application/pane_chat_controller.dart';
 import '../domain/pane_chat.dart';
 import 'pane_chat_composer.dart';
@@ -86,6 +88,19 @@ class _PaneChatViewState extends ConsumerState<PaneChatView> {
         final conversationKey =
             snapshot.conversationKey ?? snapshot.targetToken;
         final draftKey = '${state.connectionId}:$conversationKey';
+        final importedInputDraft = conversationKey == null
+            ? null
+            : ref.watch(
+                paneChatComposerProvider((
+                  connectionId: state.connectionId,
+                  taskId: widget.target.taskId,
+                  paneId: widget.target.paneId,
+                  conversationKey: conversationKey,
+                )).select((composer) => composer.importedInputDraft),
+              );
+        final hasImportedInputDraft = snapshot.hasImportedInputDraft(
+          importedInputDraft,
+        );
         // 현재 모델을 알아야 고를 수 있는 옵션이 정해진다. 모르면 CLI의 선택기를 여는 예전 방식으로 둔다
         final modelSettings = snapshot.modelSettings?.currentModel == null
             ? null
@@ -135,6 +150,12 @@ class _PaneChatViewState extends ConsumerState<PaneChatView> {
                     },
                     action: '터미널로 돌아가기',
                     onAction: widget.onReturnToTerminal,
+                  )
+                else if (hasImportedInputDraft)
+                  _PaneChatNotice(
+                    text: context.tr(
+                      '터미널 입력줄의 초안을 가져왔습니다. 보내면 터미널의 초안은 지워집니다.',
+                    ),
                   )
                 else if (snapshot.inputState != PaneChatInputState.ready &&
                     !snapshot.composer.canSendWhileBusy)

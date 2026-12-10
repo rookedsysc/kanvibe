@@ -18,7 +18,7 @@ pub struct SendOutcome {
 }
 
 impl PaneChatView {
-    /// 동작이 끝난 뒤 공통 정리. 같은 세대면 곧바로 다시 읽는다
+    /// 동작이 끝난 뒤 공통 정리. 같은 세대면 곧바로 다시 읽고, 읽는 중이었으면 그 읽기가 끝난 뒤 한 번 더 읽는다
     pub(super) fn finish_action(
         &mut self,
         generation: u64,
@@ -27,7 +27,7 @@ impl PaneChatView {
     ) {
         self.session.finish_action();
         if self.session.generation == generation {
-            self.refresh(window, cx);
+            self.refresh_after_change(window, cx);
         }
         self.composer.sync_enabled(&self.session, cx);
         self.sync_working_timer(cx);

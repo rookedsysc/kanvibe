@@ -360,8 +360,48 @@ impl PaneChatService {
         token: &str,
         expected_composer: Option<&[String]>,
     ) -> Result<Arc<TargetLease>, PaneChatError> {
+        self.assert_target_reading(task_id, token, expected_composer, false)
+            .map(|(lease, _)| lease)
+    }
+
+    /// [`Self::assert_target`]와 같이 확인하고, 확인에 쓴 pane 모습을 함께 돌려준다. `should_capture`면 화면까지 읽은 모습이라
+    /// 같은 동작이 빈 입력란을 보려고 pane을 다시 읽지 않아도 된다
+    pub(super) fn assert_target_reading(
+        &self,
+        task_id: &str,
+        token: &str,
+        expected_composer: Option<&[String]>,
+        should_capture: bool,
+    ) -> Result<(Arc<TargetLease>, PaneChatSurface), PaneChatError> {
         let lease = self.valid_lease(task_id, token)?;
-        let (surface, process) = self.read_lease_target(task_id, token, &lease)?;
+        let (surface, process) = self.read_lease_target(task_id, token, &lease, should_capture)?;
+        self.finish_target_check(task_id, token, lease, surface, process, expected_composer)
+    }
+
+    /// 같은 동작 안에서 방금 읽은 pane 모습으로 대상을 확인한다. pane은 다시 읽지 않고, 그 pane의 CLI 프로세스가 lease와 같은
+    /// 실행인지와 대화만 다시 조회한다. 붙여넣은 글의 에코를 확인한 화면으로 Enter 직전 확인을 할 때 쓴다
+    pub(super) fn assert_target_on_surface(
+        &self,
+        task_id: &str,
+        token: &str,
+        surface: PaneChatSurface,
+    ) -> Result<Arc<TargetLease>, PaneChatError> {
+        let lease = self.valid_lease(task_id, token)?;
+        let (surface, process) = self.confirm_lease_execution(token, &lease, Some(surface))?;
+        self.finish_target_check(task_id, token, lease, surface, process, None)
+            .map(|(lease, _)| lease)
+    }
+
+    /// 같은 실행으로 확인한 pane에서 대화와 Codex 입력란까지 확인한다
+    fn finish_target_check(
+        &self,
+        task_id: &str,
+        token: &str,
+        lease: Arc<TargetLease>,
+        surface: PaneChatSurface,
+        process: PaneChatProcess,
+        expected_composer: Option<&[String]>,
+    ) -> Result<(Arc<TargetLease>, PaneChatSurface), PaneChatError> {
         let conversation = self
             .resolve_conversation(&surface, &process)
             .map(|binding| super::conversation::conversation_identity(binding.as_ref()))
@@ -399,7 +439,7 @@ impl PaneChatService {
         if let (Some(expected), Some(_)) = (expected_composer, &display) {
             verify_codex_composer(&surface, &process, expected, composer_columns)?;
         }
-        Ok(lease)
+        Ok((lease, surface))
     }
 
     fn valid_lease(&self, task_id: &str, token: &str) -> Result<Arc<TargetLease>, PaneChatError> {
@@ -419,21 +459,34 @@ impl PaneChatService {
         task_id: &str,
         token: &str,
         lease: &TargetLease,
+        should_capture: bool,
     ) -> Result<(PaneChatSurface, PaneChatProcess), PaneChatError> {
         let is_display = self.existing_codex_display(&lease.identity).is_some();
-        let read = || -> Result<_, PaneChatError> {
-            let surface = self.surfaces.read_pane_chat_surface(
+        let surface = self
+            .surfaces
+            .read_pane_chat_surface(
                 task_id,
                 lease.requested_pane_id.as_deref(),
-                is_display,
-            )?;
-            let process = match &surface {
-                Some(surface) => self.inspect_process(surface)?,
-                None => None,
-            };
-            Ok((surface, process))
+                is_display || should_capture,
+            )
+            .map_err(|_| PaneChatError::TargetChanged)?;
+        self.confirm_lease_execution(token, lease, surface)
+    }
+
+    /// 읽은 pane의 CLI 프로세스를 조회해 lease와 같은 실행인지 본다. 조회가 실패하면 대상을 확인하지 못한 것이고,
+    /// 다른 실행이면 lease를 회수한다
+    fn confirm_lease_execution(
+        &self,
+        token: &str,
+        lease: &TargetLease,
+        surface: Option<PaneChatSurface>,
+    ) -> Result<(PaneChatSurface, PaneChatProcess), PaneChatError> {
+        let process = match &surface {
+            Some(surface) => self
+                .inspect_process(surface)
+                .map_err(|_| PaneChatError::TargetChanged)?,
+            None => None,
         };
-        let (surface, process) = read().map_err(|_| PaneChatError::TargetChanged)?;
         match (surface, process) {
             (Some(surface), Some(process))
                 if identity_for(&surface, &process) == lease.identity =>

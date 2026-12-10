@@ -21,6 +21,8 @@ const appTranslations = <String, (String, String)>{
     "无需终端即可与 Claude 或 Codex 对话",
   ),
   "응답을 만드는 중입니다": ("A reply is in progress", "正在生成回复"),
+  "작업 중…": ("Working…", "工作中…"),
+  "{seconds}초": ("{seconds}s", "{seconds} 秒"),
   "채팅 탭을 닫을까요?": ("Close this chat tab?", "关闭此聊天标签页？"),
   "탭을 닫으면 지금 응답을 멈춥니다. 닫을까요?": (
     "Closing the tab stops the current reply. Close it?",
@@ -1422,6 +1424,10 @@ const appTranslations = <String, (String, String)>{
   "실패 포함": ("Includes a failure", "包含失败项"),
   "{agent}에게 메시지 보내기": ("Message {agent}", "给 {agent} 发消息"),
   "Shift + Enter 줄바꿈": ("Shift + Enter for newline", "Shift + Enter 换行"),
+  "터미널 입력줄의 초안을 가져왔습니다. 보내면 터미널의 초안은 지워집니다.": (
+    "Moved the terminal draft here. Sending clears it from the terminal input.",
+    "已将终端输入行中的草稿移到这里。发送后会清除终端中的草稿。",
+  ),
   "나": ("Me", "我"),
   "이미지를 열 수 없습니다.": ("Could not open the image.", "无法打开图片。"),
   "편집": ("Edit", "编辑"),

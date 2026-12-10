@@ -10,11 +10,23 @@ use kanvibe_process::exec::{ExecGitOptions, ShellCommandRunner, is_ssh_connectio
 
 pub struct ShellSessionCommandRunner {
     runner: Arc<dyn ShellCommandRunner>,
+    runs_on_this_machine: bool,
 }
 
 impl ShellSessionCommandRunner {
     pub fn new(runner: Arc<dyn ShellCommandRunner>) -> Self {
-        Self { runner }
+        Self {
+            runner,
+            runs_on_this_machine: false,
+        }
+    }
+
+    /// 로컬 명령을 이 머신에서 실제로 실행하는 `runner`(앱의 시스템 실행기)를 감싼다
+    pub fn on_this_machine(runner: Arc<dyn ShellCommandRunner>) -> Self {
+        Self {
+            runner,
+            runs_on_this_machine: true,
+        }
     }
 }
 
@@ -36,6 +48,10 @@ impl CommandRunner for ShellSessionCommandRunner {
                 is_connection_failure: is_ssh_connection_error(&error),
                 message: error.message,
             })
+    }
+
+    fn runs_on_this_machine(&self) -> bool {
+        self.runs_on_this_machine
     }
 }
 

@@ -6,8 +6,8 @@ use gpui_kit::base::input::{
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, Context, Div, ExternalPaths, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, Window, canvas, div, img, px,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, canvas, div, img, px,
 };
 use kanvibe_domain::pane_chat::PaneChatSuggestion;
 
@@ -21,7 +21,7 @@ use crate::components::TailwindText;
 use crate::components::skeleton::skeleton_list;
 use crate::components::spinner::is_spinner_animated;
 use crate::qa::targets::{
-    QaTargetBehavior, QaTargetDescription, qa_target_layer, qa_target_layer_with,
+    QaTargetBehavior, QaTargetDescription, qa_target_layer, qa_target_layer_with, qa_text_layer,
 };
 use crate::shortcuts::terminal_prefixes_key_context;
 use crate::text_baseline::{TextFamily, aligned_text};
@@ -66,10 +66,14 @@ fn tool_button(
 }
 
 impl PaneChatView {
-    /// 입력창 높이를 바꾼다. 최소 높이와 대화 화면의 60% 사이로 붙인다
+    /// 입력창 높이를 바꾼다. 최소 높이와 대화 화면의 60% 사이로 붙인다. 끝에 닿아 높이가 그대로면 다시 그리지 않는다
     pub fn resize_composer(&mut self, height: f32, window: &Window, cx: &mut Context<Self>) {
         let maximum = self.composer.maximum_height(window);
-        self.composer.input_height = height.clamp(COMPOSER_MIN_HEIGHT, maximum);
+        let clamped = height.clamp(COMPOSER_MIN_HEIGHT, maximum);
+        if clamped == self.composer.input_height {
+            return;
+        }
+        self.composer.input_height = clamped;
         cx.notify();
     }
 
@@ -124,6 +128,8 @@ impl PaneChatView {
                     window.focus(&view.composer.separator_focus, cx);
                     view.composer.resize_drag =
                         Some((f32::from(event.position.y), view.composer.input_height));
+                    // 다음 그리기에서 창 전체의 마우스를 받는 추적기를 단다
+                    cx.notify();
                     cx.stop_propagation();
                 }),
             )
@@ -151,6 +157,30 @@ impl PaneChatView {
         }
         let height = start_height + start_y - f32::from(event.position.y);
         self.resize_composer(height, window, cx);
+    }
+
+    /// 끄는 동안에만 창 전체의 마우스 이동과 놓기를 받는다. 포인터가 입력창 위로 벗어나도 높이가 따라가고, 어디서 놓아도 끝난다
+    fn render_resize_drag_tracker(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.composer.resize_drag?;
+        let view = cx.weak_entity();
+        let tracker = canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let moving = view.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                    if phase.bubble() {
+                        let _ = moving
+                            .update(cx, |view, cx| view.handle_resize_drag(event, window, cx));
+                    }
+                });
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                    if phase.bubble() && event.button == MouseButton::Left {
+                        let _ = view.update(cx, |view, _| view.composer.resize_drag = None);
+                    }
+                });
+            },
+        );
+        Some(tracker.absolute().size_0().into_any_element())
     }
 
     fn render_attachments(
@@ -428,7 +458,7 @@ impl PaneChatView {
         self.composer
             .textarea
             .update(cx, |state, _| state.set_editor_style(style));
-        let placeholder = self.t("placeholder");
+        let placeholder = self.composer_placeholder();
         div()
             .when_some(
                 terminal_prefixes_key_context(&self.terminal_prefixes),
@@ -654,13 +684,15 @@ impl PaneChatView {
     }
 
     fn render_tools(&self, theme: &ThemeTokens, cx: &mut Context<Self>) -> AnyElement {
-        let stop = tool_button(
-            theme,
-            "pane-chat-stop",
-            self.t("stop"),
-            self.is_composer_disabled(),
-        )
-        .on_click(cx.listener(|view, _, window, cx| view.interrupt(window, cx)));
+        let stop = self.is_interrupt_shown().then(|| {
+            tool_button(
+                theme,
+                "pane-chat-stop",
+                self.t("stop"),
+                self.is_composer_disabled(),
+            )
+            .on_click(cx.listener(|view, _, window, cx| view.interrupt(window, cx)))
+        });
         div()
             .mt(spacing(1.0))
             .flex()
@@ -669,7 +701,7 @@ impl PaneChatView {
             .gap(spacing(1.0))
             .children(self.render_input_tools(theme, cx))
             .child(self.render_model_trigger(theme, cx))
-            .child(stop)
+            .children(stop)
             .child(self.render_send_slot(theme, cx))
             .into_any_element()
     }
@@ -723,13 +755,7 @@ impl PaneChatView {
             .overflow_y_scroll()
             .px(padding)
             .py(spacing(3.0))
-            .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, window, cx| {
-                view.handle_resize_drag(event, window, cx)
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|view, _, _, _| view.composer.resize_drag = None),
-            )
+            .children(self.render_resize_drag_tracker(cx))
             .child(composer)
             .into_any_element()
     }
@@ -874,6 +900,8 @@ fn menu_note(text: String, color: gpui_kit::Rgba) -> AnyElement {
 
 fn note_line(text: String, color: gpui_kit::Rgba) -> AnyElement {
     div()
+        .relative()
+        .child(qa_text_layer("text", &text))
         .px(spacing(2.0))
         .py(spacing(1.0))
         .text_scale(text_scale::XS)

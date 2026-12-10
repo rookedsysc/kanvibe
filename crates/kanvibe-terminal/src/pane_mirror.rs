@@ -70,12 +70,14 @@ pub fn build_tmux_list_mirror_panes_command(session_name: &str) -> String {
     )
 }
 
-/// pane 목록에 사용자가 붙인 pane 이름까지 한 번의 실행으로 읽는다
+/// pane 목록에 사용자가 붙인 pane 이름까지 tmux 호출 한 번으로 읽는다. tmux는 `\;`로 이은 명령을 차례로 실행하고,
+/// 앞 명령이 실패하면 뒤 명령을 멈춘 채 실패로 끝나므로 `&&`로 두 번 부를 때와 출력·실패가 같다
 pub fn build_tmux_list_named_mirror_panes_command(session_name: &str) -> String {
+    let titles = build_tmux_list_pane_titles_command(session_name);
     format!(
-        "{} && {}",
+        "{} \\; {}",
         build_tmux_list_mirror_panes_command(session_name),
-        build_tmux_list_pane_titles_command(session_name)
+        titles.strip_prefix("tmux ").unwrap_or(&titles)
     )
 }
 

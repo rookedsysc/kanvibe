@@ -497,6 +497,7 @@ impl CodexFixture {
             text,
             attachment_ids,
             request_id,
+            None,
         )
     }
 

@@ -7,6 +7,8 @@
 
   --pane-chat  태스크 터미널 첫 탭에 가짜 Codex(fixture-deep 모델), 둘째 탭에 가짜 Claude를 띄운다(pane 채팅 흐름용).
   --live-cli   첫 탭에 가짜 Codex만 띄운다(skill 자동완성 흐름용).
+  --draft-import  첫 탭에 입력란을 그리는 가짜 Claude를 띄우고 입력줄에 초안만 쳐 둔다(터미널 초안 가져오기 흐름용).
+                  가짜 Claude는 `parity/tools/perf/pane_chat_fake_claude.py --composer`이고 보낸 글을 `agent-events.jsonl`에 남긴다.
 
 가짜 CLI는 `parity/fixtures/agent-cli/pane-chat-cli.py`를 쓴다. 외부 모델 API를 부르지 않는다.
 CLI 명령은 데스크톱 터미널 화면을 QA 제어 소켓으로 눌러 입력한다(TS fixture의 `writeTerminal`과 같은 PTY 경로).
@@ -34,6 +36,7 @@ from desktop_fixture import (  # noqa: E402
 
 DEFAULT_HOOK_PORT = 19738
 FAKE_CLI_SOURCE = REPO_ROOT / "parity/fixtures/agent-cli/pane-chat-cli.py"
+COMPOSER_CLAUDE_SOURCE = REPO_ROOT / "parity/tools/perf/pane_chat_fake_claude.py"
 FLOW_DIRECTORY = REPO_ROOT / "e2e/mobile/flows"
 SESSION_COUNT = 25
 MESSAGES_PER_SESSION = 60
@@ -50,6 +53,8 @@ PROMPT_A = "mobile-prompt-for-pane-a"
 FIXTURE_LABEL_PATTERN = re.compile(r"^[^\W_][\w _-]{0,39}$")
 CLI_READY_TIMEOUT_S = 30
 SHELL_READY_WAIT_S = 3
+TERMINAL_DRAFT = "fix the flaky"
+DRAFT_SESSION_ID = "6f0f3c52-0d8e-4f63-9a43-0f2d7c1b9e15"
 
 
 def seed_agent_files(home: Path, repo_path: Path, history_prefix: str, hermes_title: str) -> None:
@@ -181,13 +186,38 @@ def wait_for_cli_transcript(home: Path, provider: str, session_id: str) -> None:
                f"{provider} transcript")
 
 
+def start_composer_claude_with_draft(driver: TerminalDriver, home: Path, repo_path: Path, run_dir: Path) -> None:
+    """대화 기록이 있는 가짜 Claude를 이어 띄우고, 보내지 않은 초안을 입력줄에 쳐 둔다"""
+    # 프로세스 판정은 실행 파일 이름으로 Claude를 알아보므로 이름이 claude여야 한다
+    executable = home / "fixture-bin" / "composer" / "claude"
+    executable.parent.mkdir(parents=True, exist_ok=True)
+    executable.write_text(COMPOSER_CLAUDE_SOURCE.read_text(encoding="utf-8"), encoding="utf-8")
+    executable.chmod(0o755)
+    cwd = str(repo_path)
+    transcript = home / ".claude" / "projects" / cwd.replace("/", "-").replace("_", "-") / f"{DRAFT_SESSION_ID}.jsonl"
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    turns = [("user", "로그인 테스트가 가끔 실패해"), ("assistant", "재시도 대기 시간을 늘려 보겠습니다.")]
+    transcript.write_text("".join(
+        json.dumps({"type": role, "sessionId": DRAFT_SESSION_ID, "cwd": cwd, "timestamp": f"2026-01-15T02:00:0{index}.000Z",
+                    "message": {"role": role, "content": text}}, ensure_ascii=False) + "\n"
+        for index, (role, text) in enumerate(turns)), encoding="utf-8")
+    events = run_dir / "agent-events.jsonl"
+    events.touch()
+    # tmux처럼 명령 이름으로 찾는 판정도 Claude로 보도록 argv[0]도 claude로 둔다
+    driver.type_line(f"exec -a claude /usr/bin/python3 {shlex.quote(str(executable))} --events {shlex.quote(str(events))} "
+                     f"--resume {DRAFT_SESSION_ID} --composer")
+    time.sleep(SHELL_READY_WAIT_S)
+    driver.desktop.control.send({"cmd": "type", "text": TERMINAL_DRAFT})
+    driver.desktop.control.send({"cmd": "wait_idle"})
+
+
 def prepare(desktop: IsolatedDesktop, arguments) -> tuple[dict, object]:
     run_dir = desktop.run_dir
     label = arguments.fixture_label.strip() if arguments.fixture_label else ""
     task_title = f"Chat History Fixture - {label}" if label else "Chat History Fixture"
     history_prefix = f"History QA {label}" if label else "History QA"
     hermes_title = f"{history_prefix} Hermes session"
-    needs_terminal = arguments.pane_chat or arguments.live_cli
+    needs_terminal = arguments.pane_chat or arguments.live_cli or arguments.draft_import
     repo_path = create_repository(run_dir / "fixture-repo" / "fixture-repo", "# Isolated chat History fixture\n",
                                   desktop.environment)
     seed_agent_files(desktop.home, repo_path, history_prefix, hermes_title)
@@ -204,9 +234,13 @@ def prepare(desktop: IsolatedDesktop, arguments) -> tuple[dict, object]:
         driver = TerminalDriver(desktop, observer, task_id)
         driver.open_task()
         first_tab = driver.tab_ids()[0]
+        maestro_env["FIRST_PANE_ID"] = first_tab
+    if arguments.draft_import:
+        start_composer_claude_with_draft(driver, desktop.home, repo_path, run_dir)
+        maestro_env["TERMINAL_DRAFT"] = TERMINAL_DRAFT
+    elif needs_terminal:
         start_fake_cli(driver, executable_directory, "codex", "live-pane-a")
         wait_for_cli_transcript(desktop.home, "codex", "live-pane-a")
-        maestro_env["FIRST_PANE_ID"] = first_tab
         if arguments.pane_chat:
             # 흐름은 첫 pane이 옵션 없는 fixture-deep 모델에서 시작한다고 본다. TS는 데스크톱 모델 선택창으로 바꿨다
             driver.type_line("/model fixture-deep")
@@ -239,6 +273,7 @@ def main() -> None:
     parser.add_argument("--fixture-label", default="", help="태스크 제목·History 접두어에 붙일 1~40자 이름")
     parser.add_argument("--pane-chat", action="store_true")
     parser.add_argument("--live-cli", action="store_true")
+    parser.add_argument("--draft-import", action="store_true")
     arguments = parser.parse_args()
     if not 1024 <= arguments.port <= 65535 - MOBILE_TLS_PORT_OFFSET:
         parser.error(f"--port must be 1024..{65535 - MOBILE_TLS_PORT_OFFSET}")

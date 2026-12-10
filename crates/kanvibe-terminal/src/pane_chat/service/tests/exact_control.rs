@@ -60,7 +60,7 @@ fn token_of(snapshot: &PaneChatSnapshot) -> String {
 fn send(harness: &Harness, token: &str, text: &str) -> Result<(), PaneChatError> {
     harness
         .service
-        .send_pane_chat_prompt(TASK, token, text, &[], None)
+        .send_pane_chat_prompt(TASK, token, text, &[], None, None)
 }
 
 fn name_of<T: std::fmt::Debug>(result: Result<T, PaneChatError>) -> &'static str {
@@ -247,7 +247,7 @@ fn gemini_and_opencode_support_exact_reading_paging_sending_and_conversation_fen
         let request_id = format!("send-{provider:?}");
         harness
             .service
-            .send_pane_chat_prompt(TASK, &token, "hello", &[], Some(&request_id))
+            .send_pane_chat_prompt(TASK, &token, "hello", &[], Some(&request_id), None)
             .unwrap();
         assert_eq!(
             harness.writes(),
@@ -520,16 +520,20 @@ fn the_same_request_can_retry_after_a_definite_refusal_before_any_write() {
         cursor_column: Some(13),
         ..surface()
     }));
-    let refused =
-        harness
-            .service
-            .send_pane_chat_prompt(TASK, &token, "retry", &[], Some("pre-write-retry"));
+    let refused = harness.service.send_pane_chat_prompt(
+        TASK,
+        &token,
+        "retry",
+        &[],
+        Some("pre-write-retry"),
+        None,
+    );
     assert_eq!(name_of(refused), "PaneChatInputError");
     assert!(harness.writes().is_empty());
     harness.surfaces.set(Some(surface()));
     harness
         .service
-        .send_pane_chat_prompt(TASK, &token, "retry", &[], Some("pre-write-retry"))
+        .send_pane_chat_prompt(TASK, &token, "retry", &[], Some("pre-write-retry"), None)
         .unwrap();
     assert_eq!(harness.writes().len(), 2);
 }
@@ -561,6 +565,7 @@ fn a_staged_image_is_pasted_as_a_native_attachment_for_image_only_input() {
             "",
             std::slice::from_ref(&attachment.id),
             Some("image-only"),
+            None,
         )
         .unwrap();
     let writes = harness.writes();
@@ -597,6 +602,7 @@ fn an_attachment_from_another_live_cli_target_is_rejected_before_any_write() {
         "read",
         std::slice::from_ref(&attachment.id),
         None,
+        None,
     );
     assert_eq!(name_of(rejected), "PaneChatInputError");
     assert!(harness.writes().is_empty());
@@ -612,17 +618,21 @@ fn one_request_receipt_is_replayed_and_the_same_id_with_another_payload_is_rejec
     let token = token_of(&snapshot(&harness, None));
     harness
         .service
-        .send_pane_chat_prompt(TASK, &token, "once", &[], Some("retry-one"))
+        .send_pane_chat_prompt(TASK, &token, "once", &[], Some("retry-one"), None)
         .unwrap();
     harness
         .service
-        .send_pane_chat_prompt(TASK, &token, "once", &[], Some("retry-one"))
+        .send_pane_chat_prompt(TASK, &token, "once", &[], Some("retry-one"), None)
         .unwrap();
     assert_eq!(harness.writes().len(), 2);
-    let different =
-        harness
-            .service
-            .send_pane_chat_prompt(TASK, &token, "different", &[], Some("retry-one"));
+    let different = harness.service.send_pane_chat_prompt(
+        TASK,
+        &token,
+        "different",
+        &[],
+        Some("retry-one"),
+        None,
+    );
     assert_eq!(name_of(different), "PaneChatInputError");
     assert_eq!(harness.writes().len(), 2);
 }
@@ -638,6 +648,7 @@ fn a_possibly_accepted_paste_is_not_repeated_after_an_interrupted_delivery() {
         "uncertain",
         &[],
         Some("uncertain-one"),
+        None,
     );
     assert_eq!(name_of(first), "PaneChatDeliveryUncertainError");
     let repeated = harness.service.send_pane_chat_prompt(
@@ -646,6 +657,7 @@ fn a_possibly_accepted_paste_is_not_repeated_after_an_interrupted_delivery() {
         "uncertain",
         &[],
         Some("uncertain-one"),
+        None,
     );
     assert!(repeated.is_err());
     assert_eq!(harness.writes().len(), 1);
@@ -691,6 +703,7 @@ fn a_staged_claude_file_reference_is_closed_before_the_single_submit_enter() {
                 &token,
                 text,
                 std::slice::from_ref(&attachment.id),
+                None,
                 None,
             )
             .unwrap();
@@ -1366,10 +1379,14 @@ fn send_with_claude_screen_after_paste(
     }));
     let token = token_of(&snapshot(&harness, Some("%3")));
     replace_surface_after_first_write(&harness, after_paste);
-    let result =
-        harness
-            .service
-            .send_pane_chat_prompt(TASK, &token, text, &[], Some("claude-message"));
+    let result = harness.service.send_pane_chat_prompt(
+        TASK,
+        &token,
+        text,
+        &[],
+        Some("claude-message"),
+        None,
+    );
     (harness, result)
 }
 
@@ -2290,6 +2307,7 @@ fn claude_message_enter_follows_as_soon_as_the_paste_is_shown_with_one_target_ch
         claude_composer(&["❯\u{a0}Reply with exactly: OK"]),
     );
     let lookups_before = harness.process_lookups().len();
+    harness.surfaces.clear_calls();
     harness
         .service
         .send_pane_chat_prompt(
@@ -2298,15 +2316,26 @@ fn claude_message_enter_follows_as_soon_as_the_paste_is_shown_with_one_target_ch
             "Reply with exactly: OK",
             &[],
             Some("claude-message"),
+            None,
         )
         .unwrap();
-    assert_eq!(harness.clock.sleeps(), vec![50]);
+    // 붙여넣은 직후 바로 한 번 보고, 이미 보이면 기다리지 않는다
+    assert!(harness.clock.sleeps().is_empty());
     assert_eq!(
         harness.bridge.written_bytes(),
         vec![bracketed("Reply with exactly: OK"), "\r".to_string()]
     );
     // 동작을 시작할 때 한 번, Enter 직전에 한 번만 대상을 다시 확인한다
     assert_eq!(harness.process_lookups().len() - lookups_before, 2);
+    // pane은 두 번만 읽는다. 시작할 때 대상 확인과 빈 입력란 확인을 한 번에, 붙여넣은 뒤 에코 확인을 한 번.
+    // Claude 입력란 확인과 Enter 직전 대상 확인은 그 에코 화면을 다시 쓴다
+    assert_eq!(
+        harness.surfaces.calls(),
+        vec![
+            (TASK.to_string(), Some("%3".to_string()), true),
+            (TASK.to_string(), Some("%3".to_string()), true),
+        ]
+    );
 }
 
 #[test]
@@ -2318,4 +2347,154 @@ fn claude_message_waits_at_most_the_old_delay_when_the_paste_never_shows() {
     assert_eq!(name_of(result), "PaneChatDeliveryUncertainError");
     assert_eq!(harness.clock.sleeps(), vec![50; 10]);
     assert_eq!(harness.bridge.written_bytes().len(), 1);
+}
+
+/// Claude 입력줄에 사용자가 쓰다 만 초안이 남은 화면
+fn claude_draft_screen(draft: &str) -> PaneChatSurface {
+    claude_composer(&[&format!("❯\u{a0}{draft}")])
+}
+
+/// 실제 Claude처럼 `Ctrl+U`로 입력줄을 비우고, 붙여넣은 글을 입력줄에 보여 준다. `should_clear`가 거짓이면 `Ctrl+U`를 무시한다
+fn respond_like_claude_input_line(harness: &Harness, should_clear: bool) {
+    let surfaces = harness.surfaces.clone();
+    harness.bridge.respond(move |_, _, bytes| {
+        let is_clear_keys = !bytes.is_empty() && bytes.chars().all(|key| key == '\x15');
+        if is_clear_keys && should_clear {
+            surfaces.set(Some(PaneChatSurface {
+                cursor_column: Some(2),
+                ..claude_composer(&["❯\u{a0}"])
+            }));
+        }
+        if let Some(pasted) = bytes
+            .strip_prefix("\x1b[200~")
+            .and_then(|rest| rest.strip_suffix("\x1b[201~"))
+        {
+            surfaces.set(Some(claude_draft_screen(pasted)));
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn claude_snapshot_shows_the_terminal_draft_it_can_clear() {
+    let harness = Harness::new();
+    harness.respond_all_commands(&claude_table());
+    harness.surfaces.set(Some(claude_draft_screen("fix the")));
+    let shown = snapshot(&harness, Some("%3"));
+    assert_eq!(shown.input_state, PaneChatInputState::Occupied);
+    assert_eq!(shown.input_draft.as_deref(), Some("fix the"));
+    harness.surfaces.set(Some(PaneChatSurface {
+        cursor_column: Some(2),
+        ..claude_composer(&["❯\u{a0}"])
+    }));
+    assert_eq!(snapshot(&harness, Some("%3")).input_draft, None);
+}
+
+#[test]
+fn an_imported_draft_is_cleared_before_the_chat_text_is_pasted_and_sent() {
+    let harness = Harness::new();
+    harness.respond_all_commands(&claude_table());
+    harness.surfaces.set(Some(claude_draft_screen("fix the")));
+    let token = token_of(&snapshot(&harness, Some("%3")));
+    respond_like_claude_input_line(&harness, true);
+    harness
+        .service
+        .send_pane_chat_prompt(TASK, &token, "fix the tests", &[], None, Some("fix the"))
+        .unwrap();
+    assert_eq!(
+        harness.bridge.written_bytes(),
+        vec![
+            "\x15\x15".to_string(),
+            bracketed("fix the tests"),
+            "\r".to_string()
+        ]
+    );
+}
+
+#[test]
+fn a_draft_the_chat_did_not_import_stays_in_the_terminal() {
+    let harness = Harness::new();
+    harness.respond_all_commands(&claude_table());
+    harness
+        .surfaces
+        .set(Some(claude_draft_screen("typed later")));
+    let token = token_of(&snapshot(&harness, Some("%3")));
+    respond_like_claude_input_line(&harness, true);
+    for imported in [None, Some("fix the")] {
+        let sent = harness.service.send_pane_chat_prompt(
+            TASK,
+            &token,
+            "fix the tests",
+            &[],
+            None,
+            imported,
+        );
+        assert_eq!(name_of(sent), "PaneChatInputError");
+    }
+    assert!(harness.writes().is_empty());
+}
+
+#[test]
+fn a_draft_that_does_not_clear_is_reported_as_not_sent() {
+    let harness = Harness::new();
+    harness.respond_all_commands(&claude_table());
+    harness.surfaces.set(Some(claude_draft_screen("fix the")));
+    let token = token_of(&snapshot(&harness, Some("%3")));
+    respond_like_claude_input_line(&harness, false);
+    let sent = harness.service.send_pane_chat_prompt(
+        TASK,
+        &token,
+        "fix the tests",
+        &[],
+        None,
+        Some("fix the"),
+    );
+    assert_eq!(name_of(sent), "PaneChatInputError");
+    assert_eq!(harness.bridge.written_bytes(), vec!["\x15\x15".to_string()]);
+    assert_eq!(harness.clock.sleeps(), vec![50; 10]);
+}
+
+/// 붙여넣은 채팅 글이 Enter를 기다리는 동안이나 Enter 직후 다시 그려지기 전에 읽은 화면은 사용자의 초안이 아니다
+#[test]
+fn the_chat_text_just_pasted_is_not_reported_as_a_terminal_draft() {
+    let harness = Harness::new();
+    harness.respond_all_commands(&claude_table());
+    harness.surfaces.set(Some(PaneChatSurface {
+        cursor_column: Some(2),
+        ..claude_composer(&["❯\u{a0}"])
+    }));
+    let token = token_of(&snapshot(&harness, Some("%3")));
+    respond_like_claude_input_line(&harness, true);
+    send(&harness, &token, "send round 1").unwrap();
+    harness
+        .surfaces
+        .set(Some(claude_draft_screen("send round 1")));
+    let echoed = snapshot(&harness, Some("%3"));
+    assert_eq!(echoed.input_state, PaneChatInputState::Occupied);
+    assert_eq!(echoed.input_draft, None);
+    harness
+        .surfaces
+        .set(Some(claude_draft_screen("a real draft")));
+    assert_eq!(
+        snapshot(&harness, Some("%3")).input_draft.as_deref(),
+        Some("a real draft")
+    );
+}
+
+/// 동작이 줄 서 있는 동안 읽은 입력줄은 KanVibe가 쓰고 있는 글이다
+#[test]
+fn a_draft_read_while_a_chat_action_is_running_is_not_reported() {
+    let harness = Harness::new();
+    harness.respond_all_commands(&claude_table());
+    harness.surfaces.set(Some(claude_draft_screen("fix the")));
+    let service = &harness.service;
+    let during = service
+        .mutations
+        .run(TASK, || snapshot(&harness, Some("%3")));
+    assert_eq!(during.input_state, PaneChatInputState::Occupied);
+    assert_eq!(during.input_draft, None);
+    assert_eq!(
+        snapshot(&harness, Some("%3")).input_draft.as_deref(),
+        Some("fix the")
+    );
 }

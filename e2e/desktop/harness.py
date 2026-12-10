@@ -105,8 +105,9 @@ def open_task_session(app: Path, work: Path, session_type: str) -> Session:
     return session
 
 
-def start_fake_claude(session: Session) -> Path:
-    """pane 셸을 가짜 Claude로 바꾸고, 그래프가 실행 중으로 보도록 그 대화 기록을 고정 시각 직전에 고친 것으로 둔다"""
+def start_fake_claude(session: Session, extra_arguments: str = "") -> Path:
+    """pane 셸을 가짜 Claude로 바꾸고, 그래프가 실행 중으로 보도록 그 대화 기록을 고정 시각 직전에 고친 것으로 둔다.
+    `extra_arguments`는 가짜 Claude에 그대로 넘긴다(예: 입력란을 그리는 `--composer`)"""
     session_id = str(uuid.uuid4())
     cwd = task_worktree(session)
     transcript = session.home / ".claude" / "projects" / cwd.replace("/", "-").replace("_", "-") / f"{session_id}.jsonl"
@@ -126,7 +127,7 @@ def start_fake_claude(session: Session) -> Path:
     session.send({"cmd": "click", "target": {"selector": ".xterm-screen"}})
     # 실제 Claude처럼 명령 이름이 claude로 보이도록 argv[0]을 바꾼다. tmux는 pane 명령 이름으로 에이전트를 찾는다
     session.send({"cmd": "type", "text": f"exec -a claude /usr/bin/python3 {session.agent / 'claude'} "
-                                         f"--events {session.events_path} --resume {session_id}"})
+                                         f"--events {session.events_path} --resume {session_id} {extra_arguments}"})
     session.send({"cmd": "key", "keys": "Enter"})
     session.send({"cmd": "wait_for", "target": {"text": FAKE_READY, "exact": False}, "timeout_ms": 30000})
     recent = capture.FIXED_NOW_EPOCH_MS / 1000 - 5

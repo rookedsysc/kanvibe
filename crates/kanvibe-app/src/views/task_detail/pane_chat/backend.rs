@@ -8,12 +8,15 @@ use std::sync::Arc;
 
 use gpui_kit::{App, BackgroundExecutor};
 use kanvibe_db::app_settings_service::AppSettingsService;
+use kanvibe_process::exec::command_count::started_command_count;
 use kanvibe_runtime::DesktopRuntime;
 use kanvibe_terminal::pane_chat::service::PaneChatError;
 use serde_json::{Value, json};
 
+use super::view::PERF_SCREEN;
 use crate::blocking_call::run_blocking_call;
 use crate::qa::faults::{FaultOutcome, FaultRegistry};
+use crate::qa::perf_markers::mark_screen_phase;
 use crate::services::{AppServices, apply_fault};
 
 /// 호출 한 번의 결과. 실제 서비스는 백그라운드 스레드에서 이 future를 기다리는 동안 돈다
@@ -281,13 +284,20 @@ fn dispatch_action(
     let service = pane_chat.service();
     let (task_id, token) = (text_argument(request, 0), text_argument(request, 1));
     match request.target {
-        "paneChat.sendPaneChatPrompt" => success(pane_chat.send_pane_chat_prompt(
-            task_id,
-            token,
-            argument(request, 2),
-            Some(argument(request, 3)),
-            request.arguments.get(4).filter(|value| !value.is_null()),
-        )),
+        "paneChat.sendPaneChatPrompt" => {
+            let commands_before = started_command_count();
+            let sent = pane_chat.send_pane_chat_prompt(
+                task_id,
+                token,
+                argument(request, 2),
+                Some(argument(request, 3)),
+                request.arguments.get(4).filter(|value| !value.is_null()),
+                request.arguments.get(5),
+            );
+            let send_commands = started_command_count() - commands_before;
+            mark_screen_phase(PERF_SCREEN, &format!("send_commands:{send_commands}"));
+            success(sent)
+        }
         "paneChat.interruptPaneChat" => success(service.interrupt_pane_chat(task_id, token)),
         "paneChat.openPaneChatModelPicker" => {
             success(service.open_pane_chat_model_picker(task_id, token))

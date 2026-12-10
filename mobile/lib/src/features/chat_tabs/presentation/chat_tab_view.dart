@@ -76,12 +76,28 @@ class _ChatTabViewState extends ConsumerState<ChatTabView> {
     }
   }
 
+  /// 첫 메시지 전 탭은 대화가 비어 있다는 것을 이미 안다. 대화를 읽는 동안 이것을 그려 본문이 불러오는 표시로 바뀌지 않게 한다
+  ChatTabChatState? get _knownEmptyChat => widget.tab.isDraft
+      ? ChatTabChatState(
+          snapshot: ChatTabSnapshot(
+            tab: widget.tab,
+            isWorking: widget.tab.isWorking,
+            messages: const [],
+          ),
+        )
+      : null;
+
   @override
   Widget build(BuildContext context) {
     final provider = chatTabChatProvider(_target);
     final chat = ref.watch(provider);
+    // 다시 읽는 동안에는 가진 대화를 그대로 두어 본문이 불러오는 표시와 번갈아 보이지 않게 한다
     return chat.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      skipLoadingOnReload: true,
+      loading: () => switch (_knownEmptyChat) {
+        final emptyChat? => _buildChat(context, emptyChat),
+        null => const Center(child: CircularProgressIndicator()),
+      },
       error: (_, _) => Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,

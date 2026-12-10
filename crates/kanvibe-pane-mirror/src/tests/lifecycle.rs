@@ -1,6 +1,7 @@
 //! pane 접근 범위, 미러 자식 프로세스의 수명, pane 구독 정리, 첫 화면 스냅샷
 
 use kanvibe_domain::task::SessionType;
+use kanvibe_terminal::pane_chat::surface::PaneChatMobileBridge;
 use serde_json::json;
 
 use super::fakes::*;
@@ -61,6 +62,24 @@ fn keys_reach_a_pane_inside_the_session_as_is() {
             .runner
             .commands_containing("send-keys -t '%19'")
             .is_empty()
+    );
+}
+
+/// pane chat은 쓰기 직전에 같은 동작에서 세션 pane 목록으로 pane을 확인하므로, 쓰기는 send-keys 하나만 실행한다
+#[test]
+fn pane_chat_input_reaches_its_confirmed_pane_without_listing_the_session_again() {
+    let harness = Harness::new();
+    harness.stub_tmux_mirror();
+
+    PaneChatMobileBridge::write_to_pane(&harness.mirror, "task-scope-write", "%19", "ls").unwrap();
+
+    assert!(harness.runner.commands_containing("list-panes").is_empty());
+    assert_eq!(
+        harness
+            .runner
+            .commands_containing("send-keys -t '%19'")
+            .len(),
+        1
     );
 }
 

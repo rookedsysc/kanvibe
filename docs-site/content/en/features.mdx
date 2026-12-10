@@ -14,6 +14,7 @@ KanVibe does not bring its own terminal model. It puts a Kanban board and a task
 - **Your tmux, zellij, and Herdr sessions stay as they are.** Each task gets a session (a workspace on Herdr), and KanVibe tabs stay in sync with tmux windows, zellij tabs, and Herdr tabs both ways. See [Terminal tabs](#terminal-tabs).
 - **Open the same session outside KanVibe.** Attach from another terminal with `tmux attach` or `herdr session attach kanvibe` and you get the same shell.
 - **Agent CLIs run in the terminal too.** Start Claude Code, Codex, Gemini CLI, or OpenCode in a pane: hooks move the card, and the chat view reads that pane's conversation.
+- **Move a half-typed line from the terminal into chat.** When Claude Code or Codex has unsent text in its input line, the empty chat composer on desktop and mobile takes that text once. Sending from chat clears that text from the terminal input line first and then sends only the chat text. If the line does not clear, nothing is sent. Gemini CLI and OpenCode still block sending while their input line holds text.
 
 ## Just watch the notification center
 

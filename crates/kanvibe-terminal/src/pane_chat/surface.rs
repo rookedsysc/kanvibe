@@ -174,7 +174,8 @@ pub trait PaneChatMobileBridge: Send + Sync {
         task_id: &str,
         pane_id: &str,
     ) -> Result<HerdrPaneFrame, String>;
-    /// pane에 입력 바이트를 그대로 쓴다(TS `writeToPane`)
+    /// pane에 입력 바이트를 그대로 쓴다(TS `writeToPane`). pane chat은 쓰기 직전에 같은 동작에서 태스크 세션의 pane 목록으로
+    /// 이 pane을 확인했으므로, 구현은 pane이 세션에 있는지 다시 조회하지 않는다
     fn write_to_pane(&self, task_id: &str, pane_id: &str, bytes: &str) -> Result<(), String>;
 }
 
@@ -428,11 +429,20 @@ impl PaneChatSurfaceReader {
             quote_for_posix_shell(&session_name),
             quote_for_posix_shell(format)
         );
-        let (selected_pane_id, output) = match requested_pane_id {
-            Some(pane_id) => (pane_id.to_string(), self.run(&task, &list_panes_command)?),
+        let (selected_pane_id, output, captured) = match requested_pane_id {
+            Some(pane_id) if observation.is_some() => {
+                let (output, captured) =
+                    self.read_tmux_panes_and_capture(&task, &list_panes_command, pane_id)?;
+                (pane_id.to_string(), output, captured)
+            }
+            Some(pane_id) => (
+                pane_id.to_string(),
+                self.run(&task, &list_panes_command)?,
+                None,
+            ),
             None => {
                 match self.read_attached_tmux_pane(&task, &session_name, &list_panes_command)? {
-                    Some(attached) => (attached.pane_id, attached.session_panes),
+                    Some(attached) => (attached.pane_id, attached.session_panes, None),
                     None => return Ok(None),
                 }
             }
@@ -450,60 +460,43 @@ impl PaneChatSurfaceReader {
         }
         let mut surface = PaneChatSurface::bare(task, pane[0].to_string(), Some(root_pid as i64));
         if observation.is_some() {
-            self.capture_tmux_cursor_and_screen(&mut surface)?;
+            let cursor_and_screen = match captured {
+                Some(captured) => captured,
+                None => self.run(
+                    &surface.task,
+                    &build_tmux_cursor_and_screen_command(&surface.pane_id),
+                )?,
+            };
+            apply_tmux_cursor_and_screen(&mut surface, &cursor_and_screen);
             surface.observation = observation;
         }
         Ok(Some(surface))
     }
 
-    fn capture_tmux_cursor_and_screen(
+    /// 세션 pane 목록과 고른 pane의 커서·화면을 tmux 호출 하나로 읽는다. 고른 pane이 이미 닫혔으면 tmux가 화면 조회에서
+    /// 실패하므로, 그때는 목록만 다시 읽어 묶지 않고 읽을 때처럼 "pane 없음"으로 판정되게 한다
+    fn read_tmux_panes_and_capture(
         &self,
-        surface: &mut PaneChatSurface,
-    ) -> Result<(), PaneChatSurfaceError> {
-        let target = quote_for_posix_shell(&surface.pane_id);
-        let cursor_and_screen = self.run(
-            &surface.task,
-            &format!(
-                "tmux display-message -p -t {target} '#{{cursor_x}}\t#{{cursor_y}}\t#{{pane_width}}\t#{{pane_height}}' \\; capture-pane -ep -t {target}"
-            ),
-        )?;
-        let mut rows = cursor_and_screen.split('\n');
-        let cursor = rows.next().unwrap_or_default();
-        let lines: Vec<&str> = rows.collect();
-        let capture = TmuxCursorCapture::parse(cursor);
-        let visible_lines = match capture.height.filter(|height| *height > 0) {
-            Some(height) => &lines[..(height as usize).min(lines.len())],
-            None => &lines[..],
+        task: &PaneChatTask,
+        list_panes_command: &str,
+        pane_id: &str,
+    ) -> Result<(String, Option<String>), PaneChatSurfaceError> {
+        let batch = tmux_batch::build_tmux_batch_command(&[
+            list_panes_command,
+            &build_tmux_cursor_and_screen_command(pane_id),
+        ]);
+        let Ok(output) = self.run(task, &batch) else {
+            return Ok((self.run(task, list_panes_command)?, None));
         };
-        let viewport_lines: Vec<String> = visible_lines
-            .iter()
-            .map(|line| strip_vt_control_characters(line))
-            .collect();
-        surface.cursor_row = None;
-        if let (Some(column), Some(row)) = (capture.column, capture.row)
-            && row >= 0
-            && (row as usize) < lines.len()
-        {
-            surface.cursor_column = usize::try_from(column).ok();
-            surface.cursor_row = Some(row as usize);
-            surface.input_line = viewport_lines.get(row as usize).cloned();
+        let mut sections = tmux_batch::split_tmux_batch_output(&output).into_iter();
+        match (sections.next(), sections.next()) {
+            (Some(panes), Some(captured)) => Ok((panes, Some(captured))),
+            _ => Ok((self.run(task, list_panes_command)?, None)),
         }
-        if let Some((width, height, row, column)) = capture.within_viewport() {
-            surface.viewport_columns = Some(width);
-            let mut terminal = TerminalScreen::new(clamp_to_u16(width), clamp_to_u16(height));
-            terminal.write(lines[..height.min(lines.len())].join("\r\n").as_bytes());
-            let cursor_line = terminal.row(row);
-            surface.is_input_placeholder = is_dim_hint_empty_composer(
-                cursor_line
-                    .as_ref()
-                    .map(|line| line as &dyn TerminalCellRow),
-                column,
-            );
-        }
-        surface.viewport_lines = Some(viewport_lines);
-        Ok(())
     }
+}
 
+impl PaneChatSurfaceReader {
     fn read_herdr_surface(
         &self,
         task: PaneChatTask,
@@ -821,4 +814,50 @@ pub(crate) fn is_safe_integer(number: f64) -> bool {
 fn positive_safe_integer(value: Option<&Value>) -> Option<i64> {
     let number = value?.as_f64()?;
     (is_safe_integer(number) && number > 0.0).then_some(number as i64)
+}
+
+/// pane의 커서·크기와 화면을 함께 읽는 tmux 명령
+fn build_tmux_cursor_and_screen_command(pane_id: &str) -> String {
+    let target = quote_for_posix_shell(pane_id);
+    format!(
+        "tmux display-message -p -t {target} '#{{cursor_x}}\t#{{cursor_y}}\t#{{pane_width}}\t#{{pane_height}}' \\; capture-pane -ep -t {target}"
+    )
+}
+
+/// [`build_tmux_cursor_and_screen_command`]의 출력으로 커서 줄·화면 줄·빈 입력란 안내 여부를 채운다
+fn apply_tmux_cursor_and_screen(surface: &mut PaneChatSurface, cursor_and_screen: &str) {
+    let mut rows = cursor_and_screen.split('\n');
+    let cursor = rows.next().unwrap_or_default();
+    let lines: Vec<&str> = rows.collect();
+    let capture = TmuxCursorCapture::parse(cursor);
+    let visible_lines = match capture.height.filter(|height| *height > 0) {
+        Some(height) => &lines[..(height as usize).min(lines.len())],
+        None => &lines[..],
+    };
+    let viewport_lines: Vec<String> = visible_lines
+        .iter()
+        .map(|line| strip_vt_control_characters(line))
+        .collect();
+    surface.cursor_row = None;
+    if let (Some(column), Some(row)) = (capture.column, capture.row)
+        && row >= 0
+        && (row as usize) < lines.len()
+    {
+        surface.cursor_column = usize::try_from(column).ok();
+        surface.cursor_row = Some(row as usize);
+        surface.input_line = viewport_lines.get(row as usize).cloned();
+    }
+    if let Some((width, height, row, column)) = capture.within_viewport() {
+        surface.viewport_columns = Some(width);
+        let mut terminal = TerminalScreen::new(clamp_to_u16(width), clamp_to_u16(height));
+        terminal.write(lines[..height.min(lines.len())].join("\r\n").as_bytes());
+        let cursor_line = terminal.row(row);
+        surface.is_input_placeholder = is_dim_hint_empty_composer(
+            cursor_line
+                .as_ref()
+                .map(|line| line as &dyn TerminalCellRow),
+            column,
+        );
+    }
+    surface.viewport_lines = Some(viewport_lines);
 }

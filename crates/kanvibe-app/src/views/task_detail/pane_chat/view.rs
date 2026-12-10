@@ -114,8 +114,8 @@ pub struct PaneChatView {
     /// 입력란에서 누르면 터미널로 넘길 멀티플렉서 prefix 키
     pub(super) terminal_prefixes: Vec<String>,
     is_reading: bool,
-    /// 읽는 중에 연결 신호가 왔다. 지금 읽기가 끝나면 주기를 기다리지 않고 한 번 더 읽는다
-    needs_signal_read: bool,
+    /// 읽는 중에 연결 신호나 다시 읽기 요청(보낸 뒤 등)이 왔다. 지금 읽기가 끝나면 주기를 기다리지 않고 한 번만 더 읽는다
+    needs_follow_up_read: bool,
     /// 성능 표식(`--perf-markers`)이 기다리는 첫 그리기
     pub(super) paint_marks: ScreenPaintMarks,
     /// 첫 그리기에 최신 메시지만 넣는 중. 열거나 다시 보이거나 대화가 바뀌면 켜고, 메시지를 그린 다음 프레임에 끈다
@@ -199,7 +199,7 @@ impl PaneChatView {
             text_menu_focus: cx.focus_handle(),
             terminal_prefixes: Vec::new(),
             is_reading: false,
-            needs_signal_read: false,
+            needs_follow_up_read: false,
             paint_marks: ScreenPaintMarks::default(),
             is_first_paint_limited: true,
             was_editable_when_hidden: false,
@@ -254,10 +254,7 @@ impl PaneChatView {
             return;
         }
         mark_screen_phase(PERF_SCREEN, "signal");
-        match self.is_reading {
-            true => self.needs_signal_read = true,
-            false => self.refresh(window, cx),
-        }
+        self.refresh_after_change(window, cx);
     }
 
     pub fn task_id(&self) -> &str {
@@ -296,7 +293,7 @@ impl PaneChatView {
         self._read = None;
         self._poll_timer = None;
         self.is_reading = false;
-        self.needs_signal_read = false;
+        self.needs_follow_up_read = false;
         if !self.is_visible {
             self.was_editable_when_hidden =
                 self.composer.is_editable() && !self.is_composer_hidden();
@@ -306,6 +303,15 @@ impl PaneChatView {
         }
         self.session.show();
         self.refresh(window, cx);
+    }
+
+    /// 지금 바뀐 pane 상태를 읽는다. 이미 읽는 중이면 그 결과가 바뀌기 전의 상태일 수 있으므로, 끝난 뒤 한 번만 더 읽는다.
+    /// 읽는 동안 온 요청은 몇 번이든 그 한 번으로 모은다
+    pub(super) fn refresh_after_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.is_reading {
+            true => self.needs_follow_up_read = self.is_visible,
+            false => self.refresh(window, cx),
+        }
     }
 
     /// 지금 pane 상태를 읽는다. 이미 읽는 중이면 그 결과를 기다린다(TS `refresh`)
@@ -365,7 +371,7 @@ impl PaneChatView {
             window.focus(&self.focus_handle, cx);
         }
         self.sync_working_timer(cx);
-        match std::mem::take(&mut self.needs_signal_read) {
+        match std::mem::take(&mut self.needs_follow_up_read) {
             true => self.refresh(window, cx),
             false => self.schedule_poll(window, cx),
         }

@@ -34,6 +34,7 @@ use crate::pane_chat::attachments::{
 use crate::pane_chat::composer_catalog::{
     PaneChatCatalogContext, PaneChatCatalogProvider, PaneChatSuggestionKind,
 };
+use crate::pane_chat::surface::PaneChatSurface;
 
 /// 붙여넣기 처리가 끝난 뒤 Enter를 보내기까지 기다리는 시간. Orca CLI bridge와 같은 간격이다
 pub(super) const PROMPT_SUBMIT_DELAY_MS: u64 = 500;
@@ -142,6 +143,20 @@ impl PaneChatService {
         })
     }
 
+    /// [`Self::serialize_action`]처럼 줄을 세우고 대상을 확인하되, 확인할 때 화면까지 읽어 그 모습을 동작에 넘긴다.
+    /// 빈 입력란을 봐야 하는 동작이 같은 pane을 곧바로 다시 읽지 않게 한다
+    pub(super) fn serialize_screen_action(
+        &self,
+        task_id: &str,
+        token: &str,
+        action: impl FnOnce(Arc<TargetLease>, PaneChatSurface) -> Result<(), PaneChatError>,
+    ) -> Result<(), PaneChatError> {
+        self.queue_mutation(task_id, || {
+            let (lease, surface) = self.assert_target_reading(task_id, token, None, true)?;
+            action(lease, surface)
+        })
+    }
+
     pub(super) fn require_ready_input(
         &self,
         task_id: &str,
@@ -152,11 +167,20 @@ impl PaneChatService {
             lease.requested_pane_id.as_deref(),
             true,
         )?;
+        self.require_ready_surface(surface.as_ref(), lease)
+    }
+
+    /// 화면까지 읽은 pane 모습에서 CLI 입력란이 비어 있고 선택 화면이 없는지 본다
+    pub(super) fn require_ready_surface(
+        &self,
+        surface: Option<&PaneChatSurface>,
+        lease: &TargetLease,
+    ) -> Result<(), PaneChatError> {
         let is_ready = surface.is_some_and(|surface| {
             let is_display = self
-                .codex_display_execution(&surface, &lease.process)
+                .codex_display_execution(surface, &lease.process)
                 .is_some();
-            read_input_state(&surface, &lease.process, is_display) == PaneChatInputState::Ready
+            read_input_state(surface, &lease.process, is_display) == PaneChatInputState::Ready
         });
         if !is_ready {
             return Err(input_error(
@@ -330,71 +354,43 @@ impl PaneChatService {
         })
     }
 
-    /// 붙여넣은 글이 CLI 입력란에 보일 때까지 짧은 간격으로 확인한다. 보이면 바로 끝내 보내기가 한 번에 이어지게 하고,
-    /// 끝내 보이지 않아도 여기서는 실패로 보지 않는다. Enter 직전의 확인이 판정한다
+    /// 붙여넣은 글이 CLI 입력란에 보이는지 붙여넣은 직후 한 번 보고, 아직이면 짧은 간격으로 다시 본다. 보이면 바로 끝내
+    /// 보내기가 한 번에 이어지게 하고, 끝내 보이지 않아도 여기서는 실패로 보지 않는다. Enter 직전의 확인이 판정한다.
+    /// 마지막으로 읽은 pane 모습을 돌려준다. Enter 직전 확인은 pane을 다시 읽지 않고 이 모습을 쓴다
     pub(super) fn wait_for_pasted_input(
         &self,
         task_id: &str,
         lease: &TargetLease,
         pasted_text: &str,
         image_count: usize,
-    ) {
+    ) -> Option<PaneChatSurface> {
         let mut waited_ms = 0;
-        while waited_ms < PROMPT_SUBMIT_DELAY_MS {
+        loop {
+            let surface = self
+                .surfaces
+                .read_pane_chat_surface(task_id, lease.requested_pane_id.as_deref(), true)
+                .ok()
+                .flatten();
+            let is_echoed = surface
+                .as_ref()
+                .is_some_and(|surface| is_paste_echoed(surface, lease, pasted_text, image_count));
+            if is_echoed || waited_ms >= PROMPT_SUBMIT_DELAY_MS {
+                return surface;
+            }
             self.sleep_ms(PASTE_ECHO_POLL_MS);
             waited_ms += PASTE_ECHO_POLL_MS;
-            if self.is_paste_echoed(task_id, lease, pasted_text, image_count) {
-                return;
-            }
-        }
-    }
-
-    fn is_paste_echoed(
-        &self,
-        task_id: &str,
-        lease: &TargetLease,
-        pasted_text: &str,
-        image_count: usize,
-    ) -> bool {
-        let Ok(Some(surface)) =
-            self.surfaces
-                .read_pane_chat_surface(task_id, lease.requested_pane_id.as_deref(), true)
-        else {
-            return false;
-        };
-        match lease.process.provider {
-            PaneChatProvider::Claude => surface
-                .viewport_lines
-                .as_ref()
-                .zip(surface.cursor_row)
-                .and_then(|(lines, cursor_row)| read_claude_composer_text(lines, cursor_row))
-                .is_some_and(|text| {
-                    is_claude_composer_showing_paste(&text, pasted_text, image_count)
-                }),
-            _ => verify_codex_composer(
-                &surface,
-                &lease.process,
-                &expect_codex_composer_texts(pasted_text, image_count),
-                surface.viewport_columns,
-            )
-            .is_ok(),
         }
     }
 
     /// Enter 직전에 Claude 입력란이 방금 붙여넣은 메시지 그대로인지 확인한다.
-    /// 붙여넣고 기다리는 사이 터미널에서 입력란을 지우고 다른 글을 쳤거나 선택 화면이 떴으면 Enter가 그것을 제출하므로 누르지 않는다
+    /// 붙여넣고 기다리는 사이 터미널에서 입력란을 지우고 다른 글을 쳤거나 선택 화면이 떴으면 Enter가 그것을 제출하므로 누르지 않는다.
+    /// `surface`는 에코를 확인하며 마지막으로 읽은 모습이다
     pub(super) fn require_claude_composer_shows_paste(
         &self,
-        task_id: &str,
-        lease: &TargetLease,
+        surface: Option<&PaneChatSurface>,
         pasted_text: &str,
         image_count: usize,
     ) -> Result<(), PaneChatError> {
-        let surface = self.surfaces.read_pane_chat_surface(
-            task_id,
-            lease.requested_pane_id.as_deref(),
-            true,
-        )?;
         let composer_text = surface.and_then(|surface| {
             read_claude_composer_text(surface.viewport_lines.as_ref()?, surface.cursor_row?)
         });
@@ -608,5 +604,29 @@ impl PaneChatService {
                 )
             })?;
         self.submit_pane_chat_command(task_id, target_token, lease, &command)
+    }
+}
+
+/// 붙여넣은 글이 입력란에 그대로 보이는지. Claude는 경계선 아래 입력란을, 그 밖의 CLI는 Codex식 입력란 비교를 쓴다
+fn is_paste_echoed(
+    surface: &PaneChatSurface,
+    lease: &TargetLease,
+    pasted_text: &str,
+    image_count: usize,
+) -> bool {
+    match lease.process.provider {
+        PaneChatProvider::Claude => surface
+            .viewport_lines
+            .as_ref()
+            .zip(surface.cursor_row)
+            .and_then(|(lines, cursor_row)| read_claude_composer_text(lines, cursor_row))
+            .is_some_and(|text| is_claude_composer_showing_paste(&text, pasted_text, image_count)),
+        _ => verify_codex_composer(
+            surface,
+            &lease.process,
+            &expect_codex_composer_texts(pasted_text, image_count),
+            surface.viewport_columns,
+        )
+        .is_ok(),
     }
 }

@@ -66,6 +66,8 @@ pub struct Draft {
     pub is_sending: bool,
     pub error: Option<DraftError>,
     pub request: Option<DraftRequest>,
+    /// 터미널 입력줄에서 가져온 초안. 같은 초안은 다시 가져오지 않고, 보낼 때 터미널에서 지울 글로 함께 보낸다
+    pub imported_input_draft: Option<String>,
 }
 
 impl Draft {

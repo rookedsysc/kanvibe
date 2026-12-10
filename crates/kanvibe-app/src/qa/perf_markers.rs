@@ -13,7 +13,8 @@
 //!   단계별로 나눠 보는 용도이고 하네스 지표에는 쓰지 않는다
 //! - `pane_chat:<단계>`·`history:<단계>`: pane 채팅과 대화 기록 화면의 열림(`open`·`shown`), 조회(`read_start`·`read_done`,
 //!   층의 배치 조회 `layout_start`·`layout_done`과 자동 열기 확인 `probe_start`·`probe_done`), 첫 그리기(`frame`·`rows`·`ready`, 대화 대상이 바뀐 뒤 보낼 수 있게 된
-//!   `retarget`), 보내기(`submit`·`send_done`: 입력창에서 보내기를 누름·CLI 전달이 끝남). `parity/tools/perf/pane_chat_latency.py`와
+//!   `retarget`), 보내기(`submit`·`send_done`: 입력창에서 보내기를 누름·CLI 전달이 끝남,
+//!   `send_commands:<수>`: 그 전송이 실행한 외부 명령 수). `parity/tools/perf/pane_chat_latency.py`와
 //!   `pane_chat_responsiveness.py`가 읽는다
 //! - `terminal:resize`: 터미널이 PTY에 새 크기를 알렸다(처음 크기는 빼고). 동작 하나가 크기를 몇 번 바꾸는지 센다
 //!
