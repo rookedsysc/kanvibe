@@ -25,6 +25,7 @@ import '../../../common/constants/app_colors.dart';
 import '../../board/presentation/widgets/mobile_shell_theme.dart';
 import '../../../common/constants/app_sizes.dart';
 import 'widgets/terminal_surface_bar.dart';
+import 'widgets/terminal_tab_overview_sheet.dart';
 import '../../../common/network/desktop_client.dart';
 import '../../../common/network/desktop_command.dart';
 import '../../../common/providers.dart';
@@ -1156,6 +1157,8 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
       });
     }
 
+    // 다른 탭 변경이 진행 중이면 탭 줄과 탭 개요 시트 모두 추가·창 닫기를 막는다
+    final canChangeTabs = !isMutating && !_closingWindow && _closingTab == null;
     return Column(
       children: [
         TerminalSurfaceBar(
@@ -1167,6 +1170,19 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
             _selectedPaneId = _paneForWindow(surfaces.sessionType, window).id;
           }),
           onSelected: (pane) => setState(() => _selectedPaneId = pane.id),
+          onOverviewOpened: () => showTerminalTabOverview(
+            context,
+            surfaces: surfaces,
+            selectedPaneId: selected.id,
+            onPaneSelected: (pane) => setState(() {
+              _selectedChatTabId = null;
+              _selectedPaneId = pane.id;
+            }),
+            onCreate: canChangeTabs
+                ? () => _createTab(canCreateChat: chatTabList.isSupported)
+                : null,
+            onWindowClose: canChangeTabs ? _closeWindow : null,
+          ),
           chatTabs: chatTabList.tabs,
           selectedChatTabId: selectedChatTab?.id,
           onChatTabSelected: (tab) =>
@@ -1180,12 +1196,10 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
           isCreating: isCreating,
           closingTab: _closingTab,
           isClosingWindow: _closingWindow,
-          onWindowClose: isMutating || _closingWindow || _closingTab != null
-              ? null
-              : _closeWindow,
-          onCreate: isMutating || _closingWindow || _closingTab != null
-              ? null
-              : () => _createTab(canCreateChat: chatTabList.isSupported),
+          onWindowClose: canChangeTabs ? _closeWindow : null,
+          onCreate: canChangeTabs
+              ? () => _createTab(canCreateChat: chatTabList.isSupported)
+              : null,
           // 탭이 하나뿐이면 세션이 끝나 버리므로 닫을 수 없다
           onClose:
               isMutating ||

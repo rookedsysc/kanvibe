@@ -1,0 +1,85 @@
+# 폰의 터미널 줄은 탭과 지금 탭의 pane을 한 줄에 두고, 끝의 개요 버튼이 모든 탭을 Cupertino 시트로 펼친다.
+#
+# fixture(`--split-pane-title qa-reviewer`)가 세션 태스크의 첫 창을 좌우로 나누고 오른쪽 pane에 이름을 붙인다.
+# 시트의 pane 칸은 붙인 이름과 실행 명령(bash)을 함께 보여야 하고, 누르면 시트가 닫히며 그 pane이 선택된다.
+# 시트의 "새 탭"은 시트를 닫고, 셸 탭을 고르면 데스크톱에 창을 하나 더 만든다. 만든 것은 probe가 tmux에서 확인한다.
+# 터미널 글자는 캔버스라 접근성 트리에 없으므로, pane 선택은 칩의 selected 상태로 단정한다.
+appId: ${APP_ID}
+env:
+  DESKTOP_API_FROM_HOST: http://127.0.0.1:39736
+  PROBE_API_FROM_HOST: http://127.0.0.1:19737
+  SPLIT_PANE_TITLE: qa-reviewer
+---
+- launchApp:
+    clearState: true
+- setOrientation: PORTRAIT
+- extendedWaitUntil:
+    visible: "데스크톱 연결"
+    timeout: 90000
+- runFlow: ../subflows/pairs-and-opens-board.yaml
+- runFlow: ../subflows/opens-session-task-terminal.yaml
+- runScript:
+    file: ../scripts/read-split-pane.js
+- assertVisible:
+    id: terminal-tab-overview
+- assertVisible:
+    id: terminal-tab-${output.splitPaneId}
+- takeScreenshot: 30-한-줄-탭과-pane
+- tapOn:
+    id: terminal-tab-overview
+- extendedWaitUntil:
+    visible: "터미널 탭"
+    timeout: 10000
+- assertVisible: "탭 1개 · pane 2개"
+# Flutter가 칸 안의 글자를 접근성 노드 하나로 합치므로, 번호·붙인 이름·실행 명령 세 줄을 그 노드에서 한 번에 본다
+- assertVisible:
+    id: terminal-overview-pane-${output.splitPaneId}
+    text: "2\n${SPLIT_PANE_TITLE}\nbash"
+- takeScreenshot: 31-탭-개요-시트
+- tapOn:
+    id: terminal-overview-pane-${output.splitPaneId}
+- extendedWaitUntil:
+    notVisible: "터미널 탭"
+    timeout: 10000
+- assertVisible:
+    id: terminal-tab-${output.splitPaneId}
+    selected: true
+- takeScreenshot: 32-시트에서-고른-pane
+- tapOn:
+    id: terminal-tab-overview
+- extendedWaitUntil:
+    visible: "터미널 탭"
+    timeout: 10000
+- swipe:
+    start: 50%, 30%
+    end: 50%, 95%
+    duration: 400
+- extendedWaitUntil:
+    notVisible: "터미널 탭"
+    timeout: 10000
+- tapOn:
+    id: terminal-tab-overview
+- extendedWaitUntil:
+    visible: "터미널 탭"
+    timeout: 10000
+- tapOn:
+    id: terminal-overview-create
+- extendedWaitUntil:
+    notVisible: "터미널 탭"
+    timeout: 10000
+# Rust 데스크톱은 채팅 탭을 지원하므로 새 탭의 종류를 한 번 더 고른다
+- extendedWaitUntil:
+    visible:
+      id: new-tab-shell
+    timeout: 10000
+- tapOn:
+    id: new-tab-shell
+- runScript:
+    file: ../scripts/assert-terminal-tab-created.js
+    env:
+      MARKER: ""
+- extendedWaitUntil:
+    visible:
+      id: terminal-tab-${output.createdPaneId}
+    timeout: 10000
+- takeScreenshot: 33-시트에서-새-탭
