@@ -42,9 +42,8 @@ class _ChatSubAgentSheetState extends State<ChatSubAgentSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final secondary = Theme.of(
-      context,
-    ).textTheme.bodyMedium?.copyWith(color: context.colors.textSecondary);
+    final secondary = Theme.of(context).textTheme.bodyMedium
+        ?.copyWith(color: context.colors.textSecondary);
     Widget status(String text) => Padding(
       padding: const EdgeInsets.all(AppSizes.p24),
       child: Center(child: Text(text, style: secondary)),

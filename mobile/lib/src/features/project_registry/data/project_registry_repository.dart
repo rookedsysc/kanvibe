@@ -43,11 +43,7 @@ class ProjectRegistryRepository {
       connection,
       'POST',
       ['projects'],
-      body: {
-        'name': name,
-        'path': path,
-        'sshHost': ?sshHost,
-      },
+      body: {'name': name, 'path': path, 'sshHost': ?sshHost},
     );
     final project = response['project'] as Map;
     return ProjectScanResult(registered: [project['name'] as String]);

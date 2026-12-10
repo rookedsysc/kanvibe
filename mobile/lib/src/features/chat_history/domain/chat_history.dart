@@ -129,7 +129,11 @@ class ChatInterruptedNotice extends ChatNotice {
 enum ChatTodoStatus { pending, inProgress, completed }
 
 class ChatTodoItem {
-  const ChatTodoItem({required this.text, required this.status, this.activeText});
+  const ChatTodoItem({
+    required this.text,
+    required this.status,
+    this.activeText,
+  });
   final String text;
   final ChatTodoStatus status;
 
@@ -245,7 +249,18 @@ class ChatSubAgentDetail extends ChatToolDetail {
 }
 
 /// 도구 호출이 한 일의 종류(데스크탑 `ToolActivityKind`). 모르는 값은 기타로 본다
-enum ChatToolKind { shell, edit, write, read, search, web, subAgent, plan, todo, other }
+enum ChatToolKind {
+  shell,
+  edit,
+  write,
+  read,
+  search,
+  web,
+  subAgent,
+  plan,
+  todo,
+  other,
+}
 
 class ChatToolActivity {
   const ChatToolActivity({
