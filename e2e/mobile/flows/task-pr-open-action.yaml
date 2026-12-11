@@ -1,0 +1,30 @@
+# PR 링크가 있는 태스크에서도 태스크 dock에는 풀 리퀘스트 탭이 없고, PR은 태스크 메뉴의 "PR 열기"로만 여는지 본다.
+# 격리 desktop fixture(e2e/fixtures/prepare_qa_desktop.py --session-task-pr-url ...)가 필요하다.
+#
+# 예전에는 PR 탭이 대화 기록과 변경 사항 사이에 있었다. 변경 사항 탭이 보이는 상태에서 그 자리에 풀 리퀘스트가
+# 없으면 탭이 사라진 것이다. "PR 열기"는 누르면 기기 브라우저가 떠 흐름을 벗어나므로 보이는 것까지만 확인한다.
+appId: ${APP_ID}
+env:
+  DESKTOP_API_FROM_HOST: http://127.0.0.1:39736
+---
+- launchApp:
+    clearState: true
+- setOrientation: PORTRAIT
+- extendedWaitUntil:
+    visible: "데스크톱 연결"
+    timeout: 90000
+- runFlow: ../subflows/pairs-and-opens-board.yaml
+- runFlow: ../subflows/opens-session-task-terminal.yaml
+- extendedWaitUntil:
+    visible: "변경 사항"
+    timeout: 20000
+- assertVisible: "대화 기록"
+- assertNotVisible: "풀 리퀘스트"
+- takeScreenshot: 01-dock-without-pr-tab
+- runFlow: ../subflows/opens-task-menu.yaml
+- extendedWaitUntil:
+    visible:
+      id: task-pull-request
+    timeout: 10000
+- takeScreenshot: 02-task-menu-pr-open
+- pressKey: back

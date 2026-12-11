@@ -19,13 +19,15 @@
     {"name": "chat_tab/composer", "script": "desktop/chat_tab/composer.py", "args": []},
     {"name": "terminal_tabs/pane_chips[tmux]", "script": "desktop/terminal_tabs/pane_chips.py", "args": ["--session-type", "tmux"]},
     {"name": "terminal_tabs/pane_chips[zellij]", "script": "desktop/terminal_tabs/pane_chips.py", "args": ["--session-type", "zellij"]},
-    {"name": "terminal_tabs/pane_chips[herdr]", "script": "desktop/terminal_tabs/pane_chips.py", "args": ["--session-type", "herdr"]}
+    {"name": "terminal_tabs/pane_chips[herdr]", "script": "desktop/terminal_tabs/pane_chips.py", "args": ["--session-type", "herdr"]},
+    {"name": "task_detail/pr_open_command", "script": "desktop/task_detail/pr_open_command.py", "args": []}
   ],
   "mobile": [
     {"name": "mobile-journey", "flow": "mobile/flows/mobile-journey.yaml", "fixture": ["prepare_qa_desktop.py"]},
     {"name": "mobile-shortcuts", "flow": "mobile/flows/mobile-shortcuts.yaml", "fixture": ["prepare_qa_desktop.py"]},
     {"name": "herdr-terminal", "flow": "mobile/flows/herdr-terminal.yaml", "fixture": ["prepare_qa_desktop.py", "--default-session-type", "herdr"]},
     {"name": "task-session-type-change", "flow": "mobile/flows/task-session-type-change.yaml", "fixture": ["prepare_qa_desktop.py"]},
+    {"name": "task-pr-open-action", "flow": "mobile/flows/task-pr-open-action.yaml", "fixture": ["prepare_qa_desktop.py", "--session-task-pr-url", "https://github.com/example/kanvibe-qa-fixture/pull/7"]},
     {"name": "task-context-terminal", "flow": "mobile/flows/task-context-terminal.yaml", "fixture": ["prepare_qa_desktop.py"]},
     {"name": "task-delete-tab-close", "flow": "mobile/flows/task-delete-tab-close.yaml", "fixture": ["prepare_qa_desktop.py"]},
     {"name": "terminal-clipboard", "flow": "mobile/flows/terminal-clipboard.yaml", "fixture": ["prepare_qa_desktop.py"]},
