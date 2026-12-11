@@ -142,6 +142,8 @@ pub struct PaneChatLayer {
     task_id: String,
     terminal_tab_id: Option<String>,
     task_title: Option<String>,
+    /// 지금 터미널 탭이 탭 바에 보이는 이름. 활성 pane 헤더에 `탭 › pane`으로 적는다
+    active_tab_label: Option<String>,
     translator: Translator,
     preferences: Entity<PaneChatPreferences>,
     is_visible: bool,
@@ -215,6 +217,7 @@ impl PaneChatLayer {
             task_id: props.task_id,
             terminal_tab_id: props.terminal_tab_id,
             task_title: props.task_title,
+            active_tab_label: None,
             translator: props.translator,
             preferences,
             is_visible: false,
@@ -305,6 +308,14 @@ impl PaneChatLayer {
     /// 입력이 채팅 화면에 있는지. 터미널은 이때 포커스를 가져가지 않는다
     pub fn is_chat_focused(&self) -> bool {
         self.is_chat_focused
+    }
+
+    /// 탭 바가 지금 탭 이름을 바꿨을 때만 다시 그린다
+    pub fn set_active_tab_label(&mut self, label: Option<String>, cx: &mut Context<Self>) {
+        if self.active_tab_label != label {
+            self.active_tab_label = label;
+            cx.notify();
+        }
     }
 
     pub fn layout(&self) -> Option<&PaneChatLayout> {
@@ -1369,6 +1380,7 @@ impl PaneChatLayer {
                     PaneHeader {
                         id: &pane.id,
                         number: index + 1,
+                        tab_label: self.active_tab_label.as_deref(),
                         name: pane.title.clone(),
                         title: default_title,
                         mode,

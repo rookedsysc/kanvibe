@@ -1200,6 +1200,8 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
               ? null
               : (tab) => _closeTab(tabs, tab),
         ),
+        if (selectedChatTab == null)
+          _CurrentPaneLabel(surfaces: surfaces, selected: selected),
         Expanded(
           // 채팅 탭을 보는 동안에도 터미널은 숨긴 채 남겨 돌아올 때 스트림을 다시 열지 않는다
           child: Stack(
@@ -1387,6 +1389,62 @@ class _SurfacesUnavailable extends StatelessWidget {
             ),
             SizedBox(height: AppSizes.p16),
             FilledButton(onPressed: onRetry, child: Text(context.tr('다시 시도'))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 나뉜 탭을 볼 때 터미널 바로 위에 `탭 › pane`을 적어, 탭 줄을 밀어 지금 탭이 가려져도 어느 묶음의 pane인지 보인다.
+/// 데스크톱의 선택한 pane 헤더와 같은 brand 틴트로 칠한다
+class _CurrentPaneLabel extends StatelessWidget {
+  const _CurrentPaneLabel({required this.surfaces, required this.selected});
+  final TaskSurfaces surfaces;
+  final MirrorPane selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final windows = surfaces.tabs.where((tab) => tab.panes.isNotEmpty).toList();
+    final windowIndex = windows.indexWhere(
+      (tab) => tab.panes.contains(selected),
+    );
+    if (windowIndex < 0 || windows[windowIndex].panes.length < 2) {
+      return const SizedBox.shrink();
+    }
+    final window = windows[windowIndex];
+    final paneNumber = window.panes.indexOf(selected) + 1;
+    return Semantics(
+      identifier: 'terminal-current-pane-label',
+      container: true,
+      child: Container(
+        height: 24,
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        color: AppColors.brandSubtle,
+        child: Row(
+          children: [
+            Flexible(
+              child: Text(
+                '${terminalWindowLabel(context, window, windowIndex)} ›',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: context.shellSecondary),
+              ),
+            ),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                selected.displayName(paneNumber),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: context.shellHoverText,
+                ),
+              ),
+            ),
           ],
         ),
       ),

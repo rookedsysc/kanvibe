@@ -999,6 +999,10 @@
     "terminalTabCloseCheckFailed": "Could not verify the tab to close. The tab was kept open. Please try again shortly.",
     "newTerminalTab": "New tab",
     "closeTerminalTab": "Close {name} tab",
+    "closeTerminalTabWithPanes": "Close {name} tab ({count} panes close with it)",
+    "closeTerminalPane": "Close {name} pane",
+    "terminalPaneCloseConfirm": "Closing this pane will end its running process.\n\nProcess found: {processes}\n\nClose the pane anyway?",
+    "terminalPaneCloseFailed": "Could not close the pane. Please try again shortly.",
     "renameTerminalTab": "Rename tab",
     "liveSessions": {
       "taskColumn": "Task",

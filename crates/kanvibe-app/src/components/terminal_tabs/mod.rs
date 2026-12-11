@@ -136,6 +136,8 @@ pub enum TerminalTabsEvent {
     TabsRead,
     /// 이름 바꾸기를 확정하거나 그만뒀다. 화면은 입력 포커스를 터미널로 돌린다
     RenameEnded,
+    /// pane 닫기를 마쳤거나 그만뒀다. 누른 닫기 버튼이 사라지므로 화면은 입력 포커스를 터미널로 돌린다
+    PaneCloseEnded,
     /// 닫으려던 탭이 마지막 탭이라 창까지 닫아야 한다
     WindowCloseRequested,
     /// 채팅 탭을 보는 중에 터미널 탭을 눌렀다. 화면은 본문을 터미널로 돌린다
@@ -162,6 +164,8 @@ pub struct TerminalTabsController {
     /// 앞 명령이 처리 중일 때 마지막으로 고른 탭. 앞 명령이 끝나면 보낸다
     queued_select: Option<String>,
     is_closing_tab: bool,
+    /// 닫는 중인 pane. 그 칩의 닫기를 막고 다른 pane 닫기도 겹쳐 시작하지 않는다
+    closing_pane_id: Option<String>,
     /// 같은 줄의 채팅 탭을 골라 터미널이 보이지 않는 중. 활성 터미널 탭의 선택 표시를 내린다
     is_selection_elsewhere: bool,
     /// 채팅 탭을 보는 중에 터미널 탭을 만들었다. 새 탭이 든 목록을 읽으면 본문을 그 터미널로 돌린다
@@ -180,6 +184,7 @@ pub struct TerminalTabsController {
     _create_progress: Option<Task<()>>,
     _rename_events: Option<Subscription>,
     _close: Option<Task<()>>,
+    _pane_close: Option<Task<()>>,
 }
 
 impl EventEmitter<TerminalTabsEvent> for TerminalTabsController {}
@@ -196,6 +201,7 @@ impl TerminalTabsController {
             is_refresh_queued: false,
             queued_select: None,
             is_closing_tab: false,
+            closing_pane_id: None,
             is_selection_elsewhere: false,
             should_show_created_tab: false,
             is_create_slow: false,
@@ -208,6 +214,7 @@ impl TerminalTabsController {
             _create_progress: None,
             _rename_events: None,
             _close: None,
+            _pane_close: None,
         }
     }
 
@@ -217,6 +224,13 @@ impl TerminalTabsController {
 
     pub fn state(&self) -> &TerminalTabsState {
         &self.state
+    }
+
+    /// 지금 탭이 탭 바에 보이는 이름. pane 헤더가 어느 탭 묶음의 pane인지 적을 때 쓴다
+    pub fn active_tab_label(&self) -> Option<String> {
+        let index = self.state.tabs.iter().position(|tab| tab.is_active)?;
+        let tab = &self.state.tabs[index];
+        Some(tab_bar::window_label(&tab.name, index, &self.translator))
     }
 
     pub fn set_selection_elsewhere(

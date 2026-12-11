@@ -999,6 +999,10 @@
     "terminalTabCloseCheckFailed": "닫을 탭을 확인하지 못했습니다. 탭을 닫지 않았습니다. 잠시 후 다시 시도해 주세요.",
     "newTerminalTab": "새 탭",
     "closeTerminalTab": "{name} 탭 닫기",
+    "closeTerminalTabWithPanes": "{name} 탭 닫기 (pane {count}개 함께 닫힘)",
+    "closeTerminalPane": "{name} pane 닫기",
+    "terminalPaneCloseConfirm": "이 pane을 닫으면 실행 중인 프로세스가 종료됩니다.\n\n현재 확인된 프로세스: {processes}\n\n그래도 pane을 닫으시겠습니까?",
+    "terminalPaneCloseFailed": "pane을 닫지 못했습니다. 잠시 후 다시 시도해 주세요.",
     "renameTerminalTab": "탭 이름 변경",
     "liveSessions": {
       "taskColumn": "작업",

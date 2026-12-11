@@ -1,4 +1,4 @@
-//! 탭 바의 pane 표시. 지금 탭 오른쪽에는 pane 칩을, 다른 탭에는 분할 모양 아이콘을 그리고,
+//! 탭 바의 pane 표시. 지금 탭 상자 안에는 pane 칩과 칩마다 닫기 버튼을, 다른 탭에는 pane 수를 그리고,
 //! 탭 위에 마우스를 올리면 그 탭의 분할 미리보기를 띄운다. 칩과 미리보기 칸을 누르면 그 탭·pane으로 옮긴다.
 //! pane 이름은 사용자가 붙인 이름이고, 이름이 없으면 탭 안 순서로 `Pane N`이라 부른다(실행 중인 명령은 보이지 않는다).
 
@@ -9,6 +9,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window, div, px, relative,
 };
 use kanvibe_ai::pane_chat::snapshot::PaneChatLayout;
+use kanvibe_domain::i18n::Translator;
 use kanvibe_terminal::pane_mirror::MirrorPane;
 
 use super::{TerminalTabsController, TerminalTabsEvent};
@@ -118,28 +119,45 @@ pub fn pane_fractions(panes: &[TabPane]) -> Vec<(f32, f32, f32, f32)> {
         .collect()
 }
 
-/// 지금 탭 오른쪽의 pane 칩 줄. 칩을 누르면 그 pane으로 포커스를 옮긴다
+/// 지금 탭 상자 안의 pane 칩 줄. 탭 이름보다 한 단계 어두운 홈에 넣어 탭의 일부로 읽히게 한다.
+/// 칩을 누르면 그 pane으로 포커스를 옮기고, 칩 안의 닫기는 그 pane만 닫는다
+pub(super) struct PaneChips<'a> {
+    pub tab_id: &'a str,
+    pub panes: &'a [TabPane],
+    pub active_pane_id: Option<&'a str>,
+    pub closing_pane_id: Option<&'a str>,
+    pub translator: &'a Translator,
+}
+
 pub(super) fn render_pane_chips(
     theme: &ThemeTokens,
-    tab_id: &str,
-    panes: &[TabPane],
-    active_pane_id: Option<&str>,
+    chips: PaneChips<'_>,
     cx: &mut Context<TerminalTabsController>,
 ) -> AnyElement {
-    let chips = panes.iter().map(|pane| {
-        let is_active = active_pane_id == Some(pane.id.as_str());
-        render_pane_chip(theme, tab_id, pane, is_active, cx)
+    let rendered = chips.panes.iter().map(|pane| {
+        let is_active = chips.active_pane_id == Some(pane.id.as_str());
+        let is_closing = chips.closing_pane_id == Some(pane.id.as_str());
+        render_pane_chip(theme, chips.tab_id, pane, is_active, cx).child(render_pane_close_button(
+            theme,
+            chips.translator,
+            pane,
+            PaneCloseState {
+                is_active,
+                is_closing,
+            },
+            cx,
+        ))
     });
     div()
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(3.0))
+        .gap(px(2.0))
         .ml(px(2.0))
-        .pl(px(6.0))
-        .border_l_1()
-        .border_color(theme.task_tabs().divider)
-        .children(chips)
+        .p(px(2.0))
+        .rounded(px(7.0))
+        .bg(theme.background.page)
+        .children(rendered)
         .into_any_element()
 }
 
@@ -149,7 +167,7 @@ fn render_pane_chip(
     pane: &TabPane,
     is_active: bool,
     cx: &mut Context<TerminalTabsController>,
-) -> AnyElement {
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     let colors = theme.task_tabs();
     let label = pane.label();
     let ring = focus_ring(theme);
@@ -167,34 +185,37 @@ fn render_pane_chip(
         .relative()
         .flex()
         .flex_none()
-        .max_w(px(160.0))
-        .h(px(24.0))
+        .max_w(px(180.0))
+        .h(px(22.0))
         .items_center()
         .gap(px(5.0))
-        .px(px(7.0))
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(gpui_kit::transparent_black())
+        .pl(px(7.0))
+        .pr(px(3.0))
+        .rounded(px(5.0))
         .text_scale(text_scale::XS)
         // 칩은 굵게 그리는 지금 탭 안에 있어, 굵기를 물려받지 않게 보통 굵기로 둔다
-        .css_weight(400)
-        .text_color(if is_active {
-            colors.foreground
-        } else {
-            colors.secondary
-        })
-        // 지금 탭 배경이 `selected`라 호버는 한 단계 다른 `edge`로 보인다
-        .hover(move |style| style.bg(colors.edge).text_color(colors.foreground))
+        .css_weight(if is_active { 600 } else { 400 })
+        .text_color(colors.secondary)
         .cursor_pointer();
-    if is_active {
-        chip = chip
-            .bg(theme.brand.subtle)
-            .border_color(theme.brand.primary);
-    }
+    // 활성 칩은 brand로 채워 어두운 홈 안에서 바로 보이게 하고, 나머지는 마우스를 올릴 때만 밝힌다
+    chip = match is_active {
+        true => chip.bg(theme.brand.primary).text_color(theme.text.inverse),
+        false => {
+            let hover_background = theme.border.subtle;
+            chip.hover(move |style| style.bg(hover_background).text_color(colors.foreground))
+        }
+    };
+    let number_color = match is_active {
+        true => gpui_kit::Rgba {
+            a: 0.75,
+            ..theme.text.inverse
+        },
+        false => colors.muted,
+    };
     chip.children(
         pane.name
             .is_some()
-            .then(|| render_pane_number(pane.number, colors.muted)),
+            .then(|| render_pane_number(pane.number, number_color)),
     )
     .child(div().min_w_0().truncate().child(label.clone()))
     .child(qa_target_layer(QaTargetDescription {
@@ -210,7 +231,73 @@ fn render_pane_chip(
             pane_id: pane_id.clone(),
         })
     }))
-    .into_any_element()
+}
+
+#[derive(Clone, Copy)]
+struct PaneCloseState {
+    is_active: bool,
+    is_closing: bool,
+}
+
+/// 칩 안 오른쪽의 pane 닫기. 그 pane에만 속한 것이 보이도록 칩 안에 두고, 마우스를 올리면 닫기 색으로 바뀐다
+fn render_pane_close_button(
+    theme: &ThemeTokens,
+    translator: &Translator,
+    pane: &TabPane,
+    state: PaneCloseState,
+    cx: &mut Context<TerminalTabsController>,
+) -> AnyElement {
+    let label = translator.translate_with("closeTerminalPane", &[("name", &pane.label())]);
+    let glyph = if state.is_closing { "…" } else { "×" };
+    let color = match state.is_active {
+        true => gpui_kit::Rgba {
+            a: 0.85,
+            ..theme.text.inverse
+        },
+        false => theme.text.muted,
+    };
+    let danger = gpui_kit::Rgba {
+        a: 0.28,
+        ..theme.status.error
+    };
+    let inverse = theme.text.inverse;
+    let ring = focus_ring(theme);
+    let pane_id = pane.id.clone();
+    let mut button = div()
+        .id(SharedString::from(format!(
+            "terminal-pane-close-{}",
+            pane.id
+        )))
+        .tab_index(0)
+        .role(gpui_kit::Role::Button)
+        .aria_label(label.clone())
+        .focus_visible(move |style| style.shadow(ring))
+        .relative()
+        .flex()
+        .flex_none()
+        .size(px(16.0))
+        .items_center()
+        .justify_center()
+        .rounded(px(4.0))
+        .text_color(color)
+        .child(glyph)
+        .child(qa_target_layer(QaTargetDescription {
+            role: "button",
+            name: label.clone().into(),
+            text: glyph.into(),
+        }));
+    if !state.is_closing {
+        button = button
+            .cursor_pointer()
+            .hover(move |style| style.bg(danger).text_color(inverse))
+            .tooltip(crate::components::tooltip::text_tooltip(label))
+            .on_click(cx.listener(move |tabs, _, window, cx| {
+                // 칩과 탭의 클릭(pane 고르기·이름 바꾸기)이 같이 돌지 않게 여기서 멈춘다
+                cx.stop_propagation();
+                tabs.close_pane(&pane_id, window, cx);
+            }));
+    }
+    button.into_any_element()
 }
 
 fn render_pane_number(number: usize, color: gpui_kit::Rgba) -> impl IntoElement {
@@ -219,31 +306,6 @@ fn render_pane_number(number: usize, color: gpui_kit::Rgba) -> impl IntoElement 
         .font_family(MONO_FAMILY)
         .text_color(color)
         .child(number.to_string())
-}
-
-/// 다른 탭 이름 뒤에 붙는 작은 분할 모양. 탭을 고르지 않아도 몇 개로 나뉘었는지 보인다
-pub(super) fn render_layout_glyph(panes: &[TabPane], color: gpui_kit::Rgba) -> AnyElement {
-    let cells = pane_fractions(panes)
-        .into_iter()
-        .map(move |(left, top, width, height)| {
-            div()
-                .absolute()
-                .left(relative(left))
-                .top(relative(top))
-                .w(relative(width))
-                .h(relative(height))
-                .border_1()
-                .border_color(color)
-        });
-    div()
-        .relative()
-        .flex_none()
-        .w(px(14.0))
-        .h(px(10.0))
-        .rounded(px(2.0))
-        .overflow_hidden()
-        .children(cells)
-        .into_any_element()
 }
 
 /// 탭 위에 올린 마우스가 띄우는 분할 미리보기. 칸을 누르면 그 탭·pane으로 옮긴다

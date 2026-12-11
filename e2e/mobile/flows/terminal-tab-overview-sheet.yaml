@@ -4,6 +4,8 @@
 # 시트의 pane 칸은 실행 명령(bash)이 아니라 붙인 이름을 보여야 하고, 누르면 시트가 닫히며 그 pane이 선택된다.
 # 시트의 "새 탭"은 시트를 닫고, 셸 탭을 고르면 데스크톱에 창을 하나 더 만든다. 만든 것은 probe가 tmux에서 확인한다.
 # 터미널 글자는 캔버스라 접근성 트리에 없으므로, pane 선택은 칩의 selected 상태로 단정한다.
+# 새 탭을 만든 뒤 나뉜 탭으로 돌아오면 터미널 위에 `탭 › pane` 이름표가 보인다. 탭 이름을 길게 누르면 탭 전체를 닫을지 묻고, 취소하면 그대로 남는다.
+# 이름 붙인 pane 칩의 닫기를 누르면 그 pane만 닫혀 칩과 이름표가 사라진다(유휴 셸이라 확인을 묻지 않는다).
 appId: ${APP_ID}
 env:
   DESKTOP_API_FROM_HOST: http://127.0.0.1:39736
@@ -83,3 +85,39 @@ env:
       id: terminal-tab-${output.createdPaneId}
     timeout: 10000
 - takeScreenshot: 33-시트에서-새-탭
+# 접힌 나뉜 탭(줄의 첫 탭)을 누르면 그 탭에서 마지막으로 고른 이름 붙인 pane으로 돌아간다
+- tapOn:
+    id: "terminal-window-.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: terminal-tab-${output.splitPaneId}
+    timeout: 10000
+- assertVisible:
+    id: terminal-current-pane-label
+- assertVisible:
+    id: close-terminal-tab-${output.splitPaneId}
+- takeScreenshot: 34-나뉜-탭-묶음과-이름표
+# 나뉜 탭은 줄의 첫 탭이다. 탭 이름을 길게 누르면 pane째 닫을지 묻는다
+- longPressOn:
+    id: "terminal-window-.*"
+    index: 0
+- extendedWaitUntil:
+    visible: "터미널 창을 닫을까요?"
+    timeout: 10000
+- takeScreenshot: 35-탭-이름-길게-눌러-탭-닫기
+- tapOn: "취소"
+- extendedWaitUntil:
+    notVisible: "터미널 창을 닫을까요?"
+    timeout: 10000
+- assertVisible:
+    id: terminal-tab-${output.splitPaneId}
+- tapOn:
+    id: close-terminal-tab-${output.splitPaneId}
+- extendedWaitUntil:
+    notVisible:
+      id: terminal-tab-${output.splitPaneId}
+    timeout: 30000
+- assertNotVisible:
+    id: terminal-current-pane-label
+- takeScreenshot: 36-pane-닫힌-뒤
