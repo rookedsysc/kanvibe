@@ -18,7 +18,8 @@ class ChatMessageContent extends StatelessWidget {
     if (isUser) {
       return SelectableText(
         text,
-        style: Theme.of(context).textTheme.bodyMedium?.copyWith(height: 1.72, letterSpacing: 0),
+        style: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(height: 1.72, letterSpacing: 0),
       );
     }
     final blocks = RegExp(r'```[ \t]*mermaid[^\r\n]*\r?\n([\s\S]*?)```');

@@ -14,22 +14,23 @@ String formatTokenCount(int tokens) =>
     tokens < 1000 ? '$tokens' : '${(tokens + 500) ~/ 1000}k';
 
 /// 알림 줄의 읽는 글(데스크탑 `notice_label`)
-String chatNoticeLabel(BuildContext context, ChatNotice notice, String text) =>
-    switch (notice) {
-      ChatCompactionNotice(:final trigger, :final preTokens, :final postTokens) =>
-        () {
-          final label = context.tr(switch (trigger) {
-            'auto' => '자동 압축',
-            'manual' => '수동 압축',
-            _ => '대화 압축',
-          });
-          if (preTokens == null || postTokens == null) return label;
-          return '$label · ${formatTokenCount(preTokens)} → ${formatTokenCount(postTokens)}';
-        }(),
-      ChatMessageNotice(:final level) =>
-        '${_levelLabel(context, level)}: $text',
-      ChatInterruptedNotice() => context.tr('사용자가 중단함'),
-    };
+String chatNoticeLabel(
+  BuildContext context,
+  ChatNotice notice,
+  String text,
+) => switch (notice) {
+  ChatCompactionNotice(:final trigger, :final preTokens, :final postTokens) => () {
+    final label = context.tr(switch (trigger) {
+      'auto' => '자동 압축',
+      'manual' => '수동 압축',
+      _ => '대화 압축',
+    });
+    if (preTokens == null || postTokens == null) return label;
+    return '$label · ${formatTokenCount(preTokens)} → ${formatTokenCount(postTokens)}';
+  }(),
+  ChatMessageNotice(:final level) => '${_levelLabel(context, level)}: $text',
+  ChatInterruptedNotice() => context.tr('사용자가 중단함'),
+};
 
 String _levelLabel(BuildContext context, ChatNoticeLevel level) =>
     context.tr(switch (level) {
@@ -62,7 +63,10 @@ class ChatNoticeRow extends StatelessWidget {
                 const SizedBox(width: AppSizes.p8),
                 Icon(Icons.unfold_less, size: 14, color: colors.textSecondary),
                 const SizedBox(width: 4),
-                Text(label, style: small?.copyWith(color: colors.textSecondary)),
+                Text(
+                  label,
+                  style: small?.copyWith(color: colors.textSecondary),
+                ),
                 const SizedBox(width: AppSizes.p8),
                 rule,
               ],
@@ -319,9 +323,15 @@ class _ChatTimelineCardState extends State<ChatTimelineCard> {
           context.tr('계획'),
           [if (_isRunning) context.tr('승인 대기')],
         );
-      case ChatSubAgentDetail(:final description, :final agentType, :final summary):
+      case ChatSubAgentDetail(
+        :final description,
+        :final agentType,
+        :final summary,
+      ):
         final title = description ?? agentType ?? widget.message.toolName ?? '';
-        if (summary == null) return (Icons.smart_toy_outlined, title, [?agentType]);
+        if (summary == null) {
+          return (Icons.smart_toy_outlined, title, [?agentType]);
+        }
         final isFinished = summary.isFinished && !_isRunning;
         return (
           Icons.smart_toy_outlined,
@@ -352,26 +362,36 @@ class _ChatTimelineCardState extends State<ChatTimelineCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              context.tr(answer != null || summary.lastTool == null ? '마지막 답' : '마지막 도구'),
+              context.tr(
+                answer != null || summary.lastTool == null ? '마지막 답' : '마지막 도구',
+              ),
               style: small?.copyWith(color: secondary),
             ),
             ChatMessageContent(text: text, isUser: false),
           ],
         );
       case ChatWebDetail(:final url, :final prompt):
-        final output = widget.message.toolActivity?.outputOf(widget.message.text).trim() ?? '';
+        final output =
+            widget.message.toolActivity?.outputOf(widget.message.text).trim() ??
+            '';
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (prompt != null)
-              Text('${context.tr('물은 것')}: $prompt', style: small?.copyWith(color: secondary)),
+              Text(
+                '${context.tr('물은 것')}: $prompt',
+                style: small?.copyWith(color: secondary),
+              ),
             if (output.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(output, style: small),
             ],
             if (url != null) ...[
               const SizedBox(height: 6),
-              SelectableText(url, style: small?.copyWith(color: AppColors.brandPrimary)),
+              SelectableText(
+                url,
+                style: small?.copyWith(color: AppColors.brandPrimary),
+              ),
             ],
           ],
         );
@@ -411,7 +431,9 @@ class _ChatTimelineCardState extends State<ChatTimelineCard> {
                     minHeight: AppSizes.minTouchTarget,
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: AppSizes.p12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSizes.p12,
+                    ),
                     child: Row(
                       children: [
                         if (_isRunning)
@@ -433,9 +455,8 @@ class _ChatTimelineCardState extends State<ChatTimelineCard> {
                             title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: colors.textPrimary,
-                            ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: colors.textPrimary),
                           ),
                         ),
                         if (details.isNotEmpty) ...[
@@ -445,9 +466,8 @@ class _ChatTimelineCardState extends State<ChatTimelineCard> {
                               details.join(' · '),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                color: colors.textSecondary,
-                              ),
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: colors.textSecondary),
                             ),
                           ),
                         ],
@@ -480,7 +500,9 @@ class _ChatTimelineCardState extends State<ChatTimelineCard> {
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: TextButton(
-                onPressed: linkKey == null ? null : () => onOpen(linkKey, title),
+                onPressed: linkKey == null
+                    ? null
+                    : () => onOpen(linkKey, title),
                 child: Text(context.tr('하위 대화 전체 보기')),
               ),
             ),

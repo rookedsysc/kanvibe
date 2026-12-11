@@ -51,8 +51,9 @@ String? normalizeAppChord(String value) {
   if (!shortcutTriggerKeys.containsKey(trigger) ||
       parts.isEmpty ||
       parts.any((part) => !modifiers.contains(part)) ||
-      parts.toSet().length != parts.length)
+      parts.toSet().length != parts.length) {
     return null;
+  }
   return [
     for (final mod in modifiers)
       if (parts.contains(mod)) mod,
@@ -98,8 +99,9 @@ String? captureAppChord(KeyEvent event, TargetPlatform platform) {
   );
   if (triggers.isEmpty) return null;
   final meta = usesCommandKey(platform);
-  if (meta && keyboard.isControlPressed || !meta && keyboard.isMetaPressed)
+  if (meta && keyboard.isControlPressed || !meta && keyboard.isMetaPressed) {
     return null;
+  }
   return normalizeAppChord(
     [
       if (meta ? keyboard.isMetaPressed : keyboard.isControlPressed) 'Mod',
@@ -154,10 +156,12 @@ class AppShortcuts extends AsyncNotifier<Map<AppShortcut, String>> {
         next.clear();
       } else {
         final canonical = normalizeAppChord(chord ?? command.defaultChord);
-        if (canonical == null || isReservedAppChord(canonical, platform))
+        if (canonical == null || isReservedAppChord(canonical, platform)) {
           throw const FormatException();
-        if (conflictingAppShortcut(next, command, canonical) != null)
+        }
+        if (conflictingAppShortcut(next, command, canonical) != null) {
           throw StateError('conflict');
+        }
         if (canonical == command.defaultChord) {
           next.remove(command);
         } else {
@@ -174,7 +178,7 @@ class AppShortcuts extends AsyncNotifier<Map<AppShortcut, String>> {
           );
       if (ref.mounted) state = AsyncData(Map.unmodifiable(next));
     });
-    _pending = write.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _pending = write.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return write;
   }
 }
@@ -187,8 +191,9 @@ AppShortcut? conflictingAppShortcut(
   for (final other in AppShortcut.values) {
     if (other != selected &&
         other.overlaps(selected) &&
-        (saved[other] ?? other.defaultChord) == chord)
+        (saved[other] ?? other.defaultChord) == chord) {
       return other;
+    }
   }
   return null;
 }

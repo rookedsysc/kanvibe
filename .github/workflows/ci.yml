@@ -1,10 +1,15 @@
 name: CI
 
+# PR은 base 브랜치를 가리지 않고 검사한다. PR이 main·dev 말고 통합 브랜치(perf/rust-gpui)로도 모이기 때문이다.
 on:
   pull_request:
-    branches: [main, dev]
   push:
-    branches: [main, dev]
+    branches: [main, dev, perf/rust-gpui]
+
+# 같은 PR에 새 push가 오면 앞선 실행을 취소한다. 브랜치 push 실행은 커밋마다 따로 끝까지 돌려, 취소된 실행이 깨진 커밋을 가리지 않게 한다.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   rust:

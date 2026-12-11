@@ -701,7 +701,8 @@ class FakeDesktopClient implements DesktopClient {
 
   /// 하위 대화 조회에 돌려줄 최신순 메시지. 값이 없으면 예전 데스크탑처럼 경로를 모른다고 답한다
   List<ChatMessage>? subAgentMessages;
-  final requestedSubAgents = <(String taskId, String targetToken, String linkKey)>[];
+  final requestedSubAgents =
+      <(String taskId, String targetToken, String linkKey)>[];
 
   @override
   Future<List<ChatMessage>> getPaneChatSubAgentMessages(

@@ -161,8 +161,7 @@ String toolRunLabel(BuildContext context, ChatToolRunSummary summary) {
       counted(summary.readFileCount, '파일 1개 읽음', '파일 {count}개 읽음'),
     if (summary.searchCount > 0)
       counted(summary.searchCount, '검색 1번', '검색 {count}번'),
-    if (summary.webCount > 0)
-      counted(summary.webCount, '웹 1번', '웹 {count}번'),
+    if (summary.webCount > 0) counted(summary.webCount, '웹 1번', '웹 {count}번'),
     if (summary.otherToolCount > 0)
       counted(summary.otherToolCount, '다른 도구 1개 사용', '다른 도구 {count}개 사용'),
   ];

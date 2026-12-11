@@ -153,7 +153,11 @@ void main() {
       message('user', '작업해'),
       todo([('write', 'pending')]),
       todo([('write', 'pending'), ('test', 'pending')]),
-      todo([('write', 'pending'), ('test', 'pending'), ('document', 'pending')]),
+      todo([
+        ('write', 'pending'),
+        ('test', 'pending'),
+        ('document', 'pending'),
+      ]),
       tool('Bash', {
         'kind': 'shell',
         'subject': 'make',
@@ -196,16 +200,12 @@ void main() {
 
   testWidgets('하위 에이전트 카드는 상태를 보이고, 전체 보기는 호출 열쇠로 대화를 연다', (tester) async {
     final opened = <(String, String)>[];
-    await pumpTranscript(
-      tester,
-      [
-        message('user', '조사해'),
-        agent(isFinished: true),
-        message('assistant', '하나 더 봅니다.'),
-        agent(isFinished: false, status: 'running'),
-      ],
-      onOpenSubAgent: (linkKey, title) => opened.add((linkKey, title)),
-    );
+    await pumpTranscript(tester, [
+      message('user', '조사해'),
+      agent(isFinished: true),
+      message('assistant', '하나 더 봅니다.'),
+      agent(isFinished: false, status: 'running'),
+    ], onOpenSubAgent: (linkKey, title) => opened.add((linkKey, title)));
     expect(
       find.bySemanticsLabel('코드 조사 · 실행 중 · 도구 2개 · Grep fn main'),
       findsOneWidget,
@@ -255,10 +255,7 @@ void main() {
     }
 
     await open(
-      () async => [
-        message('assistant', '두 번째 답'),
-        message('user', '첫 번째 질문'),
-      ],
+      () async => [message('assistant', '두 번째 답'), message('user', '첫 번째 질문')],
     );
     expect(find.text('코드 조사'), findsOneWidget);
     final first = tester.getTopLeft(find.textContaining('첫 번째 질문'));

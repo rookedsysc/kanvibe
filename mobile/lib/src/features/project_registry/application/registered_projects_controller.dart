@@ -77,8 +77,9 @@ class RegisteredProjectsController
     if (previous == null ||
         state.isLoading ||
         previous.deletingId != null ||
-        !_current(generation))
+        !_current(generation)) {
       return false;
+    }
     state = AsyncData(
       RegisteredProjectsState(previous.projects, deletingId: project.id),
     );

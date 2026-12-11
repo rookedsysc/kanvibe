@@ -38,10 +38,11 @@ class _AppShortcutSettingsPageState
           .read(appShortcutsProvider.notifier)
           .save(command, chord, Theme.of(context).platform);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.tr('설정을 저장하지 못했습니다. 다시 시도해 주세요.'))),
         );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -234,9 +235,7 @@ class _ChordRecorderState extends State<_ChordRecorder> {
   @override
   Widget build(BuildContext context) {
     final platform = Theme.of(context).platform;
-    final chord = normalizeAppChord(
-      [...selected, if (trigger != null) trigger!].join('+'),
-    );
+    final chord = normalizeAppChord([...selected, ?trigger].join('+'));
     final conflict = chord == null
         ? null
         : conflictingAppShortcut(widget.saved, widget.command, chord);
