@@ -58,7 +58,6 @@ enum TaskDockTab {
   overview('개요', Icons.info_outline),
   terminal('터미널', Icons.terminal),
   history('대화 기록', Icons.history),
-  pullRequest('풀 리퀘스트', Icons.call_merge),
   changes('변경 사항', Icons.difference_outlined),
   sessions('에이전트 세션', Icons.account_tree_outlined),
   hooks('훅 상태', Icons.sensors),
@@ -799,13 +798,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
             ),
         ];
 
-    final tabs = TaskDockTab.values
-        .where(
-          (tab) =>
-              tab != TaskDockTab.pullRequest ||
-              (_task.prUrl?.trim().isNotEmpty ?? false),
-        )
-        .toList();
+    const tabs = TaskDockTab.values;
     final active = tabs.contains(_tab) ? _tab : TaskDockTab.terminal;
     if (_visibleDockTab != active) {
       _visibleDockTab = active;
@@ -1007,12 +1000,6 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen>
                       TaskDockTab.history => ChatHistoryScreen(
                         embedded: true,
                         taskId: _task.id,
-                      ),
-                      TaskDockTab.pullRequest => TaskPullRequestPanel(
-                        task: _task,
-                        openPullRequest: _openPullRequest,
-                        showChanges: () =>
-                            setState(() => _tab = TaskDockTab.changes),
                       ),
                       TaskDockTab.changes => DiffScreen(
                         taskId: _task.id,

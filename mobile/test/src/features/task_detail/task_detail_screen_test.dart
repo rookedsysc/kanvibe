@@ -1731,6 +1731,23 @@ void main() {
       await _showTaskActions(tester);
       expect(find.byTooltip('PR 열기'), findsOneWidget);
     });
+
+    testWidgets('PR 링크가 있어도 dock에 PR 탭은 없다', (tester) async {
+      await pumpDetail(
+        tester,
+        size: phoneSize,
+        task: const BoardTask(
+          id: 'task-1',
+          title: '모바일 클라이언트',
+          status: TaskStatus.progress,
+          prUrl: 'https://github.com/rookedsysc/kanvibe/pull/389',
+        ),
+      );
+
+      expect(find.byKey(const ValueKey('task-dock-terminal')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task-dock-pullRequest')), findsNothing);
+      expect(find.text('풀 리퀘스트'), findsNothing);
+    });
   });
 
   group('상태 옮기기', () {

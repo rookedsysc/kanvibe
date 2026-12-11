@@ -2,12 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../common/l10n/app_localizations.dart';
-import '../../../../common/constants/app_colors.dart';
-import '../../../../common/constants/app_theme.dart';
 import '../../../../common/providers.dart';
 import '../../data/task_details_api.dart';
-import '../../../board/domain/board_task.dart';
-import '../../../diff/application/diff_controller.dart';
 
 final _api = Provider.autoDispose<TaskDetailsApi?>((ref) {
   final connection = ref
@@ -77,102 +73,4 @@ class TaskHookStatuses extends ConsumerWidget {
           ],
         ),
       );
-}
-
-class TaskPullRequestPanel extends ConsumerWidget {
-  const TaskPullRequestPanel({
-    required this.task,
-    required this.openPullRequest,
-    required this.showChanges,
-    super.key,
-  });
-  final BoardTask task;
-  final VoidCallback openPullRequest;
-  final VoidCallback showChanges;
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final files = ref.watch(diffFilesProvider(task.id)).value;
-    final head = task.branchName;
-    final base = task.baseBranch;
-    return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-      children: [
-        Card(
-          margin: EdgeInsets.zero,
-          elevation: 0,
-          color: context.colors.bgSurface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-            side: BorderSide(color: context.colors.borderDefault),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.tr('풀 리퀘스트'),
-                  style: monoStyle(
-                    fontSize: 11,
-                    color: context.colors.textMuted,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  task.title,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                if (head != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Text(
-                      base == null ? head : '$head → $base',
-                      style: monoStyle(color: context.colors.textSecondary),
-                    ),
-                  ),
-                if (files != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Wrap(
-                      spacing: 12,
-                      runSpacing: 4,
-                      children: [
-                        Text(
-                          context.tr('작업 변경 파일 {count}개', {
-                            'count': files.length,
-                          }),
-                        ),
-                        Text(
-                          '+${files.fold<int>(0, (sum, file) => sum + file.additions)}',
-                          style: monoStyle(color: context.colors.textSecondary),
-                        ),
-                        Text(
-                          '−${files.fold<int>(0, (sum, file) => sum + file.deletions)}',
-                          style: monoStyle(color: context.colors.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: showChanges,
-                      icon: const Icon(Icons.difference_outlined, size: 16),
-                      label: Text(context.tr('변경 사항')),
-                    ),
-                    TextButton.icon(
-                      onPressed: openPullRequest,
-                      icon: const Icon(Icons.open_in_new, size: 16),
-                      label: Text(context.tr('PR 열기')),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
 }
