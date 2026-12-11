@@ -1,5 +1,6 @@
 import 'package:kanvibe_mobile/src/features/notifications/domain/inbox_notification.dart';
 import 'package:kanvibe_mobile/src/features/notifications/presentation/sync_review_screen.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,25 +93,55 @@ void main() {
     await tester.tap(find.byTooltip('알림'));
     await tester.pumpAndSettle();
     expect(find.text('알림이 없습니다.'), findsOneWidget);
-    expect(find.text('안 읽음'), findsOneWidget);
+    expect(find.text('알림 센터'), findsOneWidget);
+    expect(find.text('알림 설정'), findsOneWidget);
   });
 
-  testWidgets('미읽음 배지와 안 읽음 필터는 데스크톱 목록에서 계산한다', (tester) async {
+  testWidgets('알림 센터는 뒤 화면을 밀어 넣는 시트로 열리고 아래로 끌면 닫힌다', (tester) async {
+    final client = InboxDesktopClient();
+    client.notificationsByConnection[_connectionId] = [inboxNotice()];
+    await tester.binding.setSurfaceSize(phoneSize);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      wrapWithApp(const BoardScreen(), client: client, size: phoneSize),
+    );
+    await tester.pumpAndSettle();
+    final boardBefore = tester.getRect(find.byType(BoardScreen));
+
+    await tester.tap(find.byTooltip('알림'));
+    await tester.pumpAndSettle();
+
+    final route = ModalRoute.of(
+      tester.element(find.byType(NotificationCenterScreen)),
+    );
+    expect(route, isA<CupertinoSheetRoute<void>>());
+    final boardBehind = tester.getRect(find.byType(BoardScreen));
+    expect(boardBehind.width, lessThan(boardBefore.width));
+
+    final fetches = client.inboxFetches.length;
+    await tester.tap(find.byTooltip('새로고침'));
+    await tester.pumpAndSettle();
+    expect(client.inboxFetches.length, fetches + 1);
+
+    await tester.drag(find.text('알림 n1'), const Offset(0, 600));
+    await tester.pumpAndSettle();
+    expect(find.byType(NotificationCenterScreen), findsNothing);
+    expect(tester.getRect(find.byType(BoardScreen)), boardBefore);
+  });
+
+  testWidgets('모두 읽음을 누르면 데스크톱의 알림과 헤더의 배지를 갱신한다', (tester) async {
     final client = InboxDesktopClient();
     client.notificationsByConnection[_connectionId] = [
       inboxNotice(),
       inboxNotice(id: 'read', isRead: true),
     ];
     await _openInbox(tester, client);
-    await tester.tap(find.text('안 읽음'));
-    await tester.pumpAndSettle();
     expect(find.text('알림 n1'), findsOneWidget);
-    expect(find.text('알림 read'), findsNothing);
-    await tester.tap(find.byTooltip('읽음 처리'));
+    expect(find.text('알림 read'), findsOneWidget);
+    await tester.tap(find.text('모두 읽음'));
     await tester.pumpAndSettle();
-    expect(find.text('읽지 않은 알림이 없습니다.'), findsOneWidget);
-    expect(client.readCalls.single.id, 'n1');
-    await tester.pageBack();
+    expect(client.readAllCalls, [_connectionId]);
+    await tester.tap(find.byType(CloseButton));
     await tester.pumpAndSettle();
     final badge = tester.widget<Badge>(
       find.descendant(of: find.byTooltip('알림'), matching: find.byType(Badge)),
@@ -140,6 +171,141 @@ void main() {
     expect(find.text('알림 n1'), findsOneWidget);
   });
 
+  testWidgets('pane을 아는 알림은 읽음 처리 뒤에도 그 pane으로 태스크를 연다', (tester) async {
+    final client = InboxDesktopClient(
+      tasksById: const {
+        'task-1': {'id': 'task-1', 'title': '갱신된 태스크 제목', 'status': 'review'},
+      },
+    );
+    client.notificationsByConnection[_connectionId] = [
+      inboxNotice(paneId: 'w1:p2'),
+    ];
+    await _openInbox(tester, client);
+    await tester.tap(find.text('알림 n1'));
+    await tester.pumpAndSettle();
+
+    final detail = tester.widget<TaskDetailScreen>(
+      find.byType(TaskDetailScreen),
+    );
+    expect(detail.initialPaneId, 'w1:p2');
+    expect(detail.shouldOpenTaskWhenPaneMissing, isTrue);
+  });
+
+  test('알림 JSON의 paneId는 비어 있지 않을 때만 읽는다', () {
+    InboxNotification? parse(Object? paneId) => InboxNotification.fromJson({
+      'id': 'n1',
+      'title': 't',
+      'body': 'b',
+      'taskId': 'task-1',
+      'isRead': false,
+      'createdAt': '2026-11-13T00:00:00Z',
+      'paneId': paneId,
+    });
+
+    expect(parse('%3')!.paneId, '%3');
+    expect(parse('%3')!.asRead().paneId, '%3');
+    expect(parse('')!.paneId, isNull);
+    expect(parse(null)!.paneId, isNull);
+    expect(parse(3)!.paneId, isNull);
+  });
+
+  test('알림 JSON의 taskContext는 상태 줄이 있을 때만 읽고 빈 값은 비운다', () {
+    InboxNotification parse(Object? taskContext) => InboxNotification.fromJson({
+      'id': 'n1',
+      'title': 't',
+      'body': 'b',
+      'taskId': 'task-1',
+      'isRead': false,
+      'createdAt': '2026-11-13T00:00:00Z',
+      'taskContext': taskContext,
+    })!;
+
+    final full = parse({
+      'sshHost': 'devbox',
+      'statusMessage': '알림 정리: review로 변경',
+      'description': '머신과 설명',
+      'lastAssistantMessage': '마쳤습니다',
+    });
+    expect(full.taskContext!.sshHost, 'devbox');
+    expect(full.taskContext!.statusMessage, '알림 정리: review로 변경');
+    expect(full.taskContext!.description, '머신과 설명');
+    expect(full.taskContext!.lastAssistantMessage, '마쳤습니다');
+    expect(full.asRead().taskContext, same(full.taskContext));
+    final local = parse({
+      'statusMessage': '상태',
+      'sshHost': '',
+      'description': '',
+    });
+    expect(local.taskContext!.sshHost, isNull);
+    expect(local.taskContext!.description, isNull);
+    expect(parse({'sshHost': 'devbox'}).taskContext, isNull);
+    expect(parse(null).taskContext, isNull);
+  });
+
+  testWidgets('작업 알림은 머신·상태·설명을 나눠 보이고 답변과 옛 본문은 4줄에서 자른다', (tester) async {
+    const surface = Size(400, 2400);
+    await tester.binding.setSurfaceSize(surface);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    String lines(String prefix, int count) =>
+        List.generate(count, (index) => '$prefix ${index + 1}번째 줄').join('\n');
+    InboxNotification notice(
+      String id, {
+      Map<String, Object?>? taskContext,
+      String body = '본문',
+    }) => InboxNotification.fromJson({
+      'id': id,
+      'title': '제목 $id',
+      'body': body,
+      'taskId': 'task-1',
+      'isRead': true,
+      'createdAt': '2026-11-13T00:00:00Z',
+      'taskContext': taskContext,
+    })!;
+    Map<String, Object?> context(String? sshHost, int answerLines) => {
+      'sshHost': sshHost,
+      'statusMessage': '알림 정리: review로 변경',
+      'description': '머신과 설명을 나눠 보인다',
+      'lastAssistantMessage': lines('답변', answerLines),
+    };
+    final client = InboxDesktopClient();
+    client.notificationsByConnection[_connectionId] = [
+      notice('remote-long', taskContext: context('devbox', 30)),
+      notice('local-short', taskContext: context(null, 4)),
+      notice('old-long', body: lines('옛 본문', 30)),
+      notice('old-short', body: lines('옛 본문', 4)),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          desktopClientProvider.overrideWithValue(client),
+          connectionStoreProvider.overrideWithValue(FakeConnectionStore()),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: const NotificationCenterScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    double rowHeight(String id) => tester
+        .getSize(
+          find.ancestor(
+            of: find.text('제목 $id'),
+            matching: find.byType(ListTile),
+          ),
+        )
+        .height;
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('devbox'), findsOneWidget);
+    expect(find.text('로컬'), findsOneWidget);
+    expect(find.text('알림 정리: review로 변경'), findsNWidgets(2));
+    expect(find.text('머신과 설명을 나눠 보인다'), findsNWidgets(2));
+    expect(rowHeight('remote-long'), rowHeight('local-short'));
+    expect(rowHeight('old-long'), rowHeight('old-short'));
+    expect(rowHeight('remote-long'), greaterThan(rowHeight('old-short')));
+  });
+
   testWidgets('삭제된 태스크는 안내하고 알림함에 남는다', (tester) async {
     final client = InboxDesktopClient();
     client.notificationsByConnection[_connectionId] = [inboxNotice()];
@@ -158,12 +324,12 @@ void main() {
       inboxNotice(id: 'n2'),
     ];
     await _openInbox(tester, client);
-    expect(find.text('데스크톱에서 확인'), findsOneWidget);
+    expect(find.text('알림 n1'), findsOneWidget);
     await tester.tap(find.text('알림 n1'));
     await tester.pumpAndSettle();
     expect(find.byType(TaskDetailScreen), findsNothing);
     expect(client.fetchedTasks, isEmpty);
-    await tester.tap(find.byTooltip('모두 읽음'));
+    await tester.tap(find.text('모두 읽음'));
     await tester.pumpAndSettle();
     expect(client.readAllCalls, [_connectionId]);
     expect(
@@ -181,6 +347,8 @@ void main() {
     await _openInbox(tester, client);
     expect(find.textContaining('알림을 불러오지 못했습니다'), findsOneWidget);
     client.onFetch = null;
+    await tester.ensureVisible(find.text('다시 시도'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('다시 시도'));
     await tester.pumpAndSettle();
     expect(find.text('알림 n1'), findsOneWidget);
@@ -188,13 +356,17 @@ void main() {
 
   testWidgets('읽음 실패 시 미읽음을 유지하고 안내한다', (tester) async {
     final client = InboxDesktopClient();
-    client.notificationsByConnection[_connectionId] = [inboxNotice()];
+    client.notificationsByConnection[_connectionId] = [
+      inboxNotice(taskId: null),
+    ];
     client.onRead = () async => throw const DesktopRequestException(500);
     await _openInbox(tester, client);
-    await tester.tap(find.byTooltip('읽음 처리'));
+    await tester.ensureVisible(find.text('알림 n1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('알림 n1'));
     await tester.pumpAndSettle();
     expect(find.text('읽음 처리하지 못했습니다. 다시 시도해 주세요.'), findsOneWidget);
-    expect(find.byTooltip('읽음 처리'), findsOneWidget);
+    expect(find.text('알림 n1'), findsOneWidget);
     expect(
       client.notificationsByConnection[_connectionId]!.single.isRead,
       isFalse,

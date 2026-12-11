@@ -24,17 +24,18 @@ KanVibe는 터미널 포커스를 깨지 않도록 전역/보드/상세 단축�
 | `↑ / ↓` | 포커스된 Worktree 태스크 목록 | 이전/다음 태스크 선택과 오른쪽 터미널 전환. 첫 번째/마지막 태스크에서 정지 |
 | `Enter` | 포커스된 Worktree 태스크 목록 | 선택한 태스크의 터미널로 포커스 이동 |
 | `Cmd/Ctrl+Shift+P` | 보드 | 프로젝트 필터 드롭다운 열기 |
-| `Cmd/Ctrl+Shift+I` | 보드 | 알림 드롭다운 열기 |
+| `Cmd/Ctrl+Shift+I` | 전역 | 알림 센터 열기 |
 | `Cmd/Ctrl+Shift+D` | 보드 | 데스크톱 필터 열기 (기본값, 변경 가능) |
 | `Cmd+[` / `Cmd+]` (macOS), `Ctrl+[` / `Ctrl+]` (Linux) | 전역 | 앱 히스토리 뒤로/앞으로 이동 |
 | `Cmd/Ctrl+Shift+N` | 전역 | 현재 화면을 새 창으로 열기 |
-| `Cmd/Ctrl+1/2/3` | 태스크 상세 | 정보, 상태/hooks, AI 채팅 dock 항목 활성화 |
-| `Cmd/Ctrl+4` | 태스크 상세 | PR이 있으면 브라우저에서 PR 열기 |
+| `Cmd+Option+1/2/3/4` (macOS), `Ctrl+Alt+1/2/3/4` (Linux) | 태스크 상세 | 개요, 훅 상태, 터미널, 대화 기록 dock 항목 활성화 |
+| `Cmd+Option+5/6/7` (macOS), `Ctrl+Alt+5/6/7` (Linux) | 태스크 상세 | 변경 사항, 에이전트 세션, 사용량 dock 항목 활성화. PR은 dock 항목이 아니라 `open pr`로 엽니다 |
 | `Cmd/Ctrl+0` | 태스크 상세 | AI 사용량 패널 열기/닫기 (dock 번호를 쓰지 않는 별도 슬롯) |
+| 기본값 없음 (설정 → 단축키에서 지정) | 태스크 상세 | 명령 팔레트의 `open pr`(PR 열기, 링크가 없으면 찾아서 열기), `open vscode`(VS Code로 열기), `open idea`(로컬 작업을 IntelliJ IDEA로 열기) |
 | `Cmd/Ctrl+N` | 전역 | 새 작업 모달 열기. 빠른 태스크 검색에서는 하이라이트된 태스크 기준으로 새 branch TODO를 만듭니다 |
 | `↑ / ↓ / Enter / Shift+Enter / Esc` | 빠른 태스크 검색 | 선택 이동, 열기, 새 창 열기, 닫기 |
 | `↑ / ↓ / Enter / Esc` | 프로젝트 필터 | 선택 이동, 토글, 닫기 |
-| `↑ / ↓ / Space / Enter / Esc` | 알림 | 선택 이동, 읽음 처리, 대상 열기, 닫기 |
+| `↑ / ↓ / Space / Enter / Shift+Enter / Esc` | 알림 | 선택 이동, 읽음 처리, 알림을 보낸 pane 열기, 새 창에서 열기, 닫기 |
 
 ## Worktree 목록 탐색
 
@@ -52,7 +53,7 @@ Worktree 뷰에서 `Cmd/Ctrl+Shift+O` 검색 결과를 선택하면 좌우 화�
 | `Cmd/Ctrl+W` | 현재 탭 닫기. 마지막 탭이면 창까지 닫되 Herdr·tmux·zellij 탭은 지우지 않아 세션이 남습니다. 터미널이 없는 화면에서는 창을 닫습니다 |
 | `Cmd/Ctrl+Shift+W` | 탭과 무관하게 창 닫기 |
 | `Cmd/Ctrl+Shift+[` / `Cmd/Ctrl+Shift+]` | 이전 / 다음 탭 |
-| `Cmd+Option+1` ~ `Cmd+Option+5` (macOS), `Ctrl+Alt+1` ~ `Ctrl+Alt+5` (Linux) | 1~5번 탭으로 바로 이동 |
+| `Cmd/Ctrl+1` ~ `Cmd/Ctrl+5` | 1~5번 탭으로 바로 이동 |
 
 <div className="kv-note">
   Linux에서는 이 단축키들이 `Ctrl` 조합이라 터미널 안의 `Ctrl+T`(문자 교환), `Ctrl+W`(단어 삭제), `Ctrl+[`(ESC)가 셸로 전달되지 않습니다.

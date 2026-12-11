@@ -8,6 +8,7 @@ description: "构建 KanVibe Mobile 并与 Desktop 配对，在手机或平板�
 KanVibe Mobile 是连接 KanVibe Desktop 的 iOS 和 Android 应用。查看进度、向同一任务的终端输入命令，并在已保存的电脑之间切换。仓库和运行中的进程仍留在连接的电脑上。
 
 <div className="kv-note">
+  <p><strong>商店上架准备中：</strong>我们正在准备 App Store 和 Play Store 上架。目前请按下文步骤从 <code>mobile/</code> 自行构建安装。</p>
   <p><strong>移动端终端兼容性：</strong>支持 <code>herdr</code>、<code>tmux</code>、<code>zellij</code> 和 <code>terminal</code> 会话。Herdr 会话需要包含此功能的 Desktop 构建，并保留原始网格，通过滚动查看。</p>
   <p><strong>界面语言：</strong>Mobile 目前使用韩文界面。本指南用中文说明操作，括号中保留实际显示的韩文标签。</p>
 </div>
@@ -43,7 +44,7 @@ fvm flutter run
 ## 输入一次连接码
 
 1. 在 Desktop 中打开**设置 → 移动端连接 → 生成连接码**。
-2. 在 Mobile 中输入**桌面地址**（<span lang="ko" translate="no">데스크탑 주소</span>）、**端口**（<span lang="ko" translate="no">포트</span>）和 6 位**连接码**（<span lang="ko" translate="no">연결 코드</span>）。打包的 Desktop 应用使用端口 **9746**，开发构建（`pnpm dev`）使用 **19746**，通过 `pnpm start` 启动的构建使用 **29746**。此端口已加密，Mobile 在配对时会固定 Desktop 证书指纹。**电脑名称**（<span lang="ko" translate="no">PC 이름</span>）可选填。
+2. 在 Mobile 中输入**桌面地址**（<span lang="ko" translate="no">데스크탑 주소</span>）、**端口**（<span lang="ko" translate="no">포트</span>）和 6 位**连接码**（<span lang="ko" translate="no">연결 코드</span>）。已安装的 Desktop 应用使用端口 **9746**，从源码运行的构建（`cargo run -p kanvibe-app`，含 `--release`）使用 **19746**。此端口已加密，Mobile 在配对时会固定 Desktop 证书指纹。**电脑名称**（<span lang="ko" translate="no">PC 이름</span>）可选填。
 3. 点击**连接**（<span lang="ko" translate="no">연결</span>），看板随即打开。连接信息保存在设备的安全存储中，下次无需重新输入连接码。
 
 连接码在 **5 分钟**后过期，且只能使用一次。已过期或已使用时，请生成新码。从真实手机连接时，填写电脑的网络地址，而不是 `localhost`。可在 macOS **系统设置 → 网络**中查看，或在电脑上运行 `ipconfig getifaddr en0`。
@@ -57,14 +58,13 @@ fvm flutter run
 - 点击**新建任务**（<span lang="ko" translate="no">새 태스크</span>），选择项目和基础分支来创建后续工作。打开任务的顶部也提供新建入口。
 - 移至 **DONE** 会保留分支、worktree 和终端会话。删除任务才是单独的资源清理操作。
 
-<figure className="kv-shot">
-  <img src="/screenshots/mobile-tablet.png" width={2200} height={1300} loading="lazy" style={{ height: 'auto' }} alt="平板上以状态列显示的 KanVibe Mobile 看板" />
-  <figcaption>宽屏显示看板列；终端在任何屏幕尺寸下都一次显示一个 pane。</figcaption>
-</figure>
+宽屏显示看板列；终端在任何屏幕尺寸下都一次显示一个 pane。
 
 ## 向正在运行的终端输入
 
 每个终端标签显示一个 pane。选择标签阅读输出，再点击终端打开键盘，向实际会话输入内容。点击标签栏右侧的 **+**，为当前任务添加 shell 标签。
+
+在手机上，标签和当前标签的 pane 显示在同一行。当前标签及其 pane 被与 PC 相同的蓝色底框包住；标签块上的 × 只关闭该 pane，只剩一个 pane 时则关闭该标签。要一次关闭整个标签，请长按标签名称。其中的 pane 会一起关闭，因此总会先确认。查看已拆分标签时，终端正上方会显示 `标签 › pane` 名称条，即使滑动该行也能知道当前分组。其他标签折叠为名称和 pane 数量，点击后打开该标签中上次查看的 pane。点击行末的数字按钮，所有标签会以底部面板显示。每张卡片按照 PC 的分屏布局绘制 pane，每个格子显示 pane 名称，没有名称的 pane 显示为 **Pane N**。点击格子即可切换到该 pane，也可以用卡片上的 × 关闭标签，或用 **新标签页** 添加标签。在平板上，标签和 pane 分两行显示。
 
 滑动可查看之前的输出。对于接收鼠标输入的全屏程序，上下滑动会转换为滚轮事件（Herdr 除外，滑动始终只滚动视图）。支持的 tmux 和普通 terminal 会话会根据手机屏幕、旋转和键盘调整尺寸。这也会改变电脑上同一终端的尺寸；离开标签或将 Mobile 切到后台后，会恢复适用的电脑尺寸。Herdr、Zellij 和旧版 Desktop 保留原始网格，并提供横向与纵向滚动。
 

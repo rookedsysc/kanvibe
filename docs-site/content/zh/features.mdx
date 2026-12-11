@@ -7,6 +7,54 @@ description: "通过 Desktop 看板、worktree、代理状态、终端与用量�
 
 KanVibe Desktop 将任务状态、分支工作区、终端和代理上下文集中到一起。KanVibe Mobile 则让你从手机或平板查看同一批任务，继续使用它们的终端。
 
+## 终端优先
+
+KanVibe 不另造终端，而是在你已经在用的会话之上加上看板和任务列表。
+
+- **tmux、zellij、Herdr 会话保持原样。** 每个任务对应一个会话（Herdr 为 workspace），KanVibe 标签页与 tmux window、zellij tab、Herdr tab 双向同步。
+- **在 KanVibe 之外也能打开同一会话。** 在其他终端用 `tmux attach` 或 `herdr session attach kanvibe` 连接，接着使用同一个 shell。
+- **代理 CLI 也在终端中运行。** 在 pane 中启动 Claude Code、Codex、Gemini CLI 或 OpenCode，hook 会移动卡片，聊天界面会读取该 pane 的对话。
+- **把终端中写了一半的内容移到聊天中。** 当 Claude Code 或 Codex 的输入行中有未发送的文字时，桌面端和移动端的空聊天输入框会接收一次这段文字。从聊天发送时，会先清除终端输入行中的这段文字，再只发送聊天文字；如果无法清除，就不会发送。Gemini CLI 和 OpenCode 在输入行中有文字时仍会像以前一样阻止发送。
+
+## 只看通知中心就够了
+
+在多个任务上运行代理时，不必一直盯着看板。只看通知中心，代理等待回复或完成工作的通知一到，就打开它继续工作。打开通知后，该任务终端中发送通知的 pane 已经打开。
+
+<figure className="kv-shot">
+  <video autoPlay muted loop playsInline preload="metadata" poster="/videos/notification-open.jpg" width={1280} height={800} aria-label="打开通知中心并按 Enter 跳转到发送通知的 Claude pane">
+    <source src="/videos/notification-open.mp4" type="video/mp4" />
+  </video>
+  <figcaption>在通知中心按 <code>Enter</code>，会在该任务的终端中打开发送通知的 pane。</figcaption>
+</figure>
+
+### 通知包含的内容
+
+<figure className="kv-shot">
+  <img src="/screenshots/notifications.png" alt="显示机器、状态、任务描述和代理最后回复的通知中心" />
+  <figcaption>每条任务通知都会显示机器、新状态、任务描述和代理的最后回复。</figcaption>
+</figure>
+
+- **标题：** 项目和分支
+- **机器：** 任务运行的位置，本机或 SSH 主机名
+- **状态：** 进行中、等待中、审核中等新状态
+- **任务描述：** 最多 2 行
+- **最后回复：** 代理最后说的话，最多 4 行，全文请打开任务查看。由 Claude Code、Codex、Gemini CLI、OpenCode 的 hook 发送。
+
+### 打开即跳到那个 pane
+
+- 点击通知或按 `Enter` 会将其标为已读并打开该任务详情，选中包含发送通知的 tmux、zellij、Herdr pane 的标签页，并聚焦该 pane。
+- 如果该 pane 已关闭，会打开任务终端并给出提示。
+- 如果同一任务的窗口已打开，会把该窗口带到前台，而不是再开一个。`Shift+Enter` 在新窗口中打开。
+- 同样的内容也会以系统通知弹出，即使在看其他应用也不会错过。点击系统通知也会进入同一位置。在[设置](/zh/settings)中选择要通知的状态。
+
+### 随处可开
+
+- 通知按钮在看板和任务详情界面的右上角，也可以用 `Cmd/Ctrl+Shift+I` 打开。按钮上的数字是未读数量。
+- 用 **全部 / 未读** 标签筛选，用 **全部标为已读** 一次清空。用 `↑ / ↓` 选择，`Space` 只标记已读而不打开。
+- 看板卡片和详情界面的任务列表也会显示未读徽章。进入任务详情后，该任务的通知会标为已读。
+- 已合并的 PR、新发现的 worktree 等后台 Sync 审核项也汇集在这里。
+- 与移动应用的通知收件箱共享已读状态。
+
 ## 实时看板
 
 <figure className="kv-shot">
@@ -41,7 +89,7 @@ KanVibe Desktop 将任务状态、分支工作区、终端和代理上下文集�
 
 - 可为每个任务选择会话后端：Herdr、tmux、zellij，或由 KanVibe 直接启动 shell、不使用多路复用器的 terminal。
 - 每个任务都有自己的终端，因此可把 AI 代理执行的任务随时接回并用 shell 命令继续处理。
-- 用编号 dock 快捷键切换信息、hook 状态、AI 聊天和 PR 操作。
+- 用编号 dock 快捷键切换信息、hook 状态、AI 聊天和变更。PR 用命令面板的 `open pr` 打开。
 - 将任务移动到 DONE 时，branch、worktree 和终端会话会被保留。只有删除任务时才会清理资源。
 
 ## 终端标签页
@@ -54,14 +102,21 @@ KanVibe Desktop 将任务状态、分支工作区、终端和代理上下文集�
 </figure>
 
 - 在标签栏中新增、切换、关闭标签页，双击重命名，拖拽调整顺序。
+- 标签页多于标签栏宽度时，只有标签页横向滚动，`+` 和右侧的会话标识始终可见。
+- 查看聊天标签页时按 `+`，新的终端标签页会添加在现有终端标签页之后，并被选中显示其终端。在移动应用中新建 shell 标签页时也一样。
 - 任务信息面板打开时会遮住标签栏左侧的一部分。点击面板外的终端，或再次按 dock 的任务信息按钮将其关闭，即可显示完整标签栏。
 - Herdr、tmux 和 zellij 会话的标签页与 Herdr tab、tmux window、zellij tab **双向同步**。在 KanVibe 之外用 `tmux new-window` 创建的 window 也会出现在标签栏中；点击标签页时，多路复用器的活动对象也会随之切换。
+- 当前标签页会被蓝色底框和左侧竖条包住，一眼就能看出正在查看哪个标签页分组。标签页被拆分为多个 pane 时，框内名称之后会出现这些 pane 的标签块。标签块显示 pane 名称，没有名称的 pane 显示为 **Pane N**，不会显示 pane 中正在运行的命令。点击标签块即可把焦点移到该 pane，所选 pane 的标题会按 `标签页 › pane` 的顺序一并显示标签页名称。
+- 关闭按钮位于它要关闭的对象之内。标签块内的 × 只关闭该 pane，框右端带边框的 × 关闭整个标签页。已拆分标签页的关闭按钮会写明一起关闭的 pane 数。正在运行程序的 pane 或标签页会在关闭前请求确认。其他标签页的 × 在鼠标悬停时出现在名称之后；只剩一个标签页或正在查看聊天标签页时不显示标签页关闭按钮。
+- 其他已拆分的标签页会在名称后显示 pane 数。把鼠标悬停在标签页上会显示其 pane 布局预览，点击预览中的 pane 会打开该标签页并聚焦到该 pane。`terminal` 会话每个标签页只有一个 pane，因此两者都不会显示。
 - 由于 KanVibe 自己绘制标签栏，tmux 状态栏和 zellij 标签栏会被关闭 —— 仅限 KanVibe 创建的会话。tmux 在每次重新连接时都会关闭，因此标签栏上线前创建的会话也会被整理；zellij 的布局在创建会话时就已确定，所以仅对之后新建的会话生效。
 - 未保存有效偏好时默认使用 Herdr。新的 Herdr 任务在每台主机上共享持久的 `kanvibe` 服务，每个任务的 workspace 都显示在 Spaces 中。首次创建 workspace 时应用配置的 pane 布局和启动命令，再次打开时继续使用运行中的 shell。已有的独立命名会话会保留，直到明确替换。
 - Herdr 标签页支持创建、切换、重命名、关闭，以及 workspace 内的拖动排序。Space 和标签页的选择仅影响对应的任务窗口。关闭 KanVibe 窗口会保留最后一个标签页；删除共享会话中的任务时，只关闭该任务的 workspace，其他任务继续运行。首次运行设置和个人配置由 Herdr 管理。
 - 在 `terminal` 会话中，KanVibe 会为每个标签页单独启动 shell。切换标签页时各自的 scrollback 会保留，且只要应用在运行，shell 就会一直存在。
 
 按键组合请参见[快捷键](/zh/shortcuts)文档的终端标签页一节。
+
+SSH 连续输入和粘贴的传输耗时以及 Pane 聊天的连接延迟见[性能基准测试](/zh/performance)。
 
 ### 在外部终端中打开相同的 Herdr Spaces
 
@@ -110,7 +165,8 @@ herdr session attach kanvibe
 - 每个会话行会显示该会话当前正在做的事，取自最近一次 AI 回复，因此在长对话中也能指向当前任务。
 - 运行中的会话会带有移动的进度条。由于无法得知剩余工作量，它以动态而非比例传达进度；在要求减少动效的环境下会静止显示。
 - 子任务以挂在会话下的分支绘制，可以看出归属哪个会话以及列表在哪里结束。
-- 在任务详情中，dock 的运行中会话项会打开同一个面板：没有 PR 时为 `Mod+4`，有 PR 时为 `Mod+5`。
+- 在任务详情中，dock 的运行中会话项（`Mod+Alt+6`）会打开同一个面板。
+- 在智能体会话图中，拖动智能体卡片的下边缘可调整该卡片的高度，拖动右边缘可调整整个智能体列的宽度。宽度按列计算，因此卡片保持对齐，右侧的子会话列随之移动。移动端的会话图也一样。
 - 点击会话会切换到该会话所在的 tmux window 或 Herdr tab，并把输入焦点移到终端。
 - 运行判定叠加两个依据：代理挂在 tmux 或 Herdr pane 上时，即使在等待输入也算运行中；即使看不到 pane，只要会话记录刚刚更新也算运行中。
 - 只有面板打开时才读取会话记录。看板徽章通过 tmux 或 Herdr pane 信息显示运行中的代理。
@@ -139,6 +195,13 @@ herdr session attach kanvibe
 - 注册了多个账号时会分别查询，并用标签区分是哪个账号的用量。
 - 打开面板会先显示上次的结果并在上方提示正在刷新，重启应用后也不会出现空白界面。
 
+### 顶部始终可见的用量
+
+- 看板和任务详情界面顶部始终显示 Claude 和 Codex 用量，不打开面板也能知道离上限还有多远。
+- 显示的是已连接账号中最高的 5 小时用量。如果所有账号都没有 5 小时限额，则以 `7 天 N%` 的形式显示 7 天用量。
+- 查询中显示 `加载中`；本次查询失败时以 `上次 N%` 显示之前的值；没有登录的账号时显示 `未连接`。
+- 应用窗口处于活动状态时会自动重新查询。点击数值会在设置的 AI 账号界面中打开该 provider。
+
 ## AI 账号
 
 <figure className="kv-shot">
@@ -159,26 +222,15 @@ herdr session attach kanvibe
   <figcaption>按分支名或项目名搜索全部任务。在 Worktree 视图中，选中左侧任务并在右侧显示终端；在 Kanban 视图中则打开任务详情。</figcaption>
 </figure>
 
-## 项目过滤、目录扫描与通知
+## 项目过滤与目录扫描
 
-<div className="kv-grid">
-  <figure className="kv-shot">
-    <img src="/screenshots/project-filter.png" alt="项目过滤" />
-    <figcaption>通过键盘切换看板中可见的项目。</figcaption>
-  </figure>
-  <figure className="kv-shot">
-    <img src="/screenshots/notifications.png" alt="通知中心" />
-    <figcaption>点击通知即可直接进入关联任务的详情工作区。</figcaption>
-  </figure>
-</div>
+<figure className="kv-shot">
+  <img src="/screenshots/project-filter.png" alt="项目过滤" />
+  <figcaption>通过键盘切换看板中可见的项目。</figcaption>
+</figure>
 
 - 项目过滤可快速缩小看板范围，只保留当前要关注的仓库。
 - 位于项目筛选和 + 新任务之间的放大镜按钮会打开用于目录扫描和仓库注册的项目注册对话框。
-- 通知中心和系统通知会集中展示 AI 代理状态变化、PR 事件和后台 Sync 事件。
-- 已关联任务的通知被点击后，会立即打开对应任务详情页。
-- 在通知列表中，`Space` 只将所选通知标记为已读，`Enter` 才会打开目标页面。
-- 进入任务详情页后，该任务的通知会自动全部标记为已读。
-- 看板卡片会以徽章显示未读通知数量，可直接在看板上确认。
 
 ## AI 代理 Hooks
 

@@ -24,17 +24,18 @@ KanVibe keeps global, board, and task-detail shortcuts separated so terminal foc
 | `↑ / ↓` | Focused Worktree task list | Select the previous/next task and show its terminal; stop at the first/last task |
 | `Enter` | Focused Worktree task list | Focus the selected task's terminal |
 | `Cmd/Ctrl+Shift+P` | Board | Open the project filter dropdown |
-| `Cmd/Ctrl+Shift+I` | Board | Open the notifications dropdown |
+| `Cmd/Ctrl+Shift+I` | Global | Open the notification center |
 | `Cmd/Ctrl+Shift+D` | Board | Open the desktop filter (default, configurable) |
 | `Cmd+[` / `Cmd+]` (macOS), `Ctrl+[` / `Ctrl+]` (Linux) | Global | Navigate back/forward through app history |
 | `Cmd/Ctrl+Shift+N` | Global | Open the current view in a new window |
-| `Cmd/Ctrl+1/2/3` | Task detail | Activate info, status/hooks, and AI chat dock items |
-| `Cmd/Ctrl+4` | Task detail | Open the PR in the browser when a PR exists |
+| `Cmd+Option+1/2/3/4` (macOS), `Ctrl+Alt+1/2/3/4` (Linux) | Task detail | Activate the overview, hook status, terminal, and chat history dock items |
+| `Cmd+Option+5/6/7` (macOS), `Ctrl+Alt+5/6/7` (Linux) | Task detail | Activate the changes, agent sessions, and usage dock items. The PR is not a dock item; open it with `open pr` |
 | `Cmd/Ctrl+0` | Task detail | Toggle the AI usage panel (a separate slot that does not consume a dock number) |
+| None by default (assign in Settings → Shortcuts) | Task detail | Command palette `open pr` (open the pull request, finding it first when there is no link), `open vscode` (open in VS Code), `open idea` (open a local task in IntelliJ IDEA) |
 | `Cmd/Ctrl+N` | Global | Open the new task modal. Inside quick task search it creates a branch TODO from the highlighted task |
 | `↑ / ↓ / Enter / Shift+Enter / Esc` | Quick task search | Move selection, open, open in new window, close |
 | `↑ / ↓ / Enter / Esc` | Project filter | Move selection, toggle, close |
-| `↑ / ↓ / Space / Enter / Esc` | Notifications | Move selection, mark as read, open target, close |
+| `↑ / ↓ / Space / Enter / Shift+Enter / Esc` | Notifications | Move selection, mark as read, open the pane that sent it, open in a new window, close |
 
 ## Worktree list navigation
 
@@ -52,7 +53,7 @@ Tab actions work while the task detail terminal is visible; closing the window w
 | `Cmd/Ctrl+W` | Close the current tab. On the last tab it closes the window but keeps the Herdr/tmux/zellij tab, so the session survives. Closes the window when no terminal is open |
 | `Cmd/Ctrl+Shift+W` | Close the window regardless of open tabs |
 | `Cmd/Ctrl+Shift+[` / `Cmd/Ctrl+Shift+]` | Previous / next tab |
-| `Cmd+Option+1` – `Cmd+Option+5` (macOS), `Ctrl+Alt+1` – `Ctrl+Alt+5` (Linux) | Jump straight to tab 1–5 |
+| `Cmd/Ctrl+1` – `Cmd/Ctrl+5` | Jump straight to tab 1–5 |
 
 <div className="kv-note">
   On Linux these use `Ctrl`, so `Ctrl+T` (transpose), `Ctrl+W` (delete word), and `Ctrl+[` (ESC) no longer reach the shell inside the terminal.

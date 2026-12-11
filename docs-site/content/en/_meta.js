@@ -16,6 +16,12 @@ export default {
   features: {
     title: 'Features'
   },
+  compare: {
+    title: 'Compare'
+  },
+  performance: {
+    title: 'Performance benchmark'
+  },
   mobile: {
     title: 'Mobile'
   },
@@ -24,5 +30,8 @@ export default {
   },
   shortcuts: {
     title: 'Shortcuts'
+  },
+  contributing: {
+    title: 'Contributing'
   }
 }

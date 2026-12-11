@@ -1,0 +1,60 @@
+---
+title: 기여하기
+description: "KanVibe는 AGPL-3.0 오픈소스입니다. 버그 제보, 문서 수정, 번역, 기능 PR 모두 환영합니다. 개발 환경 준비부터 PR 제출까지의 순서를 안내합니다."
+---
+
+# 기여하기
+
+KanVibe는 [AGPL-3.0](https://github.com/rookedsysc/kanvibe/blob/main/LICENSE) 오픈소스이고, 기여를 환영합니다. 버그 제보, 오타 수정, 번역, 새 세션 종류나 에이전트 지원까지 크기와 상관없이 PR을 받습니다.
+
+자세한 규칙은 저장소의 [CONTRIBUTING.md](https://github.com/rookedsysc/kanvibe/blob/main/CONTRIBUTING.md)가 기준입니다. 이 페이지는 그 내용을 처음 기여하는 분이 따라가기 쉽게 줄였습니다.
+
+## 어디서 시작할까요?
+
+- **쓰다가 막힌 점이 있다면** [이슈](https://github.com/rookedsysc/kanvibe/issues)로 남겨 주세요. 재현 순서와 OS, 세션 종류(tmux, zellij, Herdr, terminal)를 적어 주면 빨리 확인할 수 있습니다.
+- **문서가 틀렸다면** 이 사이트의 원본인 `docs-site/content/` 아래 MDX를 고쳐 PR을 보내 주세요. 한국어, 영어, 중국어 세 언어를 함께 고칩니다.
+- **큰 기능을 제안하려면** 구현 전에 이슈로 방향을 먼저 맞춰 주세요.
+
+## 개발 환경
+
+- Rust stable(edition 2024)과 `rustfmt`, `clippy`
+- [cargo-nextest](https://nexte.st/)
+- 터미널 기능을 시험할 Herdr, tmux, zellij 중 하나 이상
+- Linux에서는 GPUI와 WebKitGTK 개발 패키지 (목록은 CONTRIBUTING.md에 있습니다)
+
+```bash
+git clone https://github.com/rookedsysc/kanvibe.git
+cd kanvibe
+cargo run -p kanvibe-app
+```
+
+소스 빌드는 설치한 앱과 다른 데이터 폴더와 hook 포트(`19736`)를 씁니다. 설치한 KanVibe와 함께 띄워도 서로의 데이터를 건드리지 않습니다.
+
+## PR 보내기
+
+<div className="kv-note">
+  <p>PR에는 변경이 동작하는 스크린샷이나 GIF를 꼭 붙여 주세요. 화면으로 확인할 수 없는 PR은 머지하지 않습니다.</p>
+</div>
+
+1. 저장소를 fork하고 `main`에서 브랜치를 만듭니다.
+2. 변경을 마치면 아래 검사를 모두 통과시킵니다.
+
+   ```bash
+   cargo fmt --all --check
+   cargo clippy --workspace --all-targets -- -D warnings
+   cargo nextest run --workspace
+   ```
+
+3. [Conventional Commits](https://www.conventionalcommits.org/) 형식(`feat(scope): …`, `fix(scope): …`)으로 커밋합니다.
+4. PR을 열고 스크린샷이나 GIF를 붙입니다.
+
+## 함께 지켜 주세요
+
+- **화면 문구**는 `messages/ko.json`, `messages/en.json`, `messages/zh.json`에 함께 넣습니다.
+- **DB 구조를 바꾸면** `crates/kanvibe-db`의 마이그레이션과 스키마 복구 코드를 같이 고칩니다.
+- **데스크톱 기능을 바꾸면** 모바일 앱(`mobile/`)에 같은 기능이 있을 때 함께 고쳐 주세요.
+- **사용자가 보는 동작을 바꾸면** README의 세 언어판을 함께 고칩니다.
+
+## 후원
+
+코드 대신 응원으로 기여하고 싶다면 [Buy Me a Coffee](https://buymeacoffee.com/rookedsysc)로 후원할 수 있습니다.

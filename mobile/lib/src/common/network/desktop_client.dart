@@ -339,6 +339,7 @@ class DesktopClient {
     PaneChatKey? key,
     List<String>? attachmentIds,
     String? requestId,
+    String? importedInputDraft,
     Map<String, Object?>? modelSettingChange,
   }) async {
     final response = await _clientFor(connection)
@@ -365,6 +366,7 @@ class DesktopClient {
             if (action == PaneChatAction.key) 'key': key?.name,
             'attachmentIds': ?attachmentIds,
             'requestId': ?requestId,
+            'importedInputDraft': ?importedInputDraft,
             'change': ?modelSettingChange,
           }),
         )
@@ -484,6 +486,29 @@ class DesktopClient {
         )
         .toList();
     return (items: items, isTruncated: body['truncated'] == true);
+  }
+
+  /// pane 대화 속 하위 에이전트 호출의 대화 전체, 최신순. 이 경로를 모르는 예전 데스크탑은 404로 답한다
+  Future<List<ChatMessage>> getPaneChatSubAgentMessages(
+    DesktopConnection connection,
+    String taskId,
+    String targetToken,
+    String linkKey,
+  ) async {
+    final response = await _clientFor(connection)
+        .get(
+          _paneComposerUri(connection, taskId, 'sub-agent', {
+            'targetToken': targetToken,
+            'linkKey': linkKey,
+          }),
+          headers: connection.authorizationHeaders,
+        )
+        .timeout(_paneChatTimeout);
+    final body = _composerBody(response);
+    return [
+      for (final message in body['messages'] as List)
+        ChatMessage.fromJson(message as Map<String, dynamic>),
+    ];
   }
 
   Future<List<int>> fetchChatAttachment(
@@ -919,6 +944,8 @@ class DesktopClient {
     String? description,
     String? priority,
     String? sessionType,
+    String? status,
+    String? title,
   }) async {
     final response = await _clientFor(connection)
         .post(
@@ -934,6 +961,8 @@ class DesktopClient {
             'description': description,
             'priority': priority,
             'sessionType': ?sessionType,
+            'status': ?status,
+            'title': ?title,
           }),
         )
         .timeout(_createTaskTimeout);

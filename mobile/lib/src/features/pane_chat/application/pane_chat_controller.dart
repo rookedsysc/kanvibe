@@ -105,8 +105,9 @@ class PaneChatState {
       !isActing && !isStale && snapshot.canSend && snapshot.targetToken != null;
   bool get canPrompt =>
       canControl && snapshot.inputState == PaneChatInputState.ready;
-  bool canSendPrompt(String text) =>
-      canControl && snapshot.acceptsPromptText(text);
+  bool canSendPrompt(String text, {String? importedInputDraft}) =>
+      canControl &&
+      snapshot.acceptsPromptText(text, importedInputDraft: importedInputDraft);
 }
 
 typedef _PendingAction = ({
@@ -426,7 +427,12 @@ class PaneChatController extends AsyncNotifier<PaneChatState> {
       if (pushedTranscript != null &&
           pushedTranscript.epoch != null &&
           pushedTranscript.epoch == snapshot.transcript.epoch &&
-          pushedTranscript.seq > snapshot.transcript.seq) {
+          (pushedTranscript.seq > snapshot.transcript.seq ||
+              (pushedTranscript.seq == snapshot.transcript.seq &&
+                  !identical(
+                    pushedTranscript.messages,
+                    previous.snapshot.transcript.messages,
+                  )))) {
         snapshot = snapshot.withTranscript(pushedTranscript);
       }
       final pushedState = _stateReceivedDuringRead;
@@ -505,11 +511,13 @@ class PaneChatController extends AsyncNotifier<PaneChatState> {
     String text, {
     List<String>? attachmentIds,
     String? requestId,
+    String? importedInputDraft,
   }) => _act(
     PaneChatAction.prompt,
     text: text,
     attachmentIds: attachmentIds,
     requestId: requestId,
+    importedInputDraft: importedInputDraft,
   );
   Future<bool> interrupt() => _act(PaneChatAction.interrupt);
   Future<bool> openModelPicker() => _act(PaneChatAction.modelPicker);
@@ -533,6 +541,7 @@ class PaneChatController extends AsyncNotifier<PaneChatState> {
     PaneChatKey? key,
     List<String>? attachmentIds,
     String? requestId,
+    String? importedInputDraft,
     Map<String, Object?>? modelSettingChange,
   }) async {
     final initial = state.value;
@@ -596,6 +605,7 @@ class PaneChatController extends AsyncNotifier<PaneChatState> {
         key: key,
         attachmentIds: attachmentIds,
         requestId: requestId,
+        importedInputDraft: importedInputDraft,
         modelSettingChange: modelSettingChange,
       );
     } finally {
@@ -628,6 +638,7 @@ class PaneChatController extends AsyncNotifier<PaneChatState> {
     PaneChatKey? key,
     List<String>? attachmentIds,
     String? requestId,
+    String? importedInputDraft,
     Map<String, Object?>? modelSettingChange,
   }) async {
     final previous = state.value;
@@ -642,7 +653,10 @@ class PaneChatController extends AsyncNotifier<PaneChatState> {
       return false;
     }
     if (action == PaneChatAction.prompt &&
-        !previous.snapshot.acceptsPromptText(text ?? '')) {
+        !previous.snapshot.acceptsPromptText(
+          text ?? '',
+          importedInputDraft: importedInputDraft,
+        )) {
       return false;
     }
     if ((action == PaneChatAction.modelPicker ||
@@ -694,6 +708,7 @@ class PaneChatController extends AsyncNotifier<PaneChatState> {
             key: key,
             attachmentIds: attachmentIds,
             requestId: requestId,
+            importedInputDraft: importedInputDraft,
             modelSettingChange: modelSettingChange,
           );
       accepted = true;

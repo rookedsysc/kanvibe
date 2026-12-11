@@ -1,7 +1,10 @@
+import '../../chat_history/domain/chat_history.dart';
+
 class AgentCallNode {
   const AgentCallNode({
     required this.id,
     required this.children,
+    this.preview = const [],
     this.agentType,
     this.skill,
     this.task,
@@ -15,6 +18,7 @@ class AgentCallNode {
   final DateTime? startedAt;
   final DateTime? endedAt;
   final List<AgentCallNode> children;
+  final List<ChatMessage> preview;
 }
 
 class AgentCallGraph {

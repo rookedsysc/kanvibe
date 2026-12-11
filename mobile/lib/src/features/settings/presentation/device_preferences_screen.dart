@@ -1,3 +1,5 @@
+import 'app_shortcut_settings_page.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,22 +12,11 @@ import '../domain/device_preferences.dart';
 class DevicePreferencesScreen extends ConsumerWidget {
   const DevicePreferencesScreen({super.key});
 
-  Future<void> _showSaveResult(
-    BuildContext context,
-    Future<bool> action,
-  ) async {
-    final saved = await action;
-    if (saved || !context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.tr('설정을 저장하지 못했습니다. 다시 시도해 주세요.'))),
-    );
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final preferences = ref.watch(devicePreferencesProvider);
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('기기 설정'))),
+      appBar: AppBar(title: Text(context.tr('화면 및 언어'))),
       body: SafeArea(
         child: preferences.when(
           loading: () => const Center(child: CircularProgressIndicator()),
@@ -51,6 +42,17 @@ class DevicePreferencesScreen extends ConsumerWidget {
                   Text(
                     context.tr('이 기기에만 적용됩니다. 연결된 PC 설정은 바뀌지 않습니다.'),
                     style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.keyboard_outlined),
+                    title: Text(context.tr('앱 단축키')),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const AppShortcutSettingsPage(),
+                      ),
+                    ),
                   ),
                   const SizedBox(height: AppSizes.p24),
                   Text(
@@ -131,6 +133,62 @@ class DevicePreferencesScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+class DeviceThemeSetting extends ConsumerWidget {
+  const DeviceThemeSetting({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final preferences = ref.watch(devicePreferencesProvider);
+    final state = preferences.value;
+    final tile = ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.palette_outlined),
+      title: Text(context.tr('화면 테마')),
+      trailing: preferences.hasError
+          ? IconButton(
+              tooltip: context.tr('다시 시도'),
+              onPressed: () => ref.invalidate(devicePreferencesProvider),
+              icon: const Icon(Icons.refresh),
+            )
+          : state == null
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(context.tr(_themeLabels[state.preferences.theme]!)),
+                const Icon(Icons.arrow_drop_down),
+              ],
+            ),
+    );
+    if (state == null || preferences.hasError) return tile;
+    return PopupMenuButton<AppThemePreference>(
+      enabled: !state.isSaving,
+      initialValue: state.preferences.theme,
+      tooltip: context.tr('화면 테마'),
+      itemBuilder: (context) => [
+        for (final theme in AppThemePreference.values)
+          PopupMenuItem(
+            value: theme,
+            child: Text(context.tr(_themeLabels[theme]!)),
+          ),
+      ],
+      onSelected: (theme) => _showSaveResult(
+        context,
+        ref.read(devicePreferencesProvider.notifier).setTheme(theme),
+      ),
+      child: tile,
+    );
+  }
+}
+
+Future<void> _showSaveResult(BuildContext context, Future<bool> action) async {
+  final saved = await action;
+  if (saved || !context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(context.tr('설정을 저장하지 못했습니다. 다시 시도해 주세요.'))),
+  );
 }
 
 const _themeLabels = {

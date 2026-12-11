@@ -81,6 +81,15 @@ class TaskDetailsApi {
     return json is Map<String, dynamic> ? parse(json) : null;
   }
 
+  Future<Map<String, bool>> readHooks(String taskId) async {
+    final data = await client.requestJson(connection, 'GET', [
+      'tasks',
+      taskId,
+      'hooks',
+    ]);
+    return Map<String, bool>.from(data['hooks'] as Map);
+  }
+
   Future<String?> findPullRequest(String taskId) async {
     final response = await client.requestJson(connection, 'POST', [
       'tasks',

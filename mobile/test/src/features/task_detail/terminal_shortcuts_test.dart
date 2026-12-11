@@ -288,14 +288,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('tmux 단축키 설정'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(SwitchListTile));
-      await tester.tap(find.byTooltip('닫기'));
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(CloseButton));
       await tester.pumpAndSettle();
       expect(find.text('tmux · 단축키 꺼짐'), findsNothing);
       await tester.tap(find.byTooltip('tmux 단축키 설정'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(SwitchListTile));
-      await tester.tap(find.text('적용'));
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('설정 저장'));
       await tester.pumpAndSettle();
       expect(find.text('tmux · 단축키 꺼짐'), findsOneWidget);
       expect(
@@ -363,15 +365,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(SwitchListTile));
-    await tester.tap(find.text('적용'));
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('설정 저장'));
     await tester.pumpAndSettle();
     expect(find.text('저장하지 못했어요. 다시 시도해 주세요.'), findsOneWidget);
-    expect(
-      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
-      isFalse,
-    );
-    expect(find.text('적용'), findsOneWidget);
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(find.text('설정 저장'), findsOneWidget);
   });
 }
 

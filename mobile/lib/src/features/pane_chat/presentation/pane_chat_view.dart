@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../common/constants/app_colors.dart';
 import '../../../common/constants/app_sizes.dart';
 import '../../../common/constants/app_theme.dart';
+import '../../../common/l10n/app_localizations.dart';
+import '../application/pane_chat_composer_controller.dart';
 import '../application/pane_chat_controller.dart';
 import '../domain/pane_chat.dart';
 import 'pane_chat_composer.dart';
@@ -86,6 +88,19 @@ class _PaneChatViewState extends ConsumerState<PaneChatView> {
         final conversationKey =
             snapshot.conversationKey ?? snapshot.targetToken;
         final draftKey = '${state.connectionId}:$conversationKey';
+        final importedInputDraft = conversationKey == null
+            ? null
+            : ref.watch(
+                paneChatComposerProvider((
+                  connectionId: state.connectionId,
+                  taskId: widget.target.taskId,
+                  paneId: widget.target.paneId,
+                  conversationKey: conversationKey,
+                )).select((composer) => composer.importedInputDraft),
+              );
+        final hasImportedInputDraft = snapshot.hasImportedInputDraft(
+          importedInputDraft,
+        );
         // 현재 모델을 알아야 고를 수 있는 옵션이 정해진다. 모르면 CLI의 선택기를 여는 예전 방식으로 둔다
         final modelSettings = snapshot.modelSettings?.currentModel == null
             ? null
@@ -99,7 +114,13 @@ class _PaneChatViewState extends ConsumerState<PaneChatView> {
         }
         return LayoutBuilder(
           builder: (context, constraints) {
-            final compact = constraints.maxHeight < 360;
+            final compact =
+                constraints.maxHeight < 360 &&
+                (showScreen ||
+                    !snapshot.canSend ||
+                    state.actionError != null ||
+                    state.readError != null ||
+                    snapshot.inputState != PaneChatInputState.ready);
             final body = Column(
               mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
               children: [
@@ -130,6 +151,12 @@ class _PaneChatViewState extends ConsumerState<PaneChatView> {
                     action: '터미널로 돌아가기',
                     onAction: widget.onReturnToTerminal,
                   )
+                else if (hasImportedInputDraft)
+                  _PaneChatNotice(
+                    text: context.tr(
+                      '터미널 입력줄의 초안을 가져왔습니다. 보내면 터미널의 초안은 지워집니다.',
+                    ),
+                  )
                 else if (snapshot.inputState != PaneChatInputState.ready &&
                     !snapshot.composer.canSendWhileBusy)
                   _PaneChatNotice(
@@ -152,177 +179,201 @@ class _PaneChatViewState extends ConsumerState<PaneChatView> {
                           ),
                   ),
                 if (snapshot.provider != null && snapshot.targetToken != null)
-                  PaneChatComposer(
-                    key: ValueKey(draftKey),
-                    target: (
-                      connectionId: state.connectionId,
-                      taskId: widget.target.taskId,
-                      paneId: widget.target.paneId,
-                      conversationKey: conversationKey!,
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: compact
+                          ? double.infinity
+                          : constraints.maxHeight * 0.8,
                     ),
-                    isActive: widget.isActive,
-                    toolbar: Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Semantics(
-                          identifier: 'pane-chat-model',
-                          // 파일 참조 버튼과 한 줄에 놓이도록 아이콘 없이 글자만 둔다
-                          child: TextButton(
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(
-                                AppSizes.minTouchTarget,
-                                AppSizes.minTouchTarget,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSizes.p8,
-                              ),
-                            ),
-                            onPressed: modelSettings != null
-                                ? () => setState(
-                                    () => _showsModelSettings =
-                                        !_showsModelSettings,
-                                  )
-                                : state.canPrompt &&
-                                      snapshot.modelPickerSupported
-                                ? () async {
-                                    if (await notifier.openModelPicker() &&
-                                        mounted) {
-                                      setState(() => _showCli = true);
-                                    }
-                                  }
-                                : null,
-                            child: const Text('모델'),
-                          ),
+                    child: SingleChildScrollView(
+                      reverse: true,
+                      child: PaneChatComposer(
+                        key: ValueKey(draftKey),
+                        target: (
+                          connectionId: state.connectionId,
+                          taskId: widget.target.taskId,
+                          paneId: widget.target.paneId,
+                          conversationKey: conversationKey!,
                         ),
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            minimumSize: const Size(
-                              AppSizes.minTouchTarget,
-                              AppSizes.minTouchTarget,
+                        isActive: widget.isActive,
+                        toolbar: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Semantics(
+                              identifier: 'pane-chat-model',
+                              // 파일 참조 버튼과 한 줄에 놓이도록 아이콘 없이 글자만 둔다
+                              child: TextButton(
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(
+                                    AppSizes.minTouchTarget,
+                                    AppSizes.minTouchTarget,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSizes.p8,
+                                  ),
+                                ),
+                                onPressed: modelSettings != null
+                                    ? () => setState(
+                                        () => _showsModelSettings =
+                                            !_showsModelSettings,
+                                      )
+                                    : state.canPrompt &&
+                                          snapshot.modelPickerSupported
+                                    ? () async {
+                                        if (await notifier.openModelPicker() &&
+                                            mounted) {
+                                          setState(() => _showCli = true);
+                                        }
+                                      }
+                                    : null,
+                                child: const Text('모델'),
+                              ),
                             ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSizes.p8,
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(
+                                  AppSizes.minTouchTarget,
+                                  AppSizes.minTouchTarget,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSizes.p8,
+                                ),
+                              ),
+                              onPressed: snapshot.transcript.available
+                                  ? () => setState(() => _showCli = !_showCli)
+                                  : null,
+                              child: Text(
+                                !snapshot.transcript.available
+                                    ? '현재 CLI 화면'
+                                    : showScreen
+                                    ? '대화 보기'
+                                    : 'CLI',
+                              ),
                             ),
-                          ),
-                          onPressed: snapshot.transcript.available
-                              ? () => setState(() => _showCli = !_showCli)
+                            Semantics(
+                              identifier: 'pane-chat-interrupt',
+                              child: IconButton(
+                                tooltip: '중단',
+                                onPressed: state.canControl
+                                    ? notifier.interrupt
+                                    : null,
+                                icon: const Icon(
+                                  Icons.stop_circle_outlined,
+                                  size: AppSizes.p24,
+                                ),
+                                constraints: const BoxConstraints(
+                                  minWidth: AppSizes.minTouchTarget,
+                                  minHeight: AppSizes.minTouchTarget,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        cliScreen: _stackAboveInput(
+                          modelSettings != null && _showsModelSettings
+                              ? PaneChatModelSettingsCard(
+                                  settings: modelSettings,
+                                  isEnabled: state.canPrompt,
+                                  onChange: notifier.changeModelSetting,
+                                )
                               : null,
-                          child: Text(
-                            !snapshot.transcript.available
-                                ? '현재 CLI 화면'
-                                : showScreen
-                                ? '대화 보기'
-                                : 'CLI',
-                          ),
-                        ),
-                        Semantics(
-                          identifier: 'pane-chat-interrupt',
-                          child: IconButton(
-                            tooltip: '중단',
-                            onPressed: state.canControl
-                                ? notifier.interrupt
-                                : null,
-                            icon: const Icon(
-                              Icons.stop_circle_outlined,
-                              size: AppSizes.p24,
-                            ),
-                            constraints: const BoxConstraints(
-                              minWidth: AppSizes.minTouchTarget,
-                              minHeight: AppSizes.minTouchTarget,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    cliScreen: _stackAboveInput(
-                      modelSettings != null && _showsModelSettings
-                          ? PaneChatModelSettingsCard(
-                              settings: modelSettings,
-                              isEnabled: state.canPrompt,
-                              onChange: notifier.changeModelSetting,
-                            )
-                          : null,
-                      showScreen
-                          ? Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.all(AppSizes.p12),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.terminalBg,
-                                    borderRadius: BorderRadius.circular(
-                                      AppSizes.radiusLg,
-                                    ),
-                                  ),
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxHeight: constraints.maxHeight * 0.2,
-                                    ),
-                                    child: SingleChildScrollView(
-                                      child: Semantics(
-                                        identifier: 'pane-chat-screen',
-                                        child: SelectableText(
-                                          snapshot.screen.isEmpty
-                                              ? '현재 CLI 화면이 비어 있습니다.'
-                                              : snapshot.screen,
-                                          style: monoStyle(),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Wrap(
-                                  alignment: WrapAlignment.center,
+                          showScreen
+                              ? Column(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    for (final control in const [
-                                      (PaneChatKey.up, Icons.arrow_upward, '위'),
-                                      (
-                                        PaneChatKey.down,
-                                        Icons.arrow_downward,
-                                        '아래',
+                                    Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.all(
+                                        AppSizes.p12,
                                       ),
-                                      (
-                                        PaneChatKey.left,
-                                        Icons.arrow_back,
-                                        '왼쪽',
+                                      decoration: BoxDecoration(
+                                        color: AppColors.terminalBg,
+                                        borderRadius: BorderRadius.circular(
+                                          AppSizes.radiusLg,
+                                        ),
                                       ),
-                                      (
-                                        PaneChatKey.right,
-                                        Icons.arrow_forward,
-                                        '오른쪽',
-                                      ),
-                                      (
-                                        PaneChatKey.enter,
-                                        Icons.keyboard_return,
-                                        '확인',
-                                      ),
-                                      (PaneChatKey.escape, Icons.close, '취소'),
-                                    ])
-                                      Semantics(
-                                        identifier:
-                                            'pane-chat-${control.$1.name}',
-                                        child: IconButton(
-                                          tooltip: control.$3,
-                                          onPressed: state.canControl
-                                              ? () =>
-                                                    notifier.sendKey(control.$1)
-                                              : null,
-                                          icon: Icon(
-                                            control.$2,
-                                            size: AppSizes.p24,
-                                          ),
-                                          constraints: const BoxConstraints(
-                                            minWidth: AppSizes.minTouchTarget,
-                                            minHeight: AppSizes.minTouchTarget,
+                                      child: ConstrainedBox(
+                                        constraints: BoxConstraints(
+                                          maxHeight:
+                                              constraints.maxHeight * 0.2,
+                                        ),
+                                        child: SingleChildScrollView(
+                                          child: Semantics(
+                                            identifier: 'pane-chat-screen',
+                                            child: SelectableText(
+                                              snapshot.screen.isEmpty
+                                                  ? '현재 CLI 화면이 비어 있습니다.'
+                                                  : snapshot.screen,
+                                              style: monoStyle(),
+                                            ),
                                           ),
                                         ),
                                       ),
+                                    ),
+                                    Wrap(
+                                      alignment: WrapAlignment.center,
+                                      children: [
+                                        for (final control in const [
+                                          (
+                                            PaneChatKey.up,
+                                            Icons.arrow_upward,
+                                            '위',
+                                          ),
+                                          (
+                                            PaneChatKey.down,
+                                            Icons.arrow_downward,
+                                            '아래',
+                                          ),
+                                          (
+                                            PaneChatKey.left,
+                                            Icons.arrow_back,
+                                            '왼쪽',
+                                          ),
+                                          (
+                                            PaneChatKey.right,
+                                            Icons.arrow_forward,
+                                            '오른쪽',
+                                          ),
+                                          (
+                                            PaneChatKey.enter,
+                                            Icons.keyboard_return,
+                                            '확인',
+                                          ),
+                                          (
+                                            PaneChatKey.escape,
+                                            Icons.close,
+                                            '취소',
+                                          ),
+                                        ])
+                                          Semantics(
+                                            identifier:
+                                                'pane-chat-${control.$1.name}',
+                                            child: IconButton(
+                                              tooltip: control.$3,
+                                              onPressed: state.canControl
+                                                  ? () => notifier.sendKey(
+                                                      control.$1,
+                                                    )
+                                                  : null,
+                                              icon: Icon(
+                                                control.$2,
+                                                size: AppSizes.p24,
+                                              ),
+                                              constraints: const BoxConstraints(
+                                                minWidth:
+                                                    AppSizes.minTouchTarget,
+                                                minHeight:
+                                                    AppSizes.minTouchTarget,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                   ],
-                                ),
-                              ],
-                            )
-                          : null,
+                                )
+                              : null,
+                        ),
+                      ),
                     ),
                   ),
               ],

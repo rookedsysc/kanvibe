@@ -185,6 +185,11 @@ class FakeDesktopClient implements DesktopClient {
   /// 지정하면 구독을 아는 데스크탑처럼 답한다
   Map<String, dynamic> Function(DesktopCommand command)? onPaneChatSubscription;
 
+  final chatTabSubscriptionCalls = <DesktopCommand>[];
+
+  /// 참이면 채팅 탭 변화 구독을 아는 데스크탑처럼 받아들인다
+  bool supportsChatTabSubscription = false;
+
   /// 데스크탑 앱 설정에 저장된 작업별 pane 채팅 모드. 저장 명령이 여기에 쌓인다
   final paneChatModesByTask = <String, Map<String, bool>>{};
 
@@ -372,6 +377,8 @@ class FakeDesktopClient implements DesktopClient {
     String? description,
     String? priority,
     String? sessionType,
+    String? status,
+    String? title,
   }) async {
     createCalls.add({
       'projectId': projectId,
@@ -380,6 +387,8 @@ class FakeDesktopClient implements DesktopClient {
       'description': description,
       'priority': priority,
       'sessionType': ?sessionType,
+      'status': ?status,
+      'title': ?title,
     });
 
     if (createError != null) {
@@ -443,6 +452,14 @@ class FakeDesktopClient implements DesktopClient {
     DesktopCommand command, {
     Duration? timeout,
   }) async {
+    if (command.name == 'set-chat-tab-subscription') {
+      chatTabSubscriptionCalls.add(command);
+      // 기본은 구독을 모르는 데스크탑이다. 그러면 앱은 주기 조회로 동작한다
+      if (!supportsChatTabSubscription) {
+        throw const DesktopUpdateRequiredException();
+      }
+      return {};
+    }
     if (command.name == 'set-pane-chat-subscription') {
       paneChatSubscriptionCalls.add(command);
       final answer = onPaneChatSubscription;
@@ -575,6 +592,16 @@ class FakeDesktopClient implements DesktopClient {
     Map<String, dynamic>? body,
     Duration timeout = const Duration(seconds: 30),
   }) async {
+    if (method == 'GET' &&
+        segments.join('/') == 'directories' &&
+        query?['sshHost'] == null) {
+      return {
+        'directories': await fetchProjectDirectories(
+          connection,
+          query?['path'] ?? '~',
+        ),
+      };
+    }
     final handler = onJsonRequest;
     if (handler == null &&
         method == 'GET' &&
@@ -639,6 +666,7 @@ class FakeDesktopClient implements DesktopClient {
     PaneChatKey? key,
     List<String>? attachmentIds,
     String? requestId,
+    String? importedInputDraft,
     Map<String, Object?>? modelSettingChange,
   }) async => throw StateError('No live pane fixture configured');
 
@@ -670,6 +698,23 @@ class FakeDesktopClient implements DesktopClient {
     String query, {
     int? limit,
   }) async => (items: const <PaneChatSuggestion>[], isTruncated: false);
+
+  /// 하위 대화 조회에 돌려줄 최신순 메시지. 값이 없으면 예전 데스크탑처럼 경로를 모른다고 답한다
+  List<ChatMessage>? subAgentMessages;
+  final requestedSubAgents = <(String taskId, String targetToken, String linkKey)>[];
+
+  @override
+  Future<List<ChatMessage>> getPaneChatSubAgentMessages(
+    DesktopConnection connection,
+    String taskId,
+    String targetToken,
+    String linkKey,
+  ) async {
+    requestedSubAgents.add((taskId, targetToken, linkKey));
+    final messages = subAgentMessages;
+    if (messages == null) throw DesktopRequestException(404);
+    return messages;
+  }
 
   @override
   Future<List<int>> fetchChatAttachment(

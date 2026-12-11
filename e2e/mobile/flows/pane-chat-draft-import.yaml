@@ -1,0 +1,73 @@
+# 데스크톱 CLI 입력줄에 쓰다 만 초안을 모바일 채팅 입력창이 가져오고, 보낼 때 그 초안을 지운 뒤 채팅 글만 보내는지 본다(#609).
+#
+# 준비: python3 e2e/fixtures/prepare_chat_history_desktop.py --run-dir <새 폴더> --draft-import
+# 그 준비 단계가 첫 탭에 입력란을 그리는 가짜 Claude를 띄우고 입력줄에 TERMINAL_DRAFT를 쳐 둔다.
+# 가짜 Claude는 받은 글을 대화 기록에 `echo: <글>`로 남기므로, 그 답이 채팅 글 그대로인지로 초안이 앞에 붙지 않았음을 본다.
+appId: ${APP_ID}
+env:
+  DESKTOP_PORT: "19748"
+  DESKTOP_API_FROM_HOST: http://127.0.0.1:19738
+  TERMINAL_DRAFT: "fix the flaky"
+---
+- launchApp:
+    clearState: true
+- setOrientation: PORTRAIT
+- extendedWaitUntil:
+    visible: "데스크톱 연결"
+    timeout: 90000
+- runScript:
+    file: ../scripts/issue-dev-pairing-code.js
+- tapOn: "데스크탑 주소"
+- eraseText: 30
+- inputText: "10.0.2.2"
+- tapOn: "포트"
+- eraseText: 5
+- inputText: ${DESKTOP_PORT}
+- tapOn: "연결 코드"
+- inputText: ${output.pairingCode}
+- scrollUntilVisible:
+    element: "연결"
+    direction: DOWN
+    timeout: 60000
+- tapOn: "연결"
+- extendedWaitUntil:
+    visible: "(?s).*Chat History Fixture.*"
+    timeout: 40000
+- tapOn: "(?s).*Chat History Fixture.*"
+# 채팅 모드는 데스크탑에 저장되어 앞선 실행이 켜 둔 채로 열릴 수 있으므로 입력창이 없을 때만 전환한다
+- extendedWaitUntil:
+    visible:
+      id: pane-chat-toggle
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: pane-chat-input
+    timeout: 5000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: pane-chat-input
+    commands:
+      - tapOn:
+          id: pane-chat-toggle
+# 빈 입력창이 터미널 초안을 받고, 터미널에서 가져왔다는 안내가 보인다
+- extendedWaitUntil:
+    visible:
+      id: pane-chat-input
+      text: ${TERMINAL_DRAFT}
+    timeout: 30000
+- assertVisible: "터미널 입력줄의 초안을 가져왔습니다. 보내면 터미널의 초안은 지워집니다."
+- assertNotVisible: "CLI에서 응답을 기다리고 있습니다. CLI 버튼으로 현재 화면을 확인하세요."
+- takeScreenshot: draft-imported
+# 이어 써서 보내면 CLI는 채팅 글만 받는다. 초안이 지워지지 않았으면 `fix the flakyfix the flaky login test`가 된다
+- tapOn:
+    id: pane-chat-input
+- inputText: " login test"
+- tapOn:
+    id: pane-chat-send
+- extendedWaitUntil:
+    visible: "echo: ${TERMINAL_DRAFT} login test"
+    timeout: 30000
+- assertNotVisible: "터미널 입력줄의 초안을 가져왔습니다. 보내면 터미널의 초안은 지워집니다."
+- takeScreenshot: draft-sent

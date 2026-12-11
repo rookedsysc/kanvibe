@@ -28,6 +28,8 @@ KanVibe 데스크탑에 연결해 보드를 보고, 태스크의 터미널 pane�
 
 상단에는 프로젝트 배지와 브랜치를 함께 표시하며, **새 태스크**는 정보·상태·PR 아이콘과 같은 줄에 있다. 탭 바 오른쪽의 **+**를 누르면 현재 태스크의 셸 탭을 추가하고 바로 선택한다. 탭이 많아도 **+**는 고정되어 있으며, 생성에 실패하면 현재 터미널을 유지한다.
 
+폰 너비(768dp 미만)에서는 탭 줄과 pane 줄을 한 줄로 합친다(`TerminalSurfaceBar`). 지금 탭은 탭 칩과 그 pane 칩을 데스크톱과 같은 brand 틴트 상자(`AppColors.brandSubtle`, 왼쪽 `brandPrimary` 막대)로 묶어 보이고, 다른 탭은 이름 뒤에 pane 수를 붙여 접는다. pane 칩의 ×(`close-terminal-tab-<paneId>`)는 그 pane만 닫고, pane이 하나인 탭은 칩의 ×가 곧 탭 닫기다. 탭 전체를 pane째 닫으려면 탭 이름(`terminal-window-<windowId>`)을 길게 누른다. 유휴 탭이어도 늘 확인을 묻고, 탭이 하나뿐이면 길게 눌러도 닫지 않는다. 이 동작은 화면에 보이지 않으므로 탭 이름의 Semantics에 길게 누르기 힌트(`탭 닫기`)를 달고, 같은 닫기를 탭 개요 시트 카드의 ×로도 둔다. 태블릿 탭 줄도 같은 길게 누르기를 쓴다. 묶음 상자는 줄과 함께 밀리므로, 나뉜 탭을 볼 때는 터미널 바로 위에 `탭 › pane` 이름표(`terminal-current-pane-label`)를 둬 줄을 밀어도 지금 묶음이 보이게 한다. 접힌 탭을 누르면 그 탭에서 마지막으로 고른 pane을 연다. 줄 끝의 개요 버튼(`terminal-tab-overview`, 탭 수 표시)은 루트 내비게이터에 `CupertinoSheetRoute`로 탭 개요 시트(`terminal_tab_overview_sheet.dart`)를 띄운다. 카드는 pane 좌표(`left`·`top`·`width`·`height`)를 줄여 분할 모양을 그리고, 좌표가 없는 세션은 위아래로 같은 높이로 쌓는다(`paneMinimapRects`). 칸과 탭 줄의 pane 칩은 실행 명령을 보이지 않고 pane 이름(`MirrorPane.displayName`: 붙인 이름, 없으면 데스크탑 머리글처럼 `Pane N`)만 보인다. 이름 없는 pane은 라벨이 이미 번호라 번호 접두어(`N ·`)를 붙이지 않는다. 칸을 누르거나 카드의 ×·**새 탭**을 누르면 시트를 먼저 닫고 동작을 넘기므로, 닫기 확인 창은 터미널 화면 위에 뜬다. 폰에서 탭 전체를 닫는 보이는 버튼(×)은 이 시트의 카드에 있다. 태블릿은 탭 줄과 pane 줄을 나눠 둔 예전 배치를 유지한다.
+
 tmux·일반 terminal의 실시간 출력에서 원격 Vim 등이 **OSC 52로 복사**하면 선택한 내용이 iOS·Android 클립보드에 들어가 다른 앱에도 붙여넣을 수 있다. 휴대폰 클립보드를 원격 프로그램으로 읽어 보내는 요청에는 응답하지 않는다. 화면 덤프로 전달되는 Zellij와 화면 프레임으로 전달되는 Herdr에서는 OSC 52 복사를 전달하지 않는다.
 
 일반 Vim의 `y`는 Vim 내부에만 저장되므로 원격 서버의 Vim 설정이 필요하다. 예를 들어 [vim-oscyank](https://github.com/ojroques/vim-oscyank)를 설치하고 원격 `~/.vimrc`에 다음을 추가하면 `yy`와 비주얼 선택 후 `y`로 휴대폰에 복사한다.
@@ -43,7 +45,7 @@ augroup END
 
 연결된 터미널에서 `printf '\033]52;c;aGVsbG8=\007'`를 실행한 뒤 메모 앱에 붙여넣어 `hello`가 나오면 연동된 것이다. 터미널 안에서 다른 SSH·tmux에 다시 접속했다면 중간 연결도 OSC 52를 전달해야 한다. KanVibe는 사용자가 지정한 tmux 클립보드 설정을 덮어쓰지 않는다.
 
-프로젝트 색상은 데스크탑 지정 색상을 사용하며, 지정하지 않았으면 데스크탑과 같은 이름 해시 팔레트를 사용한다. 보드 카드의 테두리·프로젝트 표시와 터미널 헤더에 반영한다.
+프로젝트 색상은 데스크탑 지정 색상을 사용하며, 지정하지 않았으면 데스크탑과 같은 이름 해시 팔레트를 사용한다. 보드 카드의 테두리·프로젝트 표시와 터미널 헤더에 반영한다. 프로젝트 이름 글자는 데스크탑처럼 같은 색조를 유지하되, 밝은 배경에서는 대비가 4.5 이상이 될 때까지 어둡게 칠한다(`common/constants/project_colors.dart`의 `projectNameColor`).
 
 보드 상단의 **프로젝트 필터**에서 이름·경로·호스트의 문자를 순서대로 입력해 프로젝트를 검색하고 여러 개 선택할 수 있다(예: `kvb` → `kanvibe`). 입력은 300ms 뒤 로컬 목록에 적용하며 검색을 위한 추가 요청은 보내지 않는다. 연속 보드 갱신 이벤트도 300ms 동안 모아 한 번 조회하고, 갱신 중에는 기존 검색 결과를 유지한다. 본 프로젝트를 선택하면 같은 호스트의 연결된 worktree 태스크도 함께 표시한다. **전체 프로젝트**를 선택하면 필터를 해제한다. 선택은 앱 실행 중 PC마다 따로 유지되므로 상세 화면을 다녀오거나 다른 PC로 전환해도 해당 PC의 선택을 복원한다.
 
@@ -99,7 +101,7 @@ fvm flutter run
 
 1. 데스크탑 KanVibe에서 **설정 → 모바일 연결 → 연결 코드 만들기**를 누른다.
 2. 앱에 데스크탑 주소와 포트, 화면에 뜬 6자리 코드를 입력한다.
-   포트는 패키지된 앱이 `9746`, 개발 빌드(`pnpm dev`)가 `19746`, `pnpm start`로 띄운 빌드가 `29746`이다. TLS 전용 포트이며 페어링 때 데스크탑 인증서의 지문을 고정한다.
+   포트는 설치된 앱이 `9746`, 소스에서 띄운 빌드(`cargo run -p kanvibe-app`, `--release` 포함)가 `19746`이다. TLS 전용 포트이며 페어링 때 데스크탑 인증서의 지문을 고정한다.
 3. 한 번 연결하면 기기에 열쇠가 저장되어 다음부터는 바로 보드가 열린다.
 
 다른 PC를 추가하려면 보드 상단의 현재 PC 이름을 누른 뒤 **PC 추가**를 선택한다. PC마다 구분할
@@ -129,7 +131,7 @@ PC의 기기 목록에서도 이 기기가 지워지며, 다른 PC의 연결은 
 
 화면과 경로 입력은 `features/project_registry/presentation/project_registry_screen.dart`, 탐색·등록 상태와 액션은 `application/project_registry_controller.dart`, 스캔 응답 변환은 `data/project_scan_result.dart`가 담당한다. 전송은 공통 `DesktopClient`를 사용한다. 화면 진입 시 선택한 PC에 요청하며, 등록 중 경로 이동·중복 요청·뒤로 가기를 막는다.
 
-기기 검증은 `qa/mobile/lib/prepareProjectRegistrationDesktop.cjs`의 격리된 데스크톱과 `project-registration` Maestro 흐름으로 폴더 탐색, 신규 등록, 중복 등록, 보드 반영을 확인한다.
+기기 검증은 `python3 e2e/fixtures/prepare_project_registration_desktop.py --run-dir <새 폴더>`가 띄운 격리된 Rust 데스크톱(hook 20736, 모바일 20746, probe 20737)과 `project-registration` Maestro 흐름으로 폴더 탐색, 신규 등록, 중복 등록, 보드 반영을 확인한다.
 
 ## 데스크톱 알림함
 
@@ -146,7 +148,7 @@ PC의 기기 목록에서도 이 기기가 지워지며, 다른 PC의 연결은 
 
 필터 상태는 `features/board/application/board_project_filter_controller.dart`, 필터 UI는 `features/board/presentation/widgets/project_filter_button.dart`가 관리한다. 알림함의 조회·읽음 상태는 `features/notifications/application/notification_inbox_controller.dart`, 목록과 배지는 `features/notifications/presentation/notification_center_screen.dart`에 있다. 기존 푸시 구독용 `PUT/DELETE /api/mobile/notifications`도 계속 사용한다.
 
-실제 데스크톱과의 기기 검증은 `qa/mobile/lib/prepareNotificationDesktop.cjs`로 격리된 PC 데이터를 준비한 뒤 `project-filter-notifications` Maestro 흐름을 실행한다. 이 흐름은 프로젝트·worktree 필터와 데스크톱·모바일 양쪽 읽음 상태, 새 알림 수신, 최신 태스크 이동을 확인한다.
+실제 데스크톱과의 기기 검증은 `python3 e2e/fixtures/prepare_notification_desktop.py --run-dir <새 폴더>`로 격리된 Rust 데스크톱과 PC 데이터를 준비한 뒤 `project-filter-notifications` Maestro 흐름을 실행한다. 이 흐름은 프로젝트·worktree 필터와 데스크톱·모바일 양쪽 읽음 상태, 새 알림 수신, 최신 태스크 이동을 확인한다.
 
 ## Hook 상태 알림
 
@@ -176,7 +178,7 @@ Android는 같은 빌드 설정을 네이티브 Firebase 리소스에도 반영�
 
 ```bash
 KANVIBE_MOBILE_PUSH_RELAY_URL=http://127.0.0.1:4890/notifications \
-KANVIBE_MOBILE_PUSH_RELAY_TOKEN='<relay-config-secret>' pnpm dev
+KANVIBE_MOBILE_PUSH_RELAY_TOKEN='<relay-config-secret>' cargo run -p kanvibe-app
 ```
 
 위 명령은 저장소 루트에서 실행한다. 외부 중계 서버는 HTTPS 주소를 사용한다. 푸시 토큰은 모바일이 페어링된 PC마다 인증 후 등록하고 갱신하며, PC 연결을 해제하면 해당 PC의 수신 정보도 함께 제거한다. 중계 요청은 페어링 인증 토큰을 포함하지 않는다.
@@ -196,6 +198,18 @@ KANVIBE_MOBILE_PUSH_RELAY_TOKEN='<relay-config-secret>' pnpm dev
 
 채팅 모드에서 에이전트가 일하는 동안 대화 맨 아래에 `작업 중…`과 경과 초를 표시하고, 입력이 비어 있으면 전송 버튼을 `응답 중단`으로 바꾼다. 작업 여부는 데스크탑이 CLI 화면으로 판정해 스냅샷의 `agentActivity`(`working`·`idle`·`unknown`)로 보내며, `unknown`이면 보낸 메시지가 기록에 나타날 때까지만 작업 중으로 본다. 판정은 `paneChatAgentWorkingProvider`가 모아 `PaneChatTranscriptList`와 `PaneChatComposer`가 함께 쓴다.
 
+Claude Code·Codex 입력줄에 보내지 않은 글이 남아 있으면 데스크탑이 스냅샷의 `inputDraft`로 그 글을 보낸다. 채팅 입력창이 비어 있고 첨부도 없을 때만 `PaneChatComposerController.importTerminalDraft`가 그 글을 한 번 넣고 `터미널 입력줄의 초안을 가져왔습니다. 보내면 터미널의 초안은 지워집니다.`를 보인다. 같은 초안은 다시 넣지 않고, 이미 쓰던 글은 덮지 않는다. 그 글을 보낼 때는 prompt 본문에 `importedInputDraft`를 함께 보내고, 데스크탑은 입력줄이 그 초안 그대로일 때만 지운 뒤 채팅 글을 보낸다. 지우지 못하면 보내지 않고 오류를 돌려준다. `inputDraft`를 보내지 않는 예전 데스크탑에서는 지금처럼 `CLI에서 응답을 기다리고 있습니다` 안내와 함께 전송을 막는다. 흐름은 `e2e/mobile/flows/pane-chat-draft-import.yaml`이다.
+
+연속된 도구 호출 묶음은 데스크탑과 같은 요약(`명령 2개 실행, 파일 1개 읽음`)을 머리줄에 쓰고, 카드마다 `Shell`·`Edit`·`Read` 같은 종류 이름과 대상을 보인다. 셸 카드를 펼치면 실행한 명령을 `$ 명령` 형태로 구문 강조하고 그 아래에 결과를 보인다. 종류·대상·명령·결과 위치는 데스크탑이 메시지의 `toolActivity`로 보내며(`chat_history/domain/chat_history.dart`의 `ChatToolActivity`), 이 값을 보내지 않는 데스크탑의 도구 호출은 `다른 도구`로 센다. 요약 계산은 `chat_tool_run_summary.dart`, 명령 강조는 데스크탑 `kanvibe_markdown::highlight::shell_command`와 같은 규칙의 `shell_command_highlight.dart`가 맡는다.
+
+도구와 글 사이에는 데스크탑과 같은 타임라인 줄이 끼어든다. 할 일 목록은 대화에서 처음 나올 때만 전체 카드(`할 일 0/3`)로 보이고, 그 뒤 바뀐 목록은 `'write' 끝남 · 'test' 시작 · 할 일 1/3` 같은 한 줄로 접혀 누르면 펼쳐진다. 대화 압축은 `자동 압축 · 303k → 35k` 구분선, CLI 알림은 아이콘과 단계 이름(`안내`·`경고`·`오류`), 사용자 중단은 흐린 `사용자가 중단함` 한 줄이다. 웹 조회·하위 에이전트·계획은 접히는 카드로 보이며, 승인을 기다리는 계획은 처음부터 펼쳐 둔다. 웹 호출은 묶음 요약에서 `웹 N번`으로 따로 센다. 하위 에이전트 카드의 `하위 대화 전체 보기`는 읽기 전용 시트를 열고 `GET /api/mobile/tasks/:taskId/pane-chat/sub-agent?targetToken=&linkKey=`로 그 하위 대화를 읽는다. 값은 데스크탑이 메시지의 `notice`와 `toolActivity.detail`로 보내며(`ChatNotice`·`ChatToolDetail`), 이 값을 보내지 않는 예전 데스크탑에서는 지금처럼 보통 도구 카드로 보이고, 하위 대화 경로를 모르면(404) 시트에 `하위 대화 기록을 찾지 못했습니다`를 보인다. 줄 위젯은 `chat_timeline_rows.dart`, 시트는 `chat_sub_agent_sheet.dart`에 있다.
+
+### 새 채팅 탭
+
+데스크탑의 **New chat** 탭은 터미널 탭 뒤에 CLI 색 아이콘과 대화 제목(시작 전에는 `새 채팅`)으로 보인다. 탭 줄의 `+`에서 **셸 탭**과 **새 채팅**을 고르며(채팅 탭을 보는 중에 셸 탭을 만들면 채팅 화면을 내리고 새 셸 탭을 고른다), 새 채팅은 데스크탑이 마지막으로 쓴 CLI로 열리고 첫 메시지를 보내기 전까지만 Claude·Codex를 바꿀 수 있다. 채팅 탭은 터미널 없이 데스크탑 CLI와 대화하며, 허용 요청은 `허용`·`거절` 카드로, 응답 중에는 `중단` 버튼으로 보인다. 닫으면 확인을 받은 뒤 데스크탑 CLI를 멈춘다. 데스크탑 창과 앱은 같은 탭 목록(`kanvibe-services`의 `ChatTabRegistry`, `DesktopRuntime`이 하나만 소유)을 쓰므로 한쪽에서 만들거나 닫은 탭이 다른 쪽에도 보인다. API는 `/api/mobile/tasks/:taskId/chat-tabs`(`GET` 목록·`POST` 생성)와 `/chat-tabs/:tabId`(`GET` 대화·`PATCH` CLI·`DELETE` 닫기·`POST .../prompt`·`.../interrupt`·`.../approval`)이고, 변화는 소켓 명령 `set-chat-tab-subscription`(`taskIds`)으로 구독해 `chat-tabs-changed` 이벤트로 받는다. `chat-tabs-changed`는 알림 컨트롤러가 여는 상태 소켓으로 들어와 `desktopSocketEventsProvider`로 넘어가므로, 탭을 다시 고르지 않아도 답·작업 중 표시·탭 제목(첫 메시지)이 바뀐다. 구독을 모르는 데스크탑에서는 주기 조회로 동작하고, 구독 중이어도 답을 기다리는 동안에는 5초마다 한 번 대화를 다시 읽어 push를 놓쳐도 작업 중에 머물지 않는다. 경로를 모르는(404) 데스크탑에서는 채팅 탭을 숨기고 `+`가 바로 셸 탭을 만든다. 첫 메시지 전 탭은 대화를 읽는 동안에도 빈 대화와 입력창을 그대로 보이고, 다시 읽는 동안에는 가진 대화를 유지해 본문이 불러오는 표시로 깜빡이지 않는다. 탭 줄은 고른 탭이 잘려 있을 때만 가까운 끝에 맞춰 움직이고, 다 보이는 탭을 고르면 움직이지 않는다. 앱 쪽 코드는 `features/chat_tabs/`에 있다.
+
+입력창 위의 설정 버튼은 Paseo식 **에이전트 설정** 시트를 연다. 모델 줄을 누르면 Claude·Codex 묶음(접기, 아래 `모든 모델 검색...`)으로 모델을 고르고, 홈에서는 사고 강도 슬라이더, Fast·Ultracode 스위치(모델이 받을 때만), 권한 모드 목록(Bypass·Full access는 경고 색)을 바꾼다. 값은 데스크탑이 확인한 뒤에 반영되고 데스크탑 채팅 탭의 모델 버튼과 같은 값이다. 대화 중에 바꾼 값은 다음 메시지부터 적용되고, 다른 CLI의 모델은 첫 메시지 전에만 고를 수 있다(그때 CLI도 함께 바뀐다). API는 `/chat-tabs/:tabId/agent-settings`(`GET` 설정과 두 CLI의 선택지, `PUT` 변경)이고, 탭 목록의 `agentSettings`가 없는 데스크탑에서는 설정 버튼을 숨긴다.
+
 ## 원격 Herdr 터미널 연결
 
 A에 등록된 원격 B의 Herdr pane은 A의 인증된 TLS API로 연결 권한을 받은 뒤 B에 직접 연결한다. B의 포트에 닿지 않으면 같은 B 스트림을 A가 중계한다. 연결 뒤 전송한 키는 재접속 때 다시 보내지 않으며, 화면을 떠나거나 앱이 배경으로 가면 준비 중인 요청과 소켓도 취소한다.
@@ -204,7 +218,7 @@ A에 등록된 원격 B의 Herdr pane은 A의 인증된 TLS API로 연결 권한
 
 `common/network/pane_connection.dart`가 응답을 검증하고, `DesktopClient.openPaneStream`이 경로 선택과 취소를 맡는다. `pinned_http_client.dart`는 HTTP 인증 헤더를 보내기 전에 실제 TLS peer의 SHA256 지문을 확인한다. 위젯은 기다리던 연결 결과가 현재 화면의 것인지 확인하고 지난 결과는 닫는다.
 
-기기 검증은 `qa/mobile/lib/remoteTerminalFixture.cjs`와 `remote-terminal-transport` Maestro 흐름을 사용한다. 실제 B agent에 격리된 NDJSON 터미널 actor를 연결하여 직접/중계 입력·복귀·기기 해제와 입력 중복 여부를 확인한다. 이 actor는 실제 원격 Herdr 환경의 성능을 측정하지 않는다.
+기기 검증은 `remote-terminal-transport` Maestro 흐름을 사용한다. 이 흐름이 쓰던 TS fixture(`remoteTerminalFixture.cjs`)는 TS 원격 agent와 모바일 라우트를 직접 불러 가짜 B를 만들었으므로 TS 코드와 함께 지웠고, Rust 데스크톱용 fixture는 아직 없다.
 
 ## 검증
 
@@ -221,6 +235,30 @@ fvm flutter build apk --release
 
 `flutter_secure_storage`가 API 37 이상을 요구해서 `android/app/build.gradle.kts`의 `compileSdk`를
 Flutter 기본값보다 한 단계 올려 두었다.
+
+### 기기 E2E용 데스크톱 fixture
+
+Maestro 흐름은 `e2e/fixtures/`의 Python 3(표준 라이브러리만) fixture가 띄운 격리 Rust 데스크톱을 상대한다.
+fixture는 `target/release/kanvibe`(다른 경로는 `--app`)를 자체 Xvfb 화면에서 자동 QA 모드로 띄우고,
+`--run-dir`(새 폴더)에 DB·로그·데스크톱 화면·probe 관측 기록을 남긴다. HOME·XDG·tmux 소켓은 짧은 임시 폴더로
+따로 두므로 사용자의 `~/.kanvibe`, tmux 기본 서버, herdr는 건드리지 않는다. 흐름이 끝나면 fixture에 Ctrl+C(SIGINT)를 보내
+앱·tmux·herdr·Xvfb를 정리한다.
+
+```bash
+cargo build --release -p kanvibe-app
+python3 e2e/fixtures/prepare_qa_desktop.py --run-dir <새 폴더> [--default-session-type herdr]
+maestro test -e APP_ID=com.kanvibe.kanvibe_mobile e2e/mobile/flows/mobile-journey.yaml
+```
+
+`python3 e2e/run.py mobile`은 아래 표대로 fixture를 띄우고 흐름을 돌린 뒤 fixture를 정리하기를 흐름마다 반복하고 결과를 한 표로 모은다(`e2e/README.md`).
+
+| fixture | 흐름 |
+| --- | --- |
+| `prepare_qa_desktop.py` | mobile-journey, herdr-terminal, terminal-*, task-* 등 hook 39736·probe 19737 흐름. terminal-tab-overview-sheet는 `--split-pane-title qa-reviewer`로 첫 창을 나누고 오른쪽 pane에 이름을 붙인다. chat-tabs는 `--fake-chat-cli`로 New chat 탭의 `claude`를 정해진 답을 보내는 가짜 CLI(`e2e/fixtures/fake_chat_tab_claude.py`)로 바꾼다 |
+| `prepare_notification_desktop.py` | project-filter-notifications, task-detail-notification-read |
+| `prepare_project_registration_desktop.py` | project-registration |
+| `prepare_chat_history_desktop.py` | chat-history(`--run-dir`에 포트를 맞춘 사본), pane-chat-*(`--pane-chat`, `--live-cli`, `--draft-import`), session-graph-open-pane·session-graph-card-resize(`--pane-chat`). `fixture.json`의 `maestroEnv`를 `-e`로 넘긴다 |
+| `multi_pc_fixture.py` | multi-pc, chat-history-multi-pc의 가짜 PC 둘 |
 
 ## 배포용 서명 (Android)
 
@@ -285,9 +323,9 @@ Zellij는 모바일에서 선택한 pane의 탭을 PC에서도 활성화한 뒤,
 
 모바일에 연결하기 전에 쌓인 출력도 스크롤할 수 있도록 tmux는 이전 2000줄을 함께 가져오고, Herdr는 `pane read --source recent`로 이전 출력을 가져온다. Zellij는 `dump-screen`으로 지금 보이는 화면만 가져오고 이전 출력은 Zellij 자체 스크롤로 본다. Zellij는 기존 pane 지정 덤프 API를 지원하는 버전이 필요하며 모바일 터미널은 최대 2000줄을 보관한다. 스크롤 중 화면 덤프가 갱신되어도 기존 xterm 스크롤 위치를 유지한다. tmux는 화면 크기를 바꾼 뒤 새 크기의 화면을 다시 받아 마지막 출력과 커서 위치도 유지한다.
 
-격리 데스크탑 fixture(`qa/mobile/lib/prepareQaDesktop.cjs`)에 이전 출력을 준비하고 모바일을 페어링해 보드를 연 뒤 `mobile/.maestro/flows/terminal-notification-settings.yaml`로 설정 저장·재진입과 터미널 스와이프를 검증한다. 녹화는 흐름 안의 `startRecording`을 사용한다.
+격리 데스크탑 fixture(`python3 e2e/fixtures/prepare_qa_desktop.py --run-dir <새 폴더>`)에 이전 출력을 준비하고 모바일을 페어링해 보드를 연 뒤 `e2e/mobile/flows/terminal-notification-settings.yaml`로 설정 저장·재진입과 터미널 스와이프를 검증한다. 녹화는 흐름 안의 `startRecording`을 사용한다.
 
-Herdr 세션은 같은 fixture에서 `mobile/.maestro/flows/herdr-terminal.yaml`로 생성·입력·손가락 스크롤·단축키 구성을 검증한다. 데스크탑을 띄우는 셸의 `PATH`나 `$HOME/.local/bin`에 `herdr`가 있어야 한다.
+Herdr 세션은 같은 fixture에서 `e2e/mobile/flows/herdr-terminal.yaml`로 생성·입력·손가락 스크롤·단축키 구성을 검증한다. fixture에 `--default-session-type herdr`를 주고, fixture를 띄우는 셸의 `PATH`에 `herdr`가 있어야 한다.
 
 ## 터미널 글자 선택과 복사
 
@@ -301,7 +339,7 @@ Herdr 세션은 같은 fixture에서 `mobile/.maestro/flows/herdr-terminal.yaml`
 
 ## 태스크 상단 메뉴
 
-앱 표시 폭이 768 미만이면 태스크 상단의 **태스크 메뉴(⋮)**에서 새 태스크, 채팅 History, 정보, 상태 옮기기, 세션 종류 바꾸기, PR 열기를 선택한다. PR 항목은 저장 링크 또는 브랜치가 있을 때 나타나며, 링크가 없으면 PC에서 PR을 찾아 연다. 실행 중 AI 세션·변경 파일·터미널 관리·정보 수정·관련 작업도 메뉴에서 연다. 768 이상인 태블릿이나 펼친 폴더블에서는 기존 상단 아이콘을 유지한다. 기기 종류가 아니라 실제 사용 가능한 화면 폭을 기준으로 전환하므로 분할 화면·회전·접힘에도 반영된다. 액션 정의와 분기는 `features/task_detail/presentation/task_detail_screen.dart`가 소유하며 기존 동작·상태 provider는 유지한다. Maestro의 `opens-task-menu.yaml`은 좁은 화면에서만 메뉴를 열어 같은 selector를 사용한다.
+앱 표시 폭이 768 미만이면 태스크 상단의 **태스크 메뉴(⋮)**에서 새 태스크, 채팅 History, 정보, 상태 옮기기, 세션 종류 바꾸기, PR 열기를 선택한다. PR 항목은 저장 링크 또는 브랜치가 있을 때 나타나며, 링크가 없으면 PC에서 PR을 찾아 연다. 데스크탑과 같이 태스크 dock에는 PR 탭이 없고, PR은 이 항목으로만 연다. 실행 중 AI 세션·변경 파일·터미널 관리·정보 수정·관련 작업도 메뉴에서 연다. 768 이상인 태블릿이나 펼친 폴더블에서는 기존 상단 아이콘을 유지한다. 기기 종류가 아니라 실제 사용 가능한 화면 폭을 기준으로 전환하므로 분할 화면·회전·접힘에도 반영된다. 액션 정의와 분기는 `features/task_detail/presentation/task_detail_screen.dart`가 소유하며 기존 동작·상태 provider는 유지한다. Maestro의 `opens-task-menu.yaml`은 좁은 화면에서만 메뉴를 열어 같은 selector를 사용한다.
 
 
 ## Desktop 기능과 모바일 기능 맞추기
@@ -310,16 +348,17 @@ Herdr 세션은 같은 fixture에서 `mobile/.maestro/flows/herdr-terminal.yaml`
 
 **알림함** 상단과 **PC 설정**의 동기화 카드는 같은 PC 실행 상태를 사용한다. worktree 탐색, PR 확인, 변경 가져오기의 실제 단계를 표시하며, 실행 중에는 시작 버튼을 잠근다. 다른 화면을 사용해도 PC에서 처리는 계속되고 재연결하면 최신 상태를 읽는다. **탐지 항목 N개**를 누르면 검토 대화상자를 연다. 삭제 대상을 확인하면 대화상자를 즉시 닫고 백그라운드에서 순차 정리한다. 같은 버튼은 **정리 중**으로 바뀌며, 다시 눌러 진행과 결과를 확인할 수 있다. 검토 창을 닫아도 정리는 계속되며 성공한 항목은 탐지 수에서 제외한다. `notifications/application/background_sync_controller.dart`가 연결별 상태와 중복 시작을 관리하고, `data/background_sync_repository.dart`가 `GET /api/mobile/sync/status`와 즉시 응답하는 `POST /api/mobile/sync/start`를 호출한다. `presentation/background_sync_card.dart`는 알림함과 PC 설정이 함께 사용한다.
 
-- 보드 전체 검색, 현재 보드 찾기, 프로젝트 본체/일반 태스크 필터, 복수 정렬 기준, 완료 태스크 더보기를 제공한다. 카드에는 설명·우선순위 및 상속·프로젝트 아이콘·세션·AI 실행 수·변경량을 표시한다.
+- 보드 전체 검색, 현재 보드 찾기, 프로젝트 본체/일반 태스크 필터, 복수 정렬 기준, 완료 태스크 더보기를 제공한다. 카드에는 설명·프로젝트 아이콘·세션·AI 실행 수·변경량을 표시한다. 데스크탑 카드처럼 상태 줄과 수정 시각은 두지 않고, 우선순위는 제목 옆 기호로, 실행 머신(로컬 또는 SSH host)은 카드 아래 줄에 표시한다. 리스트 레일 행도 미읽음 알림 수와 원격 작업의 실행 머신을 표시한다. 보드 상단 사용량은 5시간 창을 우선 표시하고, 5시간 창이 없는 계정은 모델 구분 없는 7일 창을 `7일 N%`로 표시한다.
 - 태스크 설명·우선순위·프로젝트 색상을 편집하고, 관련 작업과 기준 브랜치 작업을 연다. 생성 시 세션 종류를 고를 수 있고, 브랜치 없는 기존 태스크를 같은 ID의 브랜치 작업으로 전환한다. Done 안내는 리소스 보존을 설명하며 다시 묻지 않기를 저장한다.
 - 변경 파일 목록에서 원본과 현재 내용을 비교하고 텍스트 파일을 편집·저장한다. Viewed 표시는 열린 검토 화면의 로컬 상태다. 저장하지 않은 편집은 나가기 전에 확인한다.
-- 터미널 관리에서 탭 이름·순서를 바꾸고, 원격 태스크에서 클립보드 이미지를 전송한다. 지원 이미지는 PNG/JPEG이며 전송 크기는 2MiB, 이미지 크기는 16MP 이하다.
+- 터미널 관리에서 탭 이름·순서와 선택한 pane의 이름을 바꾸고, 원격 태스크에서 클립보드 이미지를 전송한다. 지원 이미지는 PNG/JPEG이며 전송 크기는 2MiB, 이미지 크기는 16MP 이하다. pane 이름은 tmux·Zellij·Herdr pane에 붙이며(`PATCH /api/mobile/tasks/:taskId/panes/:paneId`), pane 탭에서 실행 명령 대신 표시되고 데스크탑 pane 머리글에도 같은 이름이 보인다. 이름이 없는 plain 터미널에는 이 버튼이 없다.
 - AI 실행 세션과 호출 그래프·타임라인, 여러 provider의 대화, 메시지 역할 필터·본문 검색, Markdown·표·Mermaid를 제공한다. 계정 로그인은 연결된 PC의 CLI를 사용하므로 provider가 지원하는 로그인 방식이 필요하다.
+- 보드의 세션 그래프는 tmux·Zellij·Herdr pane과 KanVibe 자체 터미널 탭에서 도는 에이전트를 카드로 보인다. 카드의 터미널 열기는 그 pane이 든 탭을 연다. Zellij와 자체 터미널의 카드는 이 수집을 지원하는 데스크탑 버전에서만 나타나며, 예전 데스크탑에서는 tmux·Herdr 카드만 보인다. 에이전트 카드의 아래 모서리를 끌면 그 카드 높이가, 오른쪽 모서리를 끌면 에이전트 열 전체 폭이 바뀐다(기본 폭 244dp부터 900dp까지). 데스크탑 그래프도 같은 규칙이다.
 - 프로젝트 등록에서 PC 로컬 또는 설정된 SSH host를 탐색한다. 등록 삭제는 연결된 태스크의 DB 등록도 삭제하며, Git 저장소와 폴더는 보존한다.
 - 태스크 상세가 보일 때 관련 알림을 읽음 처리하고, hook 대상 누락·설치 실패 같은 운영 경고를 표시한다.
 
 Mermaid 원문은 페어링된 PC의 `POST /api/mobile/diagrams/render`로 전송해 최고 품질 JPEG로 받는다. 다이어그램의 라이트·다크 배경은 불투명하게 렌더링한다. 모바일은 응답 MIME과 이미지 헤더·크기를 검증하며 기존 PNG 응답도 지원한다. 응답의 `naturalWidth`가 화면보다 넓으면 그 너비(최대 1200)로 한 번 더 받아 줄이지 않고 옆으로 밀어 읽게 하며, 이 값을 보내지 않는 데스크탑에서는 화면 너비 이미지 하나만 쓴다. 실제 이미지 프레임이 준비된 뒤 준비 완료를 표시하고, 확대·원문 보기·복사와 실패 시 재시도를 제공한다. PC 렌더링 API를 지원하는 데스크탑 버전이 필요하다.
 
-구현 항목과 워크트리 추적은 [구현 기록](../docs/research/mobile-parity-implementation.md)을 참고한다. 실제 OAuth·SSH·푸시와 iOS 검증 여부는 해당 실행의 QA 보고서에서 확인한다.
+실제 OAuth·SSH·푸시와 iOS 검증 여부는 해당 실행의 QA 보고서에서 확인한다.
 
 정리 상태는 `notifications/application/sync_review_controller.dart`가 알림별 선택·성공·실패를 보존하고, `sync_review_cleanup_controller.dart`가 현재 PC의 정리 작업을 공유한다. 정리를 시작한 검토만 화면이 닫힌 뒤에도 보존하며 PC나 토큰이 바뀌면 이전 작업의 표시 상태를 버린다. `presentation/sync_review_button.dart`와 `sync_review_screen.dart`는 탐지 버튼·검토 대화상자를 구성하고 알림함과 PC 설정에서 같은 작업을 다시 연다.

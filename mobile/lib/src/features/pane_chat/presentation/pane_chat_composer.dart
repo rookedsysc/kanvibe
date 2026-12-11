@@ -5,7 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/constants/app_colors.dart';
-import '../../../common/constants/app_sizes.dart';
+import '../../../common/l10n/app_localizations.dart';
+import '../../chat_history/presentation/chat_provider_badge.dart';
 import '../application/pane_chat_composer_controller.dart';
 import '../application/pane_chat_controller.dart';
 import '../domain/pane_chat.dart';
@@ -36,12 +37,30 @@ class _PaneChatComposerState extends ConsumerState<PaneChatComposer> {
   int _selectedIndex = 0;
   ({int start, int end, String kind, String query})? _completion;
   bool _syncing = false;
+  bool _showActions = false;
 
   @override
   void initState() {
     super.initState();
     _input.addListener(_edited);
     _synchronizeActivity();
+    // 입력창이 열릴 때 이미 터미널에 남아 있던 초안도 가져온다. 빌드 중에는 상태를 바꿀 수 없어 첫 프레임 뒤에 넣는다
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final terminalDraft = ref
+          .read(
+            paneChatProvider((
+              taskId: widget.target.taskId,
+              paneId: widget.target.paneId,
+            )),
+          )
+          .value
+          ?.snapshot
+          .inputDraft;
+      ref
+          .read(paneChatComposerProvider(widget.target).notifier)
+          .importTerminalDraft(terminalDraft);
+    });
   }
 
   @override
@@ -186,7 +205,42 @@ class _PaneChatComposerState extends ConsumerState<PaneChatComposer> {
           .dismissSuggestions();
       return KeyEventResult.handled;
     }
-    if (state.suggestions.isEmpty) return KeyEventResult.ignored;
+    final isEnter =
+        event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter;
+    if (isEnter &&
+        widget.isActive &&
+        HardwareKeyboard.instance.isShiftPressed) {
+      final selection = _input.selection;
+      final start = selection.isValid ? selection.start : _input.text.length;
+      final end = selection.isValid ? selection.end : start;
+      _input.value = TextEditingValue(
+        text: _input.text.replaceRange(start, end, '\n'),
+        selection: TextSelection.collapsed(offset: start + 1),
+      );
+      return KeyEventResult.handled;
+    }
+    if (state.suggestions.isEmpty) {
+      if (!isEnter || !widget.isActive) return KeyEventResult.ignored;
+      final pane = ref
+          .read(
+            paneChatProvider((
+              taskId: widget.target.taskId,
+              paneId: widget.target.paneId,
+            )),
+          )
+          .value;
+      final canSendPrompt = pane?.canSendPrompt(
+        state.text,
+        importedInputDraft: state.importedInputDraft,
+      );
+      if (state.canSend && canSendPrompt == true) {
+        unawaited(
+          ref.read(paneChatComposerProvider(widget.target).notifier).send(),
+        );
+      }
+      return KeyEventResult.handled;
+    }
     if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
         event.logicalKey == LogicalKeyboardKey.arrowUp) {
       setState(
@@ -280,6 +334,14 @@ class _PaneChatComposerState extends ConsumerState<PaneChatComposer> {
       },
     );
     final provider = paneChatComposerProvider(widget.target);
+    ref.listen(
+      paneChatProvider((
+        taskId: widget.target.taskId,
+        paneId: widget.target.paneId,
+      )).select((value) => value.value?.snapshot.inputDraft),
+      (_, terminalDraft) =>
+          ref.read(provider.notifier).importTerminalDraft(terminalDraft),
+    );
     ref.listen(provider.select((value) => value.text), (_, text) {
       if (_input.text == text) return;
       _syncing = true;
@@ -311,18 +373,16 @@ class _PaneChatComposerState extends ConsumerState<PaneChatComposer> {
         ref.watch(paneChatAgentWorkingProvider(paneTarget)) &&
         draft.text.trim().isEmpty &&
         draft.attachments.isEmpty;
+    final agent = chatProviderName(pane?.snapshot.provider ?? 'CLI');
     return Container(
-      margin: const EdgeInsets.fromLTRB(
-        AppSizes.p12,
-        AppSizes.p4,
-        AppSizes.p12,
-        AppSizes.p12,
-      ),
-      padding: const EdgeInsets.all(AppSizes.p8),
+      margin: const EdgeInsets.fromLTRB(8, 4, 8, 9),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
       decoration: BoxDecoration(
-        color: context.colors.bgSurface,
+        color: Theme.of(context).brightness == Brightness.dark
+            ? AppColors.taskDockBackground
+            : context.colors.bgPage,
         border: Border.all(color: context.colors.borderStrong),
-        borderRadius: BorderRadius.circular(AppSizes.radiusCard),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -365,9 +425,15 @@ class _PaneChatComposerState extends ConsumerState<PaneChatComposer> {
                         onContentInserted: notifier.insertContent,
                       )
                     : null,
-                decoration: const InputDecoration(
-                  labelText: '현재 CLI에 메시지',
-                  hintText: r'메시지, $스킬, /명령, @파일',
+                style: Theme.of(context).textTheme.bodyMedium,
+                decoration: InputDecoration(
+                  hintText: context.tr('{agent}에게 메시지 보내기', {'agent': agent}),
+                  filled: false,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 5,
+                  ),
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
@@ -375,36 +441,77 @@ class _PaneChatComposerState extends ConsumerState<PaneChatComposer> {
               ),
             ),
           ),
+          if (_showActions)
+            Row(
+              children: [
+                if (attachmentsEnabled)
+                  Semantics(
+                    identifier: 'pane-chat-attach',
+                    child: IconButton(
+                      tooltip: '첨부 추가',
+                      onPressed: canEdit ? _showAttachments : null,
+                      icon: const Icon(Icons.add),
+                    ),
+                  ),
+                if (pane?.snapshot.composer.fileMentions == true)
+                  Semantics(
+                    identifier: 'pane-chat-mention',
+                    child: IconButton(
+                      tooltip: '파일 참조',
+                      onPressed: canEdit ? _startFileMention : null,
+                      icon: const Icon(Icons.alternate_email),
+                    ),
+                  ),
+                if (pane?.snapshot.composer.skills == true)
+                  Semantics(
+                    identifier: 'pane-chat-skills',
+                    child: IconButton(
+                      tooltip: '스킬 선택',
+                      onPressed: canEdit ? _showSkills : null,
+                      icon: const Icon(Icons.auto_awesome_outlined),
+                    ),
+                  ),
+                Expanded(child: widget.toolbar),
+              ],
+            ),
           Row(
             children: [
-              if (attachmentsEnabled)
-                Semantics(
-                  identifier: 'pane-chat-attach',
-                  child: IconButton(
-                    tooltip: '첨부 추가',
-                    onPressed: canEdit ? _showAttachments : null,
-                    icon: const Icon(Icons.add),
-                  ),
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(
+                      child: TextButton.icon(
+                        key: const ValueKey('pane-chat-composer-actions'),
+                        onPressed: () =>
+                            setState(() => _showActions = !_showActions),
+                        style: TextButton.styleFrom(
+                          foregroundColor: context.colors.textSecondary,
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          minimumSize: const Size(0, 36),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: ChatProviderBadge(agent, size: 16),
+                        label: Text(
+                          agent,
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                      ),
+                    ),
+                    Flexible(
+                      flex: 2,
+                      child: Text(
+                        context.tr('Shift + Enter 줄바꿈'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(fontSize: 10),
+                      ),
+                    ),
+                  ],
                 ),
-              if (pane?.snapshot.composer.fileMentions == true)
-                Semantics(
-                  identifier: 'pane-chat-mention',
-                  child: IconButton(
-                    tooltip: '파일 참조',
-                    onPressed: canEdit ? _startFileMention : null,
-                    icon: const Icon(Icons.alternate_email),
-                  ),
-                ),
-              if (pane?.snapshot.composer.skills == true)
-                Semantics(
-                  identifier: 'pane-chat-skills',
-                  child: IconButton(
-                    tooltip: '스킬 선택',
-                    onPressed: canEdit ? _showSkills : null,
-                    icon: const Icon(Icons.auto_awesome_outlined),
-                  ),
-                ),
-              Expanded(child: widget.toolbar),
+              ),
+              const SizedBox(width: 6),
               if (isStopInPlaceOfSend)
                 Semantics(
                   identifier: 'pane-chat-stop-response',
@@ -417,8 +524,8 @@ class _PaneChatComposerState extends ConsumerState<PaneChatComposer> {
                         : null,
                     icon: const Icon(Icons.stop),
                     constraints: const BoxConstraints(
-                      minWidth: AppSizes.minTouchTarget,
-                      minHeight: AppSizes.minTouchTarget,
+                      minWidth: 32,
+                      minHeight: 32,
                     ),
                   ),
                 )
@@ -427,9 +534,17 @@ class _PaneChatComposerState extends ConsumerState<PaneChatComposer> {
                   identifier: 'pane-chat-send',
                   child: IconButton.filled(
                     tooltip: '메시지 전송',
+                    style: IconButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.all(7),
+                    ),
                     onPressed:
                         widget.isActive &&
-                            pane?.canSendPrompt(draft.text) == true &&
+                            pane?.canSendPrompt(
+                                  draft.text,
+                                  importedInputDraft: draft.importedInputDraft,
+                                ) ==
+                                true &&
                             draft.canSend
                         ? notifier.send
                         : null,
@@ -439,10 +554,10 @@ class _PaneChatComposerState extends ConsumerState<PaneChatComposer> {
                             height: 20,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(Icons.arrow_upward),
+                        : const Icon(Icons.arrow_upward, size: 17),
                     constraints: const BoxConstraints(
-                      minWidth: AppSizes.minTouchTarget,
-                      minHeight: AppSizes.minTouchTarget,
+                      minWidth: 32,
+                      minHeight: 32,
                     ),
                   ),
                 ),

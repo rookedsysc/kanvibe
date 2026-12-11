@@ -4,9 +4,11 @@
  * hreflang 상호 참조와 canonical이 어긋나지 않는다.
  */
 
-export const DEFAULT_LOCALE = 'ko'
+export const DEFAULT_LOCALE = 'en'
 
-export const DOCS_LOCALES = ['ko', 'en', 'zh']
+// Accept-Language 헤더가 없는 요청에는 로케일 미들웨어가 이 배열의 첫 값을 고르므로,
+// 기본 로케일을 맨 앞에 둬야 헤더 없는 방문자도 기본 로케일로 간다.
+export const DOCS_LOCALES = ['en', 'ko', 'zh']
 
 /** 로케일 접두어를 뺀 문서 페이지 경로다. content/<locale> 아래 실제 MDX 파일과 일치해야 한다. */
 export const DOCS_PAGE_PATHS = [
@@ -14,9 +16,12 @@ export const DOCS_PAGE_PATHS = [
   '/installation',
   '/quick-start',
   '/features',
+  '/compare',
+  '/performance',
   '/mobile',
   '/settings',
-  '/shortcuts'
+  '/shortcuts',
+  '/contributing'
 ]
 
 /**

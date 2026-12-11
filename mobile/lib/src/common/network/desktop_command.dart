@@ -41,6 +41,18 @@ class DesktopCommand {
         'paneId': paneId,
       }, _closeTabTimeout);
 
+  factory DesktopCommand.previewWindowClose(String taskId, String windowId) =>
+      DesktopCommand._('preview-window-close', {
+        'taskId': taskId,
+        'windowId': windowId,
+      }, _lookupTimeout);
+
+  factory DesktopCommand.closeWindow(String taskId, String windowId) =>
+      DesktopCommand._('close-window', {
+        'taskId': taskId,
+        'windowId': windowId,
+      }, _closeTabTimeout);
+
   /// push로 받으려는 pane 전체를 통째로 바꾼다. 빈 목록이면 전부 해제한다.
   ///
   /// 응답의 `panes`는 pane마다 가진 위치가 최신인지(`current`) 다시 받아야 하는지(`behind`)를 알려 준다
@@ -67,6 +79,12 @@ class DesktopCommand {
     'paneId': paneId,
     'isEnabled': isEnabled,
   }, _lookupTimeout);
+
+  /// 채팅 탭이 바뀌면 `chat-tabs-changed`를 받을 작업 전체를 통째로 바꾼다. 빈 목록이면 전부 해제한다
+  factory DesktopCommand.setChatTabSubscription(List<String> taskIds) =>
+      DesktopCommand._('set-chat-tab-subscription', {
+        'taskIds': taskIds,
+      }, _lookupTimeout);
 
   final String name;
   final Map<String, Object?> fields;
