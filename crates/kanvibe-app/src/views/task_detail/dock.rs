@@ -2,8 +2,8 @@
 //! 툴팁의 단축키 표기는 dock 항목 순서에서 나온 `Mod+Alt+{n}`을 지금 단축키 설정으로 표시한 값이다.
 
 use gpui_kit::{
-    AnyElement, App, ClickEvent, InteractiveElement, IntoElement, ParentElement, Rgba,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    App, ClickEvent, InteractiveElement, ParentElement, Rgba, StatefulInteractiveElement, Styled,
+    Window, div, px,
 };
 use kanvibe_domain::i18n::Translator;
 use kanvibe_domain::platform::ShortcutPlatform;
@@ -14,7 +14,6 @@ use kanvibe_domain::task_detail_dock::{TaskDetailDockItemId, resolve_task_detail
 use super::icons::{DetailIcon, detail_icon};
 use super::layout_state::DockEntry;
 use crate::components::TailwindText;
-use crate::components::spinner::spinner_ring;
 use crate::components::tooltip::text_tooltip;
 use crate::qa::targets::{QaTargetDescription, qa_target_layer};
 use crate::theme::{ThemeTokens, spacing};
@@ -28,8 +27,6 @@ pub struct DockModel<'a> {
     pub bindings: &'a ShortcutBindings,
     pub platform: ShortcutPlatform,
     pub translator: &'a Translator,
-    /// 기다리는 자리의 고리를 돌릴지(QA 재생은 멈춘다)
-    pub is_spinner_animated: bool,
 }
 
 /// 눌렀을 때 화면이 할 일
@@ -44,7 +41,6 @@ pub fn dock_icon_kind(id: TaskDetailDockItemId) -> DetailIcon {
         TaskDetailDockItemId::Overview => DetailIcon::InformationCircle,
         TaskDetailDockItemId::Status => DetailIcon::AntennaSignal,
         TaskDetailDockItemId::Chat => DetailIcon::Chatting,
-        TaskDetailDockItemId::PullRequest => DetailIcon::PullRequest,
         TaskDetailDockItemId::LiveSessions => DetailIcon::Activity,
         TaskDetailDockItemId::Terminal => DetailIcon::Terminal,
         TaskDetailDockItemId::Changes => DetailIcon::FileDiff,
@@ -154,7 +150,6 @@ fn dock_button(
     }
 }
 
-/// 외부 명령을 기다리는 자리는 아이콘 대신 도는 고리(`h-[17px] w-[17px] … motion-safe:animate-spin`)를 보인다
 fn render_dock_entry(
     theme: &ThemeTokens,
     entry: &DockEntry,
@@ -167,13 +162,7 @@ fn render_dock_entry(
     } else {
         (DockButtonLook::Plain, theme.task_tabs().muted)
     };
-    let content: AnyElement = match entry.is_busy {
-        true => div()
-            .size(px(ICON_SIZE))
-            .child(spinner_ring(color, model.is_spinner_animated))
-            .into_any_element(),
-        false => detail_icon(dock_icon_kind(entry.id), color, px(ICON_SIZE)).into_any_element(),
-    };
+    let icon = detail_icon(dock_icon_kind(entry.id), color, px(ICON_SIZE));
     let title = dock_entry_title(entry, model);
     dock_button(theme, dock_element_id(entry.id), look, &label, title)
         .on_click(click(
@@ -182,7 +171,7 @@ fn render_dock_entry(
         ))
         .text_color(color)
         .gap(px(6.0))
-        .child(content)
+        .child(icon)
         .child(label)
 }
 
@@ -191,7 +180,6 @@ fn dock_element_id(id: TaskDetailDockItemId) -> &'static str {
         TaskDetailDockItemId::Overview => "dock-overview",
         TaskDetailDockItemId::Status => "dock-status",
         TaskDetailDockItemId::Chat => "dock-chat",
-        TaskDetailDockItemId::PullRequest => "dock-pull-request",
         TaskDetailDockItemId::LiveSessions => "dock-live-sessions",
         TaskDetailDockItemId::Terminal => "dock-terminal",
         TaskDetailDockItemId::Changes => "dock-changes",
@@ -214,18 +202,17 @@ mod tests {
 
     use gpui_kit::base::TextSelectionLayer;
     use gpui_kit::{
-        AppContext, Bounds, Context, Modifiers, Render, TestAppContext, VisualTestContext,
-        WindowBounds, WindowOptions, gpui, point, size,
+        AppContext, Bounds, Context, IntoElement, Modifiers, Render, TestAppContext,
+        VisualTestContext, WindowBounds, WindowOptions, gpui, point, size,
     };
     use kanvibe_domain::i18n::Locale;
 
     use super::*;
     use crate::qa::targets::{DescribedTarget, QaTargetRegistry, TargetQuery};
     use crate::theme::ThemeMode;
-    use crate::views::task_detail::layout_state::{DockBusyState, LayoutState};
+    use crate::views::task_detail::layout_state::LayoutState;
 
     struct WindowedMacDock {
-        pr_url: Option<&'static str>,
         usage_clicks: Rc<Cell<usize>>,
     }
 
@@ -233,8 +220,7 @@ mod tests {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             cx.global_mut::<QaTargetRegistry>()
                 .begin_frame(window.window_handle().window_id());
-            let entries =
-                LayoutState::default().dock_entries(true, self.pr_url, DockBusyState::default());
+            let entries = LayoutState::default().dock_entries(true);
             let usage_clicks = self.usage_clicks.clone();
             let usage_position = entries.last().unwrap().shortcut_position;
             let dock = render_dock(
@@ -245,7 +231,6 @@ mod tests {
                     bindings: &ShortcutBindings::defaults(),
                     platform: ShortcutPlatform::Mac,
                     translator: &Translator::new(Locale::En, "taskDetail"),
-                    is_spinner_animated: false,
                 },
                 move |action, _, _| {
                     if action == DockAction::Activate(usage_position) {
@@ -271,7 +256,8 @@ mod tests {
         }
     }
 
-    fn assert_usage_hitbox(cx: &mut TestAppContext, pr_url: Option<&'static str>) {
+    #[gpui::test]
+    fn windowed_mac_usage_hitbox_at_350(cx: &mut TestAppContext) {
         let viewport = Bounds::new(point(px(0.0), px(0.0)), size(px(900.0), px(350.0)));
         let usage_clicks = Rc::new(Cell::new(0));
         let (window, _) = cx.update(|cx| {
@@ -285,7 +271,6 @@ mod tests {
                 cx,
                 |_, cx| {
                     cx.new(|_| WindowedMacDock {
-                        pr_url,
                         usage_clicks: usage_clicks.clone(),
                     })
                 },
@@ -312,8 +297,7 @@ mod tests {
         });
 
         eprintln!(
-            "PR link={}: Usage bounds {:?}, clip {:?}, dock {:?}",
-            pr_url.is_some(),
+            "Usage bounds {:?}, clip {:?}, dock {:?}",
             target.bounds,
             target.clip_bounds,
             cx.debug_bounds("task-detail-dock")
@@ -335,15 +319,5 @@ mod tests {
             cx.simulate_click(click_position, Modifiers::none());
         }
         assert_eq!(usage_clicks.get(), 3);
-    }
-
-    #[gpui::test]
-    fn windowed_mac_usage_hitbox_at_350_without_pr(cx: &mut TestAppContext) {
-        assert_usage_hitbox(cx, None);
-    }
-
-    #[gpui::test]
-    fn windowed_mac_usage_hitbox_at_350_with_pr(cx: &mut TestAppContext) {
-        assert_usage_hitbox(cx, Some("https://example.com/pull/1"));
     }
 }

@@ -462,7 +462,7 @@ mod tests {
 
     #[test]
     fn dock_shortcuts_use_mod_alt_and_a_number() {
-        assert_eq!(TASK_DETAIL_DOCK_SHORTCUT_INDEXES, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(TASK_DETAIL_DOCK_SHORTCUT_INDEXES, [1, 2, 3, 4, 5, 6, 7]);
         let first_dock = task_detail_dock_shortcut(1);
         assert_eq!(
             format_shortcut_for_display(&first_dock, MAC),

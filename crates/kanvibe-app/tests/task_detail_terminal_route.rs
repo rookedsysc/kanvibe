@@ -41,6 +41,8 @@ use serde_json::{Value, json};
 
 const CONNECTING: &str = "터미널에 연결하고 있습니다…";
 const PULL_REQUEST_TAB: &str = "풀 리퀘스트";
+/// 브랜치 없는 작업의 변경 사항 화면에만 있는 링크
+const CHANGES_BACK_TO_TASK: &str = "작업으로 돌아가기";
 const INFO_PANEL: &str = "작업 속성";
 const BACK_TO_TERMINAL: &str = "← 터미널";
 
@@ -739,15 +741,17 @@ fn a_missing_task_does_not_mark_notifications(cx: &mut TestAppContext) {
 // ───────────── dock: PR·VS Code·단축키 ─────────────
 
 #[gpui::test]
-fn a_task_with_a_pr_url_opens_its_pr_tab(cx: &mut TestAppContext) {
+fn a_task_with_a_pr_url_has_no_pr_dock_tab_and_open_pr_opens_it(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let database = init_app(cx, dir.path().to_path_buf());
+    let pr_url = "https://github.com/kanvibe/kanvibe/pull/236";
     let stored = task(&database, "task title", |new_task| {
-        new_task.pr_url = Some("https://github.com/kanvibe/kanvibe/pull/236".into());
+        new_task.pr_url = Some(pr_url.into());
     });
     let mut detail = open_detail(cx, &stored.id);
-    detail.click("button", PULL_REQUEST_TAB);
-    assert!(detail.has("link", "https://github.com/kanvibe/kanvibe/pull/236"));
+    assert!(!detail.has("button", PULL_REQUEST_TAB));
+    detail.dispatch(OpenTaskPullRequest);
+    assert_eq!(detail.cx.opened_url().as_deref(), Some(pr_url));
 }
 
 #[gpui::test]
@@ -762,17 +766,17 @@ fn dock_shortcuts_win_over_the_focused_terminal(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn dock_slot_five_opens_the_pr_in_the_browser(cx: &mut TestAppContext) {
+fn dock_slot_five_opens_the_changes_even_when_the_task_has_a_pr(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let database = init_app(cx, dir.path().to_path_buf());
-    let pr_url = "https://github.com/kanvibe/kanvibe/pull/236";
     let stored = task(&database, "task title", |new_task| {
-        new_task.pr_url = Some(pr_url.into());
+        new_task.pr_url = Some("https://github.com/kanvibe/kanvibe/pull/236".into());
     });
     let mut detail = open_detail(cx, &stored.id);
+    assert!(!detail.has("link", CHANGES_BACK_TO_TASK));
     detail.keys("ctrl-alt-5");
-    detail.click("link", pr_url);
-    assert_eq!(detail.cx.opened_url().as_deref(), Some(pr_url));
+    assert!(detail.has("link", CHANGES_BACK_TO_TASK));
+    assert_eq!(detail.cx.opened_url(), None);
 }
 
 #[gpui::test]
@@ -784,7 +788,6 @@ fn a_task_without_a_pr_can_retry_the_lookup_with_open_pr(cx: &mut TestAppContext
         new_task.branch_name = Some("feat/detail-shortcut".into());
     });
     let mut detail = open_detail(cx, &stored.id);
-    assert!(!detail.has("button", PULL_REQUEST_TAB));
     detail.dispatch(OpenTaskPullRequest);
     assert_eq!(
         detail.pending_prompt().as_deref(),
@@ -864,6 +867,18 @@ const GH_STATUS: &str = "githubCliDependency.getGitHubCliStatus";
 const GH_INSTALL: &str = "githubCliDependency.installGitHubCli";
 const FOUND_PR: &str = "https://github.com/kanvibe/kanvibe/pull/165";
 
+/// 자동 조회로 찾아 둔 링크는 `open pr`이 다시 조회하지 않고 연다. 다시 조회했다면 실패 알림이 뜬다
+fn assert_open_pr_opens_without_lookup(detail: &mut Detail, pr_url: &str) {
+    clear_fault(&mut detail.cx, "kanban.fetchAndSavePrUrl");
+    add_fault(
+        &mut detail.cx,
+        failure("kanban.fetchAndSavePrUrl", "looked up again"),
+    );
+    detail.dispatch(OpenTaskPullRequest);
+    assert_eq!(detail.pending_prompt(), None);
+    assert_eq!(detail.cx.opened_url().as_deref(), Some(pr_url));
+}
+
 fn gh_status(is_available: bool) -> Value {
     json!({
         "toolName": "gh", "sshHost": "remote-a", "isRemote": true,
@@ -895,7 +910,8 @@ fn declining_the_remote_gh_install_stops_the_pr_lookup(cx: &mut TestAppContext) 
     let mut detail = open_detail(cx, &stored.id);
     assert!(detail.pending_prompt().unwrap_or_default().contains("gh"));
     detail.answer_prompt("Cancel");
-    assert!(!detail.has("button", PULL_REQUEST_TAB));
+    detail.dispatch(OpenTaskPullRequest);
+    assert_eq!(detail.cx.opened_url(), None);
 }
 
 #[gpui::test]
@@ -907,7 +923,7 @@ fn a_ready_remote_gh_continues_the_pr_lookup(cx: &mut TestAppContext) {
     add_fault(cx, result(GH_INSTALL, gh_status(true)));
     let mut detail = open_detail(cx, &stored.id);
     detail.answer_prompt("OK");
-    assert!(detail.has("button", PULL_REQUEST_TAB));
+    assert_open_pr_opens_without_lookup(&mut detail, FOUND_PR);
 }
 
 #[gpui::test]
@@ -918,7 +934,7 @@ fn a_local_task_looks_up_the_pr_without_asking(cx: &mut TestAppContext) {
     add_fault(cx, failure(GH_STATUS, "gh status was read"));
     let mut detail = open_detail(cx, &stored.id);
     assert_eq!(detail.pending_prompt(), None);
-    assert!(detail.has("button", PULL_REQUEST_TAB));
+    assert_open_pr_opens_without_lookup(&mut detail, FOUND_PR);
 }
 
 #[gpui::test]
@@ -930,7 +946,7 @@ fn an_installed_remote_gh_passes_without_a_prompt(cx: &mut TestAppContext) {
     add_fault(cx, failure(GH_INSTALL, "gh was installed"));
     let mut detail = open_detail(cx, &stored.id);
     assert_eq!(detail.pending_prompt(), None);
-    assert!(detail.has("button", PULL_REQUEST_TAB));
+    assert_open_pr_opens_without_lookup(&mut detail, FOUND_PR);
 }
 
 #[gpui::test]
@@ -950,7 +966,7 @@ fn cancelling_the_gh_install_prompt_installs_nothing(cx: &mut TestAppContext) {
         detail.pending_prompt().as_deref(),
         Some("이 브랜치에 연결된 PR을 찾지 못했습니다.")
     );
-    assert!(!detail.has("button", PULL_REQUEST_TAB));
+    assert_eq!(detail.cx.opened_url(), None);
 }
 
 #[gpui::test]
@@ -966,7 +982,7 @@ fn confirming_the_gh_install_installs_on_that_host_then_passes(cx: &mut TestAppC
     add_fault(cx, failure(GH_INSTALL, "installed on another host"));
     let mut detail = open_detail(cx, &stored.id);
     detail.answer_prompt("OK");
-    assert!(detail.has("button", PULL_REQUEST_TAB));
+    assert_open_pr_opens_without_lookup(&mut detail, FOUND_PR);
 }
 
 #[gpui::test]
@@ -1154,9 +1170,15 @@ fn the_pr_is_looked_up_automatically_on_load_and_on_refresh(cx: &mut TestAppCont
     );
     add_fault(cx, failure("kanban.fetchAndSavePrUrl", "manual lookup"));
     let mut detail = open_detail(cx, &stored.id);
-    assert!(detail.has("button", PULL_REQUEST_TAB));
+    detail.dispatch(OpenTaskPullRequest);
+    assert_eq!(detail.pending_prompt(), None);
+    assert_eq!(
+        detail.cx.opened_url().as_deref(),
+        Some("https://github.com/k/k/pull/9")
+    );
     refresh(&mut detail);
-    assert!(detail.has("button", PULL_REQUEST_TAB));
+    detail.dispatch(OpenTaskPullRequest);
+    assert_eq!(detail.pending_prompt(), None);
 }
 
 #[gpui::test]

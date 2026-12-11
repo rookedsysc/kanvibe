@@ -640,7 +640,6 @@
       "overview": "Overview",
       "terminal": "Terminal",
       "chat": "History",
-      "pullRequest": "PR",
       "changes": "Changes",
       "liveSessions": "Sessions",
       "status": "Hooks",

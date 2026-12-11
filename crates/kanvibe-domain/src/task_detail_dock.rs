@@ -1,4 +1,4 @@
-//! 작업 상세 탭과 단축키의 공통 순서. PR이 없는 작업에서는 다음 탭이 그 자리를 쓴다.
+//! 작업 상세 탭과 단축키의 공통 순서.
 
 use serde::{Deserialize, Serialize};
 
@@ -8,19 +8,17 @@ pub enum TaskDetailDockItemId {
     Overview,
     Terminal,
     Chat,
-    PullRequest,
     Changes,
     LiveSessions,
     Status,
     Usage,
 }
 
-pub const TASK_DETAIL_DOCK_ITEM_IDS: [TaskDetailDockItemId; 8] = [
+pub const TASK_DETAIL_DOCK_ITEM_IDS: [TaskDetailDockItemId; 7] = [
     TaskDetailDockItemId::Overview,
     TaskDetailDockItemId::Status,
     TaskDetailDockItemId::Terminal,
     TaskDetailDockItemId::Chat,
-    TaskDetailDockItemId::PullRequest,
     TaskDetailDockItemId::Changes,
     TaskDetailDockItemId::LiveSessions,
     TaskDetailDockItemId::Usage,
@@ -35,7 +33,6 @@ pub fn resolve_task_detail_dock_label(
         TaskDetailDockItemId::Overview => translate("dockTabs.overview"),
         TaskDetailDockItemId::Terminal => translate("dockTabs.terminal"),
         TaskDetailDockItemId::Chat => translate("dockTabs.chat"),
-        TaskDetailDockItemId::PullRequest => translate("dockTabs.pullRequest"),
         TaskDetailDockItemId::Changes => translate("dockTabs.changes"),
         TaskDetailDockItemId::LiveSessions => translate("dockTabs.liveSessions"),
         TaskDetailDockItemId::Status => translate("dockTabs.status"),
@@ -56,14 +53,10 @@ mod tests {
             .map(|item_id| resolve_task_detail_dock_label(|key| translator.translate(key), item_id))
             .collect();
 
-        assert_eq!(labels[4], "PR");
+        assert_eq!(labels[4], "Changes");
         assert!(
             labels.iter().all(|label| !label.starts_with("taskDetail.")),
             "{labels:?}"
-        );
-        assert_eq!(
-            serde_json::to_string(&TaskDetailDockItemId::PullRequest).unwrap(),
-            "\"pull-request\""
         );
     }
 }
