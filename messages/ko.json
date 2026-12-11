@@ -640,7 +640,6 @@
       "overview": "개요",
       "terminal": "터미널",
       "chat": "대화 기록",
-      "pullRequest": "풀 리퀘스트",
       "changes": "변경 사항",
       "liveSessions": "에이전트 세션",
       "status": "훅 상태",

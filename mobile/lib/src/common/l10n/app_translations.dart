@@ -128,7 +128,6 @@ const appTranslations = <String, (String, String)>{
   "데스크톱 연결": ("Desktop connections", "桌面连接"),
   "단축키": ("Shortcuts", "快捷键"),
   "개요": ("Overview", "概览"),
-  "풀 리퀘스트": ("Pull request", "拉取请求"),
   "변경 사항": ("Changes", "更改"),
   "사용량": ("Usage", "用量"),
   "작업 정렬": ("Sort tasks", "任务排序"),

@@ -15,6 +15,7 @@ pty는 받은 키를 되비추므로 pane 글자로도 단정할 수 없다. 그
   python3 e2e/fixtures/prepare_qa_desktop.py --run-dir qa-results/mobile/herdr-1 --default-session-type herdr
   python3 e2e/fixtures/prepare_qa_desktop.py --run-dir qa-results/mobile/tab-sheet-1 --split-pane-title qa-reviewer
   python3 e2e/fixtures/prepare_qa_desktop.py --run-dir qa-results/mobile/chat-tabs-1 --fake-chat-cli
+  python3 e2e/fixtures/prepare_qa_desktop.py --run-dir qa-results/mobile/pr-1 --session-task-pr-url https://github.com/example/kanvibe-qa-fixture/pull/7
 
   --fake-chat-cli  New chat 탭이 띄우는 `claude`를 `fake_chat_tab_claude.py`로 바꾼다. 데스크톱 PATH 앞에 격리
                    폴더를 더할 뿐이고 외부 모델 API는 부르지 않는다.
@@ -72,7 +73,7 @@ def write_clipboard_fixture(worktree_path: Path) -> None:
 
 
 def seed_board(desktop: IsolatedDesktop, repo_path: Path, worktree_path: Path, session_name: str,
-               default_session_type: str) -> None:
+               default_session_type: str, session_task_pr_url: str | None) -> None:
     with desktop.database() as connection:
         connection.execute("INSERT INTO kanban_tasks (id, title) VALUES (?, ?)",
                            (FIXTURE_NO_SESSION_TASK_ID, NO_SESSION_TASK_TITLE))
@@ -80,9 +81,9 @@ def seed_board(desktop: IsolatedDesktop, repo_path: Path, worktree_path: Path, s
                            (FIXTURE_PROJECT_ID, FIXTURE_PROJECT_NAME, str(repo_path)))
         connection.execute(
             "INSERT INTO kanban_tasks (id, title, branch_name, worktree_path, session_type, session_name, project_id,"
-            " base_branch) VALUES (?, ?, ?, ?, 'tmux', ?, ?, 'main')",
+            " base_branch, pr_url) VALUES (?, ?, ?, ?, 'tmux', ?, ?, 'main', ?)",
             (FIXTURE_SESSION_TASK_ID, SESSION_TASK_TITLE, FIXTURE_BRANCH, str(worktree_path), session_name,
-             FIXTURE_PROJECT_ID))
+             FIXTURE_PROJECT_ID, session_task_pr_url))
     desktop.save_app_setting("default_session_type", default_session_type)
     desktop.save_app_setting("background_sync_enabled", "false")
 
@@ -211,7 +212,7 @@ def install_fake_chat_cli(desktop: IsolatedDesktop) -> None:
 
 
 def prepare(desktop: IsolatedDesktop, default_session_type: str, has_fake_chat_cli: bool,
-            split_pane_title: str | None):
+            split_pane_title: str | None, session_task_pr_url: str | None):
     run_dir = desktop.run_dir
     if has_fake_chat_cli:
         install_fake_chat_cli(desktop)
@@ -220,7 +221,7 @@ def prepare(desktop: IsolatedDesktop, default_session_type: str, has_fake_chat_c
     desktop.quit()
     worktree_path = prepare_worktree(desktop, repo_path)
     session_name = f"{repo_path.name}-{FIXTURE_BRANCH}".replace("/", "-")
-    seed_board(desktop, repo_path, worktree_path, session_name, default_session_type)
+    seed_board(desktop, repo_path, worktree_path, session_name, default_session_type, session_task_pr_url)
     split_pane_id = start_fixture_session(desktop, session_name, worktree_path, split_pane_title)
     desktop.start()
     probe = ProbeServer(PROBE_PORT, PaneProbe(desktop, repo_path, session_name, split_pane_id).routes(),
@@ -253,10 +254,12 @@ def main() -> None:
                         help="New chat 탭의 claude를 정해진 답을 보내는 가짜 CLI로 바꾼다(chat-tabs 흐름용)")
     parser.add_argument("--split-pane-title",
                         help="세션 태스크의 첫 창을 좌우로 나누고 오른쪽 pane에 붙일 이름. 탭 개요 시트 흐름이 쓴다")
+    parser.add_argument("--session-task-pr-url",
+                        help="세션 태스크에 저장해 둘 PR 링크. PR이 있는 태스크의 화면을 보는 흐름이 쓴다")
     arguments = parser.parse_args()
     run_dir = require_fresh_run_dir(arguments.run_dir)
     run_fixture(lambda desktop: prepare(desktop, arguments.default_session_type, arguments.fake_chat_cli,
-                                        arguments.split_pane_title),
+                                        arguments.split_pane_title, arguments.session_task_pr_url),
                 run_dir, Path(arguments.app), DESKTOP_HOOK_PORT, [PROBE_PORT])
 
 

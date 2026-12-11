@@ -37,7 +37,7 @@ pub mod defaults {
 }
 
 /// 도크에 실제로 있는 자리만큼만 번호를 준다. 비어 있는 번호를 노출하면 설정 화면이 아무것도 실행하지 않는 단축키를 보여 준다.
-pub const TASK_DETAIL_DOCK_SHORTCUT_INDEXES: [u8; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
+pub const TASK_DETAIL_DOCK_SHORTCUT_INDEXES: [u8; 7] = [1, 2, 3, 4, 5, 6, 7];
 const _: () = assert!(TASK_DETAIL_DOCK_SHORTCUT_INDEXES.len() == TASK_DETAIL_DOCK_ITEM_IDS.len());
 
 pub const TERMINAL_TAB_SHORTCUT_INDEXES: [u8; 5] = [1, 2, 3, 4, 5];

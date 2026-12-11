@@ -157,7 +157,7 @@ zellij 标签页就是 KanVibe 标签页，拆分的 pane 也原样显示。
 
 | | |
 | --- | --- |
-| <kbd>Mod</kbd> + <kbd>Alt</kbd> + <kbd>1…</kbd> | **任务 dock** 依次为概览、hook 状态、终端、聊天。有 PR 时 PR 排第五。 |
+| <kbd>Mod</kbd> + <kbd>Alt</kbd> + <kbd>1…</kbd> | **任务 dock** 依次为概览、hook 状态、终端、聊天、变更。PR 用 open pr 打开。 |
 | <kbd>Mod</kbd> + <kbd>1…</kbd> | **切换终端标签页** 标签页和 pane 的名称可用面板中的 rename 命令修改。 |
 | <kbd>h</kbd> + <kbd>j</kbd> + <kbd>k</kbd> + <kbd>l</kbd> | **Vim 风格看板** 用 / 查找，用 :move progress 移动。 |
 

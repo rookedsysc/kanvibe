@@ -223,11 +223,6 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
       onSearch: () => setState(() {}),
     );
     if (!wide) return rail;
-    final dockTab =
-        _listDockTab == TaskDockTab.pullRequest &&
-            (selected?.prUrl?.trim().isEmpty ?? true)
-        ? TaskDockTab.terminal
-        : _listDockTab;
     return Row(
       children: [
         if (!_railFolded) ...[
@@ -246,7 +241,7 @@ class _BoardScreenState extends ConsumerState<BoardScreen> {
                   key: ValueKey('$connectionId/${selected.id}'),
                   task: selected,
                   embedded: true,
-                  initialTab: dockTab,
+                  initialTab: _listDockTab,
                   onDockTabChanged: (tab) => _listDockTab = tab,
                   onTaskDeleted: () => setState(() => _selectedTaskId = null),
                 ),

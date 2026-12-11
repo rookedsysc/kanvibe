@@ -58,7 +58,6 @@ impl TaskDetailView {
     ) -> AnyElement {
         let title = match panel {
             DetailPanel::Changes => self.translator.translate("dockTabs.changes"),
-            DetailPanel::PullRequest => self.translator.translate("dockTabs.pullRequest"),
             DetailPanel::Overview => self.translator.translate("info"),
             DetailPanel::Status => super::dock::status_panel_label(&self.translator),
             DetailPanel::LiveSessions => self.translator.translate("liveSessions.title"),
@@ -70,52 +69,6 @@ impl TaskDetailView {
                     .size_full()
                     .children(self.changes_view.clone())
                     .into_any_element();
-            }
-            DetailPanel::PullRequest => {
-                let task = &snapshot.task;
-                let branches = task
-                    .branch_name
-                    .as_ref()
-                    .map(|head| match &task.base_branch {
-                        Some(base) => format!("{head} → {base}"),
-                        None => head.clone(),
-                    });
-                let url = task.pr_url.clone().unwrap_or_default();
-                div()
-                    .max_w(gpui_kit::px(920.))
-                    .p(spacing(4.))
-                    .rounded(radius::MD)
-                    .border_1()
-                    .border_color(theme.border.default)
-                    .bg(theme.background.surface)
-                    .flex()
-                    .flex_col()
-                    .gap(spacing(3.))
-                    .child(
-                        div()
-                            .text_scale(text_scale::LG)
-                            .css_weight(600)
-                            .child(task.title.clone()),
-                    )
-                    .children(branches.map(|value| div().text_color(theme.text.muted).child(value)))
-                    .child(self.render_diff_summary(theme, cx))
-                    .child(
-                        div()
-                            .relative()
-                            .id("task-pr-detail")
-                            .cursor_pointer()
-                            .text_color(theme.text.brand)
-                            .child(url.clone())
-                            .child(qa_target_layer(QaTargetDescription {
-                                role: "link",
-                                name: url.into(),
-                                text: String::new().into(),
-                            }))
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                view.open_pull_request(window, cx)
-                            })),
-                    )
-                    .into_any_element()
             }
             DetailPanel::Overview => self.render_overview(theme, snapshot, viewport, cx),
             DetailPanel::Status => self.render_status_panel(theme, snapshot, cx),

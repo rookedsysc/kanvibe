@@ -157,7 +157,7 @@ pane에서 실행 중인 Claude Code, Codex, Gemini CLI, OpenCode의 대화를 �
 
 | | |
 | --- | --- |
-| <kbd>Mod</kbd> + <kbd>Alt</kbd> + <kbd>1…</kbd> | **작업 dock 이동** 개요, hook 상태, 터미널, 채팅 순서. PR이 있으면 다섯 번째. |
+| <kbd>Mod</kbd> + <kbd>Alt</kbd> + <kbd>1…</kbd> | **작업 dock 이동** 개요, hook 상태, 터미널, 채팅, 변경 사항 순서. PR은 open pr로 연다. |
 | <kbd>Mod</kbd> + <kbd>1…</kbd> | **터미널 탭 전환** 탭과 pane 이름은 팔레트의 rename 명령으로 바꿉니다. |
 | <kbd>h</kbd> + <kbd>j</kbd> + <kbd>k</kbd> + <kbd>l</kbd> | **Vim 방식 보드** / 로 찾고, :move progress 로 옮깁니다. |
 

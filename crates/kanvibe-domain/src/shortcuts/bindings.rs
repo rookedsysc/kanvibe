@@ -29,7 +29,6 @@ pub enum ShortcutCommandId {
     TaskDetailDock5,
     TaskDetailDock6,
     TaskDetailDock7,
-    TaskDetailDock8,
     TaskDetailUsage,
     ToggleTaskList,
     OpenPr,
@@ -86,7 +85,7 @@ impl ShortcutCommandId {
     }
 
     pub fn task_detail_dock(index: u8) -> Option<Self> {
-        const DOCK_COMMANDS: [ShortcutCommandId; 8] = [
+        const DOCK_COMMANDS: [ShortcutCommandId; 7] = [
             ShortcutCommandId::TaskDetailDock1,
             ShortcutCommandId::TaskDetailDock2,
             ShortcutCommandId::TaskDetailDock3,
@@ -94,7 +93,6 @@ impl ShortcutCommandId {
             ShortcutCommandId::TaskDetailDock5,
             ShortcutCommandId::TaskDetailDock6,
             ShortcutCommandId::TaskDetailDock7,
-            ShortcutCommandId::TaskDetailDock8,
         ];
         DOCK_COMMANDS
             .get(usize::from(index).checked_sub(1)?)
@@ -776,7 +774,7 @@ mod tests {
         assert_eq!(dock_item_ids, TASK_DETAIL_DOCK_ITEM_IDS.map(Some));
         assert_eq!(
             dock_index_for(&key_event(&dock_count.to_string(), "ctrl+alt"), LINUX),
-            Some(8)
+            Some(7)
         );
         let beyond_last = key_event(&(dock_count + 1).to_string(), "ctrl+alt");
         assert_eq!(
@@ -798,7 +796,7 @@ mod tests {
                 "{definition:?}"
             );
         }
-        assert_eq!(used_shortcuts.len(), 33);
+        assert_eq!(used_shortcuts.len(), 32);
     }
 
     const OPEN_COMMANDS: [ShortcutCommandId; 3] = [

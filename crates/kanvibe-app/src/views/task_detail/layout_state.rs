@@ -10,7 +10,6 @@ pub enum DetailPanel {
     Status,
     LiveSessions,
     Changes,
-    PullRequest,
     Usage,
 }
 
@@ -26,7 +25,6 @@ pub enum MainView {
 pub enum DockCommand {
     TogglePanel(DetailPanel),
     ToggleHistory,
-    OpenPullRequest,
     ShowTerminal,
     ShowChanges,
 }
@@ -35,10 +33,6 @@ pub enum DockCommand {
 pub struct DockEntry {
     pub id: TaskDetailDockItemId,
     pub is_active: bool,
-    /// PR 링크가 있으면 링크 모양(PR 색)으로 그린다
-    pub href: Option<String>,
-    /// 외부 명령(PR 조회·VS Code 실행)을 기다리는 중
-    pub is_busy: bool,
     /// `Mod+Alt+{n}`의 n. 배열 위치 + 1이다
     pub shortcut_position: u8,
 }
@@ -54,7 +48,6 @@ fn dock_command(id: TaskDetailDockItemId) -> DockCommand {
         TaskDetailDockItemId::Overview => DockCommand::TogglePanel(DetailPanel::Overview),
         TaskDetailDockItemId::Status => DockCommand::TogglePanel(DetailPanel::Status),
         TaskDetailDockItemId::Chat => DockCommand::ToggleHistory,
-        TaskDetailDockItemId::PullRequest => DockCommand::OpenPullRequest,
         TaskDetailDockItemId::LiveSessions => DockCommand::TogglePanel(DetailPanel::LiveSessions),
         TaskDetailDockItemId::Terminal => DockCommand::ShowTerminal,
         TaskDetailDockItemId::Changes => DockCommand::ShowChanges,
@@ -113,20 +106,11 @@ impl LayoutState {
         };
     }
 
-    /// dock 항목 목록. PR 자리는 링크가 없어도 비우지 않는다(뒤 항목 번호가 밀리지 않게)
-    pub fn dock_entries(
-        &self,
-        has_task: bool,
-        pr_url: Option<&str>,
-        busy: DockBusyState,
-    ) -> Vec<DockEntry> {
+    /// dock 항목 목록
+    pub fn dock_entries(&self, has_task: bool) -> Vec<DockEntry> {
         let visible = self.visible_panel(has_task);
         TASK_DETAIL_DOCK_ITEM_IDS
             .into_iter()
-            .filter(|id| {
-                *id != TaskDetailDockItemId::PullRequest
-                    || pr_url.is_some_and(|url| !url.trim().is_empty())
-            })
             .zip(1_u8..)
             .map(|(id, shortcut_position)| {
                 let is_active = match dock_command(id) {
@@ -134,7 +118,6 @@ impl LayoutState {
                     DockCommand::ToggleHistory => {
                         visible.is_none() && self.main_view == MainView::History
                     }
-                    DockCommand::OpenPullRequest => visible == Some(DetailPanel::PullRequest),
                     DockCommand::ShowChanges => visible == Some(DetailPanel::Changes),
                     DockCommand::ShowTerminal => {
                         visible.is_none() && self.main_view == MainView::Terminal
@@ -143,13 +126,6 @@ impl LayoutState {
                 DockEntry {
                     id,
                     is_active,
-                    href: (id == TaskDetailDockItemId::PullRequest)
-                        .then(|| pr_url.map(str::to_string))
-                        .flatten(),
-                    is_busy: match id {
-                        TaskDetailDockItemId::PullRequest => busy.is_opening_pull_request,
-                        _ => false,
-                    },
                     shortcut_position,
                 }
             })
@@ -157,7 +133,7 @@ impl LayoutState {
     }
 }
 
-/// 외부 명령을 기다리는 dock 자리
+/// 외부 명령(PR 조회·VS Code·IDEA 실행)을 기다리는 중인지. 기다리는 동안 같은 명령을 겹쳐 보내지 않는다
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DockBusyState {
     pub is_opening_pull_request: bool,
@@ -184,23 +160,19 @@ mod tests {
 
     #[test]
     fn dock_order_follows_the_shared_dock_item_list() {
-        let entries = loaded_layout(true).dock_entries(
-            true,
-            Some("https://example.org/pr/1"),
-            DockBusyState::default(),
-        );
+        let entries = loaded_layout(true).dock_entries(true);
         let ids: Vec<TaskDetailDockItemId> = entries.iter().map(|entry| entry.id).collect();
         assert_eq!(ids, TASK_DETAIL_DOCK_ITEM_IDS.to_vec());
         let positions: Vec<u8> = entries
             .iter()
             .map(|entry| entry.shortcut_position)
             .collect();
-        assert_eq!(positions, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(positions, [1, 2, 3, 4, 5, 6, 7]);
     }
 
     #[test]
-    fn live_sessions_stay_on_slot_six_without_a_pull_request() {
-        let entries = loaded_layout(true).dock_entries(true, None, DockBusyState::default());
+    fn changes_take_slot_five_and_live_sessions_slot_six() {
+        let entries = loaded_layout(true).dock_entries(true);
         let entry = dock_entry_at(&entries, 6).unwrap();
         assert_eq!(
             entry.command(),
@@ -213,23 +185,8 @@ mod tests {
     }
 
     #[test]
-    fn pull_request_link_takes_slot_five_and_live_sessions_slot_seven() {
-        let pr_url = "https://github.com/acme/kanvibe-demo/pull/42";
-        let entries =
-            loaded_layout(true).dock_entries(true, Some(pr_url), DockBusyState::default());
-        assert_eq!(
-            dock_entry_at(&entries, 5).unwrap().href.as_deref(),
-            Some(pr_url)
-        );
-        assert_eq!(
-            dock_entry_at(&entries, 7).unwrap().id,
-            TaskDetailDockItemId::LiveSessions
-        );
-    }
-
-    #[test]
     fn usage_is_the_last_numbered_entry() {
-        let entries = loaded_layout(true).dock_entries(true, None, DockBusyState::default());
+        let entries = loaded_layout(true).dock_entries(true);
         assert_eq!(entries.len(), 7);
         assert_eq!(
             dock_entry_at(&entries, 7).unwrap().id,
@@ -288,7 +245,7 @@ mod tests {
         layout.toggle_history();
         assert_eq!(layout.main_view, MainView::History);
         assert_eq!(layout.visible_panel(true), None);
-        let entries = layout.dock_entries(true, None, DockBusyState::default());
+        let entries = layout.dock_entries(true);
         assert!(dock_entry_at(&entries, 4).unwrap().is_active);
         layout.toggle_history();
         assert_eq!(layout.main_view, MainView::Terminal);
@@ -296,27 +253,10 @@ mod tests {
 
     #[test]
     fn dock_slot_four_switches_to_the_chat_history() {
-        let entries = loaded_layout(true).dock_entries(true, None, DockBusyState::default());
+        let entries = loaded_layout(true).dock_entries(true);
         assert_eq!(
             dock_entry_at(&entries, 4).unwrap().command(),
             DockCommand::ToggleHistory
         );
-    }
-
-    #[test]
-    fn busy_flags_mark_only_their_dock_entries() {
-        let busy = DockBusyState {
-            is_opening_pull_request: true,
-            is_opening_vscode: false,
-            is_opening_idea: false,
-        };
-        let entries =
-            loaded_layout(true).dock_entries(true, Some("https://example.org/pr/1"), busy);
-        let busy_ids: Vec<TaskDetailDockItemId> = entries
-            .iter()
-            .filter(|entry| entry.is_busy)
-            .map(|entry| entry.id)
-            .collect();
-        assert_eq!(busy_ids, [TaskDetailDockItemId::PullRequest]);
     }
 }

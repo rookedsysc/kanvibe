@@ -56,7 +56,6 @@ use kanvibe_domain::i18n::Translator;
 use kanvibe_domain::task::SessionType;
 
 use crate::components::TailwindText;
-use crate::components::spinner::is_spinner_animated;
 use crate::components::terminal_tabs::{
     TerminalTabsController, TerminalTabsEvent, render_terminal_loader,
 };
@@ -186,7 +185,6 @@ impl TaskDetailView {
                 "sessions" => Some(DockCommand::TogglePanel(DetailPanel::LiveSessions)),
                 "hooks" => Some(DockCommand::TogglePanel(DetailPanel::Status)),
                 "usage" => Some(DockCommand::TogglePanel(DetailPanel::Usage)),
-                "pr" => Some(DockCommand::TogglePanel(DetailPanel::PullRequest)),
                 _ => None,
             });
         let pane_route = pane_route::PaneRoute::from_query(&screen.route.search);
@@ -623,7 +621,7 @@ impl TaskDetailView {
         let has_task = self.has_task();
         let opens_panel = matches!(
             command,
-            DockCommand::TogglePanel(_) | DockCommand::OpenPullRequest | DockCommand::ShowChanges
+            DockCommand::TogglePanel(_) | DockCommand::ShowChanges
         );
         if opens_panel {
             if self.panel_return_focus.is_none() {
@@ -637,9 +635,6 @@ impl TaskDetailView {
             DockCommand::ToggleHistory => {
                 self.layout.toggle_history();
                 self.sync_chat_view(window, cx);
-            }
-            DockCommand::OpenPullRequest => {
-                self.layout.active_panel = Some(DetailPanel::PullRequest)
             }
             DockCommand::ShowChanges => {
                 self.layout.active_panel = Some(DetailPanel::Changes);
@@ -689,12 +684,7 @@ impl TaskDetailView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let pr_url = self
-            .snapshot()
-            .and_then(|snapshot| snapshot.task.pr_url.clone());
-        let entries = self
-            .layout
-            .dock_entries(self.has_task(), pr_url.as_deref(), self.busy);
+        let entries = self.layout.dock_entries(self.has_task());
         if let Some(entry) = dock_entry_at(&entries, position) {
             let command = entry.command();
             self.run_dock_command(command, window, cx);
@@ -931,14 +921,7 @@ impl TaskDetailView {
         );
         self.sync_usage_panel(visible_panel == Some(DetailPanel::Usage), window, cx);
         self.sync_hooks_card(visible_panel == Some(DetailPanel::Status), cx);
-        self.sync_diff_polling(
-            matches!(
-                visible_panel,
-                Some(DetailPanel::Overview | DetailPanel::PullRequest)
-            ),
-            window,
-            cx,
-        );
+        self.sync_diff_polling(visible_panel == Some(DetailPanel::Overview), window, cx);
         let viewport = window.viewport_size();
         let content = match visible_panel {
             Some(panel) => self.render_panel(theme, panel, &snapshot, viewport, cx),
@@ -951,7 +934,7 @@ impl TaskDetailView {
             .bg(theme.background.page)
             .flex()
             .flex_col()
-            .child(self.render_dock(theme, &snapshot, cx))
+            .child(self.render_dock(theme, cx))
             .child(
                 div()
                     .flex_1()
@@ -971,23 +954,15 @@ impl TaskDetailView {
             .into_any_element()
     }
 
-    fn render_dock(
-        &self,
-        theme: &ThemeTokens,
-        snapshot: &TaskDetailSnapshot,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_dock(&self, theme: &ThemeTokens, cx: &mut Context<Self>) -> AnyElement {
         let shortcut_state = cx.global::<ShortcutState>();
-        let entries = self
-            .layout
-            .dock_entries(true, snapshot.task.pr_url.as_deref(), self.busy);
+        let entries = self.layout.dock_entries(true);
         let model = DockModel {
             show_back: true,
             entries: &entries,
             bindings: &shortcut_state.bindings,
             platform: shortcut_state.platform,
             translator: &self.translator,
-            is_spinner_animated: is_spinner_animated(cx),
         };
         let entity = cx.entity().downgrade();
         render_dock(theme, &model, move |action, window, cx| {
