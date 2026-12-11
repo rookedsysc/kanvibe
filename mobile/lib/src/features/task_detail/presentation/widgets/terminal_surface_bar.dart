@@ -100,7 +100,13 @@ class TerminalSurfaceBar extends StatelessWidget {
         if (identical(window, tab) && !isChatTabSelected)
           _CurrentWindowGroup(
             children: [
-              _buildWindowTab(context, tab, index, isSelected: true),
+              _buildWindowTab(
+                context,
+                tab,
+                index,
+                isSelected: true,
+                canClose: windows.length > 1,
+              ),
               ..._buildPaneTabs(context, tab),
             ],
           )
@@ -110,6 +116,7 @@ class TerminalSurfaceBar extends StatelessWidget {
             tab,
             index,
             isSelected: false,
+            canClose: windows.length > 1,
             paneCount: tab.panes.length,
           ),
       ..._buildChatTabs(context),
@@ -190,6 +197,7 @@ class TerminalSurfaceBar extends StatelessWidget {
                 tab,
                 index,
                 isSelected: identical(window, tab) && !isChatTabSelected,
+                canClose: windows.length > 1,
               ),
             ..._buildChatTabs(context),
           ],
@@ -218,12 +226,15 @@ class TerminalSurfaceBar extends StatelessWidget {
     ),
   );
 
-  /// [paneCount]를 주면 접힌 탭으로 보고 이름 뒤에 pane 수를 붙인다(pane이 하나면 붙이지 않는다)
+  /// [paneCount]를 주면 접힌 탭으로 보고 이름 뒤에 pane 수를 붙인다(pane이 하나면 붙이지 않는다).
+  /// 탭 이름을 길게 누르면 그 탭을 pane째 닫는다. 칩의 닫기는 pane 하나만 닫으므로 누르는 대상을 이름과 칩으로 나눈다.
+  /// 마지막 탭은 닫지 않는다
   Widget _buildWindowTab(
     BuildContext context,
     MirrorTab tab,
     int index, {
     required bool isSelected,
+    required bool canClose,
     int? paneCount,
   }) => _Tab(
     id: 'terminal-window-${tab.id}',
@@ -246,6 +257,10 @@ class TerminalSurfaceBar extends StatelessWidget {
           )
         : null,
     onTap: () => onWindowSelected(tab),
+    onLongPress: canClose && onWindowClose != null && !isClosingWindow
+        ? () => onWindowClose!(tab)
+        : null,
+    longPressHint: context.tr('탭 닫기'),
   );
 
   List<Widget> _buildChatTabs(BuildContext context) => [
@@ -342,7 +357,7 @@ String terminalWindowLabel(BuildContext context, MirrorTab tab, int index) {
       : context.tr('셸 {index}', {'index': index + 1});
 }
 
-/// 지금 탭과 그 pane 칩을 한 덩어리로 묶어 다른 탭과 구분한다
+/// 지금 탭과 그 pane 칩을 brand 틴트 상자로 묶어 다른 탭과 구분한다. 데스크톱 탭 바의 지금 탭 상자와 같은 색이다
 class _CurrentWindowGroup extends StatelessWidget {
   const _CurrentWindowGroup({required this.children});
   final List<Widget> children;
@@ -351,12 +366,31 @@ class _CurrentWindowGroup extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     key: const ValueKey('terminal-current-window-group'),
     padding: const EdgeInsets.only(right: 2),
-    // 테두리가 칩 높이를 깎으면 닫기 버튼이 최소 터치 크기 아래로 줄어들어 위에 겹쳐 그린다
-    foregroundDecoration: BoxDecoration(
-      border: Border.all(color: context.shellEdge),
+    decoration: BoxDecoration(
+      color: AppColors.brandSubtle,
       borderRadius: BorderRadius.circular(8),
     ),
-    child: Row(mainAxisSize: MainAxisSize.min, children: children),
+    // 테두리가 칩 높이를 깎으면 닫기 버튼이 최소 터치 크기 아래로 줄어들어 위에 겹쳐 그린다
+    foregroundDecoration: BoxDecoration(
+      border: Border.all(color: AppColors.brandPrimary.withValues(alpha: 0.62)),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 상자 배경이 옅어도 지금 탭이 어디서 시작하는지 보이는 왼쪽 막대
+        Container(
+          width: 3,
+          height: AppSizes.minTouchTarget,
+          decoration: const BoxDecoration(
+            color: AppColors.brandPrimary,
+            borderRadius: BorderRadius.horizontal(left: Radius.circular(8)),
+          ),
+        ),
+        const SizedBox(width: 2),
+        ...children,
+      ],
+    ),
   );
 }
 
@@ -453,6 +487,8 @@ class _Tab extends StatefulWidget {
     this.prefix,
     required this.selected,
     required this.onTap,
+    this.onLongPress,
+    this.longPressHint,
     this.suffix,
   });
   final String id;
@@ -461,6 +497,10 @@ class _Tab extends StatefulWidget {
   final Widget? prefix;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  /// 스크린 리더가 길게 누르기 동작 이름으로 읽는다
+  final String? longPressHint;
 
   /// 이름 뒤에 붙는 작은 표시. 접힌 탭의 pane 수에 쓴다
   final Widget? suffix;
@@ -507,10 +547,16 @@ class _TabState extends State<_Tab> {
     identifier: widget.id,
     selected: widget.selected,
     button: true,
+    onLongPressHint: widget.onLongPress == null ? null : widget.longPressHint,
     child: Tooltip(
       message: widget.tooltip,
+      // 길게 누르기를 쓰는 탭에서는 툴팁이 같은 손짓을 가로채지 않게 한다
+      triggerMode: widget.onLongPress == null
+          ? null
+          : TooltipTriggerMode.manual,
       child: InkWell(
         onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
         child: SizedBox(
           height: AppSizes.minTouchTarget,
           child: Center(
