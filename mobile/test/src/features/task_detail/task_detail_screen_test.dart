@@ -2366,6 +2366,77 @@ void main() {
       );
     });
 
+    testWidgets('폰 지금 탭 묶음은 탭 이름과 pane 닫기를 상자 안에 두고 탭 닫기 버튼은 따로 두지 않는다', (
+      tester,
+    ) async {
+      await pumpDetail(tester, size: phoneSize);
+
+      final currentGroup = find.byKey(
+        const ValueKey('terminal-current-window-group'),
+      );
+      for (final identifier in [
+        'terminal-window-@10',
+        'close-terminal-tab-%19',
+        'close-terminal-tab-%20',
+      ]) {
+        expect(
+          find.descendant(
+            of: currentGroup,
+            matching: find.bySemanticsIdentifier(identifier),
+          ),
+          findsOneWidget,
+          reason: '$identifier는 지금 탭 묶음 안에 있어야 한다',
+        );
+      }
+      // 탭 전체 닫기는 탭 이름 길게 누르기와 탭 개요 시트가 맡는다
+      expect(
+        find.bySemanticsIdentifier('close-current-terminal-window-@10'),
+        findsNothing,
+      );
+    });
+
+    testWidgets('pane이 하나인 탭은 칩 닫기가 탭 닫기이고 이름표를 두지 않는다', (tester) async {
+      await pumpDetail(
+        tester,
+        size: phoneSize,
+        initialWindowId: '@11',
+        initialPaneId: '%21',
+      );
+
+      expect(
+        find.bySemanticsIdentifier('close-terminal-tab-%21'),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsIdentifier('terminal-current-pane-label'),
+        findsNothing,
+      );
+    });
+
+    testWidgets('나뉜 탭을 보면 터미널 위에 탭 › pane 이름표를 둔다', (tester) async {
+      await pumpDetail(tester, size: phoneSize);
+
+      final label = find.bySemanticsIdentifier('terminal-current-pane-label');
+      expect(
+        find.descendant(of: label, matching: find.text('kanvibe ›')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: label, matching: find.text('Pane 1')),
+        findsOneWidget,
+      );
+
+      await tapInTerminalStrip(
+        tester,
+        find.bySemanticsIdentifier('terminal-tab-%20'),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: label, matching: find.text('Pane 2')),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('개요 버튼은 탭 수를 보이고 모든 탭과 pane을 시트에 펼친다', (tester) async {
       await pumpDetail(tester, size: phoneSize);
       final overview = find.bySemanticsIdentifier('terminal-tab-overview');
@@ -2627,6 +2698,101 @@ void main() {
         find.bySemanticsIdentifier('close-terminal-window-tab%21'),
         findsNothing,
       );
+    });
+
+    Future<void> longPressInTerminalStrip(
+      WidgetTester tester,
+      Finder target,
+    ) async {
+      await tester.ensureVisible(target);
+      await tester.pump();
+      await tester.longPress(target);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+
+    testWidgets('폰에서 탭 이름을 길게 누르면 확인한 뒤 그 탭을 닫는다', (tester) async {
+      final client = await pumpClosable(
+        tester,
+        onRunCommand: (command) async => command.name == 'preview-window-close'
+            ? {
+                'ok': true,
+                'processNames': ['vim'],
+              }
+            : closedResult(['%21']),
+      );
+
+      await longPressInTerminalStrip(
+        tester,
+        find.bySemanticsIdentifier('terminal-window-@10'),
+      );
+      expect(find.text('이 창을 닫으면 vim 프로세스가 종료됩니다.'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, '닫기'));
+      await tester.pumpAndSettle();
+
+      expect(client.commandCalls.map((command) => command.name), [
+        'preview-window-close',
+        'close-window',
+      ]);
+      expect(client.commandCalls.last.fields, {
+        'taskId': 'task-1',
+        'windowId': '@10',
+      });
+      expect(selectedPaneId(tester), '%21');
+    });
+
+    testWidgets('다른 탭 이름을 길게 눌러도 확인을 묻고 취소하면 아무 탭도 닫지 않는다', (tester) async {
+      final client = await pumpClosable(
+        tester,
+        onRunCommand: (command) async => command.name == 'preview-window-close'
+            ? {'ok': true, 'processNames': <String>[]}
+            : closedResult(['%19', '%20']),
+      );
+
+      await longPressInTerminalStrip(
+        tester,
+        find.bySemanticsIdentifier('terminal-window-@11'),
+      );
+      // 유휴 탭이어도 pane이 함께 닫히므로 늘 묻는다
+      expect(find.text('이 터미널 창의 모든 pane을 닫습니다.'), findsOneWidget);
+      await tester.tap(find.widgetWithText(OutlinedButton, '취소'));
+      await tester.pumpAndSettle();
+
+      expect(client.commandCalls.map((command) => command.name), [
+        'preview-window-close',
+      ]);
+      expect(selectedPaneId(tester), '%19');
+      expect(find.bySemanticsIdentifier('terminal-window-@11'), findsOneWidget);
+    });
+
+    testWidgets('탭 이름은 스크린 리더에 길게 눌러 탭을 닫을 수 있다고 알린다', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpClosable(
+        tester,
+        onRunCommand: (command) async => closedResult(['%21']),
+      );
+
+      expect(
+        tester.getSemantics(find.bySemanticsIdentifier('terminal-window-@10')),
+        isSemantics(hasLongPressAction: true, onLongPressHint: '탭 닫기'),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('탭이 하나뿐이면 탭 이름을 길게 눌러도 닫지 않는다', (tester) async {
+      final client = await pumpClosable(
+        tester,
+        surfaces: const TaskSurfaces(tabs: [_twoPaneWindow], canResize: true),
+        onRunCommand: (command) async => closedResult(['%19', '%20']),
+      );
+
+      await longPressInTerminalStrip(
+        tester,
+        find.bySemanticsIdentifier('terminal-window-@10'),
+      );
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(client.commandCalls, isEmpty);
     });
 
     testWidgets('유휴 셸은 확인 없이 닫고 선택은 다음 탭으로 넘어간다', (tester) async {

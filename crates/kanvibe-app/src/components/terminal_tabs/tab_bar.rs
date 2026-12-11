@@ -12,9 +12,7 @@ use kanvibe_domain::shortcuts::bindings::ShortcutCommandId;
 use kanvibe_domain::shortcuts::notation::format_shortcut_for_display;
 use kanvibe_domain::terminal_tabs::TerminalTab;
 
-use super::tab_panes::{
-    TabPanePreview, pane_preview_tooltip, render_layout_glyph, render_pane_chips,
-};
+use super::tab_panes::{PaneChips, TabPanePreview, pane_preview_tooltip, render_pane_chips};
 use super::{
     TabCommand, TerminalTabsController, TerminalTabsEvent, TerminalTabsState, renamed_tab_name,
 };
@@ -50,7 +48,7 @@ impl Render for DraggedTab {
 }
 
 /// 이름 없는 창과 멀티플렉서가 붙인 순번을 작업 세션/셸로 표시한다.
-fn window_label(name: &str, index: usize, translator: &Translator) -> String {
+pub(super) fn window_label(name: &str, index: usize, translator: &Translator) -> String {
     if !name.trim().is_empty() && name != index.to_string() && name != (index + 1).to_string() {
         return name.to_owned();
     }
@@ -85,7 +83,7 @@ impl Render for TerminalTabsController {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<ThemeTokens>();
         let tabs = &self.state;
-        // 탭만 가로로 굴리고 `+`와 닫기는 그 밖에 둔다. 탭이 많아도 `+`가 보이고 오른쪽 세션 표시를 덮지 않는다
+        // 탭만 가로로 굴리고 `+`는 그 밖에 둔다. 탭이 많아도 `+`가 보이고 오른쪽 세션 표시를 덮지 않는다
         let mut strip = div()
             .id("terminal-tab-strip")
             .flex()
@@ -96,7 +94,7 @@ impl Render for TerminalTabsController {
         for (index, tab) in tabs.tabs.iter().enumerate() {
             strip = strip.child(self.render_tab(&theme, tabs, tab, index, cx));
         }
-        let mut bar = div()
+        div()
             .id("terminal-tab-bar")
             .tab_group()
             .flex()
@@ -111,21 +109,14 @@ impl Render for TerminalTabsController {
                 self.is_create_slow,
                 &self.translator,
                 cx,
-            ));
-        // 채팅 탭이 보이는 동안에는 채팅 탭의 닫기가 보이는 탭을 닫는다. 여기 닫기는 숨긴 터미널 탭을 닫으므로 내린다
-        if tabs.tabs.len() > 1
-            && !self.is_selection_elsewhere
-            && let Some(active) = tabs.active_tab()
-        {
-            bar = bar.child(render_close_button(active, &self.translator, &theme, cx));
-        }
-        bar.children(render_tab_action_error(
-            &theme,
-            tabs,
-            &self.translator,
-            &self.common,
-            cx,
-        ))
+            ))
+            .children(render_tab_action_error(
+                &theme,
+                tabs,
+                &self.translator,
+                &self.common,
+                cx,
+            ))
     }
 }
 
@@ -151,6 +142,8 @@ impl TerminalTabsController {
         let split = split_panes(tabs, tab);
         // 지금 보이는 탭의 pane은 탭 박스 안에 칩으로 펼쳐 바로 고르게 한다. 나뉘지 않은 탭은 고를 pane이 없다
         let chip_panes = split.filter(|_| is_active);
+        // 채팅 탭이 보이는 동안에는 채팅 탭의 닫기가 보이는 탭을 닫으므로, 숨은 터미널 탭에는 닫기를 두지 않는다
+        let has_group_close = is_active && tabs.tabs.len() > 1;
         let ring = focus_ring(theme);
         let mut element = div()
             .id(SharedString::from(format!("terminal-tab-{}", tab.id)))
@@ -176,11 +169,18 @@ impl TerminalTabsController {
             } else {
                 colors.secondary
             })
-            .hover(move |style| style.bg(colors.selected).text_color(colors.foreground))
             .cursor_pointer();
-        if is_active {
-            element = element.bg(colors.selected);
-        }
+        // 지금 탭은 brand 틴트 상자와 왼쪽 막대로 감싸, 안에 펼친 pane 칩까지 한 묶음으로 읽히게 한다
+        element = match is_active {
+            true => element
+                .bg(theme.brand.subtle)
+                .border_1()
+                .border_color(theme.border.brand)
+                .child(render_group_marker(theme)),
+            false => {
+                element.hover(move |style| style.bg(colors.selected).text_color(colors.foreground))
+            }
+        };
         // 칩을 품은 탭은 칩만큼 넓어지고, 이름은 `render_tab_name`이 따로 줄인다
         element = match chip_panes {
             Some(_) => element.pr(px(4.0)),
@@ -217,25 +217,27 @@ impl TerminalTabsController {
             .children(
                 split
                     .filter(|_| !is_active)
-                    .map(|panes| render_layout_glyph(panes, colors.secondary)),
+                    .map(|panes| render_pane_count(theme, panes.len())),
             )
             .children(chip_panes.map(|panes| {
-                let active_pane = self.active_pane_id.as_deref();
-                render_pane_chips(theme, &tab.id, panes, active_pane, cx)
+                let chips = PaneChips {
+                    tab_id: &tab.id,
+                    panes,
+                    active_pane_id: self.active_pane_id.as_deref(),
+                    closing_pane_id: self.closing_pane_id.as_deref(),
+                    translator: &self.translator,
+                };
+                render_pane_chips(theme, chips, cx)
+            }))
+            .children(has_group_close.then(|| {
+                let pane_count = split.map_or(1, <[_]>::len);
+                render_group_close_button(tab, pane_count, &self.translator, theme, cx)
             }))
             .children(
                 (!is_active && self.rename.as_ref().is_none_or(|(id, _)| id != &tab.id)).then(
                     || {
-                        // 기존 아이콘 위에서만 드러나므로 창 이름과 이웃 창 위치가 움직이지 않는다.
-                        render_close_button(tab, &self.translator, theme, cx)
-                            .absolute()
-                            .left(px(2.0))
-                            .top(px(2.0))
-                            .w(px(19.0))
-                            .h(px(24.0))
-                            .bg(colors.selected)
-                            .opacity(0.0)
-                            .group_hover("terminal-tab", |style| style.opacity(1.0))
+                        // 자리를 늘 비워 두고 마우스를 올릴 때만 보여, 이름과 이웃 탭 위치가 움직이지 않는다
+                        render_hover_close_button(tab, &self.translator, theme, cx)
                     },
                 ),
             )
@@ -356,16 +358,117 @@ impl TerminalTabsController {
     }
 }
 
-/// 대상 창의 프로세스를 확인하고 닫는다. 선택 창과 비활성 창이 같은 동작을 쓴다.
-fn render_close_button(
+/// 지금 탭 상자 왼쪽의 brand 막대. 상자 배경이 옅어도 지금 탭이 어디서 시작하는지 보인다
+fn render_group_marker(theme: &ThemeTokens) -> impl IntoElement {
+    div()
+        .absolute()
+        .left_0()
+        .top_0()
+        .bottom_0()
+        .w(px(3.0))
+        .rounded_l(px(5.0))
+        .bg(theme.brand.primary)
+}
+
+/// 다른 나뉜 탭 이름 뒤의 pane 수. 탭을 고르지 않아도 몇 개로 나뉘었는지 보인다
+fn render_pane_count(theme: &ThemeTokens, pane_count: usize) -> impl IntoElement {
+    div()
+        .flex_none()
+        .min_w(px(16.0))
+        .h(px(16.0))
+        .px(px(4.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(theme.button_neutral.base)
+        .text_size(px(10.0))
+        .css_weight(600)
+        .text_color(theme.text.secondary)
+        .child(pane_count.to_string())
+}
+
+/// 탭 닫기 이름. 나뉜 탭은 pane이 함께 닫힌다는 것을 이름과 툴팁에 적는다
+fn tab_close_label(translator: &Translator, tab_name: &str, pane_count: usize) -> String {
+    match pane_count > 1 {
+        true => translator.translate_with(
+            "closeTerminalTabWithPanes",
+            &[("name", tab_name), ("count", &pane_count.to_string())],
+        ),
+        false => translator.translate_with("closeTerminalTab", &[("name", tab_name)]),
+    }
+}
+
+/// 지금 탭 상자 안 오른쪽 끝의 탭 닫기. 테두리 있는 버튼으로 칩 안의 pane 닫기와 구분한다
+fn render_group_close_button(
+    tab: &TerminalTab,
+    pane_count: usize,
+    translator: &Translator,
+    theme: &ThemeTokens,
+    cx: &mut Context<TerminalTabsController>,
+) -> impl IntoElement {
+    let label = tab_close_label(translator, &tab.name, pane_count);
+    let danger = gpui_kit::Rgba {
+        a: 0.22,
+        ..theme.status.error
+    };
+    let danger_edge = gpui_kit::Rgba {
+        a: 0.7,
+        ..theme.status.error
+    };
+    let inverse = theme.text.inverse;
+    let button = render_close_button(tab, label, theme, cx)
+        .size(px(22.0))
+        .border_1()
+        .border_color(theme.border.strong)
+        .bg(theme.background.surface)
+        .text_color(theme.text.secondary)
+        .hover(move |style| {
+            style
+                .bg(danger)
+                .border_color(danger_edge)
+                .text_color(inverse)
+        });
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.0))
+        .child(div().w(px(1.0)).h(px(16.0)).bg(theme.border.strong))
+        .child(button)
+}
+
+/// 다른 탭의 닫기. 이름 뒤 자리에 두고 마우스를 올릴 때만 보인다
+fn render_hover_close_button(
     tab: &TerminalTab,
     translator: &Translator,
     theme: &ThemeTokens,
     cx: &mut Context<TerminalTabsController>,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
+) -> impl IntoElement {
     let colors = theme.task_tabs();
+    let label = tab_close_label(translator, &tab.name, 1);
+    let danger = gpui_kit::Rgba {
+        a: 0.28,
+        ..theme.status.error
+    };
+    let inverse = theme.text.inverse;
+    render_close_button(tab, label, theme, cx)
+        .size(px(16.0))
+        .mr(px(-3.0))
+        .text_color(colors.secondary)
+        .opacity(0.0)
+        .group_hover("terminal-tab", |style| style.opacity(1.0))
+        .hover(move |style| style.bg(danger).text_color(inverse))
+}
+
+/// 대상 창의 프로세스를 확인하고 닫는다. 지금 탭과 다른 탭이 같은 동작을 쓰고, 크기와 색은 부르는 쪽이 정한다
+fn render_close_button(
+    tab: &TerminalTab,
+    label: String,
+    theme: &ThemeTokens,
+    cx: &mut Context<TerminalTabsController>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     let tab_id = tab.id.clone();
-    let label = translator.translate_with("closeTerminalTab", &[("name", &tab.name)]);
     let ring = focus_ring(theme);
     div()
         .id(SharedString::from(format!("terminal-tab-close-{}", tab.id)))
@@ -374,15 +477,13 @@ fn render_close_button(
         .aria_label(label.clone())
         .focus_visible(move |style| style.opacity(1.0).shadow(ring))
         .relative()
-        .size(px(28.0))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
         .rounded(px(5.0))
         .cursor_pointer()
-        .text_color(colors.secondary)
-        .hover(move |style| style.bg(colors.selected))
+        .text_size(px(13.0))
         .tooltip(text_tooltip(label.clone()))
         .child("×")
         .child(qa_target_layer(QaTargetDescription {
@@ -556,6 +657,17 @@ mod tests {
     fn sixth_tab_and_later_have_no_shortcut_hint() {
         let state = shortcut_state(ShortcutPlatform::Linux);
         assert_eq!(tab_shortcut_label(5, &state), None);
+    }
+
+    #[test]
+    fn closing_a_split_tab_says_how_many_panes_close_with_it() {
+        let translator = Translator::new(Locale::Ko, "taskDetail");
+        assert_eq!(
+            tab_close_label(&translator, "bash", 2),
+            "bash 탭 닫기 (pane 2개 함께 닫힘)"
+        );
+        assert_eq!(tab_close_label(&translator, "bash", 1), "bash 탭 닫기");
+        assert_eq!(tab_close_label(&translator, "bash", 0), "bash 탭 닫기");
     }
 
     #[test]

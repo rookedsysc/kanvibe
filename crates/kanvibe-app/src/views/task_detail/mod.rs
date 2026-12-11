@@ -508,7 +508,7 @@ impl TaskDetailView {
             TerminalTabsEvent::PaneSelected { tab_id, pane_id } => {
                 self.select_terminal_pane(tab_id, pane_id, cx)
             }
-            TerminalTabsEvent::RenameEnded => {
+            TerminalTabsEvent::RenameEnded | TerminalTabsEvent::PaneCloseEnded => {
                 self.should_refocus_terminal = true;
                 cx.notify();
             }

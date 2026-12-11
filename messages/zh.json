@@ -970,6 +970,10 @@
     "terminalTabCloseCheckFailed": "无法确认要关闭的标签页，标签页未关闭。请稍后重试。",
     "newTerminalTab": "新建标签页",
     "closeTerminalTab": "关闭 {name} 标签页",
+    "closeTerminalTabWithPanes": "关闭 {name} 标签页（{count} 个 pane 会一起关闭）",
+    "closeTerminalPane": "关闭 {name} pane",
+    "terminalPaneCloseConfirm": "关闭此 pane 会结束正在运行的进程。\n\n已确认的进程：{processes}\n\n仍要关闭此 pane 吗？",
+    "terminalPaneCloseFailed": "无法关闭 pane。请稍后重试。",
     "renameTerminalTab": "重命名标签页",
     "liveSessions": {
       "taskColumn": "任务",

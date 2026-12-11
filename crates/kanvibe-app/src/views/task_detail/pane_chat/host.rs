@@ -74,6 +74,10 @@ impl TaskDetailView {
         let Some(layer) = self.pane_chat.clone() else {
             return;
         };
+        let active_tab_label = self.terminal_tabs.read(cx).active_tab_label();
+        layer.update(cx, |layer, cx| {
+            layer.set_active_tab_label(active_tab_label, cx)
+        });
         if self._pane_chat_events.is_none() {
             self._pane_chat_events = Some(cx.subscribe_in(
                 &layer,

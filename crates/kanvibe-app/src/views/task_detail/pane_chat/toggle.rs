@@ -17,6 +17,8 @@ use crate::views::settings::controls::{make_pressable, native_checkbox_indicator
 pub(super) struct PaneHeader<'a> {
     pub id: &'a str,
     pub number: usize,
+    /// 지금 터미널 탭의 이름. 선택한 pane 헤더 앞에 `탭 ›`으로 붙여 어느 탭 묶음인지 보인다
+    pub tab_label: Option<&'a str>,
     /// 사용자가 붙인 pane 이름. 있으면 실행 중인 CLI 이름이나 작업 제목 대신 보인다
     pub name: Option<String>,
     pub title: String,
@@ -43,6 +45,15 @@ pub(super) fn render_pane_header(
     let select_ring = focus_ring(theme);
     let select_label = SharedString::from(format!("{number} · {}", pane.id));
     let is_chat = pane.chat.is_some();
+    let display_name = pane.name.clone().unwrap_or_else(|| {
+        pane.chat
+            .map_or(pane.title.clone(), |view| view.read(cx).header_title())
+    });
+    let tab_prefix = pane
+        .tab_label
+        .filter(|_| pane.selected)
+        .map(|label| format!("{label} ›"));
+    let is_selected = pane.selected;
     let select = div()
         .id(SharedString::from(format!("pane-select-{}", pane.id)))
         .tab_index(0)
@@ -72,10 +83,12 @@ pub(super) fn render_pane_header(
                 .flatten()
                 .map(|provider| ai_provider_icon(provider, 16.0)),
         )
-        .child(div().truncate().child(pane.name.unwrap_or_else(|| {
-            pane.chat
-                .map_or(pane.title, |view| view.read(cx).header_title())
-        })))
+        .children(
+            tab_prefix
+                .clone()
+                .map(|prefix| div().flex_none().text_color(colors.secondary).child(prefix)),
+        )
+        .child(div().truncate().child(display_name.clone()))
         .child(
             div()
                 .flex_none()
@@ -94,6 +107,14 @@ pub(super) fn render_pane_header(
             role: "button",
             name: select_label,
             text: number.into(),
+        }))
+        .children(tab_prefix.map(|prefix| {
+            let heading = format!("{prefix} {display_name}");
+            qa_target_layer(QaTargetDescription {
+                role: "text",
+                name: heading.clone().into(),
+                text: heading.into(),
+            })
         }))
         .on_click(on_select);
     let mode_label = SharedString::from(format!("{} · {}", pane.mode, pane.id));
@@ -124,7 +145,11 @@ pub(super) fn render_pane_header(
             .justify_end()
             .children(chat_header_controls(chat, pane.id, theme, cx));
     }
-    let header = header_frame(theme);
+    // 선택한 pane 헤더는 탭 바의 지금 탭 상자와 같은 brand 틴트로 칠해 두 자리를 잇는다
+    let header = match is_selected {
+        true => header_frame(theme).bg(theme.brand.subtle),
+        false => header_frame(theme),
+    };
     let header = if is_chat {
         chat_header_frame(header)
     } else {
