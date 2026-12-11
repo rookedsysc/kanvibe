@@ -373,7 +373,7 @@ mod tests {
         // class-basic--light.svg: DiagramImage 221.03×168, 구분선 −36·60
         let source = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../parity/diagrams/baseline/class-basic.mmd"
+            "/../../tests/golden/diagrams/baseline/class-basic.mmd"
         ))
         .expect("mmd");
         let image = class_box(&source, "DiagramImage", LabelMode::Html);

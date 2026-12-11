@@ -1,6 +1,6 @@
 //! 기준 이미지와 같은 글꼴을 번들해 등록하고, CSS 글꼴 지정에 해당하는 GPUI `Font`를 만든다.
 //!
-//! 파일은 `parity/tools/fonts/build_app_fonts.py`가 `parity/screens/fonts.json`의 원본에서 만든다(라이선스는
+//! 파일은 `parity/tools/fonts/build_app_fonts.py`가 `tests/fixtures/fonts.json`의 원본에서 만든다(라이선스는
 //! `assets/fonts/LICENSE-*.txt`). gpui-pre-linux는 시스템 글꼴을 번들 글꼴보다 먼저 읽고, family 이름이 같으면
 //! 먼저 읽힌 시스템 얼굴을 고른다. 그래서 모든 번들 얼굴의 family 이름에 `KanVibe ` 접두어를 붙여 시스템 글꼴과
 //! 겹치지 않게 했고, 아래 대체 순서도 그 이름만 쓴다. 대체 순서 어디에도 없는 글자만 cosmic-text 자체 대체로 넘어간다.

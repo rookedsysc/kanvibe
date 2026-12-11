@@ -300,7 +300,8 @@ mod tests {
     use super::*;
 
     /// Mermaid 번들로 만든 골든 값(생성기는 커밋 a73f3498까지 parity/tools/diagrams/dump_mermaid_theme_variables.mjs)
-    const GOLDEN: &str = include_str!("../../../../parity/diagrams/mermaid-theme-variables.json");
+    const GOLDEN: &str =
+        include_str!("../../../../tests/golden/diagrams/mermaid-theme-variables.json");
 
     /// 숫자는 정수·소수 표기와 상관없이 같은 값이면 같다
     fn normalize(value: &Value) -> Value {

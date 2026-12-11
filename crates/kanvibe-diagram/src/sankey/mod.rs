@@ -408,7 +408,7 @@ mod tests {
         let config = SankeyConfig::from_section(None);
         let definition = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../parity/diagrams/baseline/sankey-quoted.mmd"
+            "/../../tests/golden/diagrams/baseline/sankey-quoted.mmd"
         ))
         .unwrap();
         let layout = layout_for(&definition, &config);

@@ -503,7 +503,8 @@ mod tests {
     #[test]
     fn 앞머리_제목을_그림_위에_두고_떠_있는_메모와_클릭은_그리지_않는다() {
         let fonts = bundled_fonts();
-        let source = include_str!("../../../../parity/diagrams/baseline/state-notes-title.mmd");
+        let source =
+            include_str!("../../../../tests/golden/diagrams/baseline/state-notes-title.mmd");
         let scene = crate::render_scene(
             source,
             Theme::Light,

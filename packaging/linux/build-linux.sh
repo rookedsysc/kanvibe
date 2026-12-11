@@ -18,7 +18,7 @@
 # 사용: packaging/linux/build-linux.sh [--out dist] [--skip-build] [--allow-missing-agents] [--verify]
 #   --skip-build: 이미 있는 target/release/kanvibe와 kanvibe-codex-shim을 쓴다. `cargo build --release -p kanvibe-app --features packaged`로
 #                 만든 바이너리여야 설치된 앱 데이터 디렉터리와 hook 포트 9736을 쓴다(기능 없이 만들면 수동 QA로 뜬다)
-#   --verify: 만든 tarball을 임시 디렉터리에 풀고 parity/tools/app-launch/check_release_launch.py로 실행을 확인한다
+#   --verify: 만든 tarball을 임시 디렉터리에 풀고 tests/release/check_release_launch.py로 실행을 확인한다
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -124,7 +124,7 @@ verify_tarball() {
   local extract_dir="$work_dir/verify"
   mkdir -p "$extract_dir"
   tar -C "$extract_dir" -xzf "$output_dir/$bundle_name.tar.gz"
-  python3 "$repo_root/parity/tools/app-launch/check_release_launch.py" --app "$extract_dir/$bundle_name/bin/kanvibe"
+  python3 "$repo_root/tests/release/check_release_launch.py" --app "$extract_dir/$bundle_name/bin/kanvibe"
 }
 
 mkdir -p "$output_dir"

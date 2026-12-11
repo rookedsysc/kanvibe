@@ -20,7 +20,7 @@ The KanVibe desktop app moved from Electron and TypeScript to Rust and GPUI. At 
 Rust is clearly better on memory, idle CPU, and terminal input. Electron was faster to launch and to react to keys on the board. The current Rust build from December 2026 (`a9c0cfdb`) is close to the switch-over build (first board 946 ms, memory 227.5 MiB, idle CPU 0.225%, board key 19.8 ms).
 
 <div className="kv-note">
-  <p><strong>Environment:</strong> a Linux VM without a GPU (16 virtual CPUs, 30 GiB RAM, Ubuntu 26.04) with an Xvfb 1600×1000 screen. Rust draws with llvmpipe, and Electron 32.3.3 with GPU disabled, in software. This is a relative comparison on one machine; the order may differ on macOS with a GPU. The tool is <code>parity/tools/perf/run_perf.py</code> in the repository.</p>
+  <p><strong>Environment:</strong> a Linux VM without a GPU (16 virtual CPUs, 30 GiB RAM, Ubuntu 26.04) with an Xvfb 1600×1000 screen. Rust draws with llvmpipe, and Electron 32.3.3 with GPU disabled, in software. This is a relative comparison on one machine; the order may differ on macOS with a GPU. The tool is <code>tests/perf/run_perf.py</code> in the repository.</p>
 </div>
 
 ## Remote terminal and pane chat improvements (November 2026)

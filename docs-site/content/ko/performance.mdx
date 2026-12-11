@@ -20,7 +20,7 @@ KanVibe 데스크톱 앱은 Electron·TypeScript에서 Rust와 GPUI로 옮겨 �
 메모리, 유휴 CPU, 터미널 입력은 Rust가 크게 낫고, 앱을 켜는 시간과 보드의 키 반응은 Electron이 더 빨랐습니다. 2026년 12월의 현재 Rust 빌드(`a9c0cfdb`)도 전환 시점과 비슷했습니다(첫 보드 946ms, 메모리 227.5MiB, 유휴 CPU 0.225%, 보드 키 19.8ms).
 
 <div className="kv-note">
-  <p><strong>측정 환경:</strong> GPU 없는 Linux VM(가상 CPU 16개, RAM 30GiB, Ubuntu 26.04)에서 Xvfb 1600×1000 화면으로 쟀습니다. Rust는 llvmpipe로, Electron 32.3.3은 GPU를 끈 소프트웨어 렌더링으로 그립니다. 같은 머신 안의 상대 비교이며, GPU가 있는 macOS에서는 순위가 달라질 수 있습니다. 측정 도구는 저장소의 <code>parity/tools/perf/run_perf.py</code>입니다.</p>
+  <p><strong>측정 환경:</strong> GPU 없는 Linux VM(가상 CPU 16개, RAM 30GiB, Ubuntu 26.04)에서 Xvfb 1600×1000 화면으로 쟀습니다. Rust는 llvmpipe로, Electron 32.3.3은 GPU를 끈 소프트웨어 렌더링으로 그립니다. 같은 머신 안의 상대 비교이며, GPU가 있는 macOS에서는 순위가 달라질 수 있습니다. 측정 도구는 저장소의 <code>tests/perf/run_perf.py</code>입니다.</p>
 </div>
 
 ## 원격 터미널과 Pane 채팅 개선 (2026년 11월)

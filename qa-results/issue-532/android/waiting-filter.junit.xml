@@ -1,6 +1,0 @@
-<?xml version='1.0' encoding='UTF-8'?>
-<testsuites>
-  <testsuite name="Test Suite" device="emulator-5582" tests="1" failures="0" time="10.948" timestamp="2026-12-04T09:29:56">
-    <testcase id="android-filter" name="android-filter" classname="android-filter" file="/tmp/kanvibe-pr-parity/current/issue-532/resolution-validation/android-filter.yaml" time="10.936" timestamp="2026-12-04T09:29:56" status="SUCCESS"/>
-  </testsuite>
-</testsuites>

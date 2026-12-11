@@ -238,7 +238,8 @@ mod tests {
     #[test]
     fn 스타일_선언으로_테두리_굵기와_채움을_바꾸고_제목을_더한다() {
         let fonts = bundled_fonts();
-        let source = include_str!("../../../../parity/diagrams/baseline/requirement-styles.mmd");
+        let source =
+            include_str!("../../../../tests/golden/diagrams/baseline/requirement-styles.mmd");
         let scene = render_scene(
             source,
             Theme::Light,

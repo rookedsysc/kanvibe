@@ -234,7 +234,8 @@ mod tests {
     #[test]
     fn 앞머리_설정의_감싸기와_글_맞춤을_따른다() {
         let fonts = bundled_fonts();
-        let source = include_str!("../../../../parity/diagrams/baseline/seq-config-front.mmd");
+        let source =
+            include_str!("../../../../tests/golden/diagrams/baseline/seq-config-front.mmd");
         let scene = render_scene(
             source,
             Theme::Light,
