@@ -6,6 +6,7 @@ import 'package:kanvibe_mobile/src/common/constants/app_theme.dart';
 import 'package:kanvibe_mobile/src/common/providers.dart';
 import 'package:kanvibe_mobile/src/features/board/domain/board_task.dart';
 import 'package:kanvibe_mobile/src/features/board/domain/task_status.dart';
+import 'package:kanvibe_mobile/src/features/board/presentation/widgets/mobile_shell_theme.dart';
 import 'package:kanvibe_mobile/src/features/task_detail/domain/mirror_pane.dart';
 import 'package:kanvibe_mobile/src/features/task_detail/presentation/task_detail_screen.dart';
 
@@ -65,9 +66,13 @@ void main() {
           contrast(title.style!.color!, AppColors.terminalChrome),
           greaterThanOrEqualTo(4.5),
         );
+        // window 줄은 앱 테마의 패널 색 위에 그려지므로 그 색과 비교한다
         final add = tester.widget<Icon>(find.byIcon(Icons.add));
+        final windowStripBackground = tester
+            .element(find.byKey(const ValueKey('terminal-window-strip')))
+            .shellPanel;
         expect(
-          contrast(add.color!, AppColors.terminalChrome),
+          contrast(add.color!, windowStripBackground),
           greaterThanOrEqualTo(3),
         );
         client.openedPanes['%1']!.addError(StateError('offline'));

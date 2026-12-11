@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../common/constants/app_colors.dart';
 import '../../../../common/constants/app_sizes.dart';
+import '../../../../common/constants/app_theme.dart';
 import '../../../../common/l10n/app_localizations.dart';
 import '../../../chat_tabs/domain/chat_tab.dart';
 import '../../../chat_tabs/presentation/chat_tab_view.dart';
@@ -202,11 +203,15 @@ class TerminalSurfaceBar extends StatelessWidget {
             ..._buildChatTabs(context),
           ],
         ),
+        // pane 줄은 앱 테마와 상관없이 어두운 터미널 배경 위에 그려지므로, 탭 글자색도 어두운 테마 값을 쓴다
         if (!isChatTabSelected)
-          _Strip(
-            key: const ValueKey('terminal-pane-strip'),
-            trailing: chatToggle,
-            children: _buildPaneTabs(context, window),
+          Theme(
+            data: buildAppTheme(Brightness.dark),
+            child: _Strip(
+              key: const ValueKey('terminal-pane-strip'),
+              trailing: chatToggle,
+              children: _buildPaneTabs(context, window),
+            ),
           ),
       ],
     );
