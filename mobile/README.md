@@ -339,7 +339,7 @@ Herdr 세션은 같은 fixture에서 `e2e/mobile/flows/herdr-terminal.yaml`로 �
 
 ## 태스크 상단 메뉴
 
-앱 표시 폭이 768 미만이면 태스크 상단의 **태스크 메뉴(⋮)**에서 새 태스크, 채팅 History, 정보, 상태 옮기기, 세션 종류 바꾸기, PR 열기를 선택한다. PR 항목은 저장 링크 또는 브랜치가 있을 때 나타나며, 링크가 없으면 PC에서 PR을 찾아 연다. 실행 중 AI 세션·변경 파일·터미널 관리·정보 수정·관련 작업도 메뉴에서 연다. 768 이상인 태블릿이나 펼친 폴더블에서는 기존 상단 아이콘을 유지한다. 기기 종류가 아니라 실제 사용 가능한 화면 폭을 기준으로 전환하므로 분할 화면·회전·접힘에도 반영된다. 액션 정의와 분기는 `features/task_detail/presentation/task_detail_screen.dart`가 소유하며 기존 동작·상태 provider는 유지한다. Maestro의 `opens-task-menu.yaml`은 좁은 화면에서만 메뉴를 열어 같은 selector를 사용한다.
+앱 표시 폭이 768 미만이면 태스크 상단의 **태스크 메뉴(⋮)**에서 새 태스크, 채팅 History, 정보, 상태 옮기기, 세션 종류 바꾸기, PR 열기를 선택한다. PR 항목은 저장 링크 또는 브랜치가 있을 때 나타나며, 링크가 없으면 PC에서 PR을 찾아 연다. 데스크탑과 같이 태스크 dock에는 PR 탭이 없고, PR은 이 항목으로만 연다. 실행 중 AI 세션·변경 파일·터미널 관리·정보 수정·관련 작업도 메뉴에서 연다. 768 이상인 태블릿이나 펼친 폴더블에서는 기존 상단 아이콘을 유지한다. 기기 종류가 아니라 실제 사용 가능한 화면 폭을 기준으로 전환하므로 분할 화면·회전·접힘에도 반영된다. 액션 정의와 분기는 `features/task_detail/presentation/task_detail_screen.dart`가 소유하며 기존 동작·상태 provider는 유지한다. Maestro의 `opens-task-menu.yaml`은 좁은 화면에서만 메뉴를 열어 같은 selector를 사용한다.
 
 
 ## Desktop 기능과 모바일 기능 맞추기

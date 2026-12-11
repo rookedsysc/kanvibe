@@ -103,7 +103,7 @@ const ko = {
     shotTitle: '커맨드 팔레트',
     shotAlt: '명령과 지정된 단축키가 함께 보이는 커맨드 팔레트',
     keys: [
-      { keys: ['Mod', 'Alt', '1…'], title: '작업 dock 이동', text: '개요, hook 상태, 터미널, 채팅 순서. PR이 있으면 다섯 번째.' },
+      { keys: ['Mod', 'Alt', '1…'], title: '작업 dock 이동', text: '개요, hook 상태, 터미널, 채팅, 변경 사항 순서. PR은 open pr로 연다.' },
       { keys: ['Mod', '1…'], title: '터미널 탭 전환', text: '탭과 pane 이름은 팔레트의 rename 명령으로 바꿉니다.' },
       { keys: ['h', 'j', 'k', 'l'], title: 'Vim 방식 보드', text: '/ 로 찾고, :move progress 로 옮깁니다.' }
     ],
@@ -260,7 +260,7 @@ const en = {
     shotTitle: 'command palette',
     shotAlt: 'Command palette listing commands with their assigned shortcuts',
     keys: [
-      { keys: ['Mod', 'Alt', '1…'], title: 'Task dock', text: 'Overview, hook status, terminal, chat. PR is fifth when the task has one.' },
+      { keys: ['Mod', 'Alt', '1…'], title: 'Task dock', text: 'Overview, hook status, terminal, chat, changes. Open the PR with open pr.' },
       { keys: ['Mod', '1…'], title: 'Terminal tabs', text: 'Rename tabs and panes with the rename commands in the palette.' },
       { keys: ['h', 'j', 'k', 'l'], title: 'Vim-style board', text: 'Find with /, move with :move progress.' }
     ],
@@ -417,7 +417,7 @@ const zh = {
     shotTitle: '命令面板',
     shotAlt: '同时显示命令与已分配快捷键的命令面板',
     keys: [
-      { keys: ['Mod', 'Alt', '1…'], title: '任务 dock', text: '依次为概览、hook 状态、终端、聊天。有 PR 时 PR 排第五。' },
+      { keys: ['Mod', 'Alt', '1…'], title: '任务 dock', text: '依次为概览、hook 状态、终端、聊天、变更。PR 用 open pr 打开。' },
       { keys: ['Mod', '1…'], title: '切换终端标签页', text: '标签页和 pane 的名称可用面板中的 rename 命令修改。' },
       { keys: ['h', 'j', 'k', 'l'], title: 'Vim 风格看板', text: '用 / 查找，用 :move progress 移动。' }
     ],

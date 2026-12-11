@@ -64,7 +64,7 @@ The rule above forbids shell-wide side effects. Putting KanVibe's `codex` wrappe
 - Task detail dock shortcuts must use the shared dock shortcut helper (`task_detail_dock_shortcut()`) and bind to `Mod+Alt+{number}` (`Cmd+Option` on macOS, `Ctrl+Alt` on Linux). The app-level keystroke interceptor must handle these before the focused terminal (`Terminal` key context) receives them.
 - Terminal tab shortcuts use plain `Mod+{number}` (`terminal_tab_shortcut()`), so `Mod+Alt+{number}` stays with the task detail dock.
 - Do not bind an app shortcut to `Cmd+Shift+{number}` on macOS. The system claims `Cmd+Shift+3/4/5` for screenshots and never delivers them to the app, so such a binding fails silently on some numbers only.
-- Task detail dock numbering excludes the back-to-board button and must be derived from the dock item array order (`TASK_DETAIL_DOCK_ITEM_IDS`), not hard-coded per item. The order starts Overview, Hook Status, Terminal, Chat. Keep PR as the conditional slot after those four dock items: with PR it is slot 5 and later items shift to 6+, without PR the next dock item gets slot 5.
+- Task detail dock numbering excludes the back-to-board button and must be derived from the dock item array order (`TASK_DETAIL_DOCK_ITEM_IDS`), not hard-coded per item. The order is Overview, Hook Status, Terminal, Chat, Changes, Live Sessions, Usage. The PR is not a dock item: open it only through the `open pr` command (`OpenTaskPullRequest`), so dock numbers never shift with the task's PR state.
 
 ## Command Palette
 

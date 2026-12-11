@@ -157,7 +157,7 @@ Everything a shortcut does is also in the command palette, and the palette shows
 
 | | |
 | --- | --- |
-| <kbd>Mod</kbd> + <kbd>Alt</kbd> + <kbd>1…</kbd> | **Task dock** Overview, hook status, terminal, chat. PR is fifth when the task has one. |
+| <kbd>Mod</kbd> + <kbd>Alt</kbd> + <kbd>1…</kbd> | **Task dock** Overview, hook status, terminal, chat, changes. Open the PR with open pr. |
 | <kbd>Mod</kbd> + <kbd>1…</kbd> | **Terminal tabs** Rename tabs and panes with the rename commands in the palette. |
 | <kbd>h</kbd> + <kbd>j</kbd> + <kbd>k</kbd> + <kbd>l</kbd> | **Vim-style board** Find with /, move with :move progress. |
 
