@@ -3,39 +3,39 @@
   <text x="380" y="24" text-anchor="middle" font-size="14" font-weight="600" fill="#202632">KanVibe DMG Downloads (Last 30 Days)</text>
   <line x1="60" y1="40" x2="60" y2="220" stroke="#d0d5dd" stroke-width="1" />
   <line x1="60" y1="220" x2="730" y2="220" stroke="#d0d5dd" stroke-width="1" />
-  <path d="M 60.0 220.0 L 83.1 215.1 L 106.2 210.3 L 129.3 210.3 L 152.4 210.3 L 175.5 200.5 L 198.6 190.8 L 221.7 190.8 L 244.8 190.8 L 267.9 190.8 L 291.0 185.9 L 314.1 181.1 L 337.2 176.2 L 360.3 166.5 L 383.4 166.5 L 406.6 166.5 L 429.7 166.5 L 452.8 161.6 L 475.9 161.6 L 499.0 161.6 L 522.1 147.0 L 545.2 142.2 L 568.3 93.5 L 591.4 93.5 L 614.5 93.5 L 637.6 83.8 L 660.7 69.2 L 683.8 54.6 L 706.9 40.0 L 730.0 40.0" fill="none" stroke="#0064FF" stroke-width="2" />
+  <path d="M 60.0 220.0 L 83.1 215.4 L 106.2 215.4 L 129.3 215.4 L 152.4 206.2 L 175.5 196.9 L 198.6 196.9 L 221.7 196.9 L 244.8 196.9 L 267.9 192.3 L 291.0 187.7 L 314.1 183.1 L 337.2 173.8 L 360.3 173.8 L 383.4 173.8 L 406.6 173.8 L 429.7 169.2 L 452.8 169.2 L 475.9 169.2 L 499.0 155.4 L 522.1 150.8 L 545.2 104.6 L 568.3 104.6 L 591.4 104.6 L 614.5 95.4 L 637.6 81.5 L 660.7 67.7 L 683.8 53.8 L 706.9 53.8 L 730.0 40.0" fill="none" stroke="#0064FF" stroke-width="2" />
   <circle cx="60.0" cy="220.0" r="3" fill="#0064FF" />
-  <circle cx="83.1" cy="215.1" r="3" fill="#0064FF" />
-  <circle cx="106.2" cy="210.3" r="3" fill="#0064FF" />
-  <circle cx="129.3" cy="210.3" r="3" fill="#0064FF" />
-  <circle cx="152.4" cy="210.3" r="3" fill="#0064FF" />
-  <circle cx="175.5" cy="200.5" r="3" fill="#0064FF" />
-  <circle cx="198.6" cy="190.8" r="3" fill="#0064FF" />
-  <circle cx="221.7" cy="190.8" r="3" fill="#0064FF" />
-  <circle cx="244.8" cy="190.8" r="3" fill="#0064FF" />
-  <circle cx="267.9" cy="190.8" r="3" fill="#0064FF" />
-  <circle cx="291.0" cy="185.9" r="3" fill="#0064FF" />
-  <circle cx="314.1" cy="181.1" r="3" fill="#0064FF" />
-  <circle cx="337.2" cy="176.2" r="3" fill="#0064FF" />
-  <circle cx="360.3" cy="166.5" r="3" fill="#0064FF" />
-  <circle cx="383.4" cy="166.5" r="3" fill="#0064FF" />
-  <circle cx="406.6" cy="166.5" r="3" fill="#0064FF" />
-  <circle cx="429.7" cy="166.5" r="3" fill="#0064FF" />
-  <circle cx="452.8" cy="161.6" r="3" fill="#0064FF" />
-  <circle cx="475.9" cy="161.6" r="3" fill="#0064FF" />
-  <circle cx="499.0" cy="161.6" r="3" fill="#0064FF" />
-  <circle cx="522.1" cy="147.0" r="3" fill="#0064FF" />
-  <circle cx="545.2" cy="142.2" r="3" fill="#0064FF" />
-  <circle cx="568.3" cy="93.5" r="3" fill="#0064FF" />
-  <circle cx="591.4" cy="93.5" r="3" fill="#0064FF" />
-  <circle cx="614.5" cy="93.5" r="3" fill="#0064FF" />
-  <circle cx="637.6" cy="83.8" r="3" fill="#0064FF" />
-  <circle cx="660.7" cy="69.2" r="3" fill="#0064FF" />
-  <circle cx="683.8" cy="54.6" r="3" fill="#0064FF" />
-  <circle cx="706.9" cy="40.0" r="3" fill="#0064FF" />
+  <circle cx="83.1" cy="215.4" r="3" fill="#0064FF" />
+  <circle cx="106.2" cy="215.4" r="3" fill="#0064FF" />
+  <circle cx="129.3" cy="215.4" r="3" fill="#0064FF" />
+  <circle cx="152.4" cy="206.2" r="3" fill="#0064FF" />
+  <circle cx="175.5" cy="196.9" r="3" fill="#0064FF" />
+  <circle cx="198.6" cy="196.9" r="3" fill="#0064FF" />
+  <circle cx="221.7" cy="196.9" r="3" fill="#0064FF" />
+  <circle cx="244.8" cy="196.9" r="3" fill="#0064FF" />
+  <circle cx="267.9" cy="192.3" r="3" fill="#0064FF" />
+  <circle cx="291.0" cy="187.7" r="3" fill="#0064FF" />
+  <circle cx="314.1" cy="183.1" r="3" fill="#0064FF" />
+  <circle cx="337.2" cy="173.8" r="3" fill="#0064FF" />
+  <circle cx="360.3" cy="173.8" r="3" fill="#0064FF" />
+  <circle cx="383.4" cy="173.8" r="3" fill="#0064FF" />
+  <circle cx="406.6" cy="173.8" r="3" fill="#0064FF" />
+  <circle cx="429.7" cy="169.2" r="3" fill="#0064FF" />
+  <circle cx="452.8" cy="169.2" r="3" fill="#0064FF" />
+  <circle cx="475.9" cy="169.2" r="3" fill="#0064FF" />
+  <circle cx="499.0" cy="155.4" r="3" fill="#0064FF" />
+  <circle cx="522.1" cy="150.8" r="3" fill="#0064FF" />
+  <circle cx="545.2" cy="104.6" r="3" fill="#0064FF" />
+  <circle cx="568.3" cy="104.6" r="3" fill="#0064FF" />
+  <circle cx="591.4" cy="104.6" r="3" fill="#0064FF" />
+  <circle cx="614.5" cy="95.4" r="3" fill="#0064FF" />
+  <circle cx="637.6" cy="81.5" r="3" fill="#0064FF" />
+  <circle cx="660.7" cy="67.7" r="3" fill="#0064FF" />
+  <circle cx="683.8" cy="53.8" r="3" fill="#0064FF" />
+  <circle cx="706.9" cy="53.8" r="3" fill="#0064FF" />
   <circle cx="730.0" cy="40.0" r="3" fill="#0064FF" />
-  <text x="50" y="44" text-anchor="end" font-size="11" fill="#667085">210</text>
-  <text x="50" y="224" text-anchor="end" font-size="11" fill="#667085">173</text>
-  <text x="60" y="248" text-anchor="start" font-size="11" fill="#667085">2026-11-26</text>
-  <text x="730" y="248" text-anchor="end" font-size="11" fill="#667085">2026-12-25</text>
+  <text x="50" y="44" text-anchor="end" font-size="11" fill="#667085">213</text>
+  <text x="50" y="224" text-anchor="end" font-size="11" fill="#667085">174</text>
+  <text x="60" y="248" text-anchor="start" font-size="11" fill="#667085">2026-11-27</text>
+  <text x="730" y="248" text-anchor="end" font-size="11" fill="#667085">2026-12-26</text>
 </svg>
